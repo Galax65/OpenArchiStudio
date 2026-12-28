@@ -3,7 +3,7 @@
 //! selection (click, Ctrl adds, Shift takes away, Tab for what's underneath, boxes), dragging,
 //! the tools' points, temporary dimensions, and previews of what a click would do.
 
-mod contours;
+pub(crate) mod contours;
 mod framing;
 pub(crate) mod guides;
 mod held;
@@ -692,7 +692,7 @@ pub struct Canvas {
     framing_grip: Option<(Id, usize)>,
     object_grips: object_grips::Controls,
     selected_nodes: guides::SelectedNodes,
-    contours: contours::Contours,
+    pub(crate) contours: contours::Contours,
     held: held::Held,
     /// Where the primary button last went down on a view, and when.
     press: Option<(Pos2, f64)>,
@@ -911,6 +911,11 @@ impl Canvas {
             Some(v) => self.rect.min + Vec2::from(v.px(p)),
             None => self.rect.center(),
         }
+    }
+
+    /// Whether a crop region, a callout or a level is being dragged by a grip.
+    pub(crate) fn dragging_mark(&self) -> bool {
+        self.crop_drag.is_some() || self.callout_drag.is_some() || self.callout_mark_drag.is_some() || self.level_grip.is_some()
     }
 
     /// Whether the cursor was over the plan last frame.
@@ -3444,7 +3449,8 @@ impl BimApp {
             && self.dimension_refs_edit.is_none()
             && self.ac.selection_corner.is_none()
             && !self.passive;
-        let contour_edit = self.contour_controls(ui, &response, &view, (level, key), &nodes, hovered, by_parts);
+        let board = contours::Board { key, rect, shows: contours::Shows::Plan { view, level } };
+        let contour_edit = self.contour_controls(ui, &response, &board, &nodes, hovered, by_parts);
         let resizing =
             contour_edit || self.object_grip_drag(ui, &response, rect, &view, key, object_controls && self.selected_floor().is_none());
         if placing_guide && let Some(p) = self.clicked_at(&response) {
@@ -3944,7 +3950,7 @@ impl BimApp {
         if self.canvas.drag.is_none() {
             guides::paint_nodes(&p, rect, &nodes, &view, local, (!self.group_suspended).then_some(model.as_ref()));
             self.canvas.object_grips.paint(&p, &view, rect, local, &model);
-            self.paint_contour(&p, &view, rect);
+            self.paint_contour(&p, &board);
         }
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
             p.extend(box_shapes(rect, from, q));

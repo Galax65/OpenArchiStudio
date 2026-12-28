@@ -251,6 +251,10 @@ fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
                 | Element::Shaft(_)
                 | Element::Shell(_)
                 | Element::Morph(_)
+                | Element::Toposolid(_)
+                | Element::Mass(_)
+                | Element::PropertyLine(_)
+                | Element::Railing(_)
                 | Element::FilledRegion(_),
             ) => {
                 let contour = openarchistudio_core::contour::Contour::of(m, id);

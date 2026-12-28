@@ -22,6 +22,7 @@
 //! alone. The project's tools (grips, the section box, shape editing, sketching, dimensions, the work plane) stay in
 //! `BimApp::view3d`, between them.
 
+mod contours;
 mod morphs;
 mod openings;
 mod placement;
@@ -55,6 +56,7 @@ use openarchistudio_core::view3d::{
 use openarchistudio_core::workplane::{CursorPlane, Frame, cursor_plane};
 use serde_json::json;
 
+use crate::canvas::contours::{Board, Shows};
 use crate::canvas::{PICK, SNAP, STICK, click_modifiers, color};
 use crate::icons::Icon;
 use crate::lang::{t, tf};
@@ -2300,7 +2302,20 @@ impl BimApp {
         if shaping_morph {
             model = self.view_model();
         }
-        let placement_captured = placement_captured || shaping_morph;
+        // A wall's, a slab's or another element's corners and edges, with the action panel (`orbit/contours.rs`).
+        let board = self.space_board(rect);
+        let ready = !placement_captured && !shaping_morph && self.contours_ready();
+        let under = self.canvas.contours.hovered.take().filter(|_| hover.is_some());
+        let reshaping = board.as_ref().is_some_and(|b| self.contour_controls(ui, &response, b, &[], under, ready));
+        if reshaping {
+            model = self.view_model();
+        }
+        let placement_captured = placement_captured || shaping_morph || reshaping;
+        // What is selected alone and edited so.
+        let contoured = match self.selection[..] {
+            [id] if self.free_to_edit(id) && !self.canvas.contours.tiers(&model, id).is_empty() => Some(id),
+            _ => None,
+        };
         // Door and Window: the opening a click would make in the wall under the cursor.
         let on_view = hover.filter(|at| rect.contains(*at)).map(px);
         if !placement_captured {
@@ -2614,7 +2629,10 @@ impl BimApp {
         let handle_at = |cam: &Camera, at: Pos2| {
             own_handles.iter().find(|(_, q)| on_screen(cam, rect, ppp, *q).distance(at) <= crate::section_box::GRIP + 2.0).copied()
         };
-        self.canvas.note_grips(own_handles.iter().map(|(_, q)| on_screen(&cam, rect, ppp, *q)));
+        // A wall's ends clicked are nodes of its contour, which the action panel takes; pressed and dragged, its handles still.
+        let by_contour = contoured.is_some() && single == contoured;
+        let clicked_by = own_handles.iter().filter(|(h, _)| !by_contour || h.vertical());
+        self.canvas.note_grips(clicked_by.map(|(_, q)| on_screen(&cam, rect, ppp, *q)));
         if let Some(id) = single
             && !placement_captured
             && self.ac.selection_corner.is_none()
@@ -2847,6 +2865,7 @@ impl BimApp {
             .filter(|id| !attaching || self.attachment.accepts(&model, *id))
             .filter(|id| !trimming || model.wall(*id).is_some());
         let hovered = overlay.or(node).or(contour).or(hovered);
+        self.canvas.contours.hovered = hovered;
         if modify
             && magnet
             && (temporary || hovered.is_some())
@@ -3573,7 +3592,8 @@ impl BimApp {
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                     .map(|(_, q)| q)
             };
-            let hot = hover.and_then(at_point);
+            // What has a contour is edited by its corners, and moved by the panel's Move.
+            let hot = hover.filter(|_| !by_contour).and_then(at_point);
             if hot.is_some() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
@@ -3589,7 +3609,7 @@ impl BimApp {
                     );
                 }
             }
-            if let Some(grab) = click.and_then(at_point) {
+            if let Some(grab) = click.filter(|_| !by_contour).and_then(at_point) {
                 move_hit = PlacementDrag::from_anchor(&model, id, grab);
             }
         }
@@ -3863,6 +3883,9 @@ impl BimApp {
             drag.outline(&p, |q| on_screen(&cam, rect, self.orbit.ppp, q));
         }
         self.paint_shaping(&p, &cam, rect);
+        if let Some(board) = &board {
+            self.paint_contour(&p, &Board { shows: Shows::Space { cam, ppp }, ..board.clone() });
+        }
         self.nav_bar3d(ui, &p, rect);
         // The view house or the navigation triad, over the picture whichever painter made it; Alt and a click on the triad sets
         // the work plane.

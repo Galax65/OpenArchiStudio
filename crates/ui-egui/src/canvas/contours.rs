@@ -1,13 +1,17 @@
-//! The action panel of a plan, Archicad's pet palette. It comes up where the pointer rests by a node or an edge; a click there, or on
-//! one of its icons, begins an edit, which follows the pointer with no button held; the icons change what the edit does; the next
-//! click, or a typed number and Enter, ends it. What an edit makes is the core's (`openarchistudio_core::contour`).
+//! The action panel, Archicad's pet palette, in every view a contour shows in: a plan, a section or an elevation, a sheet, a 3D
+//! document and the 3D view. It comes up where the pointer rests by a node or an edge; a click there, or on one of its icons, begins
+//! an edit, which follows the pointer with no button held; the icons change what the edit does; the next click, or a typed number and
+//! Enter, ends it. What an edit makes is the core's (`openarchistudio_core::contour`); how a view shows it is its [`Board`]'s; what is
+//! under the pointer in space is `orbit/contours.rs`'s.
 use super::*;
-use openarchistudio_core::contour::{Action, Contour, Edit, Edited, Kind, Part};
+use openarchistudio_core::contour::{Action, Contour, Edit, Edited, Kind, Part, Tier};
+use openarchistudio_core::view3d::Camera;
+use openarchistudio_core::walls::Plane;
 use openarchistudio_i18n::msg;
 
 /// How near a node and an edge is the pointer's, pixels.
-const NODE: f64 = 8.0;
-const EDGE: f64 = 7.0;
+pub(crate) const NODE: f64 = 8.0;
+pub(crate) const EDGE: f64 = 7.0;
 /// How long the pointer rests by a part of what is selected, or of what is not, before the panel comes up, seconds.
 const REST: f64 = 0.15;
 const REST_BESIDE: f64 = 0.6;
@@ -21,21 +25,113 @@ const STILL: f32 = 4.0;
 /// The most elements selected whose contours are looked at.
 const MOST: usize = 32;
 
-/// A node or an edge of an element, in a plan.
+/// A view on the screen, and how it shows the points a contour is kept by.
+#[derive(Clone)]
+pub(crate) struct Board {
+    /// The view; 0 for the 3D view no element keeps.
+    pub(crate) key: Id,
+    pub(crate) rect: Rect,
+    pub(crate) shows: Shows,
+}
+
+#[derive(Clone)]
+pub(crate) enum Shows {
+    /// A plan of a level.
+    Plan { view: View, level: Id },
+    /// A section, an elevation, a detail, a sheet or a 3D document: what is drawn in that view alone, in its own terms. A point that
+    /// nothing there holds is rounded to `step`, mm.
+    Drawing { view: View, step: f64 },
+    /// The model in space, a point of the screen `ppp` pixels.
+    Space { cam: Camera, ppp: f32 },
+}
+
+impl Board {
+    fn in_space(&self) -> bool {
+        matches!(self.shows, Shows::Space { .. })
+    }
+
+    /// Whether the view has element `id`'s contour: what is drawn in one view is edited there alone, and all else in a plan or in space.
+    pub(super) fn has(&self, m: &Model, id: Id) -> bool {
+        let own = match m.elements.get(id) {
+            Some(Element::DetailLine(l)) => Some(l.view),
+            Some(Element::FilledRegion(r)) => Some(r.view),
+            Some(Element::Text(n)) => Some(n.view),
+            Some(_) => None,
+            None => return false,
+        };
+        match (own, &self.shows) {
+            (Some(view), Shows::Plan { level, .. }) => m.plan_level(view) == Some(*level),
+            (Some(view), Shows::Drawing { .. }) => m.same(view, self.key),
+            (None, Shows::Drawing { .. }) | (Some(_), Shows::Space { .. }) => false,
+            (None, _) => true,
+        }
+    }
+
+    /// Where a point in space shows on the screen.
+    pub(crate) fn above(&self, q: [f64; 3]) -> Pos2 {
+        match &self.shows {
+            Shows::Plan { view, .. } | Shows::Drawing { view, .. } => pos(self.rect.min, view.px(P2(q[0], q[1]))),
+            Shows::Space { cam, ppp } => {
+                let (x, y, _) = cam.project(q);
+                self.rect.min + vec2(x as f32 / ppp, y as f32 / ppp)
+            }
+        }
+    }
+
+    /// Where a spot's point `q` shows on the screen.
+    fn at(&self, spot: &Spot, q: P2) -> Pos2 {
+        self.above([q.0, q.1, spot.tier.map_or(0.0, |(_, plane)| plane.at(q))])
+    }
+
+    /// A line through `points`, drawn.
+    fn trace(&self, p: &Painter, points: impl Iterator<Item = [f64; 3]>, stroke: Stroke) {
+        let points: Vec<[f64; 3]> = points.collect();
+        match &self.shows {
+            Shows::Space { cam, .. } => {
+                for ends in points.windows(2) {
+                    if let &[a, b] = ends
+                        && let Some(ends) = cam.in_front(a, b)
+                    {
+                        p.line_segment(ends.map(|q| self.above(q)), stroke);
+                    }
+                }
+            }
+            _ => {
+                p.add(Shape::line(points.into_iter().map(|q| self.above(q)).collect(), stroke));
+            }
+        }
+    }
+}
+
+/// A node or an edge of an element, in a view.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Spot {
-    id: Id,
-    part: Part,
-    /// Which of its contour's edges it is, for one on an edge.
-    edge: Option<usize>,
+pub(crate) struct Spot {
+    pub(crate) id: Id,
+    pub(crate) part: Part,
+    /// The place taken on what the view shows: beside the part's own point, on a wall's face or corner.
+    pub(crate) shown: P2,
+    /// Which of its contour's sides it is on; none at a node.
+    pub(crate) side: Option<usize>,
+    /// In space, which of the heights its contour stands at it is of, and the plane an edit of it moves over.
+    pub(crate) tier: Option<(usize, Plane)>,
     /// Whether the element is edited by its contour; one that isn't is moved, turned and copied by its nodes.
-    contour: bool,
+    pub(crate) contour: bool,
 }
 
 impl Spot {
     /// Whether it is the same part of the same element: an edge is, wherever along it.
     fn same(&self, other: &Spot) -> bool {
-        self.id == other.id && self.edge == other.edge && (self.edge.is_some() || self.part == other.part)
+        let part = matches!((self.part, other.part), (Part::Edge(_), Part::Edge(_))) || self.part == other.part;
+        self.id == other.id && self.side == other.side && self.tier.map(|t| t.0) == other.tier.map(|t| t.0) && part
+    }
+
+    fn on_edge(&self) -> bool {
+        matches!(self.part, Part::Edge(_))
+    }
+
+    /// From the place taken to the part's own point.
+    fn shift(&self) -> P2 {
+        self.part.at() - self.shown
     }
 }
 
@@ -44,6 +140,8 @@ struct Editing {
     spot: Spot,
     key: Id,
     contour: Arc<Contour>,
+    /// The heights it stands at, in space.
+    tiers: Arc<Vec<Tier>>,
     action: Action,
     /// Every corner of the outline, for a rounding or a cut.
     all: bool,
@@ -51,6 +149,7 @@ struct Editing {
     held: bool,
     /// Where on the screen it began.
     from: Pos2,
+    /// Where the part goes: the pointer, by as much beside it as the part is beside the place taken.
     to: P2,
     made: Result<Edited, String>,
 }
@@ -62,12 +161,22 @@ struct Panel {
     at: Pos2,
 }
 
-/// Every contour looked at, of one model.
-type Looked = (Weak<Model>, HashMap<Id, Option<Arc<Contour>>>);
+/// Every contour looked at, of one model, and the heights it stands at where it was looked at in space.
+#[derive(Default)]
+struct Looked {
+    of: Weak<Model>,
+    contours: HashMap<Id, Option<Arc<Contour>>>,
+    tiers: HashMap<Id, Arc<Vec<Tier>>>,
+}
 
 #[derive(Default)]
-pub(super) struct Contours {
-    looked: Option<Looked>,
+pub(crate) struct Contours {
+    looked: Looked,
+    /// The view on the screen, for a test to point at.
+    #[cfg(test)]
+    pub(crate) board: Option<Board>,
+    /// What the 3D view had under the pointer last frame.
+    pub(crate) hovered: Option<Id>,
     /// What the pointer is by, and since when.
     rest: Option<(Spot, f64)>,
     /// The element under the pointer that isn't selected, and since when.
@@ -86,16 +195,40 @@ pub(super) struct Contours {
 impl Contours {
     fn of(&mut self, m: &Arc<Model>, id: Id) -> Option<Arc<Contour>> {
         let now = Arc::downgrade(m);
-        if !self.looked.as_ref().is_some_and(|(was, _)| was.ptr_eq(&now)) {
-            self.looked = Some((now, HashMap::new()));
+        if !self.looked.of.ptr_eq(&now) {
+            self.looked = Looked { of: now, ..Default::default() };
         }
-        let (_, looked) = self.looked.as_mut()?;
-        looked.entry(id).or_insert_with(|| Contour::of(m, id).map(Arc::new)).clone()
+        self.looked.contours.entry(id).or_insert_with(|| Contour::of(m, id).map(Arc::new)).clone()
+    }
+
+    /// The heights element `id`'s contour stands at: none for one with no place in space.
+    pub(crate) fn tiers(&mut self, m: &Arc<Model>, id: Id) -> Arc<Vec<Tier>> {
+        let contour = self.of(m, id);
+        let tiers = self.looked.tiers.entry(id);
+        Arc::clone(tiers.or_insert_with(|| Arc::new(contour.map(|c| c.tiers(m, id)).unwrap_or_default())))
     }
 
     fn put_away(&mut self) {
         (self.rest, self.over, self.panel, self.away) = (None, None, None, None);
     }
+}
+
+/// The tools the panel offers for the whole element: their actions, icons and names.
+const WHOLE: [(&str, Icon, &str); 4] = [
+    ("cmd.move", Icon::Move, msg!("Move")),
+    ("cmd.rotate", Icon::Rotate, msg!("Rotate")),
+    ("ui.edit.mirror", Icon::MirrorDraw, msg!("Mirror")),
+    ("ui.edit.multiply", Icon::RepeatingDetail, msg!("Multiply selection")),
+];
+
+/// The line through `points` moved `by` mm to its left.
+fn beside(points: &[P2], by: f64) -> Vec<P2> {
+    let way = |a: Option<&P2>, b: Option<&P2>| a.zip(b).map(|(a, b)| (*b - *a).unit()).unwrap_or_default();
+    let shifted = points.iter().enumerate().map(|(i, p)| {
+        let (before, after) = (way(i.checked_sub(1).and_then(|j| points.get(j)), Some(p)), way(Some(p), points.get(i + 1)));
+        *p + (before + after).unit().perp() * by
+    });
+    shifted.collect()
 }
 
 fn icon(action: Action) -> (Icon, &'static str) {
@@ -184,94 +317,108 @@ impl BimApp {
             && openarchistudio_core::groups::held(m, &[id], self.session.group_scope().as_ref()).is_none()
     }
 
-    /// The node or edge the pointer is by at pixel `q`: of what is selected, else of `beside`, an element that isn't.
-    fn contour_spot(&mut self, m: &Arc<Model>, view: &View, q: (f32, f32), nodes: &[(Id, P2)], beside: Option<Id>) -> Option<Spot> {
-        let at = view.mm(q);
-        let px = |p: P2| p.dist(at) * view.scale;
+    /// The node or edge the pointer is by at `p`: of what is selected, else of `beside`, an element that isn't.
+    fn contour_spot(&mut self, m: &Arc<Model>, board: &Board, p: Pos2, nodes: &[(Id, P2)], beside: Option<Id>) -> Option<Spot> {
         let mut ids: Vec<Id> = if self.selection.len() <= MOST { self.selection.clone() } else { Vec::new() };
         ids.extend(beside);
-        ids.retain(|id| self.free_to_edit(*id));
+        ids.retain(|id| self.free_to_edit(*id) && board.has(m, *id));
+        let view = match &board.shows {
+            Shows::Plan { view, .. } | Shows::Drawing { view, .. } => view,
+            Shows::Space { .. } => {
+                let shapes: Vec<_> = ids.into_iter().map(|id| (id, self.canvas.contours.tiers(m, id))).collect();
+                return self.spot_in_space(m, board, p, &shapes);
+            }
+        };
+        let q = (p.x - board.rect.left(), p.y - board.rect.top());
+        let at = view.mm(q);
         let shapes: Vec<(Id, Arc<Contour>)> = ids.iter().filter_map(|&id| Some((id, self.canvas.contours.of(m, id)?))).collect();
-        let node = shapes
-            .iter()
-            .flat_map(|(id, c)| c.nodes().into_iter().map(|p| (*id, p)))
-            .filter(|(_, p)| px(*p) <= NODE)
-            .min_by(|a, b| px(a.1).total_cmp(&px(b.1)));
-        if let Some((id, p)) = node {
-            return Some(Spot { id, part: Part::Node(p), edge: None, contour: true });
-        }
-        // An object, a door or a window by its own nodes.
-        if let Some((id, p)) = guides::near_node(nodes, view, q).filter(|(id, _)| ids.contains(id) && !shapes.iter().any(|(s, _)| s == id))
+        // The nearest node of any, then an object's, a door's or a window's own, then the nearest edge.
+        let near = shapes.iter().filter_map(|(id, c)| c.near(at, NODE / view.scale, EDGE / view.scale).map(|n| (*id, n)));
+        let near = near.min_by(|(_, a), (_, b)| {
+            (a.side.is_some(), a.shown.dist(at)).partial_cmp(&(b.side.is_some(), b.shown.dist(at))).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        if near.is_none_or(|(_, n)| n.side.is_some())
+            && let Some((id, node)) = guides::near_node(nodes, view, q)
+            && ids.contains(&id)
+            && !shapes.iter().any(|(s, _)| *s == id)
         {
-            return Some(Spot { id, part: Part::Node(p), edge: None, contour: false });
+            return Some(Spot { id, part: Part::Node(node), shown: node, side: None, tier: None, contour: false });
         }
-        shapes
-            .iter()
-            .filter_map(|(id, c)| c.edge_near(at, EDGE / view.scale).map(|(edge, p)| (*id, edge, p)))
-            .min_by(|a, b| px(a.2).total_cmp(&px(b.2)))
-            .map(|(id, edge, p)| Spot { id, part: Part::Edge(p), edge: Some(edge), contour: true })
+        near.map(|(id, n)| Spot { id, part: n.part, shown: n.shown, side: n.side, tier: None, contour: true })
     }
 
     /// This frame's part in it: true while an edit, or the click that began or ended one, has the pointer.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn contour_controls(
+    pub(crate) fn contour_controls(
         &mut self,
         ui: &Ui,
         response: &Response,
-        view: &View,
-        (level, key): (Id, Id),
+        board: &Board,
         nodes: &[(Id, P2)],
         hovered: Option<Id>,
         ready: bool,
     ) -> bool {
+        #[cfg(test)]
+        {
+            self.canvas.contours.board = Some(board.clone());
+        }
         if !ready || self.tool != Tool::Modify {
             self.canvas.contours.edit = None;
             self.canvas.contours.put_away();
             return false;
         }
         let model = Arc::clone(&self.session.model);
-        let rect = self.canvas.rect;
-        let local = |p: Pos2| (p.x - rect.left(), p.y - rect.top());
         if let Some(edit) = self.canvas.contours.edit.take() {
-            return self.go_on_with_contour(ui, response, view, (level, key), &model, edit);
+            return self.go_on_with_contour(ui, response, board, hovered, &model, edit);
         }
         let (now, down, at) = ui.input(|i| (i.time, i.pointer.any_down(), i.pointer.latest_pos()));
-        // A press on a node held and moved is the same edit, ended where it is let go.
+        // A press on a node held and moved is the same edit, ended where it is let go. A wall's ends in space are its handles'.
         if response.drag_started_by(PointerButton::Primary)
             && !click_modifiers(ui).any()
             && self.canvas.grip.is_none()
             && self.drawing.grip.is_none()
             // Several selected are moved together by a node of one.
-            && self.selection.len() == 1
+            && let &[one] = &self.selection[..]
+            && !(board.in_space() && model.wall(one).is_some())
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
-            && let Some(spot) = self.contour_spot(&model, view, local(from), &[], None)
+            && let Some(spot) = self.contour_spot(&model, board, from, &[], None)
+            && spot.contour
             && matches!(spot.part, Part::Node(_))
         {
-            self.begin_reshape(ui.ctx(), key, spot, Action::MoveNode, from, true);
+            self.begin_reshape(ui.ctx(), board.key, spot, Action::MoveNode, from, true);
             return true;
         }
         if self.canvas.drag.is_some() || down && response.dragged() {
             self.canvas.contours.put_away();
             return false;
         }
-        if let Some(p) = self.clicked_at(response)
+        if let Some(p) = self.contour_click(response, board)
             && !click_modifiers(ui).any()
             && !self.over_dimension_control
-            && let Some(spot) = self.contour_spot(&model, view, local(p), nodes, None)
+            && let Some(spot) = self.contour_spot(&model, board, p, nodes, None)
         {
             if !spot.contour {
                 return false;
             }
             let contour = self.canvas.contours.of(&model, spot.id);
             let can = contour.map(|c| c.actions(spot.part)).unwrap_or_default();
-            let last = if spot.edge.is_some() { self.canvas.contours.edge } else { self.canvas.contours.node };
+            let last = if spot.on_edge() { self.canvas.contours.edge } else { self.canvas.contours.node };
             if let Some(action) = last.filter(|a| can.contains(a)).or_else(|| can.first().copied()) {
-                self.begin_reshape(ui.ctx(), key, spot, action, p, false);
+                self.begin_reshape(ui.ctx(), board.key, spot, action, p, false);
                 return true;
             }
         }
-        self.rest_by_contour(ui, response, view, &model, nodes, hovered, now, at);
+        self.rest_by_contour(ui, response, board, &model, nodes, hovered, now, at);
         false
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contour_board(&self) -> Option<&Board> {
+        self.canvas.contours.board.as_ref()
+    }
+
+    /// Where the view was clicked: in space, by a press let go quickly too, however far the hand went with it.
+    fn contour_click(&self, response: &Response, board: &Board) -> Option<Pos2> {
+        self.clicked_at(response).or_else(|| self.canvas.quick_press().filter(|_| board.in_space()))
     }
 
     /// The panel comes up where the pointer rests by a part, and goes once it has been away from both a while.
@@ -280,7 +427,7 @@ impl BimApp {
         &mut self,
         ui: &Ui,
         response: &Response,
-        view: &View,
+        board: &Board,
         model: &Arc<Model>,
         nodes: &[(Id, P2)],
         hovered: Option<Id>,
@@ -301,10 +448,7 @@ impl BimApp {
         if contours.over.is_some() && stayed.is_none() {
             wait(REST);
         }
-        let spot = on_view.and_then(|p| {
-            let q = (p.x - self.canvas.rect.left(), p.y - self.canvas.rect.top());
-            self.contour_spot(model, view, q, nodes, stayed)
-        });
+        let spot = on_view.and_then(|p| self.contour_spot(model, board, p, nodes, stayed));
         let selected = spot.is_some_and(|s| self.selection.contains(&s.id));
         let bounds = self.canvas.contours.bounds;
         let contours = &mut self.canvas.contours;
@@ -347,6 +491,7 @@ impl BimApp {
     fn begin_reshape(&mut self, ctx: &egui::Context, key: Id, spot: Spot, action: Action, at: Pos2, held: bool) {
         let model = Arc::clone(&self.session.model);
         let Some(contour) = self.canvas.contours.of(&model, spot.id) else { return };
+        let tiers = if spot.tier.is_some() { self.canvas.contours.tiers(&model, spot.id) } else { Default::default() };
         if !self.selection.contains(&spot.id) {
             self.selection = vec![spot.id];
             self.raise_context();
@@ -354,7 +499,7 @@ impl BimApp {
         self.clear_typed();
         self.status = Status::default();
         let made = Ok(Edited { lines: contour.lines.clone(), value: 0.0 });
-        let edit = Editing { spot, key, contour, action, all: false, held, from: at, to: spot.part.at(), made };
+        let edit = Editing { spot, key, contour, tiers, action, all: false, held, from: at, to: spot.part.at(), made };
         if action.at_once() {
             self.finish_reshape(edit);
             return;
@@ -366,7 +511,7 @@ impl BimApp {
     }
 
     fn remember_contour_action(&mut self, spot: Spot, action: Action) {
-        if spot.edge.is_some() {
+        if spot.on_edge() {
             self.canvas.contours.edge = Some(action);
         } else {
             self.canvas.contours.node = Some(action);
@@ -408,26 +553,24 @@ impl BimApp {
         Ok((edit.to, Some(value)))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn go_on_with_contour(
         &mut self,
         ui: &Ui,
         response: &Response,
-        view: &View,
-        (level, key): (Id, Id),
+        board: &Board,
+        hovered: Option<Id>,
         model: &Arc<Model>,
         mut edit: Editing,
     ) -> bool {
         // An undo, a command or another view takes the edit's contour from under it.
         let same = self.canvas.contours.of(model, edit.spot.id).is_some_and(|now| *now == *edit.contour);
-        if edit.key != key || !same {
+        if edit.key != board.key || edit.spot.tier.is_some() != board.in_space() || !same {
             self.canvas.contours.put_away();
             self.clear_typed();
             return false;
         }
-        let rect = self.canvas.rect;
         let released = edit.held && response.drag_stopped_by(PointerButton::Primary);
-        let click = self.clicked_at(response);
+        let click = self.contour_click(response, board);
         let at = if released {
             ui.input(|i| {
                 i.events.iter().rev().find_map(|e| match e {
@@ -436,12 +579,11 @@ impl BimApp {
                 })
             })
         } else {
-            click.or_else(|| ui.input(|i| i.pointer.latest_pos()).filter(|p| edit.held || response.hovered() && rect.contains(*p)))
+            click.or_else(|| ui.input(|i| i.pointer.latest_pos()).filter(|p| edit.held || response.hovered() && board.rect.contains(*p)))
         };
-        if let Some(p) = at {
-            let q = (p.x - rect.left(), p.y - rect.top());
-            let square = ui.input(|i| i.modifiers.shift) || self.constrain;
-            edit.to = self.snap_point_without(model, level, view, q, &[edit.spot.part.at()], square, &[edit.spot.id]);
+        let square = ui.input(|i| i.modifiers.shift) || self.constrain;
+        if let Some(to) = at.and_then(|p| self.contour_point(model, board, &edit.spot, p, square, hovered)) {
+            edit.to = to + edit.spot.shift();
         }
         edit.made = self.reshape_made(&edit);
         if response.secondary_clicked() {
@@ -469,6 +611,42 @@ impl BimApp {
         true
     }
 
+    /// Where the pointer at `p` has the place taken of an element's contour: snapped as the view snaps, but never to the element itself,
+    /// which is still where it was. None where the view is edge-on to the plane the edit moves over.
+    fn contour_point(&self, m: &Model, board: &Board, spot: &Spot, p: Pos2, square: bool, hovered: Option<Id>) -> Option<P2> {
+        let q = (p.x - board.rect.left(), p.y - board.rect.top());
+        let from = spot.shown;
+        match &board.shows {
+            Shows::Plan { view, level } => Some(self.snap_point_without(m, *level, view, q, &[from], square, &[spot.id])),
+            Shows::Drawing { view, step } => {
+                let raw = view.mm(q);
+                let reach = Reach { point: SNAP / view.scale, line: f64::from(PICK) / view.scale };
+                let under = openarchistudio_core::drawing_plane::snap_lines(m, board.key, hovered);
+                let avoid = std::collections::BTreeSet::from([spot.id]);
+                let found = snap::snap_without(m, board.key, raw, reach, &[from], square, &self.snaps_now(), &under, &avoid);
+                if found.kind != snap::Kind::Free {
+                    return Some(found.at);
+                }
+                let by = raw - from;
+                let raw = match (square, by.0.abs() > by.1.abs()) {
+                    (true, true) => P2(raw.0, from.1),
+                    (true, false) => P2(from.0, raw.1),
+                    _ => raw,
+                };
+                let grid = self.background_grid();
+                let on_grid = if self.grid_snapping && !square { grid.nearest(raw) } else { None };
+                Some(on_grid.unwrap_or_else(|| {
+                    let round = |v: f64, held: f64| if v == held { v } else { (v / step).round() * step };
+                    P2(round(raw.0, from.0), round(raw.1, from.1))
+                }))
+            }
+            Shows::Space { cam, ppp } => {
+                let (_, plane) = spot.tier?;
+                self.point_in_space(m, cam, (f64::from(q.0 * ppp), f64::from(q.1 * ppp)), *ppp, plane, spot.id, from, square)
+            }
+        }
+    }
+
     /// End `edit`: the model changes as it shows. What can't be made says why, and the edit goes on.
     fn finish_reshape(&mut self, mut edit: Editing) {
         edit.made = self.reshape_made(&edit);
@@ -490,7 +668,7 @@ impl BimApp {
             return;
         }
         let mut params = json!({"id": edit.spot.id, "action": edit.action.name(), "to": point(to)});
-        params[if edit.spot.edge.is_some() { "edge" } else { "node" }] = point(edit.spot.part.at());
+        params[if edit.spot.on_edge() { "edge" } else { "node" }] = point(edit.spot.part.at());
         if let Some(value) = value {
             params["value"] = json!(value);
         }
@@ -500,25 +678,49 @@ impl BimApp {
         self.run("edit_contour", params);
     }
 
-    pub(super) fn paint_contour(&self, p: &Painter, view: &View, rect: Rect) {
-        let at = |q: P2| pos(rect.min, view.px(q));
-        let run = |curve: &openarchistudio_core::curves::Curve, stroke: Stroke| {
-            p.add(Shape::line(curve.points().into_iter().map(at).collect(), stroke));
-        };
+    /// The part under the pointer, or what the edit under way would make, over the view.
+    pub(crate) fn paint_contour(&self, p: &Painter, board: &Board) {
+        let m = &self.session.model;
         let contours = &self.canvas.contours;
+        let accent = canvas_pal().accent;
+        let flat = |q: P2| [q.0, q.1, 0.0];
         if let Some(edit) = &contours.edit {
-            let accent = canvas_pal().accent;
-            match &edit.made {
-                Ok(made) => made.lines.iter().for_each(|l| run(&l.curve, Stroke::new(2.0, accent))),
-                Err(_) => edit.contour.lines.iter().for_each(|l| run(&l.curve, Stroke::new(1.5, pal().error))),
+            let (lines, ink, width) = match &edit.made {
+                Ok(made) => (&made.lines, accent, 2.0),
+                Err(_) => (&edit.contour.lines, pal().error, 1.5),
+            };
+            let faces = m.wall(edit.spot.id).map(|w| walls::faces(m, w));
+            for line in lines {
+                let points = line.points();
+                // A wall by its faces, at every height the contour stands at; its line only guides in a plan.
+                let runs: Vec<(Vec<P2>, f32)> = match faces {
+                    Some((ext, int)) => {
+                        let line = (!board.in_space()).then(|| (points.clone(), 1.0));
+                        [(beside(&points, ext), width), (beside(&points, int), width)].into_iter().chain(line).collect()
+                    }
+                    None => vec![(points, width)],
+                };
+                for (run, width) in runs {
+                    let stroke = Stroke::new(width, ink);
+                    if edit.tiers.is_empty() {
+                        board.trace(p, run.iter().map(|q| flat(*q)), stroke);
+                    }
+                    for tier in edit.tiers.iter() {
+                        board.trace(p, run.iter().map(|q| tier.at(*q)), stroke);
+                    }
+                    for end in run.first().into_iter().chain(run.last()) {
+                        board.trace(p, edit.tiers.iter().map(|t| t.at(*end)), Stroke::new(1.0, ink));
+                    }
+                }
             }
+            let to = edit.to - edit.spot.shift();
             if matches!(edit.action, Action::MoveNode | Action::AddNode)
                 && let Ok((to, _)) = self.contour_aim(edit)
             {
-                p.add(Shape::dashed_line(&[at(edit.spot.part.at()), at(to)], Stroke::new(1.0, accent), 5.0, 4.0));
-                p.circle(at(to), 4.5, accent, Stroke::new(1.0, canvas_pal().surface));
+                let ends = [edit.spot.shown, to - edit.spot.shift()].map(|q| board.at(&edit.spot, q));
+                p.add(Shape::dashed_line(&ends, Stroke::new(1.0, accent), 5.0, 4.0));
+                p.circle(ends[1], 4.5, accent, Stroke::new(1.0, canvas_pal().surface));
             }
-            let m = &self.session.model;
             let typed = !self.typed_length.is_empty();
             let value = match &edit.made {
                 _ if typed => self.typed_length.clone(),
@@ -526,28 +728,48 @@ impl BimApp {
                 Err(_) => "–".to_owned(),
             };
             let fields = [(t(measures(edit.action)), value.as_str(), typed)];
-            tracker::draw(p, at(edit.to), &fields, typed.then_some(0), true, [contours.bounds, self.canvas.badge.get()]);
+            tracker::draw(p, board.at(&edit.spot, to), &fields, typed.then_some(0), true, [contours.bounds, self.canvas.badge.get()]);
             return;
         }
         let Some(spot) = contours.panel.as_ref().map(|panel| panel.spot).or(contours.rest.map(|(spot, _)| spot)) else { return };
-        let Some((_, looked)) = contours.looked.as_ref() else { return };
-        let ink = canvas_pal().accent;
-        match (spot.edge, looked.get(&spot.id)) {
-            (Some(i), Some(Some(c))) => {
-                if let Some(edge) = c.edges().get(i) {
-                    run(edge, Stroke::new(3.0, ink));
-                }
+        if spot.tier.is_some() != board.in_space() {
+            return;
+        }
+        let tiers = contours.looked.tiers.get(&spot.id).filter(|_| board.in_space());
+        let tier = spot.tier.and_then(|(i, _)| tiers?.get(i));
+        let contour = tier.map(|t| &t.contour).or_else(|| contours.looked.contours.get(&spot.id)?.as_deref());
+        let side = spot.side.and_then(|i| contour?.sides().into_iter().nth(i));
+        if let Some(side) = &side {
+            let points = side.shown.points();
+            board.trace(p, points.into_iter().map(|q| tier.map_or_else(|| flat(q), |t| t.at(q))), Stroke::new(3.0, accent));
+        }
+        if side.is_none() || !spot.on_edge() {
+            // A corner in space is an edge from its lowest height to its highest.
+            if side.is_none() && spot.contour {
+                let near = |t: &Tier| {
+                    let corners = t.contour.corners().into_iter().map(|(q, _)| q);
+                    corners.min_by(|a, b| a.dist(spot.shown).total_cmp(&b.dist(spot.shown))).map(|q| t.at(q))
+                };
+                board.trace(p, tiers.into_iter().flat_map(|t| t.iter()).filter_map(near), Stroke::new(3.0, accent));
             }
-            _ => {
-                p.circle(at(spot.part.at()), 5.0, ink, Stroke::new(1.0, canvas_pal().surface));
-            }
+            p.circle(board.at(&spot, spot.shown), 5.0, accent, Stroke::new(1.0, canvas_pal().surface));
+        }
+    }
+
+    /// The view on the screen that a contour is edited in, if it is one, as [`Board::key`] has it.
+    fn contour_key(&self) -> Option<Id> {
+        match self.sheet {
+            Sheet::Plan(key) | Sheet::Ceiling(key) | Sheet::Section(key) | Sheet::Paper(key) => Some(key),
+            Sheet::View3D => Some(self.active_3d().unwrap_or_default()),
+            _ => None,
         }
     }
 
     /// The panel itself, over the view.
     pub(crate) fn contour_panel(&mut self, ui: &Ui) {
-        // It is a plan's: another view opened takes it away.
-        if self.plan_key().is_none() {
+        // A view that shows no contours takes it away.
+        let key = self.contour_key();
+        if key.is_none() {
             self.canvas.contours.edit = None;
             self.canvas.contours.put_away();
         }
@@ -568,6 +790,13 @@ impl BimApp {
         let outline = contour.is_some_and(|c| c.kind == Kind::Sketch);
         let all = self.canvas.contours.edit.as_ref().map(|e| e.all);
         let (mut pick, mut every, mut whole, mut redraw) = (None, false, None, false);
+        // Paper takes none of the tools for the whole element, and a section's drawing plane Move alone.
+        let paper = matches!(self.sheet, Sheet::Paper(_)) || self.sheet == Sheet::View3D && self.vector_document().is_some();
+        let tools: &[(&str, Icon, &str)] = match self.sheet {
+            _ if paper => &[],
+            Sheet::Section(_) => &WHOLE[..1],
+            _ => &WHOLE,
+        };
         // Up and to the right of the part, clear of where the pointer goes on; at the view's edge, on the other side of it.
         let size = self.canvas.contours.bounds.map_or(vec2(260., 34.), |b| b.size());
         let corner = pos2(
@@ -599,21 +828,16 @@ impl BimApp {
                         if outline && matches!(on, Some(Action::Fillet | Action::Chamfer)) {
                             every = ui.selectable_label(all == Some(true), t(msg!("All corners"))).clicked();
                         }
-                        if !actions.is_empty() {
+                        if !actions.is_empty() && !tools.is_empty() {
                             ui.separator();
                         }
-                        for (id, icon, name) in [
-                            ("cmd.move", Icon::Move, msg!("Move")),
-                            ("cmd.rotate", Icon::Rotate, msg!("Rotate")),
-                            ("ui.edit.mirror", Icon::MirrorDraw, msg!("Mirror")),
-                            ("ui.edit.multiply", Icon::RepeatingDetail, msg!("Multiply selection")),
-                        ] {
+                        for &(id, icon, name) in tools {
                             let keys = self.shortcuts.hints(id, 1).join(" ");
                             if crate::archicad::mode_response(ui, icon, name, false).on_hover_text(keys).clicked() {
                                 whole = Some(id);
                             }
                         }
-                        if outline {
+                        if outline && !paper {
                             redraw = crate::archicad::mode_response(ui, Icon::EditProfile, msg!("Edit Boundary"), false).clicked();
                         }
                     });
@@ -628,7 +852,7 @@ impl BimApp {
         if let Some(action) = pick {
             if on.is_some() {
                 self.set_contour_action(action);
-            } else if let Some(key) = self.plan_key() {
+            } else if let Some(key) = key {
                 self.begin_reshape(ui.ctx(), key, spot, action, at, false);
             }
         }
@@ -649,7 +873,10 @@ impl BimApp {
             self.execute_action(ui.ctx(), id);
             // Moved by the part the panel is of: the next click puts it down.
             if let Tool::Move(from @ None) = &mut self.tool {
-                *from = Some(spot.part.at());
+                *from = Some(spot.shown);
+                if let Some((_, plane)) = spot.tier {
+                    self.base_in_space(&model, spot.id, spot.shown, plane.at(spot.shown));
+                }
             }
         }
     }

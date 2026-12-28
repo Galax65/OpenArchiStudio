@@ -7818,6 +7818,7 @@ mod clouds;
 mod codes;
 mod contour;
 mod contour_edit;
+mod contour_views;
 mod control;
 mod coordinates;
 mod coordination;

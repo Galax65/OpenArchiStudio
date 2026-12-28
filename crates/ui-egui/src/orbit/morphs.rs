@@ -188,13 +188,18 @@ fn along(cam: &Camera, px: (f64, f64), at: P3, way: P3) -> Option<f64> {
 }
 
 /// Where on the segment from `a` to `b` the line of sight at `px` passes nearest, by the screen: a point of the model.
-fn under(cam: &Camera, px: (f64, f64), a: P3, b: P3) -> P3 {
+pub(super) fn under(cam: &Camera, px: (f64, f64), a: P3, b: P3) -> P3 {
     let length = dot(sub(b, a), sub(b, a)).sqrt();
     let t = along(cam, px, a, unit(sub(b, a))).unwrap_or(0.);
     add(a, mul(unit(sub(b, a)), t.clamp(0., length)))
 }
 
 impl BimApp {
+    /// Where the morph's action panel shows, while it does.
+    pub(crate) fn morph_bounds(&self) -> Option<Rect> {
+        self.morph3d.bounds
+    }
+
     /// The one morph selected, where it may be edited by its parts here.
     fn shaped(&self, m: &Model) -> Option<Id> {
         let &[id] = &self.selection[..] else { return None };

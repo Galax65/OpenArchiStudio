@@ -8512,7 +8512,12 @@ impl BimApp {
                 d.insert_temp(copied, was.unwrap_or_default());
             }
         });
-        ctx.move_to_top(egui::LayerId::new(Order::Middle, UiId::new("warning")));
+        // Over the views, and under an action panel, which is where the pointer is.
+        let panel = [("contour-panel", self.contour_bounds()), ("morph-panel", self.morph_bounds())];
+        let panel = panel.into_iter().filter(|(_, shown)| shown.is_some()).map(|(name, _)| name);
+        for layer in std::iter::once("warning").chain(panel) {
+            ctx.move_to_top(egui::LayerId::new(Order::Middle, UiId::new(layer)));
+        }
     }
 
     // ---------- the palettes: Properties, Project Browser (`dock.rs` docks them) ----------

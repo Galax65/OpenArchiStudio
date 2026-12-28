@@ -17,6 +17,7 @@ use openarchistudio_core::sheet::{self, DENSITY};
 use serde_json::json;
 
 use crate::browser::{BrowserDrag, DragPlace};
+use crate::canvas::contours::{Board, Shows};
 use crate::canvas::{Place, SNAP, STICK, click_modifiers, paint};
 use crate::lang::tf;
 use crate::style::pal;
@@ -377,18 +378,38 @@ impl BimApp {
         let hovered = local.and_then(|(u, v)| d.pick_all_kept(((u - x) / at.k, (v - y) / at.k), STICK / at.k).first().copied());
         paint(&p, at, &d, &self.selection, hovered, self.thin, &[]);
         self.dimension_numbers(ui, &model, rect, &d, at);
-        if let Tool::DetailLine(path) = &self.tool {
+        // The document's own lines and regions by their nodes and edges, with the action panel, in the drawing's own terms.
+        let mut reshaping = false;
+        // The page is in paper mm; what is drawn on it is in the model's, at the document's scale.
+        let own = match model.elements.get(id) {
+            Some(Element::View3D(v)) => sheet::framing(&model, id, v.graphics.scale.unwrap_or(100.)),
+            _ => None,
+        };
+        let own = own.map(|own| {
+            let scale = own.scale * f64::from(at.k);
+            let off =
+                |from: f32, side: u32, all: f32| (f64::from(all) / 2. - f64::from(from) - f64::from(at.k) * f64::from(side) / 2.) / scale;
+            let cx = own.cx + off(x, own.width, view.width as f32);
+            View { scale, cx, cy: own.cy - off(y, own.height, view.height as f32), ..view }
+        });
+        if let Some(view) = own {
+            let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 1. } };
+            let ready = self.tool == Tool::Modify && !self.passive;
+            reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
+            self.paint_contour(&p, &board);
+        }
+        if let (Tool::DetailLine(path), Some(own)) = (&self.tool, own) {
             if let Some((u, v)) = local {
                 let cursor = rect.min + vec2(u, v);
                 if let Some(last) = path.last() {
-                    let (a, b) = d.view.px(*last);
-                    p.line_segment([at.origin + vec2(a, b) * at.k, cursor], Stroke::new(1.4, ui.visuals().selection.stroke.color));
+                    let from = rect.min + egui::Vec2::from(own.px(*last));
+                    p.line_segment([from, cursor], Stroke::new(1.4, ui.visuals().selection.stroke.color));
                 }
                 if response.clicked() {
-                    self.place_detail_line(id, d.view.mm(((u - x) / at.k, (v - y) / at.k)));
+                    self.place_detail_line(id, own.mm((u, v)));
                 }
             }
-        } else if response.clicked() && !self.over_dimension_control {
+        } else if response.clicked() && !self.over_dimension_control && !reshaping {
             self.pick_up(hovered.into_iter().collect(), click_modifiers(ui));
         }
         self.nav_bar(ui, rect, id);
@@ -427,6 +448,7 @@ impl BimApp {
         // Where the pointer is on the paper, for the others in a Co-Work session.
         self.cowork_seen.pointer = local.map(|q| (id, view.mm(q)));
         let writing = self.writing();
+        let writing_here = self.writing_in(id);
         // The drawing's pixels on screen: the paper's top left corner, k screen px a drawing px.
         let at = Place {
             origin: rect.min + vec2(view.px(P2(0.0, size.1)).0, view.px(P2(0.0, size.1)).1),
@@ -447,6 +469,7 @@ impl BimApp {
         let Some(d) = papers.request(ui, rect, &model, id, || screen.capture(&self.selection, mouse.map(drawn))) else { return };
         let pick = |q: Pos2| d.pick_all_kept(drawn(q), STICK / at.k).first().copied();
         let hovered = mouse.and_then(pick);
+        let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 0.5 } };
         // A view dragged moves by the paper between where it was pressed and where it's let go.
         if response.drag_started_by(PointerButton::Primary)
             && modify
@@ -458,7 +481,7 @@ impl BimApp {
                 )
             })
         {
-            papers.drag = Some((o, view.scale));
+            self.paper.drag = Some((o, view.scale));
             self.grab(vp);
         }
         let pointer = ui.input(|i| i.pointer.latest_pos());
@@ -523,12 +546,16 @@ impl BimApp {
             return;
         }
         // While a note is written here, the pointer is its editor's.
-        if self.writing_in(id) {
+        if writing_here {
             self.paper.drag = None;
             self.note_canvas(ui, &response, &p, at, &d);
             self.nav_bar(ui, rect, id);
             return;
         }
+        // The sheet's own lines and regions by their nodes and edges, with the action panel.
+        let ready = modify && !self.passive && self.paper.drag.is_none();
+        let reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
+        self.paint_contour(&p, &board);
         // Where a dragged view would go: its turned frame, moved.
         if let Some(by) = by {
             for vp in &self.selection {
@@ -610,7 +637,7 @@ impl BimApp {
             }
             return;
         }
-        if let Some(q) = self.clicked_at(&response) {
+        if let Some(q) = self.clicked_at(&response).filter(|_| !reshaping) {
             match pick(q) {
                 found if modify => self.pick_up(found.into_iter().collect(), click_modifiers(ui)),
                 _ if matches!(self.tool, Tool::DetailLine(_)) => self.place_detail_line(id, view.mm((q.x - rect.min.x, q.y - rect.min.y))),

@@ -13,6 +13,7 @@ use openarchistudio_core::render::{self, Rgb, View};
 use openarchistudio_core::view3d::{Image, MAX_SIDE};
 use serde_json::json;
 
+use crate::canvas::contours::{Board, Shows};
 use crate::canvas::{PICK, Place, STICK, click_modifiers, color, paint};
 use crate::orbit::rgb;
 use crate::project_tab;
@@ -732,7 +733,12 @@ impl BimApp {
             .zip(render::section_camera(&model, id, view))
             .map(|(surface, (cam, _))| crate::sketch3d::Plane { cam, rect, ppp: 1.0, surface });
         let gripped = self.sketch3d_grab(ui, &response, profile);
-        let boxed = if gripped { Vec::new() } else { self.drag_box(ui, &response, rect, inside) };
+        // The view's own lines and regions by their nodes and edges, with the action panel.
+        let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 10.0 } };
+        let ready = modifying && !picking && self.sketch.is_none() && self.ac.selection_corner.is_none() && !self.canvas.dragging_mark();
+        let reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
+        self.paint_contour(&p, &board);
+        let boxed = if gripped || reshaping { Vec::new() } else { self.drag_box(ui, &response, rect, inside) };
         let completed = self.ac.selection_corner.and_then(|from| {
             let at = self.clicked_at(&response)?;
             let to = (at.x - rect.min.x, at.y - rect.min.y);
@@ -741,7 +747,7 @@ impl BimApp {
         self.cut.image = held;
         p.extend(boxed);
         p.extend(datum);
-        let clicked = self.clicked_at(&response).filter(|_| !picking).map(|at| (at.x - rect.min.x, at.y - rect.min.y));
+        let clicked = self.clicked_at(&response).filter(|_| !picking && !reshaping).map(|at| (at.x - rect.min.x, at.y - rect.min.y));
         if let Some(plane) = profile {
             self.sketch3d(ui, &response, &p, plane, clicked.map(|q| rect.min + egui::vec2(q.0, q.1)), None, tab);
             self.context_menu(&response);

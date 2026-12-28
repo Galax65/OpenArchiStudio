@@ -1233,12 +1233,29 @@ through is made; until then what its pixel shows is taken.
 
 ## The action panel
 
-Archicad's pet palette, on a plan (`canvas/contours.rs`; what an edit makes is the core's `contour.rs`, and the command `edit_contour`).
-Where the pointer rests by a node or an edge of a floor, ceiling, roof, shaft, shell, region, detail line or wall, a panel of icons
-comes up beside it: at once by what is selected, after a little longer by what is not. By a node: Move node, Round the corner, Cut the
-corner, Remove node, Offset all edges. By an edge: Offset edge, Insert node, Curve edge or Straighten edge, Offset all edges. Every
-panel also has Move, Rotate, Mirror and Multiply, which begin at that point, and an outline's has Edit Boundary. By a node of anything
-else the panel has those four alone.
+Archicad's pet palette (`canvas/contours.rs`; what an edit makes is the core's `contour.rs`, and the command `edit_contour`).
+Where the pointer rests by a node or an edge of a floor, ceiling, roof, shaft, shell, toposolid, mass, region, detail line, wall,
+railing, room separator, property line, beam or pipe, a panel of icons comes up beside it: at once by what is selected, after a little
+longer by what is not. By a node: Move node, Round the corner, Cut the corner, Remove node, Offset all edges. By an edge: Offset edge,
+Insert node, Curve edge or Straighten edge, Offset all edges. What is made of straight edges alone (a toposolid, a mass, a property line,
+a railing) is neither rounded nor bent. A wall is taken by its faces and its corners as well as by its line (`Contour::sides`,
+`corners`): the place taken stays under the pointer, and the wall's line goes along at its distance. Every panel also has Move, Rotate,
+Mirror and Multiply, which begin at that point, and an outline's has Edit Boundary. By a node of anything else the panel has those four
+alone. A member of a group has no panel until grouping is suspended (Alt+G), as its group is edited whole.
+
+The panel is in every view, each telling it how the view shows a point (`contours::Board`):
+
+- A plan: everything above, the regions and lines of that plan among it.
+- A section, an elevation or a detail: the regions and lines drawn in it, snapped as Detail Line snaps there. Of the four tools for
+  the whole element it has Move, the one that works in a drawing plane.
+- A sheet and a 3D document: the regions and lines drawn on it, with no tools for the whole element.
+- The 3D view (`orbit/contours.rs`): what has a place in space, at each height its contour stands at (`Contour::tiers`: a slab's
+  underside and top, a wall's base and top). A corner is taken at any height or along the upright edge that joins them, an edge at the
+  height it is seen at, and only where nothing is before them (a wall's, only where the wall itself shows by them: its top may be cut
+  by a profile or a roof); the ends of a wall selected show through, as its handles do. The edit
+  goes over the plane of the height it was taken at, sloped where the element is, snapped as the level's plan snaps, and shows at
+  every height with its upright edges. A click on a wall's end there is the panel's; a press held and moved still drags the
+  wall's handle, with its arrows for the top and the base.
 
 An edit is two clicks with nothing held between them. The first, on the node or edge or on an icon, begins it, and what it makes
 follows the pointer in the accent colour, with the length or radius beside it. The next click puts it down, as one step of Undo. An
@@ -1247,10 +1264,11 @@ corner alike. A number typed is the length or the radius, and Enter ends the edi
 the secondary button takes back the edit. What can't be made (an outline that would cross itself) is drawn in the error colour, says
 why when it is clicked, and goes on. A second click where the first was changes nothing, so a double click is no edit. A node pressed
 and held is still dragged. While an edit is on, the panel stands still near the pointer and comes along behind it once it is far.
+A message in the view's corner lies under the panel.
 
-The other grips (a stair's, a crop region's, a section mark's, an object's, a scope box's, an image's, a grid's end, those of the 3D
-view) are taken both ways as well: `canvas/held.rs` keeps from the window what comes between the click that takes one and the click
-that puts it down, so to the grip's own code it is one drag. Each view names its grips as it looks for one (`Canvas::note_grips`), the
+The other grips (a stair's, a crop region's, a section mark's, an object's, a scope box's, an image's, a grid's end,
+those of the 3D view) are taken both ways as well: `canvas/held.rs`
+keeps from the window what comes between the click that takes one and the click that puts it down, so to the grip's own code it is one drag. Each view names its grips as it looks for one (`Canvas::note_grips`), the
 Object Editor's among them: a side's and an end's handle, a pivot's grips and a sketched line's ends (`Views::takable`).
 Escape or the secondary button puts a grip back where it was taken.
 
@@ -1294,6 +1312,8 @@ is on it, the middle of its stretch of wall within the snap's reach, a door swin
 facing out of it (Space flips them, as in a plan), a window at its type's sill. Before the click its shadow shows there: the box it
 would fill, as wide and tall as its type and as deep as the wall, drawn over the picture. Nothing is made again for it, so the view
 never waits on the cursor and a click is never lost to a picture being made. The click runs `door` or `window`, one undo step.
+
+Walls, slabs and all else with a contour are edited there by their corners and edges, with [the action panel](#the-action-panel).
 
 Move, Copy, Rotate and Mirror work there too (`orbit/tools3d.rs`), through the same handlers as a plan's
 (`shift_selection`, `turn`, `reflect`). Their points are taken as the drawing tools take theirs, on the face under the cursor and

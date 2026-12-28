@@ -1,0 +1,302 @@
+//! The action panel in every view a contour shows in: a wall's faces in a plan, regions and lines in a section, on a sheet and in a
+//! 3D document, and walls and slabs in the 3D view.
+use super::*;
+use openarchistudio_core::geom;
+
+const REGION: &str = "[[[1000,1000],[3000,1000]],[[3000,1000],[3000,3000]],[[3000,3000],[1000,3000]],[[1000,3000],[1000,1000]]]";
+
+/// The pointer stays where a point of the view shows, until the panel would be up.
+fn rest_at(h: &mut Harness<BimApp>, at: Pos2) {
+    h.hover_at(at);
+    h.run_steps(16);
+}
+
+/// Where a point of the view on the screen shows, as the panel's board has it.
+fn on_board(h: &Harness<BimApp>, q: [f64; 3]) -> Pos2 {
+    h.state().contour_board().expect("a view with contours").above(q)
+}
+
+/// Whether the panel has an icon of this name: the menus and the toolbox may have one too.
+fn on_panel(h: &Harness<BimApp>, name: &str) -> bool {
+    let Some(panel) = h.state().contour_bounds() else { return false };
+    h.query_all_by_label(name).any(|n| panel.expand(2.0).contains(n.rect().center()))
+}
+
+fn named(h: &Harness<BimApp>, names: &[&str]) {
+    for name in names {
+        assert!(on_panel(h, name), "{name}: the panel is at {:?}. {}", h.state().contour_bounds(), h.state().status.text);
+    }
+}
+
+fn region_area(h: &Harness<BimApp>, id: Id) -> f64 {
+    let contour = openarchistudio_core::contour::Contour::of(&h.state().session.model, id).expect("a region");
+    // Its lines run round it, in whatever order they are kept.
+    let cross = |p: &[P2]| p.windows(2).map(|w| w[0].0 * w[1].1 - w[1].0 * w[0].1).sum::<f64>();
+    contour.lines.iter().map(|l| cross(&l.points())).sum::<f64>().abs() / 2.0
+}
+
+fn wall_ends(h: &Harness<BimApp>, id: Id) -> [P2; 2] {
+    let w = h.state().session.model.wall(id).expect("a wall");
+    [w.start, w.end]
+}
+
+fn near(a: P2, b: P2, by: f64) {
+    assert!(a.dist(b) <= by, "{a:?} is not {b:?}");
+}
+
+#[test]
+fn a_walls_face_has_the_panel_and_an_edit_there_keeps_its_distance_from_the_line() {
+    let mut h = app(r#"wall {"points": [[0,0],[6000,0]], "location": "centre"}"#);
+    let id = ids(&h, "wall")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let m = &h.state().session.model;
+    let half = m.thickness(m.wall(id).unwrap()) / 2.0;
+    // Away from the middle, where its length is written.
+    let face = h.state().screen(P2(1500.0, half));
+    rest_at(&mut h, face);
+    named(&h, &["Curve edge", "Insert node", "Offset edge"]);
+    h.get_by_label("Offset edge").click();
+    h.run_steps(3);
+    assert!(h.state().editing_contour());
+    let to = h.state().screen(P2(1500.0, half + 1000.0));
+    click_at(&mut h, to);
+    assert!(!h.state().editing_contour(), "{}", h.state().status.text);
+    let [a, b] = wall_ends(&h, id);
+    near(a, P2(0.0, 1000.0), 1.0);
+    near(b, P2(6000.0, 1000.0), 1.0);
+}
+
+#[test]
+fn a_region_in_a_plan_is_rounded_and_a_line_is_bent() {
+    let mut h = app(&format!("filled_region {{\"sketch\": {REGION}}}\ndetail_line {{\"start\": [5000,1000], \"end\": [8000,1000]}}"));
+    let (region, line) = (ids(&h, "region")[0], ids(&h, "line")[0]);
+    h.state_mut().selection = vec![region];
+    h.run();
+    let corner = h.state().screen(P2(3000.0, 3000.0));
+    rest_at(&mut h, corner);
+    h.get_by_label("Round the corner").click();
+    h.run_steps(3);
+    for c in "500".chars() {
+        deliver(&mut h, vec![Event::Text(c.to_string())]);
+    }
+    key(&mut h, Key::Enter);
+    let round = 4e6 - 0.25e6 * (1.0 - std::f64::consts::PI / 4.0);
+    assert!((region_area(&h, region) - round).abs() < 5e3, "{} {}", region_area(&h, region), h.state().status.text);
+    h.state_mut().selection = vec![line];
+    h.run();
+    let middle = h.state().screen(P2(6500.0, 1000.0));
+    rest_at(&mut h, middle);
+    h.get_by_label("Curve edge").click();
+    h.run_steps(3);
+    let to = h.state().screen(P2(6500.0, 1800.0));
+    click_at(&mut h, to);
+    let Some(Element::DetailLine(l)) = h.state().session.model.elements.get(line) else { panic!("a line") };
+    assert!(l.curve.points().len() > 3 && l.curve.length() > 3100.0, "{:?}", l.curve);
+}
+
+#[test]
+fn a_grouped_line_has_the_panel_only_while_grouping_is_suspended() {
+    let mut h =
+        app("detail_line {\"start\": [1000,1000], \"end\": [5000,1000]}\ndetail_line {\"start\": [1000,3000], \"end\": [5000,3000]}");
+    let lines = ids(&h, "line");
+    h.state_mut().run("selection_groups", json!({"action": "group", "ids": lines}));
+    h.state_mut().selection = vec![lines[0]];
+    h.run();
+    let middle = h.state().screen(P2(3000.0, 1000.0));
+    rest_at(&mut h, middle);
+    assert!(!on_panel(&h, "Insert node"), "a group stays whole");
+    h.state_mut().suspend_groups();
+    h.state_mut().selection = vec![lines[0]];
+    h.run();
+    h.hover_at(middle + vec2(200.0, 100.0));
+    h.run_steps(4);
+    rest_at(&mut h, middle);
+    named(&h, &["Insert node", "Curve edge"]);
+}
+
+#[test]
+fn a_region_in_a_section_is_edited_there_and_has_no_edit_boundary_of_a_sheet() {
+    let mut h = app("wall {\"points\": [[0,0],[6000,0]]}\nsection {\"start\": [-1000, 3000], \"end\": [9000, 3000]}");
+    let section = ids(&h, "section")[0];
+    let sketch: Value = serde_json::from_str(REGION).unwrap();
+    h.state_mut().session.execute("filled_region", &json!({"view": section, "sketch": sketch})).unwrap();
+    let id = ids(&h, "region")[0];
+    h.state_mut().open_sheet(Sheet::Section(section));
+    h.run();
+    h.state_mut().selection = vec![id];
+    h.run();
+    let (corner, to) = (on_board(&h, [3000.0, 3000.0, 0.0]), on_board(&h, [3000.0, 2000.0, 0.0]));
+    rest_at(&mut h, corner);
+    named(&h, &["Move node", "Round the corner", "Move"]);
+    assert!(!on_panel(&h, "Multiply selection"), "a section's plane has no such tool");
+    click_at(&mut h, corner);
+    assert!(h.state().editing_contour(), "{}", h.state().status.text);
+    click_at(&mut h, to);
+    assert!(!h.state().editing_contour() && h.state().selection == [id], "{}", h.state().status.text);
+    assert!((region_area(&h, id) - 3e6).abs() < 3e4, "{}", region_area(&h, id));
+}
+
+#[test]
+fn a_line_on_a_sheet_and_one_in_a_3d_document_are_edited_in_place() {
+    let mut h = app("wall {\"points\": [[0,0],[6000,0]]}\nsheet {\"name\": \"Details\", \"title_block\": \"none\"}");
+    let sheet = ids(&h, "sheet")[0];
+    let document = h.state_mut().run("document_3d", json!({"name": "Look"})).expect("a document")["id"].as_u64().unwrap();
+    for (view, reach) in [(sheet, 40.0), (document, 1500.0)] {
+        let ends = json!({"view": view, "start": [reach, reach], "end": [3.0 * reach, reach]});
+        h.state_mut().session.execute("detail_line", &ends).unwrap();
+        let id = *ids(&h, "line").last().unwrap();
+        if view == sheet {
+            h.state_mut().open_sheet(Sheet::Paper(sheet));
+        } else {
+            h.state_mut().open_3d(Some(document));
+        }
+        h.run();
+        h.state_mut().selection = vec![id];
+        h.run();
+        let (end, to) = (on_board(&h, [3.0 * reach, reach, 0.0]), on_board(&h, [3.0 * reach, 2.0 * reach, 0.0]));
+        rest_at(&mut h, end);
+        named(&h, &["Move node"]);
+        assert!(!on_panel(&h, "Rotate"), "paper has no tools for the whole of it");
+        click_at(&mut h, end);
+        assert!(h.state().editing_contour(), "{}", h.state().status.text);
+        click_at(&mut h, to);
+        assert!(!h.state().editing_contour(), "{}", h.state().status.text);
+        let Some(Element::DetailLine(l)) = h.state().session.model.elements.get(id) else { panic!("a line") };
+        near(l.curve.end(), P2(3.0 * reach, 2.0 * reach), reach / 20.0);
+        near(l.curve.start(), P2(reach, reach), 1e-6);
+    }
+}
+
+fn in_space(script: &str, kind: &str) -> (Harness<'static, BimApp>, Id) {
+    let mut h = app(script);
+    press(&mut h, "Default 3D View");
+    let id = ids(&h, kind)[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    (h, id)
+}
+
+#[test]
+fn in_3d_a_slabs_corner_is_rounded_and_its_edge_moved() {
+    let (mut h, id) = in_space(r#"floor {"boundary": [[0,0],[6000,0],[6000,4000],[0,4000]]}"#, "floor");
+    let slab = |h: &Harness<BimApp>| {
+        let Some(Element::Floor(f)) = h.state().session.model.elements.get(id) else { panic!("a floor") };
+        geom::area(&f.boundary).abs()
+    };
+    // The corner nearest the default camera, its south-west top.
+    let corner = h.state().screen3([0.0, 0.0, 0.0]);
+    rest_at(&mut h, corner);
+    named(&h, &["Move node", "Round the corner", "Cut the corner", "Edit Boundary"]);
+    h.get_by_label("Round the corner").click();
+    h.run_steps(3);
+    assert!(h.state().editing_contour() && (slab(&h) - 24e6).abs() < 1.0);
+    for c in "1000".chars() {
+        deliver(&mut h, vec![Event::Text(c.to_string())]);
+    }
+    key(&mut h, Key::Enter);
+    let round = 24e6 - 1e6 * (1.0 - std::f64::consts::PI / 4.0);
+    assert!((slab(&h) - round).abs() < 2e4, "{} {}", slab(&h), h.state().status.text);
+    h.state_mut().run("undo", json!({}));
+    h.run();
+    let (edge, to) = (h.state().screen3([3000.0, 0.0, 0.0]), h.state().screen3([3000.0, -1000.0, 0.0]));
+    click_at(&mut h, edge);
+    assert!(h.state().editing_contour(), "{}", h.state().status.text);
+    click_at(&mut h, to);
+    assert!((slab(&h) - 30e6).abs() < 3e5, "{} {}", slab(&h), h.state().status.text);
+}
+
+#[test]
+fn in_3d_a_walls_upright_edge_moves_its_end_and_its_face_bends_it() {
+    let (mut h, id) = in_space(r#"wall {"points": [[0,0],[6000,0]], "height": 3000, "location": "centre"}"#, "wall");
+    let half = {
+        let m = &h.state().session.model;
+        m.thickness(m.wall(id).unwrap()) / 2.0
+    };
+    // The corner of its near face, half way up.
+    let edge = h.state().screen3([0.0, -half, 1500.0]);
+    rest_at(&mut h, edge);
+    named(&h, &["Move node"]);
+    let to = h.state().screen3([-1000.0, -half, 1500.0]);
+    click_at(&mut h, edge);
+    assert!(h.state().editing_contour(), "{}", h.state().status.text);
+    click_at(&mut h, to);
+    let [a, b] = wall_ends(&h, id);
+    near(a, P2(-1000.0, 0.0), 60.0);
+    near(b, P2(6000.0, 0.0), 1e-6);
+    // The top edge of the near face.
+    let top = h.state().screen3([3000.0, -half, 3000.0]);
+    rest_at(&mut h, top);
+    named(&h, &["Insert node", "Curve edge"]);
+    h.get_by_label("Curve edge").click();
+    h.run_steps(3);
+    let to = h.state().screen3([3000.0, -1000.0 - half, 3000.0]);
+    click_at(&mut h, to);
+    assert!(!h.state().editing_contour(), "{}", h.state().status.text);
+    assert!(h.state().session.model.wall(id).unwrap().arc.abs() > 1.0, "{}", h.state().status.text);
+}
+
+#[test]
+fn in_3d_a_corner_behind_another_element_has_no_panel() {
+    let (mut h, id) = in_space(
+        "floor {\"boundary\": [[0,0],[6000,0],[6000,4000],[0,4000]]}\nwall {\"points\": [[-1000,-600],[7000,-600]], \"thickness\": 300, \"height\": 6000}",
+        "floor",
+    );
+    assert_eq!(h.state().selection, [id]);
+    let corner = h.state().screen3([6000.0, 0.0, 0.0]);
+    rest_at(&mut h, corner);
+    assert!(h.query_by_label("Round the corner").is_none(), "the wall is before it");
+}
+
+#[test]
+fn a_line_drawn_in_a_3d_document_is_where_it_was_clicked() {
+    let mut h = app("wall {\"points\": [[0,0],[6000,0]]}");
+    let document = h.state_mut().run("document_3d", json!({"name": "Look"})).expect("a document")["id"].as_u64().unwrap();
+    h.state_mut().open_3d(Some(document));
+    h.run();
+    h.state_mut().set_tool(Tool::DetailLine(Vec::new()));
+    h.run();
+    for q in [P2(1500.0, 1500.0), P2(4500.0, 1000.0)] {
+        let at = on_board(&h, [q.0, q.1, 0.0]);
+        click_at(&mut h, at);
+    }
+    let id = ids(&h, "line")[0];
+    let Some(Element::DetailLine(l)) = h.state().session.model.elements.get(id) else { panic!("a line") };
+    near(l.curve.start(), P2(1500.0, 1500.0), 20.0);
+    near(l.curve.end(), P2(4500.0, 1000.0), 20.0);
+}
+
+#[test]
+fn in_3d_a_walls_top_cut_by_its_profile_has_no_edge_where_nothing_is() {
+    let (mut h, id) = in_space(r#"wall {"points": [[0,0],[6000,0]], "height": 3000, "location": "centre"}"#, "wall");
+    let half = {
+        let m = &h.state().session.model;
+        m.thickness(m.wall(id).unwrap()) / 2.0
+    };
+    let top = [4500.0, -half, 3000.0];
+    let at = h.state().screen3(top);
+    rest_at(&mut h, at);
+    named(&h, &["Insert node"]);
+    let profile = json!({"id": id, "profile": [[[0, 0], [6000, 0], [6000, 1500], [0, 3000]]]});
+    h.state_mut().run("modify", profile).unwrap();
+    h.hover_at(at + vec2(150.0, 150.0));
+    h.run_steps(16);
+    let at = h.state().screen3(top);
+    rest_at(&mut h, at);
+    assert!(h.state().contour_bounds().is_none(), "the wall is lower there");
+}
+
+#[test]
+fn a_note_in_the_corner_lies_under_the_action_panel() {
+    let mut h = app(r#"wall {"points": [[0,0],[6000,0]], "height": 3000}"#);
+    let id = ids(&h, "wall")[0];
+    h.state_mut().selection = vec![id];
+    h.state_mut().status.text = "Grouping is temporarily suspended".into();
+    h.run_steps(4);
+    let at = h.state().screen(P2(6000.0, 0.0));
+    rest_at(&mut h, at);
+    assert!(h.state().contour_bounds().is_some());
+    let order: Vec<_> = h.ctx.memory(|m| m.layer_ids().map(|l| l.id).collect());
+    let place = |name: &str| order.iter().position(|id| *id == egui::Id::new(name)).unwrap();
+    assert!(place("contour-panel") > place("warning"), "a click on the panel would go to the note");
+}
