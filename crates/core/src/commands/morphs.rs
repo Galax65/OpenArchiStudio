@@ -18,12 +18,13 @@ const MAX_JOINED: usize = 256;
 /// Panels of a whole turn where none are asked for.
 const SEGMENTS: u32 = 36;
 
-pub(super) const MORPH_FIELDS: [&str; 17] = [
+pub(super) const MORPH_FIELDS: [&str; 18] = [
     "boundary",
     "holes",
     "height",
     "profile",
     "turn",
+    "axis",
     "segments",
     "body",
     "triangles",
@@ -39,11 +40,17 @@ pub(super) const MORPH_FIELDS: [&str; 17] = [
 ];
 
 pub(super) fn morph(s: &mut Session, p: &Value) -> R {
+    let made = morph_of(&s.model, p)?;
+    let id = s.model_mut().insert(Element::Morph(made));
+    said(s, id)
+}
+
+/// The morph `morph` makes of `p`, which a front end shows before it is made.
+pub fn morph_of(m: &Model, p: &Value) -> Result<Morph, String> {
     let c = "morph";
     only(c, p, &MORPH_FIELDS)?;
-    let m = &s.model;
     let level = level_param(c, m, p, "level")?;
-    let angle = angle_param(c, p, "angle")?.unwrap_or(0.);
+    let mut angle = angle_param(c, p, "angle")?.unwrap_or(0.);
     let at = point_opt(c, p, "at")?;
     let given: Vec<&str> = ["boundary", "profile", "body", "triangles"].into_iter().filter(|k| !absent(p.get(k))).collect();
     let [shape] = given[..] else {
@@ -71,10 +78,30 @@ pub(super) fn morph(s: &mut Session, p: &Value) -> R {
             (at, body)
         }
         "profile" => {
-            let profile = points(c, p, "profile")?;
+            let mut profile = points(c, p, "profile")?;
             let turn = angle_param(c, p, "turn")?.unwrap_or(360.);
-            let body = Polyhedron::revolved(&profile, flag(c, p, "closed")?, turn, segments(c, p, SEGMENTS)?);
-            (at.unwrap_or_default(), body.map_err(|e| bad(c, e))?)
+            let axis = if absent(p.get("axis")) { None } else { Some(points(c, p, "axis")?) };
+            let start = match axis.as_deref() {
+                None => None,
+                Some(&[a, b]) if a.dist(b) > crate::model::TOL && at.is_none() && absent(p.get("angle")) => Some((a, (b - a).unit())),
+                Some(_) => return Err(bad(c, "`axis` is two places of a plan, a line; `at` and `angle` come of it, so give neither")),
+            };
+            // Lying in a plan, it turns about a line there: the way along it that leaves the profile on its left.
+            let line = start.map(|(a, way)| {
+                let left = profile.iter().map(|q| way.cross(*q - a)).fold(0., |far: f64, d| if d.abs() > far.abs() { d } else { far });
+                (a, if left < 0. { way * -1. } else { way })
+            });
+            if let Some((a, way)) = line {
+                profile.iter_mut().for_each(|q| *q = P2(way.cross(*q - a), way.dot(*q - a)));
+            }
+            let body = Polyhedron::revolved(&profile, flag(c, p, "closed")?, turn, segments(c, p, SEGMENTS)?).map_err(|e| bad(c, e))?;
+            match line {
+                None => (at.unwrap_or_default(), body),
+                Some((a, way)) => {
+                    angle = way.1.atan2(way.0).to_degrees();
+                    (a, body.moved(|q| [q[2], q[0], q[1]], false))
+                }
+            }
         }
         "body" => {
             let body: Polyhedron = serde_json::from_value(p["body"].clone()).map_err(|e| bad(c, format!("`body`: {e}")))?;
@@ -104,8 +131,7 @@ pub(super) fn morph(s: &mut Session, p: &Value) -> R {
     let mut made: Morph = serde_json::from_value(fields).map_err(|e| bad(c, e))?;
     made.body = body.into();
     made.check(c)?;
-    let id = s.model_mut().insert(Element::Morph(made));
-    said(s, id)
+    Ok(made)
 }
 
 /// What the command says of morph `id`.
@@ -237,8 +263,28 @@ pub const MORPH_ACTIONS: [&str; 19] = [
 
 pub(super) fn edit_morph(s: &mut Session, p: &Value) -> R {
     let c = "edit_morph";
+    let (id, new, gone, extra) = trial(c, &s.model, p)?;
+    s.model_mut().elements.insert(id, Element::Morph(new));
+    if !gone.is_empty() {
+        delete(s, &json!({"ids": gone}))?;
+    }
+    let mut out = said(s, id)?;
+    if let Some(o) = out.as_object_mut() {
+        o.extend(extra);
+    }
+    Ok(out)
+}
+
+/// The morph `edit_morph` would make of the one it is given, for a front end to show before the command is run.
+pub fn morph_edited(m: &Model, p: &Value) -> Result<Morph, String> {
+    trial("edit_morph", m, p).map(|(_, morph, ..)| morph)
+}
+
+/// The morph edited, what it is made of, the elements it takes in, and what the command says besides.
+type Trial = (Id, Morph, Vec<Id>, Map<String, Value>);
+
+fn trial(c: &str, m: &Model, p: &Value) -> Result<Trial, String> {
     let id = id_opt(c, p, "id")?.ok_or_else(|| bad(c, "`id`, the morph to edit, is required"))?;
-    let m = &s.model;
     let id = m.elements.id(id).ok_or_else(|| bad(c, "no such element"))?;
     let mut new = m.morph(id).cloned().ok_or_else(|| bad(c, format!("{} isn't a morph", m.shown(id))))?;
     refuse_pinned(c, m, &[id], "change")?;
@@ -251,15 +297,7 @@ pub(super) fn edit_morph(s: &mut Session, p: &Value) -> R {
     }
     new.body = edited.into();
     new.check(&m.shown(id).to_string())?;
-    s.model_mut().elements.insert(id, Element::Morph(new));
-    if !gone.is_empty() {
-        delete(s, &json!({"ids": gone}))?;
-    }
-    let mut out = said(s, id)?;
-    if let Some(o) = out.as_object_mut() {
-        o.extend(extra);
-    }
-    Ok(out)
+    Ok((id, new, gone, extra))
 }
 
 /// The body of `morph` with `action` done to it as `p` says, in the model's coordinates; `gone` the elements it takes in.

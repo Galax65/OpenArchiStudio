@@ -84,6 +84,7 @@ pub(super) fn scale_elements(s: &mut Session, p: &Value) -> R {
                 x.profile = old.profile.iter().map(|q| along(*q)).collect();
                 (x.from, x.to) = (old.from * k, old.to * k);
             }
+            (Element::Morph(_), Element::Morph(s)) => s.widen(k),
             _ => {}
         }
     }

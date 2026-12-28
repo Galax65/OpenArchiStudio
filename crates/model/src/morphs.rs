@@ -288,9 +288,9 @@ impl Morph {
         }
     }
 
-    /// Every length of it `by` as much, but for where it stands.
-    pub fn scale(&mut self, by: f64) {
-        self.body = self.body.moved(|p| p.map(|v| v * by), false).into();
+    /// `by` times as wide in plan about its origin, its heights as they were: what Scale does.
+    pub fn widen(&mut self, by: f64) {
+        self.body = self.body.moved(|[x, y, z]| [x * by, y * by, z], false).into();
     }
 
     /// Where its own axes stand in the model.

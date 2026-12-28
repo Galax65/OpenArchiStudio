@@ -209,6 +209,11 @@ fn it_moves_turns_mirrors_and_scales_whole() {
     let low = body["points"].as_array().unwrap().iter().map(|p| p[1].as_f64().unwrap()).fold(f64::MAX, f64::min);
     assert!((low + 3500.).abs() < 0.01 && body["solid"] == true, "{body}");
     assert!(near(&element(&mut s, id)["volume_m3"], 2.));
+    // Scale works in plan: twice as wide each way, as high as it was, its origin twice as far from the point that stays.
+    let at = morph(&s, id).at;
+    run(&mut s, "scale_elements", json!({"ids": [id], "about": [0, 0], "factor": 2}));
+    assert!(near(&element(&mut s, id)["volume_m3"], 8.) && morph(&s, id).at.dist(at * 2.) < 1e-6);
+    run(&mut s, "scale_elements", json!({"ids": [id], "about": [0, 0], "factor": 0.5}));
     let copy = run(&mut s, "copy", json!({"ids": [id], "by": [5000, 0]}));
     assert_eq!(copy["ids"].as_array().map(Vec::len), Some(1), "{copy}");
     assert_eq!(s.model.check(), Ok(()));
@@ -293,6 +298,30 @@ fn it_is_written_to_ifc_and_saved_as_it_is() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(morph(&back, id), morph(&s, id));
     assert!(matches!(back.model.elements.get(id), Some(Element::Morph(_))));
+}
+
+#[test]
+fn a_profile_drawn_in_a_plan_turns_about_a_line_there() {
+    let mut s = Session::new();
+    // 1 m by 2 m beside a line that runs north: a cylinder on its side, on either side of the line.
+    for east in [1000., -1000.] {
+        let profile = json!([[5000, 0], [5000. + east, 0], [5000. + east, 2000], [5000, 2000]]);
+        let made = run(&mut s, "morph", json!({"profile": profile, "axis": [[5000, -500], [5000, 3000]], "segments": 90}));
+        let whole = std::f64::consts::PI * 2.;
+        assert!((made["volume_m3"].as_f64().unwrap() / whole - 1.).abs() < 2e-3 && made["solid"] == true, "{made}");
+        assert!((made["bottom"].as_f64().unwrap() + 1000.).abs() < 1. && (made["top"].as_f64().unwrap() - 1000.).abs() < 1., "{made}");
+        let id = made["id"].as_u64().unwrap();
+        let morph = s.model.morph(id).unwrap();
+        let ends = morph.outlines(&s.model).concat();
+        let span = |f: fn(&P2) -> f64| ends.iter().map(f).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        let (x, y) = (span(|p| p.0), span(|p| p.1));
+        assert!((x.0 - 4000.).abs() < 1. && (x.1 - 6000.).abs() < 1. && y.0.abs() < 1. && (y.1 - 2000.).abs() < 1., "{x:?} {y:?}");
+    }
+    let half =
+        run(&mut s, "morph", json!({"profile": [[0, 0], [1000, 0], [1000, 2000], [0, 2000]], "axis": [[0, 0], [0, 1000]], "turn": 180}));
+    assert_eq!(half["solid"], true, "{half}");
+    let across = json!({"profile": [[-500, 0], [1000, 0], [1000, 2000]], "axis": [[0, 0], [0, 1000]]});
+    assert!(s.execute("morph", &across).unwrap_err().contains("one side of the axis"));
 }
 
 #[test]

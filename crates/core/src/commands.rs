@@ -262,6 +262,7 @@ use masses::*;
 use materials::*;
 use modify::*;
 use morphs::*;
+pub use morphs::{morph_edited, morph_of};
 pub(crate) use moving::*;
 pub(crate) use naming::*;
 use note_types::*;
@@ -1258,12 +1259,12 @@ pub static ALL: &[Command] = &[
     edit(
         "morph",
         ui_msg!("Morph"),
-        "{boundary?: [[x,y],…], holes?: [[[x,y],…],…], height?, profile?: [[x,z],…], turn?, segments?, closed?, body?, triangles?, \
+        "{boundary?: [[x,y],…], holes?: [[[x,y],…],…], height?, profile?: [[x,z],…], turn?, axis?: [[x,y],[x,y]], segments?, closed?, body?, triangles?, \
          at?: [x,y], angle?, level?, offset?, material?, surface?, shadow?, solid_cuts?} a morph: a body of any shape, made of \
          flat faces, that `edit_morph` then edits by its faces, edges and points. Give one of: `boundary`, an outline in plan \
          less `holes`, raised by `height` mm (below zero, down; 0, a flat face); `profile`, points [how far from the axis, how \
          high] turned `turn` degrees (360) about the upright axis at `at`, in `segments` panels a whole turn (36), `closed` for \
-         a ring; `body`, {points: [[x,y,z],…], faces: [{ring: [point numbers, counter-clockwise from outside], holes?, \
+         a ring, or, with `axis`, a line of the plan, points [x,y] of the plan on one side of it, turned about that line; `body`, {points: [[x,y,z],…], faces: [{ring: [point numbers, counter-clockwise from outside], holes?, \
          finish?}], edges?: [{ends: [a,b], kind: soft | hidden}]} in its own axes; or `triangles`, [[[x,y,z],[x,y,z],[x,y,z]],…], \
          those in one plane made one face. Its own axes start `at` (a boundary's first point, else 0,0), turned `angle` \
          degrees, `offset` mm over the level. `material` is its building material, which a cut shows; `surface` a material \

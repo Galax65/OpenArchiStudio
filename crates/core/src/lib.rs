@@ -56,7 +56,7 @@ mod timber;
 pub mod view3d;
 pub use commands::{
     command_of, element_json, element_json_with, floor_outline, floor_outline_faces, floor_outline_faces_of, floor_outline_only,
-    opening_of, roof_footprint, run_category_of, runs_of, stood_of,
+    morph_edited, morph_of, opening_of, roof_footprint, run_category_of, runs_of, stood_of,
 };
 pub mod standard_colors;
 mod sun;

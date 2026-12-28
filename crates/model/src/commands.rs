@@ -994,6 +994,7 @@ pub fn morph_measured(m: &Model, s: &crate::morphs::Morph) -> Map<String, Value>
     out.insert("edges".into(), json!(s.body.joins().len()));
     out.insert("points".into(), json!(s.body.points.len()));
     out.insert("solid".into(), json!(s.body.closed()));
+    out.insert("shadow".into(), json!(s.shadow));
     if let Some((bottom, top)) = s.span(m) {
         out.insert("bottom".into(), json!(hundredth(bottom)));
         out.insert("top".into(), json!(hundredth(top)));
