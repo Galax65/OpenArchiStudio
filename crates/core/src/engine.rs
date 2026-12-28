@@ -664,6 +664,18 @@ impl Session {
         self.group_edit = None;
     }
 
+    /// The project as it stands is where a program starts, one its arguments opened or made: nothing to undo, nothing unsaved. What
+    /// the commands before found out stays: that it passed the check, so the first edit checks only what it changes, and that its
+    /// file holds what couldn't be read, so a save never goes over it.
+    pub fn start_here(&mut self) {
+        let (checked, incomplete) = (self.checked(), self.incomplete_source.take());
+        self.reset_shared(Arc::clone(&self.model), self.path.clone());
+        self.incomplete_source = incomplete;
+        if !checked {
+            self.verified = None;
+        }
+    }
+
     /// Takes `model` as the project, with no history of its own: a Co-Work guest's copy taking in the host's
     /// (`cowork::apply`, which checked it). What the session may do (`read_only`) and its file stay.
     pub fn adopt(&mut self, model: Model) {

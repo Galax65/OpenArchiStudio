@@ -6382,6 +6382,35 @@ fn a_file_with_a_great_many_unknown_fields_lists_the_first_hundred_and_counts_th
 }
 
 #[test]
+fn a_program_that_starts_on_a_project_keeps_what_opening_it_found_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Session::new();
+    s.execute("wall", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
+    let mut v = serde_json::to_value(&*s.model).unwrap();
+    let whole = dir.path().join("whole.arch");
+    std::fs::write(&whole, v.to_string()).unwrap();
+    v["made_later"] = json!(1);
+    let newer = dir.path().join("newer.arch");
+    std::fs::write(&newer, v.to_string()).unwrap();
+
+    let mut t = Session::new();
+    t.execute("open", &json!({"path": whole})).unwrap();
+    t.start_here();
+    assert!(t.checked(), "the first edit checks what it changes, not every element");
+    assert!(!t.dirty());
+    assert!(t.execute("undo", &json!({})).unwrap_err().contains("nothing to undo"));
+    t.execute("save", &json!({})).unwrap();
+
+    // One of a newer version, some of it unread: a save over it would lose that, whatever program it was opened in.
+    let mut t = Session::new();
+    t.execute("open", &json!({"path": newer})).unwrap();
+    t.start_here();
+    let e = t.execute("save", &json!({})).unwrap_err();
+    assert!(e.contains("could not be read"), "{e}");
+    assert!(std::fs::read_to_string(&newer).unwrap().contains("made_later"), "the file as it was");
+}
+
+#[test]
 fn a_project_as_written_reads_back_with_nothing_left_out() {
     let mut s = Session::new();
     s.script(openarchistudio_core::sample::SAMPLE).unwrap();

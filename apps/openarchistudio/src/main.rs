@@ -199,8 +199,7 @@ fn main() -> ExitCode {
         wgpu_log::install(files.log.clone());
     }
     // What the arguments built is where the user starts: nothing to undo, nothing unsaved.
-    let (model, path) = ((*session.model).clone(), session.path.clone());
-    session.reset(model, path);
+    session.start_here();
     let mut app = BimApp::new(session);
     app.lang = language;
     app.bench = bench;

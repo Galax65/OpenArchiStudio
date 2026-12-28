@@ -71,8 +71,7 @@ pub fn load(source: &Source) -> (Session, Option<String>) {
     };
     match made {
         Ok(()) => {
-            let (model, path) = ((*session.model).clone(), session.path.clone());
-            session.reset(model, path);
+            session.start_here();
             (session, None)
         }
         Err(why) => (fresh(), Some(why)),
