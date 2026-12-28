@@ -54,8 +54,9 @@ impl Scene {
 
     /// [`Scene::update`], none when `cancelled`.
     pub fn update_cancellable(&self, before: &Model, after: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
-        match self.made_again(before, after, cancelled) {
-            Made::Some(made) => self.spliced(after, made, cancelled),
+        match self.made_since(before, after, cancelled) {
+            // A patch goes into what lies under it, with what the edit changed.
+            Made::Some(made) => self.under.as_ref().map_or(self, |u| &u.scene).spliced(after, made, cancelled),
             Made::Whole => Scene::new_among_cancellable(after, None, self.joins, cancelled),
             Made::Cancelled => None,
         }
@@ -128,7 +129,7 @@ impl Scene {
             }
         }
         out.tris.shrink_to_fit();
-        let (masses, levels, scans) = whole_model(after, &out.spans);
+        let (masses, levels, scans) = whole_model(after, out.spans.iter().map(|s| s.bounds));
         let mappings = super::mapping::Maps::for_scene(after, &out.spans, &out.tris, &skins, cancelled)?;
         Some(Scene {
             joins: self.joins,
@@ -151,6 +152,7 @@ impl Scene {
             shape_keys: keys,
             spans: out.spans,
             table,
+            under: None,
         })
     }
 
@@ -167,17 +169,17 @@ impl Kept for Scene {
     }
     type Of = Vec<Tri>;
     fn bounds(&self, id: Id) -> Option<[P3; 2]> {
-        self.span(id).map(|s| s.bounds)
+        self.run(id).map(|(_, s)| s.bounds)
     }
     fn touching(&self, boxes: &[[P3; 2]]) -> BTreeSet<Id> {
         let reach = Reach::of(boxes);
-        self.spans.iter().filter(|s| reach.touches(&s.bounds)).map(|s| s.id).collect()
+        self.runs().filter(|(_, s)| reach.touches(&s.bounds)).map(|(_, s)| s.id).collect()
     }
     fn make(&self, m: &Model, elements: &[(Id, &Element)], index: &crate::walls::Index) -> HashMap<Id, Vec<Tri>> {
         element_tris(m, elements, index)
     }
     fn differs(&self, id: Id, made: Option<&Vec<Tri>>) -> bool {
-        let was = self.span(id).and_then(|s| self.tris.get(s.at.clone())).unwrap_or_default();
+        let was = self.run(id).and_then(|(scene, s)| scene.tris.get(s.at.clone())).unwrap_or_default();
         was != made.map(Vec::as_slice).unwrap_or_default()
     }
     fn bounds_of(made: &Vec<Tri>) -> Option<[P3; 2]> {

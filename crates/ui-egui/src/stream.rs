@@ -412,6 +412,8 @@ impl Stream {
         let mut repacked = false;
         match on {
             On::Card(mesh) => {
+                // An edit's patch leaves the scans, their numbers and the origin the points are from as they are under it.
+                let mesh = mesh.under.as_ref().map_or(mesh, |u| &u.mesh);
                 let same = self
                     .packing
                     .as_ref()

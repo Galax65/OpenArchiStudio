@@ -124,7 +124,7 @@ impl Grip {
                     }
                 }
             };
-            for span in scene.spans.iter().filter(|s| wanted.contains(&s.id) && look.shows(s.id)) {
+            for (scene, span) in scene.runs().filter(|(_, s)| wanted.contains(&s.id) && look.shows(s.id)) {
                 for i in span.at.clone() {
                     let Some(tri) = scene.tris.get(i) else { continue };
                     if tri.seen_in(&look) && cut.is_none_or(|b| crate::find_select::reaches(tri.p, b)) {

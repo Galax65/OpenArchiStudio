@@ -72,7 +72,7 @@ pub(crate) fn reaches(p: [P3; 3], (lo, hi): (P3, P3)) -> bool {
 pub(crate) fn scene_ids(scene: &Scene, caps: Option<&Caps>, look: &graphics::Look, cancel: &crate::view_worker::Cancel) -> Vec<Id> {
     let cut = look.section_box();
     let mut ids = Vec::new();
-    for span in &scene.spans {
+    for (scene, span) in scene.runs() {
         if cancel.cancelled() {
             return vec![];
         }

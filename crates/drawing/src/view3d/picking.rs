@@ -211,9 +211,9 @@ impl Scene {
             return Vec::new();
         }
         let mut ray = Ray::new(cam, None, look, at);
-        for span in &self.spans {
+        for (scene, span) in self.runs() {
             if ray.may_hit(&span.bounds) {
-                ray.owner(span.id, span.at.clone().filter_map(|i| self.tris.get(i)));
+                ray.owner(span.id, span.at.clone().filter_map(|i| scene.tris.get(i)));
             }
         }
         if look.style() == VisualStyle::Wireframe {
@@ -231,7 +231,7 @@ impl Scene {
                 ray.add(*id, z, lines.into_iter().map(|(line, _)| line).collect());
             }
         }
-        ray.scans(&self.scans);
+        ray.scans(self.every_scan());
         ray.scans(&detail.scans);
         // Caps are already cut to the box. Level heads sit just outside its clipped datum corners.
         let bounded = ray.boxed.take().map(|b| levels_in(&self.levels, (b.lo, b.hi)));

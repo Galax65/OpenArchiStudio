@@ -29,6 +29,7 @@ mod tools3d;
 pub(crate) use morphs::Shaping;
 use placement::PlacementDrag;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use openarchistudio_i18n::msg;
@@ -48,8 +49,8 @@ use openarchistudio_core::view3d;
 use openarchistudio_core::view3d::background::Background;
 use openarchistudio_core::view3d::gpu::{CapPicker, Hit, Mesh};
 use openarchistudio_core::view3d::{
-    AZIMUTH, Camera, CapSource, Caps, ELEVATION, Image, MAX_SIDE, P3, PictureScale, PlaneMark, Scene, Surface, box_grips, move_box_face,
-    on_floor_top, shape_handles, shape_pick_3d, shape_snap_3d,
+    AZIMUTH, Camera, CapSource, Caps, ELEVATION, Image, MAX_SIDE, P3, Patched, PictureScale, PlaneMark, Scene, Surface, box_grips,
+    move_box_face, on_floor_top, shape_handles, shape_pick_3d, shape_snap_3d,
 };
 use openarchistudio_core::workplane::{CursorPlane, Frame, cursor_plane};
 use serde_json::json;
@@ -127,6 +128,9 @@ struct SceneJob {
     scene: Option<Arc<Scene>>,
     /// The scene of a model before this one, which an edit brings up to date instead of making the whole scene again.
     from: Option<(Arc<Model>, Arc<Scene>)>,
+    /// On the card, `from`'s mesh, which an edit's patch is drawn over (`view3d::patch`): the scene and the mesh before it are
+    /// kept as they are and only the patch made, unless the edit reaches too much.
+    over: Option<Arc<Mesh>>,
     width: u32,
     height: u32,
     lens: Option<f64>,
@@ -148,7 +152,44 @@ struct SceneDone {
     mesh: Option<Result<Arc<Mesh>, String>>,
 }
 
+/// An edit's patch, the scene and mesh it is drawn from, or what lies under it where nothing shown is otherwise; none in it where
+/// the job's are to be made whole, and none at all when cancelled.
+fn patch_scene(job: &SceneJob, look: &Look, cancel: &crate::view_worker::Cancel) -> Option<Option<(Arc<Scene>, Arc<Mesh>)>> {
+    let (Some((before, scene)), Some(mesh), None) = (&job.from, &job.over, &job.scene) else { return Some(None) };
+    let cancelled = || cancel.cancelled();
+    let made = match scene.patched(before, &job.model, &|m| Look::of_3d_view(m, job.view), &cancelled) {
+        Patched::Cancelled => return None,
+        Patched::Whole => return Some(None),
+        Patched::Same => {
+            let mesh = mesh.under.as_ref().map_or(mesh, |u| &u.mesh);
+            (Arc::clone(scene.settled(before).1), Arc::clone(mesh))
+        }
+        Patched::Some(patch) => match Mesh::patched(mesh, &patch, look, &cancelled) {
+            Ok(Some(own)) => (Arc::from(patch), Arc::new(own)),
+            Ok(None) => return None,
+            Err(_) => return Some(None),
+        },
+    };
+    made.1.prepare_picking_cancellable(&cancelled).then_some(Some(made))
+}
+
+/// What snapping near the pointer looks through (the Measure tool's, a 3D dimension's), made beside the view as it shows, not at
+/// the first move of the pointer over a big model: Modify's goes without it until it is made (`Scene::picks_ready`). Here where
+/// no thread can be had.
+fn ready_picks(scene: &Arc<Scene>) {
+    let picks = Arc::clone(scene);
+    if std::thread::Builder::new().name("openarchistudio-3d-picks".into()).spawn(move || picks.ready_for_picks()).is_err() {
+        scene.ready_for_picks();
+    }
+}
+
 fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<SceneDone> {
+    let look = Look::of_3d_view(&job.model, job.view);
+    // An edit on the card: a patch over the scene and mesh kept, which costs what it touched.
+    if let Some((scene, mesh)) = patch_scene(&job, &look, cancel)? {
+        ready_picks(&scene);
+        return Some(SceneDone { heavy: None, model: job.model, view: job.view, scene: Ok(scene), fitted: None, mesh: Some(Ok(mesh)) });
+    }
     // A scene made afresh is of every element: what it needs is said where it is more than the machine has free, and one
     // past all the memory the machine has isn't made, with why.
     let fresh = job.scene.is_none() && job.from.is_none();
@@ -159,7 +200,6 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
     if let Some(h) = heavy.flatten().filter(Heavy::too_big) {
         return Some(SceneDone { heavy, model: job.model, view: job.view, scene: Err(h.words()), fitted: None, mesh: None });
     }
-    let look = Look::of_3d_view(&job.model, job.view);
     let scene = match (job.scene.filter(|s| s.fits_joins(&look)), job.from) {
         (Some(scene), _) => scene,
         (None, Some((model, scene))) => Arc::new(scene.update_for_look_cancellable(&model, &job.model, &look, &|| cancel.cancelled())?),
@@ -190,13 +230,7 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
     if cancel.cancelled() {
         return None;
     }
-    // What snapping near the pointer looks through (the Measure tool's, a 3D dimension's), made beside the view as it shows,
-    // not at the first move of the pointer over a big model: Modify's goes without it until it is made (`Scene::picks_ready`).
-    // Here where no thread can be had.
-    let picks = Arc::clone(&scene);
-    if std::thread::Builder::new().name("openarchistudio-3d-picks".into()).spawn(move || picks.ready_for_picks()).is_err() {
-        scene.ready_for_picks();
-    }
+    ready_picks(&scene);
     Some(SceneDone { heavy, model: job.model, view: job.view, scene: Ok(scene), fitted, mesh })
 }
 
@@ -215,7 +249,29 @@ struct CapJob {
     /// The 3D view whose box it is (none: the default `{3D}`).
     view: Option<Id>,
     source: Option<Arc<CapSource>>,
+    /// The elements whose solids in `source` aren't the model's any more, found again; nothing else is.
+    again: BTreeSet<Id>,
     cut: (P3, P3),
+}
+
+/// The solids a section box cuts: of which model, and where its scene was an edit's patch, the scene that lies under it and what
+/// the edits since reached.
+struct CapFrom {
+    model: Arc<Model>,
+    source: Arc<CapSource>,
+    over: Option<view3d::Under>,
+}
+
+impl CapFrom {
+    /// The elements whose solids an edit since may have made otherwise, where these are to be had for the model the scene's is a
+    /// patch over `under` for: none where that isn't known.
+    fn since(&self, under: &view3d::Under) -> Option<BTreeSet<Id>> {
+        if Arc::ptr_eq(&self.model, &under.model) {
+            return Some((*under.reached).clone());
+        }
+        let own = self.over.as_ref().filter(|o| Arc::ptr_eq(&o.scene, &under.scene))?;
+        Some(own.reached.union(&under.reached).copied().collect())
+    }
 }
 
 struct CapDone {
@@ -230,7 +286,8 @@ struct CapDone {
 fn build_caps(job: CapJob, cancel: &crate::view_worker::Cancel) -> Option<CapDone> {
     let look = Look::of_3d_view(&job.model, job.view).with_section_box(Some(job.cut));
     let source = match job.source {
-        Some(source) => source,
+        Some(source) if job.again.is_empty() => source,
+        Some(source) => Arc::new(source.updated_cancellable(&job.model, &look, &job.again, &|| cancel.cancelled())?),
         None => Arc::new(CapSource::for_look_cancellable(&job.model, &look, &|| cancel.cancelled())?),
     };
     if cancel.cancelled() {
@@ -319,6 +376,9 @@ impl Waiting {
         }
     }
 }
+
+/// How long editing pauses under a big patch before the 3D view's scene is made whole on the worker (`Orbit::compact`).
+const COMPACT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// How long a wait shows the last picture as it was, before it fades and says why.
 const WAIT_QUIET: std::time::Duration = std::time::Duration::from_millis(200);
@@ -504,8 +564,14 @@ pub struct Orbit {
     pub(crate) heavy: Option<Heavy>,
     /// The box round the scene shown, found once as it is put in place: what the work plane is drawn over.
     extent: Option<(P3, P3)>,
-    /// The scene of a model before, kept while the scene of the model now is made from it.
-    last: Option<(Arc<Model>, Arc<Scene>)>,
+    /// When the scene shown became an edit's patch over the one before (`Scene::patched`), which the view keeps while it is a small
+    /// one; under a big one, once editing has paused for [`COMPACT`], the scene is made whole on the worker.
+    pub(crate) patched_at: Option<std::time::Instant>,
+    /// The model the scene is being made whole for, under a patch.
+    compacting: Option<Arc<Model>>,
+    /// A scene made whole while another is drawn on the card, held until the card has its mesh beside that one's
+    /// (`card_mesh`), which is drawn meanwhile: whether it has.
+    whole: Option<(SceneDone, bool)>,
     /// What picks in the picture on screen, and what the picture is of.
     picker: Option<Picker>,
     shown: Option<Shot>,
@@ -612,7 +678,7 @@ pub struct Orbit {
     pub(crate) chain_done: Option<bool>,
     /// What the section box's caps are cut from, and for which model; the caps last made, of which model and box; the worker
     /// that makes them, and what was asked of it.
-    cap_source: Option<(Arc<Model>, Arc<CapSource>)>,
+    cap_source: Option<CapFrom>,
     caps: Option<Capped>,
     cap_worker: Option<crate::view_worker::Latest<CapJob, CapDone>>,
     caps_requested: Option<(Arc<Model>, (P3, P3))>,
@@ -644,7 +710,9 @@ impl Default for Orbit {
             pending_tab: None,
             heavy: None,
             extent: None,
-            last: None,
+            patched_at: None,
+            compacting: None,
+            whole: None,
             picker: None,
             shown: None,
             unmarked: None,
@@ -1053,9 +1121,14 @@ impl Orbit {
         self.drag.is_some()
     }
 
-    /// Whether the picture on screen is of `model`.
+    /// Whether the picture on screen is of `model`, and not of the scene before an edit, drawn while its own is made.
     pub(crate) fn shows(&self, model: &Arc<Model>) -> bool {
-        self.shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, model))
+        self.shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, model)) && self.current(model)
+    }
+
+    /// Whether the scene is `model`'s.
+    fn current(&self, model: &Arc<Model>) -> bool {
+        self.scene.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, model))
     }
 
     /// The view in `rect` while its scene or mesh is made, on `p`: the last picture, still at first so that a short wait doesn't
@@ -1098,6 +1171,7 @@ impl Orbit {
         use crate::view_worker::Latest;
         self.fitting()
             || self.worker.as_ref().is_some_and(Latest::busy)
+            || self.whole.is_some()
             || self.fit_worker.as_ref().is_some_and(Latest::busy)
             || self.cap_worker.as_ref().is_some_and(Latest::busy)
     }
@@ -1143,10 +1217,10 @@ impl Orbit {
         };
         if groups(self.view) != groups(view) {
             self.scene = None;
-            self.last = None;
             self.cap_source = None;
         }
         self.view = view;
+        self.unpatch();
         self.suspend();
         self.requested = None;
         self.requested_card = false;
@@ -1168,6 +1242,8 @@ impl Orbit {
         self.cancel_placement_drag();
         self.worker = None;
         self.requested = None;
+        self.compacting = None;
+        crate::view_worker::let_go(&mut self.whole, None);
         self.cancel_fit();
         self.fitting = false;
     }
@@ -1180,6 +1256,14 @@ impl Orbit {
         if Arc::ptr_eq(before, model) || !openarchistudio_core::view3d::scene_kept_in(before, model, self.view) {
             return;
         }
+        if self.compacting.as_ref().is_some_and(|m| Arc::ptr_eq(m, before)) {
+            self.compacting = Some(Arc::clone(model));
+        }
+        if let Some((done, _)) = &mut self.whole
+            && Arc::ptr_eq(&done.model, before)
+        {
+            done.model = Arc::clone(model);
+        }
         let scene = Arc::clone(scene);
         self.scene_generation = self.scene_generation.wrapping_add(1);
         self.scene = Some((Arc::clone(model), scene));
@@ -1190,13 +1274,13 @@ impl Orbit {
     }
 
     /// The caps of section box `cut` on `model`: those made already, else asked of the worker (with the solids found for a model
-    /// they are still the solids of, so a box moved only cuts its faces again); none until they come back.
+    /// they are still the solids of, so a box moved only cuts its faces again, and an edit finds again those it reached); until
+    /// they come back those the box had before an edit, or none.
     pub(crate) fn caps_for(&mut self, ctx: &egui::Context, model: &Arc<Model>, cut: (P3, P3)) -> Option<Arc<CapPicker>> {
         if let Some(done) = self.cap_worker.as_ref().and_then(crate::view_worker::Latest::take)
             && done.view == self.view
         {
-            self.cap_source = Some((Arc::clone(&done.model), done.source));
-            self.caps = Some((done.model, done.cut, done.caps));
+            self.install_caps(done);
         }
         let view = self.view;
         let same = |m: &Arc<Model>| Arc::ptr_eq(m, model) || openarchistudio_core::view3d::scene_kept_in(m, model, view);
@@ -1207,15 +1291,25 @@ impl Orbit {
             *m = Arc::clone(model);
             return Some(Arc::clone(caps));
         }
+        let before = self.caps.as_ref().filter(|(_, c, _)| *c == cut).map(|(_, _, caps)| Arc::clone(caps));
+        // The scene before an edit is drawn, with its caps, until the model's own comes.
+        if !self.current(model) {
+            return before;
+        }
         if !self.caps_requested.as_ref().is_some_and(|(m, c)| Arc::ptr_eq(m, model) && *c == cut) {
-            let source = self.cap_source.as_ref().filter(|(m, _)| same(m)).map(|(_, s)| Arc::clone(s));
-            let job = CapJob { model: Arc::clone(model), view: self.view, source, cut };
+            let under = self.scene.as_ref().and_then(|(_, s)| s.under.as_ref());
+            let found = self.cap_source.as_ref().and_then(|from| {
+                let again = if same(&from.model) { Some(BTreeSet::new()) } else { under.and_then(|u| from.since(u)) };
+                Some((Arc::clone(&from.source), again?))
+            });
+            let (source, again) = found.map_or((None, BTreeSet::new()), |(source, again)| (Some(source), again));
+            let job = CapJob { model: Arc::clone(model), view: self.view, source, again, cut };
             self.caps_requested = Some((Arc::clone(model), cut));
             if cfg!(test) {
                 let done = build_caps(job, &crate::view_worker::Cancel::default())?;
-                self.cap_source = Some((Arc::clone(&done.model), done.source));
-                self.caps = Some((done.model, done.cut, Arc::clone(&done.caps)));
-                return Some(done.caps);
+                let caps = Arc::clone(&done.caps);
+                self.install_caps(done);
+                return Some(caps);
             }
             let wake = ctx.clone();
             let worker = self.cap_worker.get_or_insert_with(|| crate::view_worker::Latest::new(build_caps, move || wake.request_repaint()));
@@ -1229,7 +1323,13 @@ impl Orbit {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
             }
         }
-        None
+        before
+    }
+
+    fn install_caps(&mut self, done: CapDone) {
+        let over = self.scene.as_ref().filter(|(m, _)| Arc::ptr_eq(m, &done.model)).and_then(|(_, s)| s.under.clone());
+        self.cap_source = Some(CapFrom { model: Arc::clone(&done.model), source: done.source, over });
+        self.caps = Some((done.model, done.cut, done.caps));
     }
 
     // Temporary visibility can give an unnamed default view an ID only in the model being drawn.
@@ -1271,13 +1371,29 @@ impl Orbit {
         lens: Option<f64>,
         card: bool,
     ) -> bool {
+        // A scene whose mesh the card has beside the one drawn, then what the worker made: of another model since, let go.
+        let ours = |done: &SceneDone, view| Arc::ptr_eq(&done.model, model) && done.view == view;
+        if self.whole.as_ref().is_some_and(|(done, ready)| *ready || !ours(done, self.view))
+            && let Some((done, _)) = self.whole.take()
+        {
+            if ours(&done, self.view) {
+                self.install_now(done);
+            } else {
+                crate::view_worker::drop_later(done);
+            }
+        }
         if let Some(done) = self.worker.as_ref().and_then(crate::view_worker::Latest::take)
-            && Arc::ptr_eq(&done.model, model)
-            && done.view == self.view
+            && ours(&done, self.view)
         {
             self.install(done);
         }
-        let current = self.scene.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, model));
+        // The processor draws a whole scene, and so does a card with no mesh of the patch.
+        if self.scene.as_ref().is_some_and(|(_, s)| s.under.is_some())
+            && !(card && matches!(&self.mesh, Some((_, Ok(mesh))) if mesh.under.is_some()))
+        {
+            self.unpatch();
+        }
+        let current = self.current(model);
         let needs_mesh = card && !self.mesh.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, model));
         if !current || needs_mesh || self.camera.is_none() {
             if !self.requested.as_ref().is_some_and(|m| Arc::ptr_eq(m, model))
@@ -1296,18 +1412,18 @@ impl Orbit {
                     model: Arc::clone(model),
                     view: self.view,
                     scene: self.scene.as_ref().filter(|(m, _)| Arc::ptr_eq(m, model)).map(|(_, s)| Arc::clone(s)),
-                    from: if current { None } else { self.scene.clone().or_else(|| self.last.clone()) },
+                    from: if current { None } else { self.scene.clone() },
+                    over: self.mesh_kept().filter(|_| card && self.camera.is_some()),
                     width,
                     height,
                     lens,
                     card: needs_mesh,
                     fit: self.camera.is_none(),
                 };
+                // An edit: the scene before, its mesh and its picker stay drawn, turned and picked until the worker brings the
+                // scene up to date (`install`), which on a big model takes seconds.
                 if !current {
-                    self.last = self.scene.take().or_else(|| self.last.take());
-                    self.mesh = None;
-                    self.picker = None;
-                    self.shown = None;
+                    self.compacting = None;
                     self.fit_worker = None;
                     self.fit_target = None;
                     self.fit_requested = None;
@@ -1329,23 +1445,118 @@ impl Orbit {
                 self.requested = Some(Arc::clone(model));
                 self.requested_card = card;
             }
-            if let Some(worker) = &self.worker {
-                if let Err(error) = worker.start() {
-                    self.loading_error = Some(error);
-                }
-                if let Some(error) = worker.take_error() {
-                    self.loading_error = Some(error);
-                }
-                if worker.busy() {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
-                }
-            }
+            self.drive(ctx);
+        } else {
+            self.compact(ctx, model, (width, height), lens);
         }
-        self.camera.is_some() && self.scene.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, model))
+        // The scene before an edit is drawn until the model's own comes, or why it won't.
+        self.camera.is_some() && self.scene.is_some() && (self.loading_error.is_none() || self.current(model))
     }
 
-    /// What the worker made for a model, in place: its scene, its mesh if it made one, and its fitted camera if the view has none.
+    /// The scene's worker goes on, and says what went wrong.
+    fn drive(&mut self, ctx: &egui::Context) {
+        let Some(worker) = &self.worker else { return };
+        if let Err(error) = worker.start() {
+            self.loading_error = Some(error);
+        }
+        if let Some(error) = worker.take_error() {
+            self.loading_error = Some(error);
+        }
+        if worker.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+    }
+
+    /// The mesh of the scene held, which a patch goes over.
+    fn mesh_kept(&self) -> Option<Arc<Mesh>> {
+        match (&self.scene, &self.mesh) {
+            (Some((of, _)), Some((m, Ok(mesh)))) if Arc::ptr_eq(of, m) => Some(Arc::clone(mesh)),
+            _ => None,
+        }
+    }
+
+    /// An edit's patch let go: the scene and mesh under it stand for their own model again, and the model's scene is made whole
+    /// from them.
+    fn unpatch(&mut self) {
+        use crate::view_worker::let_go;
+        let Some((model, scene)) = self.scene.as_ref().filter(|(_, s)| s.under.is_some()) else { return };
+        let (model, scene) = scene.settled(model);
+        let (model, scene) = (Arc::clone(model), Arc::clone(scene));
+        let under = |mesh: &Arc<Mesh>| mesh.under.as_ref().map(|u| Arc::clone(&u.mesh));
+        let mesh = self.mesh.as_ref().and_then(|(_, m)| under(m.as_ref().ok()?)).map(|mesh| (Arc::clone(&model), Ok(mesh)));
+        let_go(&mut self.mesh, mesh);
+        let_go(&mut self.scene, Some((model, scene)));
+        let_go(&mut self.picker, None);
+        let_go(&mut self.shown, None);
+        let_go(&mut self.whole, None);
+        (self.patched_at, self.compacting, self.requested) = (None, None, None);
+    }
+
+    /// Under a patch that has grown big beside what it lies over, once editing has paused for [`COMPACT`]: the scene of `model`
+    /// made whole on the worker while the patch is drawn. A small one stays for as long as the view does: it costs a frame
+    /// nothing, and an edit no more than what it touches, where a big model's scene made whole costs seconds of every core and,
+    /// for a while, as much memory again.
+    fn compact(&mut self, ctx: &egui::Context, model: &Arc<Model>, (width, height): (u32, u32), lens: Option<f64>) {
+        if self.compacting.as_ref().is_some_and(|m| Arc::ptr_eq(m, model)) {
+            self.drive(ctx);
+            // One that failed is let be: the patch draws the model.
+            self.loading_error = None;
+            return;
+        }
+        let Some(mesh) = self.mesh_kept().filter(|m| m.small_patch() == Some(false) && !self.hold_build) else { return };
+        let paused = self.patched_at.map_or(COMPACT, |t| t.elapsed());
+        if paused < COMPACT || self.drag.is_some() {
+            ctx.request_repaint_after(COMPACT.saturating_sub(paused).max(std::time::Duration::from_millis(100)));
+            return;
+        }
+        drop(mesh);
+        let job = SceneJob {
+            memory: None,
+            model: Arc::clone(model),
+            view: self.view,
+            scene: None,
+            from: self.scene.clone(),
+            over: None,
+            width,
+            height,
+            lens,
+            card: true,
+            fit: false,
+        };
+        self.compacting = Some(Arc::clone(model));
+        if cfg!(test) {
+            if let Some(done) = build_scene(job, &crate::view_worker::Cancel::default()) {
+                self.install(done);
+            }
+            return;
+        }
+        let wake = ctx.clone();
+        let worker = self.worker.get_or_insert_with(|| crate::view_worker::Latest::new(build_scene, move || wake.request_repaint()));
+        worker.request(job);
+        self.drive(ctx);
+    }
+
+    /// What the worker made for a model, in place; but one with a mesh the card hasn't, while another is drawn there, once the
+    /// card has that beside the other's (`card_mesh`): no edit makes the view wait for an upload.
     fn install(&mut self, done: SceneDone) {
+        let base = |mesh: &Arc<Mesh>| mesh.under.as_ref().map_or_else(|| Arc::clone(mesh), |u| Arc::clone(&u.mesh));
+        if self.camera.is_some()
+            && self.scene.is_some()
+            && let (Some((_, Ok(drawn))), Some(Ok(mesh))) = (&self.mesh, &done.mesh)
+            && !Arc::ptr_eq(&base(drawn), &base(mesh))
+        {
+            crate::view_worker::let_go(&mut self.whole, Some((done, false)));
+            return;
+        }
+        self.install_now(done);
+    }
+
+    /// What was made for a model, in place: its scene, its mesh if it made one, and its fitted camera if the view has none. What
+    /// it takes the place of is let go off the interface's thread.
+    fn install_now(&mut self, done: SceneDone) {
+        use crate::view_worker::let_go;
+        let_go(&mut self.whole, None);
+        self.compacting = None;
         if self.camera.is_none()
             && let Some(fitted) = done.fitted
         {
@@ -1365,13 +1576,21 @@ impl Orbit {
                 return;
             }
         };
-        if let Some(mesh) = done.mesh {
-            self.mesh = Some((Arc::clone(&done.model), mesh));
+        match done.mesh {
+            Some(mesh) => let_go(&mut self.mesh, Some((Arc::clone(&done.model), mesh))),
+            // The mesh of the scene before, kept while this one was made, is another model's.
+            None if !self.mesh.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, &done.model)) => let_go(&mut self.mesh, None),
+            None => {}
         }
+        // The picture and its picker were of the scene before.
+        if !self.scene.as_ref().is_some_and(|(_, s)| Arc::ptr_eq(s, &scene)) {
+            let_go(&mut self.picker, None);
+            let_go(&mut self.shown, None);
+        }
+        self.patched_at = scene.under.is_some().then(std::time::Instant::now);
         self.extent = scene.bounds();
         self.scene_generation = self.scene_generation.wrapping_add(1);
-        self.scene = Some((done.model, scene));
-        self.last = None;
+        let_go(&mut self.scene, Some((done.model, scene)));
     }
 
     pub(crate) fn prepare_fit(&mut self, ctx: &egui::Context, model: &Arc<Model>) -> Option<String> {
@@ -1627,6 +1846,18 @@ impl Orbit {
         {
             self.shown = None;
         }
+        // A scene made whole while another is drawn: its mesh goes up beside that one's, and is drawn from the next frame once
+        // there.
+        if let Some((SceneDone { mesh: Some(Ok(next)), .. }, there)) = &mut self.whole {
+            *there |= match card.gpu.as_mut().filter(|_| !cfg!(test)) {
+                // One that can't go up beside it goes up in its place, or says why it can't.
+                Some(gpu) => gpu.preload(ctx, next).unwrap_or(true),
+                None => true,
+            };
+            if *there {
+                ctx.request_repaint();
+            }
+        }
         let mut mesh = match ready.then(|| self.mesh.as_ref().map(|(_, m)| m)).flatten() {
             Some(Ok(mesh)) => Some(Arc::clone(mesh)),
             _ => None,
@@ -1636,6 +1867,8 @@ impl Orbit {
             && !cfg!(test)
         {
             match gpu.prepare_upload(ctx, mesh_to_upload) {
+                // Nothing else on its way up is waited for any more.
+                Ok(true) if self.whole.is_none() => gpu.suspend_upload(),
                 Ok(true) => {}
                 Ok(false) => return OnCard::Loading,
                 Err(e) => {
@@ -1761,6 +1994,8 @@ impl Orbit {
             }
             self.on_card = drawn;
             if !drawn {
+                // A patch is the card's: where it fails, the scene under it is drawn until the whole is made (`prepare`).
+                let scene = scene.under.as_ref().map_or(scene, |u| &u.scene);
                 // As the view shown says: what it hides, and the colours it draws in.
                 let look = self.look(model);
                 let look = if reboxed.is_some() { look.with_section_box(reboxed) } else { look };
@@ -2173,7 +2408,8 @@ impl BimApp {
             o.camera = installed_camera;
         }
         o.keep_for_a_new_box(&model);
-        if !o.scene.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, &model))
+        // The card keeps the mesh of the scene before an edit, which is drawn until the model's own is made.
+        if o.scene.is_none()
             && let Some(gpu) = &mut self.card.gpu
         {
             gpu.forget_mesh();
@@ -2232,7 +2468,12 @@ impl BimApp {
         let mut cam = camera.sized(w, h, lens);
         // What the picture on screen shows at a point, as the view picks: its scene is this model's while it's of this model.
         let fresh = o.shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, &model));
-        let surface = |picker: &Option<Picker>, cam: &Camera, at: Pos2| picker.as_ref()?.surface(fresh.then_some(scene), cam, px(at));
+        // The scene before an edit is drawn while the model's own is made: what the edit took away isn't picked in it.
+        let ours = o.current(&model);
+        let there = |id: Id| ours || model.elements.contains_key(id);
+        let surface = |picker: &Option<Picker>, cam: &Camera, at: Pos2| {
+            picker.as_ref()?.surface(fresh.then_some(scene), cam, px(at)).filter(|s| there(s.id))
+        };
         // The wheel and a pinch zoom toward what's under the cursor; the 3D mouse moves the camera.
         if !placement_captured {
             cam = o.zoom(ui.ctx(), &input, cam, fresh.then_some(scene));
@@ -2516,7 +2757,8 @@ impl BimApp {
         }
         let boxed_ids = selected_box
             .filter(|_| sketch_z.is_none() && self.roof_edge_edit.is_none())
-            .map(|(from, to)| scene.in_box(&cam, px(from), px(to), to.x < from.x, &o.look(&model)));
+            .map(|(from, to)| scene.in_box(&cam, px(from), px(to), to.x < from.x, &o.look(&model)))
+            .map(|ids| ids.into_iter().filter(|id| there(*id)).collect::<Vec<_>>());
         // On the card when the user asked for it and it can draw what the view shows; else on the processor.
         let mesh = match o.card_mesh(ui.ctx(), &mut self.card, card_ready) {
             OnCard::Loading => {
@@ -2545,7 +2787,7 @@ impl BimApp {
             // picture shows there stands in front of it.
             let edge = view3d::box_at(&model, &cam, &look3, (x, y), reach)
                 .filter(|(_, z)| surface(picker, &cam, at).is_none_or(|s| cam.project(s.at).2 <= z + cam.slack(1.5, *z)));
-            edge.map(|(id, _)| Hit { id, face: "" }).or_else(|| picker.as_ref().and_then(|p| p.at(&cam, x, y)))
+            edge.map(|(id, _)| Hit { id, face: "" }).or_else(|| picker.as_ref()?.at(&cam, x, y)).filter(|hit| there(hit.id))
         };
         // The view's dimensions, as the core draws them through this camera: over the picture, whichever painter drew it, and
         // picked where they are drawn.
@@ -2563,7 +2805,7 @@ impl BimApp {
             [(0., 0.), (-1., 0.), (1., 0.), (0., -1.), (0., 1.), (-1., -1.), (1., -1.), (-1., 1.), (1., 1.)].into_iter().find_map(
                 |(dx, dy)| {
                     let s = picker.surface(fresh.then_some(scene), &cam, (x + dx, y + dy))?;
-                    ((cam.project(s.at).2 - z).abs() <= 1. + cam.slack(3., z)).then_some(s.id)
+                    ((cam.project(s.at).2 - z).abs() <= 1. + cam.slack(3., z) && there(s.id)).then_some(s.id)
                 },
             )
         };
@@ -2654,7 +2896,7 @@ impl BimApp {
         // Tab's chain of the lines under the pointer: their axes projected as the picture shows them.
         let chaining = cycling && self.sketch.is_none() && !advancing;
         let (chain_under, chain_lines) = if chaining && (tabbed || self.canvas.chain_active) {
-            let drawn: std::collections::BTreeSet<Id> = scene.ids().collect();
+            let drawn: BTreeSet<Id> = scene.ids().collect();
             let lines = crate::chain::lines3d(&model, &drawn);
             let under = hover
                 .map(|at| {
@@ -3793,6 +4035,7 @@ mod edits {
             view: None,
             scene: None,
             from: Some((before, scene)),
+            over: None,
             width: 320,
             height: 240,
             lens: None,
@@ -3814,6 +4057,71 @@ mod edits {
         assert_eq!(done.scene.unwrap().render(&cam, &[]).png().unwrap(), whole.render(&cam, &[]).png().unwrap());
     }
 
+    #[test]
+    fn on_the_card_the_worker_makes_an_edit_s_patch_the_next_one_s_in_its_place_and_the_whole_scene_from_that() {
+        let mut s = openarchistudio_core::engine::Session::new();
+        s.script(r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}"#).unwrap();
+        for i in 0..40 {
+            s.execute("column", &json!({"at": [20_000 + i % 10 * 3000, 20_000 + i / 10 * 3000]})).unwrap();
+        }
+        let columns: Vec<Id> = s.model.elements.iter().filter(|(_, e)| e.category() == "column").map(|(id, _)| *id).collect();
+        let look = Look::of_3d(&s.model);
+        let base = Arc::new(Scene::for_look(&s.model, &look));
+        let mesh = Arc::new(Mesh::new(&base, &look).unwrap());
+        let (send, receive) = mpsc::channel();
+        let worker = crate::view_worker::Latest::new(build_scene, move || {
+            let _ = send.send(());
+        });
+        let make = |model: &Arc<Model>, from: (Arc<Model>, Arc<Scene>), over: Option<Arc<Mesh>>, stop_at: usize| {
+            // Asked for more than once: those superseded never come.
+            for _ in 0..stop_at {
+                worker.request(SceneJob {
+                    memory: None,
+                    model: Arc::clone(model),
+                    view: None,
+                    scene: None,
+                    from: Some(from.clone()),
+                    over: over.clone(),
+                    width: 320,
+                    height: 240,
+                    lens: None,
+                    card: true,
+                    fit: false,
+                });
+                worker.start().unwrap();
+            }
+            let done = loop {
+                receive.recv_timeout(Duration::from_secs(60)).unwrap();
+                assert!(worker.take_error().is_none());
+                if let Some(done) = worker.take() {
+                    break done;
+                }
+            };
+            assert!(Arc::ptr_eq(&done.model, model));
+            (done.scene.unwrap(), done.mesh.unwrap().unwrap())
+        };
+        let mut held = (Arc::clone(&s.model), base, Arc::clone(&mesh));
+        for (n, id) in columns.iter().take(3).enumerate() {
+            s.execute("move", &json!({"ids": [id], "by": [0, -500]})).unwrap();
+            let (scene, over) = make(&s.model, (held.0, held.1), Some(held.2), 1 + n);
+            let under = over.under.as_ref().expect("a patch");
+            assert!(Arc::ptr_eq(&under.mesh, &mesh), "over the mesh first made, never over a patch");
+            assert_eq!(scene.spans.len(), n + 1, "the columns moved, and nothing else");
+            held = (Arc::clone(&s.model), scene, over);
+        }
+        let (scene, over) = make(&s.model, (Arc::clone(&held.0), Arc::clone(&held.1)), None, 1);
+        assert!(scene.under.is_none() && over.under.is_none(), "made whole");
+        let whole = Scene::new(&s.model);
+        let cam = whole.fit(AZIMUTH, ELEVATION, 320, 240);
+        assert!(scene.render(&cam, &[]).rgba == whole.render(&cam, &[]).rgba);
+        // Undone all of it: nothing is otherwise than in the first.
+        for _ in 0..3 {
+            s.execute("undo", &json!({})).unwrap();
+        }
+        let (scene, over) = make(&s.model, (held.0, held.1), Some(held.2), 1);
+        assert!(scene.under.is_none() && Arc::ptr_eq(&over, &mesh), "the scene and mesh under the patch, as they are");
+    }
+
     /// What the worker makes of `model` afresh on a machine with `memory`.
     fn made_with(model: &Arc<Model>, memory: Memory) -> SceneDone {
         let (send, receive) = mpsc::channel();
@@ -3826,6 +4134,7 @@ mod edits {
             view: None,
             scene: None,
             from: None,
+            over: None,
             width: 320,
             height: 240,
             lens: None,
@@ -3899,6 +4208,7 @@ mod edits {
                 view,
                 scene: None,
                 from: None,
+                over: None,
                 width: 320,
                 height: 240,
                 lens: None,
@@ -4211,6 +4521,7 @@ mod worker_measurements {
             view: None,
             scene: None,
             from: None,
+            over: None,
             width: 1920,
             height: 1080,
             lens: None,

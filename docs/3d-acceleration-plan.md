@@ -318,6 +318,27 @@ triangles and what goes with each, about 1.4 GB. Sharing what is kept rather tha
 which every picture reads; the mesh likewise, with its upload. A level's elevation numbers the planes of 18,000 elements' triangles
 again on one thread. The pick hierarchy and the upload are still made whole after an edit.
 
+### An edit as a patch over what is drawn (2026-12-28)
+
+After BIMCraft's 493aae1a0, b968898cee3e, 9c046a4c05e8, 00132d564efd and 1672d768e3a4. An edit no longer copies the scene, and nothing of
+it is sent to the card but what the edit made:
+
+- **The scene before stays** drawn, turned, snapped to and picked while the worker makes the new one. What the edit removed is neither
+  picked nor boxed. Another view, style, layer combination or project waits for its own scene, as before.
+- **`Scene::patched`** (`view3d/patch.rs`) gives a scene of the elements made again, over the scene before (`Scene::under`), with the
+  elements to leave out of that one. The next edit's patch takes this one's place over the same scene, so there are never two. Undone, it is the
+  scene under it again (`Patched::Same`). An edit that reaches a quarter of the elements, or the settings, is the whole scene.
+- **`Mesh::patched`** is its mesh: owners and planes numbered on from the mesh under it, whose textures it uses. The card draws the mesh it
+  holds with the elements left out by their owner (`gpu.wgsl`'s `left_out`), then the patch from buffers of its own (`Uploaded::over`).
+  Picks, the section box's caps and the points of a scan go through both.
+- **Made whole** only when the patch has grown past a thirty-second of what is under it and editing has paused for a second and a half
+  (`Orbit::compact`). The whole mesh is sent up beside the one drawn (`Gpu::preload`), which goes on being drawn until then; what is replaced
+  is let go on a thread of its own (`view_worker::drop_later`), as 2 million triangles take a tenth of a second to free.
+- **The processor's picture**, a sheet, a file and an export are made of a whole scene, as before.
+
+`Scene::new` stays the whole computation: `view3d_patch_tests.rs` holds chains of random edits, picks, snaps and extents to it, and
+`gpu/patch_tests.rs` the card's pixels, with a section box and with textures. `tests/live_edit3d.rs` drives the window.
+
 ## Piece 8, first part: a section box on the card (2026-11-04)
 
 The plan said clip planes and cut faces. The processor draws no cut faces: it keeps a pixel where the point it shows lies in the box, so a
@@ -606,7 +627,7 @@ card's vertices (3.4 GB) included where its memory is the machine's.
 - [x] 4. The same for runs
 - [x] 5. Draw what the view can see
 - [x] 6. A frame never waits for all of it
-- [x] 7. An edit changes only what it changed (the scene; the mesh, pick hierarchy and upload are still made whole, faster)
+- [x] 7. An edit changes only what it changed (the scene, its mesh, pick hierarchy and upload: a patch over what is drawn)
 - [x] 8. What only the processor draws now
   - [x] A section box
   - [x] Hidden line

@@ -1533,6 +1533,55 @@ impl Look {
         self.section
     }
 
+    /// The elements this look and `other` show otherwise, each looked at in both, where that and the section box are all they
+    /// differ in; none where they differ in what is every element's: the style, the sun, a layer of a drawing.
+    pub fn differing(&self, other: &Look) -> Option<BTreeSet<Id>> {
+        let every = |l: &Look| Look {
+            hidden: Arc::default(),
+            wire: Arc::default(),
+            intersection_groups: Arc::default(),
+            paint: Arc::default(),
+            no_dividers: Arc::default(),
+            sub_paint: Arc::default(),
+            plain: Arc::default(),
+            section: None,
+            ..l.clone()
+        };
+        if every(self) != every(other) {
+            return None;
+        }
+        /// What only one of two sets has.
+        fn sets(a: &Arc<BTreeSet<Id>>, b: &Arc<BTreeSet<Id>>, out: &mut BTreeSet<Id>) {
+            if !Arc::ptr_eq(a, b) {
+                out.extend(a.symmetric_difference(b).copied());
+            }
+        }
+        /// The keys two maps don't have with one value.
+        fn maps<K: Ord, V: PartialEq>(a: &Arc<BTreeMap<K, V>>, b: &Arc<BTreeMap<K, V>>, id: impl Fn(&K) -> Id, out: &mut BTreeSet<Id>) {
+            if !Arc::ptr_eq(a, b) {
+                out.extend(a.iter().filter(|(k, v)| b.get(k) != Some(v)).map(|(k, _)| id(k)));
+                out.extend(b.keys().filter(|k| !a.contains_key(k)).map(id));
+            }
+        }
+        let mut out = BTreeSet::new();
+        for (a, b) in
+            [(&self.hidden, &other.hidden), (&self.wire, &other.wire), (&self.no_dividers, &other.no_dividers), (&self.plain, &other.plain)]
+        {
+            sets(a, b, &mut out);
+        }
+        maps(&self.intersection_groups, &other.intersection_groups, |id| *id, &mut out);
+        maps(&self.paint, &other.paint, |id| *id, &mut out);
+        maps(&self.sub_paint, &other.sub_paint, |(id, _)| *id, &mut out);
+        Some(out)
+    }
+
+    /// This look with elements `gone` hidden too.
+    pub fn without(&self, gone: &BTreeSet<Id>) -> Look {
+        let mut look = self.clone();
+        Arc::make_mut(&mut look.hidden).extend(gone.iter().copied());
+        look
+    }
+
     /// This look cut to section box `section` instead: a box being dragged, before its command runs.
     pub fn with_section_box(self, section: Option<([f64; 3], [f64; 3])>) -> Look {
         Look { section, ..self }

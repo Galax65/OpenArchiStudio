@@ -28,6 +28,9 @@ pub use caps::Caps;
 pub use fragments::FragmentStats;
 pub use fragments::SectionCache;
 pub use openarchistudio_model::view3d::*;
+use patch::Part;
+pub use patch::Patched;
+pub use patch::Under;
 pub use picking::PickCandidate;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -248,6 +251,8 @@ pub mod caps;
 
 pub mod fragments;
 mod mapping;
+
+pub mod patch;
 
 pub mod picking;
 
@@ -613,6 +618,15 @@ fn same_orientation(a: P3, b: P3) -> bool {
     dot(a, b) > 1.0 - 1e-9
 }
 
+/// The numbers a view's layer combination gives the planes it parts ([`Scene::display_planes`]): by the plane and the group of
+/// what lies in it; the last given; and the scene's next plane when they were.
+#[derive(Clone, Default)]
+struct PlaneGroups {
+    by: QuickMap<(u32, (Id, u32)), u32>,
+    next: usize,
+    from: usize,
+}
+
 /// Automatic junctions are confined to construction elements. A library
 /// instance, a separate frame or an unconnected roof keeps its own perimeter.
 pub(crate) fn construction(m: &Model, id: Id) -> bool {
@@ -658,6 +672,18 @@ impl PlaneTable {
     }
 
     fn assign_face(&mut self, t: &Tri, automatic: bool) -> usize {
+        self.assign_among(None, t, automatic)
+    }
+
+    /// A table that adds to `base` without changing it, for an edit's patch ([`patch`]): nothing of its own yet, numbering on
+    /// from `base`'s next, and with `base`'s last few parts' triangles.
+    fn over(base: &PlaneTable) -> PlaneTable {
+        PlaneTable { next: base.next, part: base.part.clone(), ..PlaneTable::default() }
+    }
+
+    /// [`assign_face`](Self::assign_face), looking in `base` first where this table lies over it ([`over`](Self::over)): the
+    /// number a copy of `base` gives, given before `t` what this table was, which holds only what those added.
+    fn assign_among(&mut self, base: Option<&PlaneTable>, t: &Tri, automatic: bool) -> usize {
         // A curtain wall's pieces are each their own: the joint between two in one plane shows, as a mitre from a butt. So is
         // each framing member: a king and its jack, a stud on its plate, never run together. A curtain piece cut to its own face
         // (a shaped wall's, a turned pattern's) is a mesh, whose faces are its own already. A piece's triangles come together,
@@ -687,6 +713,9 @@ impl PlaneTable {
         }
         // A mesh's own face next: two faces in one plane are two.
         if let Some(f) = t.face.filter(|_| !automatic) {
+            if let Some(&number) = base.and_then(|b| b.faces.get(&(t.owner, f))) {
+                return number;
+            }
             let next = &mut self.next;
             return *self.faces.entry((t.owner, f)).or_insert_with(|| {
                 *next += 1;
@@ -694,6 +723,9 @@ impl PlaneTable {
             });
         }
         if let Some(c) = t.curve {
+            if let Some(&number) = base.and_then(|b| b.curves.get(&c)) {
+                return number;
+            }
             let next = &mut self.next;
             return *self.curves.entry(c).or_insert_with(|| {
                 *next += 1;
@@ -721,12 +753,12 @@ impl PlaneTable {
             for b in near(1) {
                 for c in near(2) {
                     for s in slab - 1..=slab + 1 {
-                        let same = self.found.get(&([a, b, c, s], owner, t.tex)).and_then(|v| {
-                            v.iter().find(|(m, e, _)| {
-                                // Test at the actual face. A minute tilt far from the
-                                // origin can shift the intercept by several millimetres.
-                                same_orientation(*m, n) && t.p.iter().all(|p| (dot(*m, *p) - e).abs() < FLUSH)
-                            })
+                        let key = ([a, b, c, s], owner, t.tex);
+                        let mut held = base.and_then(|b| b.found.get(&key)).into_iter().chain(self.found.get(&key)).flatten();
+                        let same = held.find(|(m, e, _)| {
+                            // Test at the actual face. A minute tilt far from the
+                            // origin can shift the intercept by several millimetres.
+                            same_orientation(*m, n) && t.p.iter().all(|p| (dot(*m, *p) - e).abs() < FLUSH)
                         });
                         if let Some(&(_, _, id)) = same {
                             self.next -= 1;
@@ -1346,6 +1378,8 @@ pub struct Scene {
     pub spans: Vec<Span>,
     /// What numbered the planes, so an edit numbers its triangles' among them.
     pub table: PlaneTable,
+    /// The scene this one is an edit's patch over ([`patch`]): the model is that one without what is gone, and this one.
+    pub under: Option<Under>,
 }
 
 /// An element's triangles in a scene: where they are in its `tris`, and the box round them.
@@ -1743,7 +1777,7 @@ impl Scene {
     /// The box round every triangle of the scene: what the 3D view draws its work plane over, without making the model's solids
     /// again ([`Model::model_box`]). None for a scene of nothing.
     pub fn bounds(&self) -> Option<(P3, P3)> {
-        let mut spans = self.spans.iter().map(|s| s.bounds);
+        let mut spans = self.runs().map(|(_, s)| s.bounds);
         let first = spans.next()?;
         Some(spans.fold((first[0], first[1]), |(lo, hi), [a, b]| {
             (std::array::from_fn(|i| lo[i].min(a[i])), std::array::from_fn(|i| hi[i].max(b[i])))
@@ -1752,7 +1786,7 @@ impl Scene {
 
     /// The elements the scene draws, each once: what a 3D view may offer as a candidate.
     pub fn ids(&self) -> impl Iterator<Item = Id> + '_ {
-        self.spans.iter().map(|s| s.id)
+        self.runs().map(|(_, s)| s.id)
     }
 
     /// The box each of `ids` takes in the scene, round its triangles: what moves in a tool's preview, another person's selection
@@ -1760,7 +1794,7 @@ impl Scene {
     /// hold those boxes in the order of ids: a preview asks on every frame, and a big scene has millions of triangles.
     pub fn boxes(&self, ids: &HashSet<Id>) -> BTreeMap<Id, (P3, P3)> {
         let found = |id: &Id| {
-            let span = self.spans.get(self.spans.binary_search_by_key(id, |s| s.id).ok()?)?;
+            let (_, span) = self.run(*id)?;
             (!span.at.is_empty()).then_some((*id, (span.bounds[0], span.bounds[1])))
         };
         let boxes: BTreeMap<Id, (P3, P3)> = ids.iter().filter_map(found).collect();
@@ -1768,7 +1802,7 @@ impl Scene {
         #[cfg(any(test, feature = "oracles"))]
         if crate::oracles::held() {
             let mut walked: BTreeMap<Id, (P3, P3)> = BTreeMap::new();
-            for t in self.tris.iter().filter(|t| ids.contains(&t.owner)) {
+            for t in self.every_tri().filter(|t| ids.contains(&t.owner)) {
                 let (lo, hi) = walked.entry(t.owner).or_insert(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
                 for (k, v) in t.p.iter().flat_map(|p| p.iter().enumerate()) {
                     (lo[k], hi[k]) = (lo[k].min(*v), hi[k].max(*v));
@@ -1782,12 +1816,29 @@ impl Scene {
     // The scene is shared by views. Only split its construction planes
     // when the current layer combination actually separates their owners.
     fn display_planes(&self, look: &Look) -> std::borrow::Cow<'_, [u32]> {
-        if look.intersection_groups.is_empty() {
-            return (&self.planes[..]).into();
+        self.display_planes_over(look, None).0
+    }
+
+    /// [`display_planes`](Self::display_planes), and the numbers it gave; those of a patch numbered on from `over`'s, what the
+    /// mesh it is drawn over was given, so that a plane both have is one.
+    fn display_planes_over(&self, look: &Look, over: Option<&PlaneGroups>) -> (std::borrow::Cow<'_, [u32]>, PlaneGroups) {
+        let mut groups = match over.filter(|g| !g.by.is_empty()) {
+            Some(g) => g.clone(),
+            None => PlaneGroups { by: QuickMap::default(), from: self.table.next, next: self.table.next.max(self.planes.len()) },
+        };
+        if look.intersection_groups.is_empty() && groups.by.is_empty() {
+            return ((&self.planes[..]).into(), groups);
         }
-        let mut groups = QuickMap::default();
         let mut planes = self.planes.clone();
-        let mut next = self.table.next.max(planes.len());
+        // The planes the patch alone has, put past the numbers given over it.
+        let (by, mut next) = (&mut groups.by, groups.next);
+        if !by.is_empty() {
+            let (from, past) = (groups.from, next + 1);
+            for p in planes.iter_mut().filter(|p| **p as usize >= from) {
+                *p = plane_number(*p as usize - from + past);
+            }
+            next = past + self.table.next.saturating_sub(from);
+        }
         let mut prev = None;
         let mut key = (0, 1);
         for (t, p) in self.tris.iter().zip(&mut planes) {
@@ -1796,13 +1847,14 @@ impl Scene {
                 key = junction(look, t.owner, true);
             }
             if key != (0, 1) {
-                *p = *groups.entry((*p, key)).or_insert_with(|| {
+                *p = *by.entry((*p, key)).or_insert_with(|| {
                     next += 1;
                     plane_number(next)
                 });
             }
         }
-        planes.into()
+        groups.next = next;
+        (planes.into(), groups)
     }
 
     pub fn new(m: &Model) -> Scene {
@@ -1912,7 +1964,7 @@ impl Scene {
         if cancelled() {
             return None;
         }
-        let (masses, levels, scans) = whole_model(m, &made.spans);
+        let (masses, levels, scans) = whole_model(m, made.spans.iter().map(|s| s.bounds));
         let mappings = mapping::Maps::for_scene(m, &made.spans, &made.tris, &made.skins, cancelled)?;
         Some(Scene {
             joins,
@@ -1935,6 +1987,7 @@ impl Scene {
             shape_keys: made.keys,
             spans: made.spans,
             table: made.table,
+            under: None,
         })
     }
 
@@ -2204,6 +2257,7 @@ impl Scene {
             shape_keys: HashMap::new(),
             spans: Vec::new(),
             table: PlaneTable::default(),
+            under: None,
         }
     }
 }
@@ -2230,12 +2284,12 @@ fn skins_of(m: &Model, skins: &mut [Option<Sampler>], used: &BTreeSet<u32>) {
 
 /// What a scene takes of the whole model, not of each element's triangles: the masses, each level's plane, and the scans. A
 /// level with no extent of its own spans the model's ([`Model::model_extent`]), found from the boxes round each element's
-/// triangles, `spans`, which hold the corners of its solids.
+/// triangles, which hold the corners of its solids.
 #[allow(clippy::type_complexity)]
-fn whole_model(m: &Model, spans: &[Span]) -> (BTreeSet<Id>, Vec<(Id, String, [P3; 4])>, Vec<Scan>) {
+fn whole_model(m: &Model, boxes: impl Iterator<Item = [P3; 2]> + Clone) -> (BTreeSet<Id>, Vec<(Id, String, [P3; 4])>, Vec<Scan>) {
     let masses = m.elements.iter().filter(|(_, e)| matches!(e, Element::Mass(_))).map(|(id, _)| *id).collect();
     let default = std::cell::OnceCell::new();
-    let extent = || m.model_extent_of(spans.iter().flat_map(|s| [P2(s.bounds[0][0], s.bounds[0][1]), P2(s.bounds[1][0], s.bounds[1][1])]));
+    let extent = || m.model_extent_of(boxes.clone().flat_map(patch::plan_corners));
     let levels = m
         .levels()
         .into_iter()
@@ -2846,10 +2900,10 @@ impl Scene {
     }
 
     fn fitting_points<'a>(&'a self, look: &'a Look) -> impl Iterator<Item = P3> + 'a {
-        let built = self.tris.iter().any(|t| look.shows(t.owner));
-        let solids = self.tris.iter().filter(|t| t.seen_in(look)).flat_map(|t| t.p);
+        let built = self.every_tri().any(|t| look.shows(t.owner));
+        let solids = self.every_tri().filter(|t| t.seen_in(look)).flat_map(|t| t.p);
         let levels = self.levels.iter().filter(|(id, ..)| look.shows(*id)).flat_map(|(.., c)| *c);
-        let scans = self.scans.iter().filter(move |s| !built && look.shows(s.owner)).flat_map(|s| s.corners);
+        let scans = self.every_scan().iter().filter(move |s| !built && look.shows(s.owner)).flat_map(|s| s.corners);
         solids.chain(levels).chain(scans)
     }
 
@@ -2860,8 +2914,8 @@ impl Scene {
         // the section entirely even if its box spans both sides of it.
         let projector = Camera { lens: None, ..cam }.projector();
         let region = ids.iter().filter_map(|&id| {
-            let span = self.span(id)?;
-            let tris = self.tris.iter_from(span.at.start).take(span.at.len()).filter(|t| t.seen_in(look));
+            let (scene, span) = self.run(id)?;
+            let tris = scene.tris.iter_from(span.at.start).take(span.at.len()).filter(|t| t.seen_in(look));
             let section = look.section_box().filter(|(a, b)| (0..3).any(|i| span.bounds[0][i] < a[i] || span.bounds[1][i] > b[i]));
             let Some(bx) = section else { return bounds(tris.flat_map(|t| t.p)) };
             if !span.bounds_overlap(bx) {
@@ -2948,7 +3002,7 @@ impl Scene {
         };
         // Each element: whether all of it is inside, and whether any of it is.
         let mut seen: BTreeMap<Id, (bool, bool)> = BTreeMap::new();
-        for t in self.tris.iter().filter(|t| t.seen_in(look) && !crate::link::is_linked(t.owner)) {
+        for t in self.every_tri().filter(|t| t.seen_in(look) && !crate::link::is_linked(t.owner)) {
             let on = t.p.map(|p| {
                 let (x, y, _) = cam.project(p);
                 P2(x, y)
@@ -3033,16 +3087,28 @@ impl Scene {
     /// camera), whose it is, and its triangles: the element's triangles in that face, which two faces in one plane are two
     /// of. As a work plane is set on a surface.
     pub fn face_at(&self, cam: &Camera, at: (f64, f64), look: &Look) -> Option<Face> {
-        let (z, i) = self.hit(cam, at, look)?;
-        let t = self.tris.get(i)?;
+        // The first of as near ones, by element, as each scene's are.
+        let owner = |scene: &Scene, i: usize| scene.tris.get(i).map(|t| t.owner);
+        let mut found: Option<(f64, usize, &Scene)> = None;
+        for part in self.parts(look) {
+            if let Some((z, i)) = part.scene.hit(cam, at, &part.look)
+                && found.is_none_or(|(d, j, scene)| z > d || z == d && owner(part.scene, i) < owner(scene, j))
+            {
+                found = Some((z, i, part.scene));
+            }
+        }
+        let (z, i, scene) = found?;
+        let t = scene.tris.get(i)?;
         let n = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
         let (back, ..) = cam.axes();
         let normal = if dot(n, back) < 0.0 { mul(n, -1.0) } else { n };
-        let plane = self.planes.get(i).copied();
-        let tris = self
+        let plane = scene.planes.get(i).copied();
+        // A scene of no elements' runs (a bare one) is gone through whole.
+        let run = scene.span(t.owner).map_or(0..scene.tris.len(), |s| s.at.clone());
+        let tris = scene
             .tris
-            .iter()
-            .zip(&self.planes)
+            .iter_from(run.start)
+            .zip(scene.planes.get(run).unwrap_or_default())
             .filter(|(o, k)| o.owner == t.owner && o.face == t.face && Some(**k) == plane)
             .map(|(o, _)| o.p)
             .collect();
@@ -3051,32 +3117,30 @@ impl Scene {
 
     /// The corner of what `look` shows nearest pixel `at`, within `reach` pixels, that the camera sees (nothing nearer hides
     /// it): what a picked point snaps to, as a dimension's ends snap to corners in plan. A corner of a triangle in front at a
-    /// pixel near it ([`seen_near`](Self::seen_near)), so what is behind the face in front is never weighed.
+    /// pixel near it ([`seen_through`](Self::seen_through)), so what is behind the face in front is never weighed.
     pub fn corner_near(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<P3> {
-        let seen = self.seen_near(cam, at, reach, look, false);
-        self.corner_among(cam, at, reach, look, seen.into_iter(), false)
+        self.corner_among(cam, at, reach, look, false)
     }
 
     /// [`corner_near`](Self::corner_near) among every triangle: the twin tests hold the hierarchy's to.
     #[cfg(any(test, feature = "oracles"))]
     pub fn corner_near_every(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<P3> {
-        let seen = self.seen_near(cam, at, reach, look, true);
-        self.corner_among(cam, at, reach, look, seen.into_iter(), true)
+        self.corner_among(cam, at, reach, look, true)
     }
 
-    /// [`corner_near`](Self::corner_near) among the corners of `among`, in order; `every`, seen through every triangle.
-    fn corner_among(
-        &self,
-        cam: &Camera,
-        at: (f64, f64),
-        reach: f64,
-        look: &Look,
-        among: impl Iterator<Item = usize>,
-        every: bool,
-    ) -> Option<P3> {
+    /// [`corner_near`](Self::corner_near) among the corners of the triangles seen near the pixel, in order; `every`, seen
+    /// through every triangle.
+    fn corner_among(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look, every: bool) -> Option<P3> {
         let k = cam.projector();
-        let mut near: Vec<(f64, P3)> = among
-            .filter_map(|i| self.tris.get(i))
+        // What lies under a patch, and the patch, by element as a scene holds them.
+        let parts = self.parts(look);
+        let mut seen: Vec<Tri> = Vec::new();
+        for (part, own) in parts.iter().zip(Self::seen_through(&parts, cam, at, reach, every)) {
+            seen.extend(own.into_iter().filter_map(|i| part.scene.tris.get(i)));
+        }
+        seen.sort_by_key(|t| t.owner);
+        let mut near: Vec<(f64, P3)> = seen
+            .into_iter()
             .filter(|t| t.seen_in(look) && !crate::link::is_linked(t.owner))
             .flat_map(|t| t.p)
             .filter_map(|p| {
@@ -3091,7 +3155,8 @@ impl Scene {
         // the pixel's slant across a face seen edge on.
         near.into_iter().take(16).map(|(_, p)| p).find(|p| {
             let (x, y, z) = k.at(*p);
-            kept(look, *p) && self.unhidden((cam, &k), (x, y), look, z + 1.0 + 2.0 / cam.scale.max(1e-9), every)
+            let limit = z + 1.0 + 2.0 / cam.scale.max(1e-9);
+            kept(look, *p) && parts.iter().all(|p| p.scene.unhidden((cam, &k), (x, y), &p.look, limit, every))
         })
     }
 
@@ -3109,32 +3174,32 @@ impl Scene {
     /// ends, and its point nearest the pixel. What a dimension in a 3D view picks to measure square to.
     /// A side of a triangle in front at a pixel near it, as for [`corner_near`](Self::corner_near).
     pub fn edge_near(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<([P3; 2], P3)> {
-        let seen = self.seen_near(cam, at, reach, look, false);
-        self.edge_among(cam, at, reach, look, &self.edges_seen(cam, at, reach, &seen, false), false)
+        self.edge_among(cam, at, reach, look, false)
     }
 
     /// [`edge_near`](Self::edge_near) among every edge: the twin tests hold the hierarchy's to.
     #[cfg(any(test, feature = "oracles"))]
     pub fn edge_near_every(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look) -> Option<([P3; 2], P3)> {
-        let seen = self.seen_near(cam, at, reach, look, true);
-        self.edge_among(cam, at, reach, look, &self.edges_seen(cam, at, reach, &seen, true), true)
+        self.edge_among(cam, at, reach, look, true)
     }
 
-    /// [`edge_near`](Self::edge_near) among the edges `among`, in order; `every`, seen through every triangle.
-    fn edge_among(
-        &self,
-        cam: &Camera,
-        at: (f64, f64),
-        reach: f64,
-        look: &Look,
-        edges: &[(usize, [P3; 2])],
-        every: bool,
-    ) -> Option<([P3; 2], P3)> {
+    /// [`edge_near`](Self::edge_near) among the edges of the triangles seen near the pixel, in order; `every`, seen through
+    /// every triangle.
+    fn edge_among(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look, every: bool) -> Option<([P3; 2], P3)> {
         let k = cam.projector();
+        // What lies under a patch, and the patch.
+        let parts = self.parts(look);
+        let seen = Self::seen_through(&parts, cam, at, reach, every);
+        let edges: Vec<(Tri, [P3; 2])> = match seen.as_slice() {
+            [seen] => {
+                self.edges_seen(cam, at, reach, seen, every).into_iter().filter_map(|(i, ends)| Some((self.tris.get(i)?, ends))).collect()
+            }
+            seen => Self::edges_through(&parts, cam, at, reach, seen, every),
+        };
         let mut near: Vec<(f64, [P3; 2], P3)> = edges
-            .iter()
-            .filter(|(i, _)| self.tris.get(*i).is_some_and(|t| t.seen_in(look) && !crate::link::is_linked(t.owner)))
-            .filter_map(|&(_, [a, b])| {
+            .into_iter()
+            .filter(|(t, _)| t.seen_in(look) && !crate::link::is_linked(t.owner))
+            .filter_map(|(_, [a, b])| {
                 let [a, b] = k.line_in_front(a, b)?;
                 let ((ax, ay, _), (bx, by, _)) = (k.at(a), k.at(b));
                 let (dx, dy) = (bx - ax, by - ay);
@@ -3148,7 +3213,8 @@ impl Scene {
         // Seen where its point is: nothing nearer the camera there, as a corner is seen.
         near.into_iter().take(16).map(|(_, e, p)| (e, p)).find(|(_, p)| {
             let (x, y, z) = k.at(*p);
-            kept(look, *p) && self.unhidden((cam, &k), (x, y), look, z + 1.0 + 2.0 / cam.scale.max(1e-9), every)
+            let limit = z + 1.0 + 2.0 / cam.scale.max(1e-9);
+            kept(look, *p) && parts.iter().all(|p| p.scene.unhidden((cam, &k), (x, y), &p.look, limit, every))
         })
     }
 

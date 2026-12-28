@@ -84,7 +84,7 @@ fn to_clip(d: vec3<f32>) -> vec4<f32> {
 }
 
 struct Owner {
-    // rgb: the edge colour; w: how much of the element shows over what is behind it, 1 for opaque.
+    // rgb: the edge colour; w: how much of the element shows over what is behind it, 1 for opaque; under 0 for one left out.
     edge: vec4<f32>,
     // rgb: the tint; w: 1 where the element is tinted.
     tint: vec4<f32>,
@@ -209,6 +209,11 @@ fn tex_of(look: u32) -> u32 {
     return select(0u, look & ~TEXTURED, (look & TEXTURED) != 0u);
 }
 
+// Whether an element is left out, as an edit's patch draws it in its place (or nothing does).
+fn left_out(owner: u32) -> bool {
+    return owner != 0u && owners[owner - 1u].edge.w < 0.0;
+}
+
 struct SceneOut {
     @builtin(position) clip: vec4<f32>,
     // How lit the corner is as the face shows its front, and as it shows its back.
@@ -225,6 +230,10 @@ struct SceneOut {
 fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32, ids: vec2<u32>, tex: u32) -> SceneOut {
     var o: SceneOut;
     o.clip = to_clip(position - g.aim.xyz);
+    // One point for all three corners, out of the picture.
+    if left_out(ids.y) {
+        o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     let n = normalize(normal);
     o.light = vec2<f32>(lit(n), lit(-n));
     o.base = vec3<f32>(f32(color & 255u), f32((color >> 8u) & 255u), f32((color >> 16u) & 255u));

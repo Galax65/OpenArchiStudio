@@ -29,6 +29,10 @@ startup, tags) is [the desktop](../../docs/areas/desktop.md).
 - **The 3D view has two painters**: the core's software picture and the card's (`gpu.rs`, `gpu.wgsl`; the design is in
   [views and graphics](../../docs/areas/views-and-graphics.md)). `orbit.rs` picks one for each picture and picks through `Picker`, so a
   change to what the 3D view shows or how it picks goes through both. A test gives the app a card with `gpu::headless()`.
+  After an edit the scene and the mesh may be patches over the ones before (`Scene::under`, `Mesh::under`): read triangles through
+  `Scene::runs`, and check a picked id is still in the model, as the scene before an edit is drawn until the new one is made.
+- **What is heavy and no longer needed** (a scene, a mesh, a plan's drawing) goes to `view_worker::let_go` or `drop_later`, never freed in
+  a frame.
 
 ## Testing
 

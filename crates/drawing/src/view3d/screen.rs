@@ -5,10 +5,13 @@
 
 use super::Camera;
 use super::P3;
+use super::Part;
 use super::Projector;
 use super::Scene;
+use super::Tri;
 use super::gpu;
 use super::render_pool;
+use crate::model::Id;
 
 /// How near the camera box `b` may come where the line of sight through pixel `at` meets it: its nearest corner, and
 /// anything where it reaches behind the eye; none where the line misses it.
@@ -51,6 +54,17 @@ pub struct Near {
     starts: Vec<u32>,
 }
 
+/// What is in front at each of a square of pixels: how near, and which triangle.
+type Window = Vec<Option<(f64, usize)>>;
+
+/// The triangles of `window`, in order, each once.
+fn in_order(window: Window) -> Vec<usize> {
+    let mut seen: Vec<usize> = window.into_iter().flatten().map(|(_, i)| i).collect();
+    seen.sort_unstable();
+    seen.dedup();
+    seen
+}
+
 impl Near {
     fn run(&self, r: usize) -> std::ops::Range<usize> {
         let at = |k: usize| self.starts.get(k).map_or(0, |s| *s as usize);
@@ -68,6 +82,9 @@ impl Scene {
     /// scene's first pick would: for a view to make on the thread that makes its scene, rather than at the first move of the
     /// pointer.
     pub fn ready_for_picks(&self) {
+        if let Some(under) = &self.under {
+            under.scene.ready_for_picks();
+        }
         let _ = self.near();
     }
 
@@ -75,7 +92,7 @@ impl Scene {
     /// isn't, such a pick makes it, or waits for the thread that does, seconds on a big model: a view asks this first for a
     /// pointer that only moves.
     pub fn picks_ready(&self) -> bool {
-        !self.has_near() || self.near.get().is_some()
+        (!self.has_near() || self.near.get().is_some()) && self.under.as_ref().is_none_or(|u| u.scene.picks_ready())
     }
 
     /// Whether the scene is looked through by a hierarchy: not one of few triangles, nor of more than its indexes count.
@@ -174,18 +191,40 @@ impl Scene {
         Some(hidden)
     }
 
-    /// In order, the triangles `look` shows in front at the centre of a pixel within `reach` px (and one more) of pixel `at`,
-    /// each as near as a pick finds it there: what a corner or an edge near the pointer may be of, as the eye sees them. The
-    /// window is drawn from the hierarchy nearest first, and a box behind what every pixel of it shows is never looked in;
-    /// `every`, or for a scene looked through whole, from every triangle.
-    pub(crate) fn seen_near(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &crate::graphics::Look, every: bool) -> Vec<usize> {
+    /// Of each of a scene's `parts`, in order, the triangles it shows in front at the centre of a pixel within `reach` px (and one
+    /// more) of pixel `at`, each as near as a pick finds it there, the first by element of those as near: what a corner or an
+    /// edge near the pointer may be of, as the eye sees them. `every`, looked for among every triangle.
+    pub(super) fn seen_through(parts: &[Part<'_>], cam: &Camera, at: (f64, f64), reach: f64, every: bool) -> Vec<Vec<usize>> {
+        let mut windows: Vec<Window> = parts.iter().map(|p| p.scene.window_near(cam, at, reach, &p.look, every)).collect();
+        for pixel in 0..windows.iter().map(Vec::len).max().unwrap_or(0) {
+            let of = |n: usize, (z, i): (f64, usize)| (z, parts.get(n).and_then(|p| p.scene.tris.get(i)).map(|t| t.owner), n);
+            let front = windows
+                .iter()
+                .enumerate()
+                .filter_map(|(n, w)| Some(of(n, w.get(pixel).copied().flatten()?)))
+                .reduce(|a, b| if b.0 > a.0 || b.0 == a.0 && b.1 < a.1 { b } else { a });
+            for (n, w) in windows.iter_mut().enumerate() {
+                if front.is_some_and(|f| f.2 != n)
+                    && let Some(slot) = w.get_mut(pixel)
+                {
+                    *slot = None;
+                }
+            }
+        }
+        windows.into_iter().map(in_order).collect()
+    }
+
+    /// What `look` shows in front at each pixel [`seen_through`](Self::seen_through) looks at. The window is drawn from the
+    /// hierarchy nearest first, and a box behind what every pixel of it shows is never looked in; `every`, or for a scene looked
+    /// through whole, from every triangle.
+    fn window_near(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &crate::graphics::Look, every: bool) -> Window {
         let k = cam.projector();
         let side = (reach.clamp(0.0, 64.0) + 1.0).floor() as i64;
         let (cx, cy) = (at.0.floor() as i64, at.1.floor() as i64);
         let wide = (2 * side + 1) as usize;
         // Each pixel's nearness and triangle, the nearest and the first of as near winning, as a pick's.
-        let mut window: Vec<Option<(f64, usize)>> = vec![None; wide * wide];
-        let draw = |i: usize, window: &mut Vec<Option<(f64, usize)>>| {
+        let mut window: Window = vec![None; wide * wide];
+        let draw = |i: usize, window: &mut Window| {
             let Some(q) = self.projected(&k, look, i) else { return };
             let (x0, x1) = (q.iter().map(|v| v.0).fold(f64::INFINITY, f64::min), q.iter().map(|v| v.0).fold(f64::NEG_INFINITY, f64::max));
             let (y0, y1) = (q.iter().map(|v| v.1).fold(f64::INFINITY, f64::min), q.iter().map(|v| v.1).fold(f64::NEG_INFINITY, f64::max));
@@ -209,9 +248,8 @@ impl Scene {
         match self.near().filter(|_| !every) {
             Some(near) => {
                 // The window's furthest nearness, once every pixel shows something: no box behind it can show in it.
-                let furthest = |window: &Vec<Option<(f64, usize)>>| {
-                    window.iter().try_fold(f64::INFINITY, |m, w| w.map(|(z, _)| m.min(z))).unwrap_or(f64::NEG_INFINITY)
-                };
+                let furthest =
+                    |window: &Window| window.iter().try_fold(f64::INFINITY, |m, w| w.map(|(z, _)| m.min(z))).unwrap_or(f64::NEG_INFINITY);
                 let margin = side as f64 + 1.5;
                 let mid = (cx as f64 + 0.5, cy as f64 + 0.5);
                 let window = std::cell::RefCell::new(window);
@@ -238,19 +276,13 @@ impl Scene {
                     }
                     Some(furthest(&w))
                 });
-                let mut seen: Vec<usize> = window.into_inner().into_iter().flatten().map(|(_, i)| i).collect();
-                seen.sort_unstable();
-                seen.dedup();
-                seen
+                window.into_inner()
             }
             None => {
                 for i in 0..self.tris.len() {
                     draw(i, &mut window);
                 }
-                let mut seen: Vec<usize> = window.into_iter().flatten().map(|(_, i)| i).collect();
-                seen.sort_unstable();
-                seen.dedup();
-                seen
+                window
             }
         }
     }
@@ -259,6 +291,79 @@ impl Scene {
     /// (and one more) of pixel `at`. Each side's other triangles are found in the hierarchy by the side's own box, so the edges
     /// are those of the whole scene's list; `every`, or for a scene looked through whole, read from that list.
     pub(crate) fn edges_seen(&self, cam: &Camera, at: (f64, f64), reach: f64, seen: &[usize], every: bool) -> Vec<(usize, [P3; 2])> {
+        let q = |p: P3| p.map(|x| (x * 1e3).round() as i64);
+        // The sides of what is seen that pass near, by their corners to a micron, as `edges` names them.
+        let mut sides = self.sides_near(cam, at, reach, seen);
+        sides.sort_unstable();
+        sides.dedup();
+        let order =
+            |x: &(usize, [P3; 2]), y: &(usize, [P3; 2])| x.0.cmp(&y.0).then(x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal));
+        if every || self.near().is_none() {
+            return self
+                .edges()
+                .iter()
+                .filter(|(i, [a, b])| sides.binary_search(&(q(*a).min(q(*b)), q(*a).max(q(*b)))).is_ok() && self.tris.get(*i).is_some())
+                .copied()
+                .collect();
+        }
+        let mut on: Vec<(Side, usize)> = Vec::new();
+        self.on_sides(&sides, false, &mut |key, i, c, _| on.push((key, i * 3 + c)));
+        on.sort_unstable();
+        on.dedup();
+        let plane = |side: usize| self.planes.get(side / 3).copied();
+        let corner = |i: usize, c: usize| self.tris.get(i).and_then(|t| t.p.get(c % 3).copied()).unwrap_or_default();
+        let mut edges: Vec<(usize, [P3; 2])> = on
+            .chunk_by(|a, b| a.0 == b.0)
+            .filter(|on| !matches!(on, [x, y] if plane(x.1) == plane(y.1)))
+            .filter_map(|on| {
+                let (i, c) = (on.first()?.1 / 3, on.first()?.1 % 3);
+                Some((i, [corner(i, c), corner(i, c + 1)]))
+            })
+            .collect();
+        edges.sort_by(order);
+        edges.dedup();
+        edges
+    }
+
+    /// [`edges_seen`](Self::edges_seen) of a scene with a patch over it, `seen` in each of its `parts`: each edge with the
+    /// element of its first triangle, as the scene brought up to date lists them, so that a side a triangle of the patch and one
+    /// under it share in one plane is no edge.
+    pub(super) fn edges_through(
+        parts: &[Part<'_>],
+        cam: &Camera,
+        at: (f64, f64),
+        reach: f64,
+        seen: &[Vec<usize>],
+        every: bool,
+    ) -> Vec<(Tri, [P3; 2])> {
+        let mut sides: Vec<Side> = parts.iter().zip(seen).flat_map(|(part, seen)| part.scene.sides_near(cam, at, reach, seen)).collect();
+        sides.sort_unstable();
+        sides.dedup();
+        // Each side's triangles: by their element, as the scene brought up to date holds them, then where they are in it.
+        let mut on: Vec<(Side, Id, usize, u32, Tri)> = Vec::new();
+        for part in parts {
+            part.scene.on_sides(&sides, every, &mut |key, i, c, t| {
+                if !part.lacks(t.owner) {
+                    on.push((key, t.owner, i * 3 + c, part.scene.planes.get(i).copied().unwrap_or(0), t));
+                }
+            });
+        }
+        on.sort_by_key(|(key, id, side, ..)| (*key, *id, *side));
+        let mut edges: Vec<(Id, usize, Tri, [P3; 2])> = on
+            .chunk_by(|a, b| a.0 == b.0)
+            .filter(|on| !matches!(on, [x, y] if x.3 == y.3))
+            .filter_map(|on| {
+                let (_, id, side, _, t) = on.first()?;
+                let (a, b) = (t.p[side % 3], t.p[(side + 1) % 3]);
+                Some((*id, *side / 3, *t, [a, b]))
+            })
+            .collect();
+        edges.sort_by(|x, y| (x.0, x.1).cmp(&(y.0, y.1)).then(x.3.partial_cmp(&y.3).unwrap_or(std::cmp::Ordering::Equal)));
+        edges.into_iter().map(|(_, _, t, ends)| (t, ends)).collect()
+    }
+
+    /// The sides of the triangles `seen` that pass within `reach` px (and one more) of pixel `at`, by their corners to a micron.
+    fn sides_near(&self, cam: &Camera, at: (f64, f64), reach: f64, seen: &[usize]) -> Vec<Side> {
         let k = cam.projector();
         let q = |p: P3| p.map(|x| (x * 1e3).round() as i64);
         let within = |a: P3, b: P3| {
@@ -271,7 +376,6 @@ impl Scene {
             !d.is_finite() || d <= reach + 1.0
         };
         let corner = |i: usize, c: usize| self.tris.get(i).and_then(|t| t.p.get(c % 3).copied()).unwrap_or_default();
-        // The sides of what is seen that pass near, by their corners to a micron, as `edges` names them.
         let mut sides: Vec<Side> = Vec::new();
         for &i in seen {
             for c in 0..3 {
@@ -282,22 +386,29 @@ impl Scene {
                 }
             }
         }
-        sides.sort_unstable();
-        sides.dedup();
-        let order =
-            |x: &(usize, [P3; 2]), y: &(usize, [P3; 2])| x.0.cmp(&y.0).then(x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal));
-        let Some(near) = self.near().filter(|_| !every) else {
-            return self
-                .edges()
-                .iter()
-                .filter(|(i, [a, b])| sides.binary_search(&(q(*a).min(q(*b)), q(*a).max(q(*b)))).is_ok() && self.tris.get(*i).is_some())
-                .copied()
-                .collect();
-        };
-        let plane = |side: usize| self.planes.get(side / 3).copied();
+        sides
+    }
+
+    /// Hands `put` each triangle that has one of `sides` (in order, each once): the side, the triangle's place and which of its
+    /// sides it is. Found in the hierarchy by the sides' own boxes; `every`, or in a scene looked through whole, among all.
+    fn on_sides(&self, sides: &[Side], every: bool, put: &mut dyn FnMut(Side, usize, usize, Tri)) {
         if sides.is_empty() {
-            return Vec::new();
+            return;
         }
+        let q = |p: P3| p.map(|x| (x * 1e3).round() as i64);
+        let mut ask = |i: usize, t: Tri| {
+            for c in 0..3 {
+                let (a, b) = (q(t.p[c]), q(t.p[(c + 1) % 3]));
+                let key = (a.min(b), a.max(b));
+                if a != b && sides.binary_search(&key).is_ok() {
+                    put(key, i, c, t);
+                }
+            }
+        };
+        let Some(near) = self.near().filter(|_| !every) else {
+            self.tris.iter().enumerate().for_each(|(i, t)| ask(i, t));
+            return;
+        };
         // Every triangle with one of these sides, its box holding the side: found in one walk, the boxes the sides' together
         // miss left first.
         let boxes: Vec<(P3, P3)> = sides
@@ -311,31 +422,12 @@ impl Scene {
         });
         let apart = |b: &(P3, P3), c: &(P3, P3)| (0..3).any(|a| b.1[a] < c.0[a] || b.0[a] > c.1[a]);
         let misses = |b: (P3, P3)| apart(&b, &all) || boxes.iter().all(|c| apart(&b, c));
-        let mut on: Vec<(Side, usize)> = Vec::new();
         near.bvh.walk(&|n| (n.lo, n.hi), &misses, &mut |r| {
             for i in near.run(r) {
-                let Some(t) = self.tris.get(i) else { continue };
-                for c in 0..3 {
-                    let (a, b) = (q(t.p[c]), q(t.p[(c + 1) % 3]));
-                    let key = (a.min(b), a.max(b));
-                    if a != b && sides.binary_search(&key).is_ok() {
-                        on.push((key, i * 3 + c));
-                    }
+                if let Some(t) = self.tris.get(i) {
+                    ask(i, t);
                 }
             }
         });
-        on.sort_unstable();
-        on.dedup();
-        let mut edges: Vec<(usize, [P3; 2])> = on
-            .chunk_by(|a, b| a.0 == b.0)
-            .filter(|on| !matches!(on, [x, y] if plane(x.1) == plane(y.1)))
-            .filter_map(|on| {
-                let (i, c) = (on.first()?.1 / 3, on.first()?.1 % 3);
-                Some((i, [corner(i, c), corner(i, c + 1)]))
-            })
-            .collect();
-        edges.sort_by(order);
-        edges.dedup();
-        edges
     }
 }

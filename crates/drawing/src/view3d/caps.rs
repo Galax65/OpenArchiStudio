@@ -50,7 +50,7 @@ pub type Cuts = Arc<Vec<(usize, Vec<P2>)>>;
 /// What a model's caps are cut from: the solids a section cuts (not a mass, which a section outlines, nor a component's form,
 /// which it shows whole), in their layers, and the cuts already made.
 pub struct CapSource {
-    pub pieces: Vec<Piece>,
+    pub pieces: Vec<Arc<Piece>>,
     faces: Mutex<Vec<((usize, u64), Cuts)>>,
 }
 
@@ -199,9 +199,29 @@ impl CapSource {
                     })
                     .filter(|u| u.0.is_finite() && u.1.is_finite() && u.length() > 0.5)
                     .unwrap_or(P2(1.0, 0.0));
-                pieces.push(Piece { solid, layer, lo, hi, along });
+                pieces.push(Arc::new(Piece { solid, layer, lo, hi, along }));
             }
         }
+        Some(CapSource { pieces, faces: Mutex::new(Vec::new()) })
+    }
+
+    /// The solids of `m` a section box may cut in the look's joins, where these are those of the model before an edit that
+    /// reached `reached`: of those elements made again, and of every other these.
+    pub fn updated_cancellable(
+        &self,
+        m: &Model,
+        look: &Look,
+        reached: &std::collections::BTreeSet<Id>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<CapSource> {
+        let again = Self::among(m, Some(reached), look.joins, cancelled)?;
+        let kept = self.pieces.iter().filter(|p| !reached.contains(&p.solid.owner())).cloned();
+        let mut pieces: Vec<Arc<Piece>> = kept.chain(again.pieces).collect();
+        // As `among` puts them: by element, the morphs' bodies last.
+        pieces.sort_by_key(|p| {
+            let id = p.solid.owner();
+            (matches!(m.elements.get(id), Some(Element::Morph(_))), id)
+        });
         Some(CapSource { pieces, faces: Mutex::new(Vec::new()) })
     }
 

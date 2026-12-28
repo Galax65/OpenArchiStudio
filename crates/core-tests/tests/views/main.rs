@@ -67,6 +67,7 @@ mod view3d_caps_tests;
 mod view3d_document_tests;
 mod view3d_fragments_tests;
 mod view3d_gpu_tests;
+mod view3d_patch_tests;
 mod view3d_picking_tests;
 mod view3d_screen_tests;
 mod view3d_tests;

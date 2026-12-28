@@ -38,6 +38,7 @@ use crate::graphics::VisualStyle;
 use crate::model::Id;
 use crate::render::Rgb;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
@@ -227,6 +228,9 @@ const STAND_IN: u32 = 200 | 200 << 8 | 200 << 16;
 const GROUP_TRIANGLES: usize = 1024;
 
 const GROUP_WIDE: f64 = 1.0 / 16.0;
+
+/// A patch stays over the mesh under it while it draws, and leaves out there, at most one in this many ([`Mesh::small_patch`]).
+const SMALL_PATCH: usize = 32;
 
 /// What a view draws of the triangles drawn of their own is one run across a gap of at most this many left out: what is
 /// between draws nothing in view, and fewer draws cost less than it does.
@@ -472,6 +476,13 @@ pub struct Mesh {
     pub locals: Vec<Local>,
     /// Each element a vertex belongs to.
     pub owners: Vec<Owner>,
+    /// How many owners come before these where a vertex names one: none, but in a patch's mesh ([`Mesh::patched`]) those of the
+    /// mesh it lies over, so that a card draws both with one list ([`Mesh::every_owner`]).
+    pub owners_from: u32,
+    /// The mesh this one is an edit's patch over, drawn and picked without what is gone of it, then this one's own.
+    pub under: Option<Under>,
+    /// What its planes were numbered by where the view's layer combination parts them, for a patch over it to go on from.
+    plane_groups: super::PlaneGroups,
     /// The textures, by the number a vertex holds (the first, 0, is none), and their pixels: each a word of red, green and blue.
     pub skins: Vec<Skin>,
     pub texels: Vec<u32>,
@@ -514,6 +525,14 @@ pub struct Mesh {
     box_styles: BTreeMap<Id, BoxStyle>,
     pub tris: Vec<Tri>,
     pub bvh: OnceLock<Bvh>,
+}
+
+/// The mesh a patch's lies over, as a card holds it already.
+#[derive(Clone)]
+pub struct Under {
+    pub mesh: Arc<Mesh>,
+    /// The elements it isn't drawn or picked for: made again in the patch, or not there any more.
+    pub gone: Arc<BTreeSet<Id>>,
 }
 
 /// Of a run of a scene's elements: the triangles the view shows, how see-through each of the run's triangles is, and the box round
@@ -563,6 +582,54 @@ impl Mesh {
         cancelled: &(dyn Fn() -> bool + Sync),
         instancing: bool,
         pool: Option<&rayon::ThreadPool>,
+    ) -> Result<Option<Mesh>, String> {
+        Self::build_over(scene, look, cancelled, instancing, (pool, None))
+    }
+
+    /// The mesh of `scene`, an edit's patch ([`Scene::patched`]), as `look` shows it, drawn over `below`, the mesh of the scene
+    /// that lies under it (or a patch over that mesh, in whose place it goes): `below` stays on the card as it is, so an edit
+    /// sends up what it touched. An error where it can't be drawn so (a wireframe, or a scene that is no patch): the mesh is
+    /// then made whole; none when `cancelled`. After BIMCraft's `Mesh::patch` (9c046a4c05e8).
+    pub fn patched(below: &Arc<Mesh>, scene: &Scene, look: &Look, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Mesh>, String> {
+        let base = below.under.as_ref().map_or(below, |u| &u.mesh);
+        let Some(under) = &scene.under else { return Err("not an edit's patch".into()) };
+        if base.wireframe || look.style() == VisualStyle::Wireframe {
+            return Err("a wireframe is made whole".into());
+        }
+        let pool = (scene.tris.len() >= 65_536).then(super::render_pool).flatten();
+        let Some(mut mesh) = Self::build_over(scene, look, cancelled, true, (pool, Some(base)))? else { return Ok(None) };
+        mesh.under = Some(Under { mesh: Arc::clone(base), gone: Arc::clone(&under.gone) });
+        Ok(Some(mesh))
+    }
+
+    /// Every element a card draws the mesh with, in the order its vertices number them: those of the mesh a patch lies over, then
+    /// its own; each with whether it isn't drawn, as gone from there.
+    pub fn every_owner(&self) -> impl Iterator<Item = (&Owner, bool)> + '_ {
+        let under = self.under.iter().flat_map(|u| u.mesh.owners.iter().map(|o| (o, u.gone.contains(&o.id))));
+        under.chain(self.owners.iter().map(|o| (o, false)))
+    }
+
+    /// The owner a vertex, a dot or a wire of this mesh names `number`.
+    fn owner_at(&self, number: u32) -> Option<&Owner> {
+        self.owners.get(number.checked_sub(1)?.checked_sub(self.owners_from)? as usize)
+    }
+
+    /// How many triangles a patch draws over the mesh under it, and how many elements it leaves out there, are few beside what
+    /// is there: it may stay as it is for as long as the view does. None for a mesh that is no patch.
+    pub fn small_patch(&self) -> Option<bool> {
+        let under = self.under.as_ref()?;
+        let (own, below) = (self.triangles(), under.mesh.triangles());
+        Some(own * SMALL_PATCH <= below && under.gone.len() * SMALL_PATCH <= under.mesh.owners.len())
+    }
+
+    /// [`Mesh::build_on`], the scene a patch over the scene `over` is the mesh of where one is given: its points from `over`'s
+    /// origin, its owners and planes numbered on from there, and the textures `over` has, used from there.
+    fn build_over(
+        scene: &Scene,
+        look: &Look,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        instancing: bool,
+        (pool, over): (Option<&rayon::ThreadPool>, Option<&Mesh>),
     ) -> Result<Option<Mesh>, String> {
         if cancelled() {
             return Ok(None);
@@ -788,8 +855,17 @@ impl Mesh {
         let reached = reach.iter().flat_map(|(lo, hi)| [lo, hi]);
         let scanned = scans.iter().flat_map(|s| s.corners.iter());
         let (lo, hi) = bounds(reached.chain(corners).chain(scanned)).unwrap_or(([0.0; 3], [0.0; 3]));
-        let origin = mul(add(lo, hi), 0.5);
-        let radius = dot(sub(hi, lo), sub(hi, lo)).sqrt() * 0.5;
+        let (origin, radius) = match over {
+            None => (mul(add(lo, hi), 0.5), dot(sub(hi, lo), sub(hi, lo)).sqrt() * 0.5),
+            // From the origin of what it lies over, as far as either reaches.
+            Some(base) if reach.is_none() && levels.is_empty() => (base.origin, base.radius),
+            Some(base) => {
+                let far: P3 = std::array::from_fn(|k| (lo[k] - base.origin[k]).abs().max((hi[k] - base.origin[k]).abs()));
+                (base.origin, base.radius.max(dot(far, far).sqrt()))
+            }
+        };
+        let owners_from = over.map_or(0, |m| m.owners.len() as u32);
+        let (display_planes, plane_groups) = scene.display_planes_over(look, over.map(|m| &m.plane_groups));
         let mut mesh = Mesh {
             origin,
             radius,
@@ -802,6 +878,9 @@ impl Mesh {
             copies: Vec::new(),
             locals: Vec::new(),
             owners: Vec::new(),
+            owners_from,
+            under: None,
+            plane_groups,
             skins: vec![Skin::default(); scene.skins.len()],
             texels: Vec::new(),
             display: look.display(),
@@ -850,7 +929,7 @@ impl Mesh {
                 let [ox, oy, turn] = frames.get(&id).copied().unwrap_or([0.0, 0.0, 0.0]);
                 let (sin, cos) = turn.to_radians().sin_cos();
                 mesh.owners.push(Owner { id, edge, pane, transparency: alpha, frame: [ox as f32, oy as f32, sin as f32, cos as f32] });
-                mesh.owners.len() as u32
+                owners_from + mesh.owners.len() as u32
             });
             last = Some((key, n));
             n
@@ -880,7 +959,6 @@ impl Mesh {
                 }
             }
         }
-        let display_planes = scene.display_planes(look);
         let vertices_of = |&(i, owner): &(u32, u32)| {
             let i = i as usize;
             let t = &scene.tris.get(i).unwrap_or_default();
@@ -1061,8 +1139,13 @@ impl Mesh {
             }),
             None => mesh.vertices.iter().chain(&mesh.shape_vertices).fold(none(), mark),
         };
-        let used = used.iter().enumerate().filter(|(t, u)| **u && *t > 0).map(|(t, _)| t as u32);
-        for id in used {
+        let used: Vec<u32> = used.iter().enumerate().filter(|(t, u)| **u && *t > 0).map(|(t, _)| t as u32).collect();
+        // A patch looks its textures up in the mesh it lies over, where that has every one.
+        let there = over.is_some_and(|m| used.iter().all(|t| m.skins.get(*t as usize).is_some_and(|s| !s.levels.is_empty())));
+        if there {
+            mesh.skins.clear();
+        }
+        for id in if there { Vec::new() } else { used } {
             if cancelled() {
                 return Ok(None);
             }
@@ -1491,12 +1574,18 @@ impl Mesh {
 
     /// Build the picking hierarchy while the mesh is still on a view worker.
     pub fn prepare_picking(&self) {
+        if let Some(under) = &self.under {
+            under.mesh.prepare_picking();
+        }
         self.bvh();
         self.dot_bvh();
     }
 
     /// Build the hierarchy while a worker owns this mesh, abandoning a superseded snapshot.
     pub fn prepare_picking_cancellable(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> bool {
+        if self.under.as_ref().is_some_and(|u| !u.mesh.prepare_picking_cancellable(cancelled)) {
+            return false;
+        }
         if self.bvh.get().is_some() {
             return true;
         }
@@ -1632,7 +1721,7 @@ impl Mesh {
         let project = cam.projector();
         // Two pixels and the one a line's point is floored in.
         let misses = |b: (P3, P3)| outside(&project, b, centre, 3.0);
-        let owner = |w: &Wire| self.owners.get(w.owner.checked_sub(1)? as usize);
+        let owner = |w: &Wire| self.owner_at(w.owner);
         let tinted = |id: Id| tints.iter().any(|(t, _)| *t == id);
         let mut best: Option<(bool, usize)> = None;
         self.bvh().walk(&|n| (n.lo, n.hi), &misses, &mut |i| {
@@ -1665,8 +1754,21 @@ impl Mesh {
 
     /// The nearest opaque triangle covering the centre of a pixel, and the nearest seen through, as the CPU's rasterizer finds
     /// them: how near, as an f32 as it keeps it, what it is and its triangle as placed (none for a scan's point). The first of
-    /// triangles as near, in the scene, wins.
-    fn nearest(&self, cam: &Camera, cut: Option<(P3, P3)>, (x, y): (f64, f64)) -> (Found, Found) {
+    /// triangles as near, in the scene, wins; and of a patch and what it lies over, what lies under, which is drawn first.
+    fn nearest(&self, cam: &Camera, cut: Option<(P3, P3)>, at: (f64, f64)) -> (Found, Found) {
+        let own = self.nearest_but(cam, cut, at, None);
+        let Some(under) = &self.under else { return own };
+        let below = under.mesh.nearest_but(cam, cut, at, Some(&under.gone));
+        let nearer = |below: Found, own: Found| match (below, own) {
+            (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
+            (a, b) => a.or(b),
+        };
+        (nearer(below.0, own.0), nearer(below.1, own.1))
+    }
+
+    /// [`nearest`](Self::nearest) of this mesh's own triangles, copies and dots, but those of the elements in `gone`.
+    fn nearest_but(&self, cam: &Camera, cut: Option<(P3, P3)>, (x, y): (f64, f64), gone: Option<&BTreeSet<Id>>) -> (Found, Found) {
+        let gone = |id: Id| gone.is_some_and(|g| g.contains(&id));
         let bvh = self.bvh();
         // Opaque, then seen through.
         let mut found: [Candidate; 2] = [None, None];
@@ -1695,8 +1797,10 @@ impl Mesh {
         let own = self.tris.len();
         bvh.walk(&|n| (n.lo, n.hi), &misses, &mut |i| {
             if let Some(t) = self.tris.get(i) {
-                test(&t.p, t.clear, t.key as usize, t.hit());
-            } else if let Some(copy) = i.checked_sub(own).and_then(|k| self.copies.get(k))
+                if !gone(t.id) {
+                    test(&t.p, t.clear, t.key as usize, t.hit());
+                }
+            } else if let Some(copy) = i.checked_sub(own).and_then(|k| self.copies.get(k)).filter(|c| !gone(c.place.owner))
                 && let Some(local) = self.locals.get(copy.shape)
             {
                 // Its shape's hierarchy, each box placed as the copy is.
@@ -1722,6 +1826,9 @@ impl Mesh {
         let near_dot = |b: (P3, P3)| outside(&project, b, (x, y), 2.0);
         self.dot_bvh().walk(&|n| (n.lo, n.hi), &near_dot, &mut |i| {
             let Some(dot) = self.dots.get(i).filter(|d| cut.as_ref().is_none_or(|k| k.holds(d.at))) else { return };
+            if self.owner_at(dot.owner).is_some_and(|o| gone(o.id)) {
+                return;
+            }
             let seen = project.at(dot.at);
             let Some((x0, y0)) = super::dot_at(seen, size) else { return };
             let wide = super::DOT as i64;
@@ -1735,7 +1842,7 @@ impl Mesh {
         });
         for (k, point) in points.into_iter().enumerate() {
             if let Some((z, i)) = point.filter(|(z, _)| found[k].is_none_or(|(d, ..)| *z > d))
-                && let Some(id) = self.dots.get(i).and_then(|d| self.owners.get(d.owner.checked_sub(1)? as usize))
+                && let Some(id) = self.dots.get(i).and_then(|d| self.owner_at(d.owner))
             {
                 found[k] = Some((z, usize::MAX, Hit { id: id.id, face: "" }, None));
             }

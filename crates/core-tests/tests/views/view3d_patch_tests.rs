@@ -1,0 +1,352 @@
+//! An edit's patch over a scene and over its mesh (`view3d/patch.rs`, `Mesh::patched`), held to the scene and the mesh of the model
+//! after the edit, made whole: what each holds of every element, what a view finds in them, and what it picks.
+
+use openarchistudio_core::engine::Session;
+use openarchistudio_core::graphics::Look;
+use openarchistudio_core::ids::Id;
+use openarchistudio_core::model::Model;
+use openarchistudio_core::testing::random::Dice;
+use openarchistudio_core::testing::random::edit;
+use openarchistudio_core::testing::random::edit_more;
+use openarchistudio_core::view3d::AZIMUTH;
+use openarchistudio_core::view3d::Camera;
+use openarchistudio_core::view3d::CapSource;
+use openarchistudio_core::view3d::ELEVATION;
+use openarchistudio_core::view3d::Patched;
+use openarchistudio_core::view3d::Scene;
+use openarchistudio_core::view3d::Tri;
+use openarchistudio_core::view3d::gpu::Mesh;
+use openarchistudio_core::view3d::gpu::Owner;
+use openarchistudio_core::view3d::gpu::Vertex;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// Element by element, what a scene holds of it: its triangles, their faces, normals and planes.
+type Held = BTreeMap<Id, Vec<(Tri, String, Option<[[f64; 3]; 3]>, u32)>>;
+
+fn held(scene: &Scene) -> Held {
+    let of = |s: &Scene, at: std::ops::Range<usize>| {
+        at.map(|i| {
+            let smooth = s.smooth.get(i).cloned().flatten().map(|n| *n);
+            (s.tris.get(i).unwrap(), s.faces.get(i).unwrap_or("").to_string(), smooth, s.planes[i])
+        })
+        .collect()
+    };
+    scene.runs().map(|(s, span)| (span.id, of(s, span.at.clone()))).collect()
+}
+
+/// That `a` numbers planes as `b` does: the same triangles share one.
+fn planes_alike(a: &[u32], b: &[u32], what: &str) {
+    assert_eq!(a.len(), b.len(), "{what}: planes");
+    let (mut there, mut back) = (HashMap::new(), HashMap::new());
+    for (k, (p, q)) in a.iter().zip(b).enumerate() {
+        assert_eq!(*there.entry(*p).or_insert(*q), *q, "{what}: triangle {k}'s plane is another's");
+        assert_eq!(*back.entry(*q).or_insert(*p), *p, "{what}: triangle {k}'s plane is another's");
+    }
+}
+
+/// That `patch`, a scene with an edit's patch over it, is `whole`, the scene of the model made whole, however a view reads it.
+fn same_scene(m: &Model, patch: &Scene, whole: &Scene, look: &Look, step: usize, what: &str) {
+    let (a, b) = (held(patch), held(whole));
+    let differ: Vec<Id> = a.keys().chain(b.keys()).copied().collect::<BTreeSet<Id>>().into_iter().collect();
+    let strip = |h: &Held, id: &Id| h.get(id).map(|v| v.iter().map(|(t, f, s, _)| (*t, f.clone(), *s)).collect::<Vec<_>>());
+    let differ: Vec<Id> = differ.into_iter().filter(|id| strip(&a, id) != strip(&b, id)).collect();
+    assert!(differ.is_empty(), "{what}: the triangles of {differ:?}");
+    let planes = |h: &Held| h.values().flatten().map(|t| t.3).collect::<Vec<_>>();
+    planes_alike(&planes(&a), &planes(&b), what);
+    assert_eq!((&patch.masses, &patch.levels, &patch.boxes), (&whole.masses, &whole.levels, &whole.boxes), "{what}: masses, levels, boxes");
+    assert_eq!(patch.frames, whole.frames, "{what}: frames");
+    let ids: HashSet<Id> = m.elements.keys().copied().collect();
+    assert_eq!(patch.boxes(&ids), whole.boxes(&ids), "{what}: the boxes");
+    assert_eq!(patch.ids().collect::<BTreeSet<Id>>(), whole.ids().collect(), "{what}: the elements");
+    assert_eq!(patch.bounds(), whole.bounds(), "{what}: the bounds");
+    let cam = whole.fit_from(whole.fit_in(AZIMUTH, ELEVATION, 320, 240, look), look);
+    let near = |a: Camera, b: Camera| {
+        assert!(
+            (a.scale - b.scale).abs() < 1e-9 * b.scale.abs() && (0..3).all(|k| (a.target[k] - b.target[k]).abs() < 1e-6),
+            "{what}: {a:?} {b:?}"
+        );
+    };
+    near(patch.fit_from(patch.fit_in(AZIMUTH, ELEVATION, 320, 240, look), look), cam);
+    let some: Vec<Id> = whole.ids().step_by(3).collect();
+    near(patch.fit_selected(cam, look, &some), whole.fit_selected(cam, look, &some));
+    let close = Camera {
+        target: whole.bounds().map_or(cam.target, |(lo, hi)| [hi[0], lo[1], (lo[2] + hi[2]) / 2.0]),
+        ..cam.zoom(3.0, (160.0, 120.0))
+    };
+    for cam in [cam, Camera { azimuth: cam.azimuth + 140.0, lens: Some(35.0), ..cam }, close] {
+        for (a, b, crossing) in
+            [((60.0, 50.0), (200.0, 180.0), true), ((60.0, 50.0), (200.0, 180.0), false), ((0.0, 0.0), (320.0, 240.0), false)]
+        {
+            assert_eq!(patch.in_box(&cam, a, b, crossing, look), whole.in_box(&cam, a, b, crossing, look), "{what}: the box {a:?} {b:?}");
+        }
+        for y in (4..240).step_by(17 * step) {
+            for x in (3..320).step_by(19 * step) {
+                let at = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let face = |s: &Scene| s.face_at(&cam, at, look).map(|f| format!("{f:?}"));
+                assert_eq!(face(patch), face(whole), "{what}: the face at {at:?}");
+                assert_eq!(patch.corner_near(&cam, at, 9.0, look), whole.corner_near(&cam, at, 9.0, look), "{what}: the corner at {at:?}");
+                assert_eq!(patch.edge_near(&cam, at, 7.0, look), whole.edge_near(&cam, at, 7.0, look), "{what}: the edge at {at:?}");
+            }
+        }
+        let all = |s: &Scene, at| s.pick_all(&cam, at, look, None, &[], 4.0, &Default::default()).iter().map(|c| c.id).collect::<Vec<_>>();
+        for at in [(100.0, 100.0), (160.0, 120.0), (210.0, 140.0), (150.0, 90.0)] {
+            assert_eq!(all(patch, at), all(whole, at), "{what}: Tab at {at:?}");
+        }
+    }
+}
+
+/// A triangle as a mesh draws it, but for how its owner and plane are numbered: its owner in full, its corners in the model, their
+/// normals and its own, its colour and texture; and its plane.
+type Drawn = (Owner, [[[f64; 3]; 3]; 3], u32, u32, u32);
+
+/// What `m` draws of each element, but those `gone`, in the order it draws it.
+fn drawn(m: &Mesh, gone: Option<&BTreeSet<Id>>, out: &mut BTreeMap<Id, Vec<Drawn>>) {
+    let mut put = |t: &[Vertex], n: u32, plane: u32, place: &dyn Fn([f32; 3]) -> [f64; 3], turn: &dyn Fn([f32; 3]) -> [f64; 3]| {
+        let owner = m.owners[(n - 1 - m.owners_from) as usize];
+        if !gone.is_some_and(|g| g.contains(&owner.id)) {
+            let corners = std::array::from_fn(|k| [place(t[k].position), turn(t[k].normal), turn(t[k].face)]);
+            out.entry(owner.id).or_default().push((owner, corners, t[0].color, t[0].tex, plane));
+        }
+    };
+    let far = |p: [f32; 3]| std::array::from_fn(|k| f64::from(p[k]) + m.origin[k]);
+    for t in m.vertices.chunks(3) {
+        put(t, t[0].owner, t[0].plane, &far, &|n| n.map(f64::from));
+    }
+    for shape in &m.shapes {
+        for i in &m.instances[shape.instances.clone()] {
+            let turned = |p: [f32; 3]| std::array::from_fn(|k| (0..3).map(|a| f64::from(i.axes[a][k]) * f64::from(p[a])).sum::<f64>());
+            let placed = |p: [f32; 3]| {
+                let q: [f64; 3] = turned(p);
+                std::array::from_fn(|k| q[k] + f64::from(i.at[k]) + m.origin[k])
+            };
+            for (n, first) in shape.vertices.clone().step_by(3).enumerate() {
+                let owner = if first >= shape.clear_from { i.clear_owner } else { i.owner };
+                put(&m.shape_vertices[first..first + 3], owner, m.instance_planes[i.planes as usize + n], &placed, &turned);
+            }
+        }
+    }
+}
+
+/// That `patch`, a mesh with an edit's over it, draws and picks as `whole`, the mesh of the model made whole.
+fn same_mesh(patch: &Mesh, whole: &Mesh, scene: &Scene, look: &Look, what: &str) {
+    let (mut both, mut all) = (BTreeMap::new(), BTreeMap::new());
+    if let Some(u) = &patch.under {
+        drawn(&u.mesh, Some(&u.gone), &mut both);
+    }
+    drawn(patch, None, &mut both);
+    drawn(whole, None, &mut all);
+    assert_eq!(both.keys().collect::<Vec<_>>(), all.keys().collect::<Vec<_>>(), "{what}: the elements drawn");
+    for (id, (a, b)) in both.iter().zip(all.values()).map(|((id, a), b)| (id, (a, b))) {
+        assert_eq!(a.len(), b.len(), "{what}: the triangles of {id}");
+        for (a, b) in a.iter().zip(b) {
+            let near = a.1.iter().flatten().flatten().zip(b.1.iter().flatten().flatten()).all(|(p, q)| (p - q).abs() < 0.02);
+            assert!(near && (a.0, a.2, a.3) == (b.0, b.2, b.3), "{what}: of {id}, drawn {a:?}, whole {b:?}");
+        }
+    }
+    let planes = |m: &BTreeMap<Id, Vec<Drawn>>| m.values().flatten().map(|t| t.4).collect::<Vec<_>>();
+    planes_alike(&planes(&both), &planes(&all), what);
+    let cut = whole.section_box;
+    let cam = scene.fit_from(scene.fit_in(AZIMUTH, ELEVATION, 320, 240, look), look);
+    for cam in [cam, Camera { azimuth: cam.azimuth + 140.0, lens: Some(35.0), ..cam }] {
+        for y in (1..240).step_by(7) {
+            for x in (2..320).step_by(9) {
+                let at = (f64::from(x), f64::from(y));
+                let (a, b) = (patch.pick_capped(&cam, &[], cut, None, at), whole.pick_capped(&cam, &[], cut, None, at));
+                let (p, q) = (patch.point(&cam, at.0, at.1), whole.point(&cam, at.0, at.1));
+                let close = match (p, q) {
+                    (Some(p), Some(q)) => (0..3).all(|k| (p[k] - q[k]).abs() < 1.0),
+                    (p, q) => p.is_none() && q.is_none(),
+                };
+                assert!(close, "{what}: the point at {at:?}: {p:?} {q:?}");
+                // Two faces in one place, either of which may be the first.
+                assert!(a == b || (a.is_some() && b.is_some() && p.is_some()), "{what}: the pick at {at:?}: {a:?} {b:?}");
+            }
+        }
+    }
+}
+
+/// How many times an edit was made as a patch, as nothing the view shows, and whole.
+#[derive(Default, Debug)]
+struct Made {
+    patches: usize,
+    same: usize,
+    whole: usize,
+}
+
+/// A session's 3D view kept by patches: over one scene and mesh while edits can be, each held to what is made whole.
+struct Kept {
+    model: Arc<Model>,
+    scene: Arc<Scene>,
+    mesh: Arc<Mesh>,
+    made: Made,
+    /// How far apart the pixels it asks a corner and an edge near are, of the few dozen a small model's are.
+    step: usize,
+}
+
+impl Kept {
+    fn of(s: &Session) -> Kept {
+        let look = Look::of_3d(&s.model);
+        let scene = Arc::new(Scene::for_look(&s.model, &look));
+        let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
+        Kept { model: Arc::clone(&s.model), scene, mesh, made: Made::default(), step: 1 }
+    }
+
+    fn follow(&mut self, s: &Session, what: &str) {
+        if Arc::ptr_eq(&self.model, &s.model) {
+            return;
+        }
+        let look = Look::of_3d(&s.model);
+        match self.scene.patched(&self.model, &s.model, &|m| Look::of_3d(m), &|| false) {
+            Patched::Some(patch) => {
+                self.made.patches += 1;
+                let whole = Scene::for_look(&s.model, &look);
+                same_scene(&s.model, &patch, &whole, &look, self.step, what);
+                let mesh = Mesh::patched(&self.mesh, &patch, &look, &|| false).unwrap().unwrap();
+                same_mesh(&mesh, &Mesh::new(&whole, &look).unwrap(), &whole, &look, what);
+                // What a section box cuts, of the solids found before the edit.
+                let reached = &patch.under.as_ref().unwrap().reached;
+                if look.section_box().is_some() {
+                    let base = CapSource::for_look_cancellable(&patch.under.as_ref().unwrap().model, &look, &|| false).unwrap();
+                    let again = base.updated_cancellable(&s.model, &look, reached, &|| false).unwrap();
+                    let all = CapSource::for_look_cancellable(&s.model, &look, &|| false).unwrap();
+                    assert!(again.caps_in(&s.model, None, &look) == all.caps_in(&s.model, None, &look), "{what}: the caps");
+                }
+                // Made whole of what the patch holds, as a view does once editing pauses.
+                if self.made.patches % 4 == 1 {
+                    let settled = patch.update_cancellable(&s.model, &s.model, &|| false).unwrap();
+                    assert!(settled.under.is_none(), "{what}: a patch still");
+                    same_scene(&s.model, &settled, &whole, &look, 4 * self.step, &format!("{what}, made whole"));
+                }
+                (self.scene, self.mesh) = (Arc::new(*patch), Arc::new(mesh));
+                self.model = Arc::clone(&s.model);
+            }
+            Patched::Same => {
+                self.made.same += 1;
+                // What lies under is the model's scene now.
+                let base = Arc::clone(self.scene.settled(&self.model).1);
+                same_scene(&s.model, &base, &Scene::for_look(&s.model, &look), &look, self.step, what);
+                let mesh = self.mesh.under.as_ref().map_or(&self.mesh, |u| &u.mesh);
+                (self.mesh, self.scene, self.model) = (Arc::clone(mesh), base, Arc::clone(&s.model));
+            }
+            Patched::Whole => {
+                self.made.whole += 1;
+                let made = std::mem::take(&mut self.made);
+                *self = Kept { made, step: self.step, ..Kept::of(s) };
+            }
+            Patched::Cancelled => panic!("{what}: cancelled"),
+        }
+    }
+
+    fn run(&mut self, s: &mut Session, cmd: &str, p: &Value) {
+        s.execute(cmd, p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+        assert!(!Arc::ptr_eq(&self.model, &s.model), "{cmd} {p} changed nothing");
+        self.follow(s, &format!("{cmd} {p}"));
+    }
+}
+
+fn of(s: &Session, category: &str) -> Vec<Id> {
+    s.model.elements.iter().filter(|(_, e)| e.category() == category).map(|(id, _)| *id).collect()
+}
+
+/// A house, and columns far from it: enough elements for an edit to reach few of them.
+fn house() -> Session {
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
+               door {"at": [2000, 0]}
+               window {"at": [8000, 3000]}
+               floor {}
+               component {"object": "Table", "variant": "1600 x 900", "at": [2000, 3000], "angle": 30}
+               component {"object": "Table", "variant": "1600 x 900", "at": [5000, 3000]}"#,
+    )
+    .unwrap();
+    for i in 0..60 {
+        s.execute("column", &json!({"at": [20000 + i % 10 * 3000, 20000 + i / 10 * 3000]})).unwrap();
+    }
+    s
+}
+
+#[test]
+fn an_edit_s_patch_over_a_scene_is_read_and_picked_as_the_whole_scene() {
+    let mut s = house();
+    let mut kept = Kept::of(&s);
+    let (walls, tables) = (of(&s, "wall"), of(&s, "component"));
+    for (cmd, p) in [
+        ("move", json!({"ids": [walls[1]], "by": [500, 0]})),
+        ("modify", json!({"id": walls[2], "height": 4000})),
+        ("paint", json!({"ids": [walls[0]], "face": "exterior", "material": "Timber"})),
+        ("shaft", json!({"boundary": [[3000, 3000], [4000, 3000], [4000, 4000], [3000, 4000]]})),
+        ("move", json!({"ids": [tables[0]], "by": [1000, 500]})),
+        ("copy", json!({"ids": [tables[0]], "by": [0, 1500]})),
+        ("component", json!({"object": "Chair", "at": [6000, 1000]})),
+        ("delete", json!({"ids": [of(&s, "door")[0]]})),
+        ("wall", json!({"points": [[4000, 0], [4000, 6000]]})),
+        ("delete", json!({"ids": [walls[3]]})),
+        ("undo", json!({})),
+        ("undo", json!({})),
+        ("redo", json!({})),
+        ("delete", json!({"ids": tables})),
+    ] {
+        kept.run(&mut s, cmd, &p);
+    }
+    assert_eq!((kept.made.patches, kept.made.whole), (14, 0), "each edit reached few of the elements");
+}
+
+#[test]
+fn a_patch_follows_what_the_view_shows_otherwise() {
+    let mut s = house();
+    let walls = of(&s, "wall");
+    s.execute("graphics", &json!({"view": "{3D}", "elements": {walls[0].to_string(): {"transparency": 40}}})).unwrap();
+    let (lo, hi) = Scene::new(&s.model).bounds().unwrap();
+    s.execute("section_box", &json!({"min": [lo[0] - 100.0, lo[1] + 900.0, lo[2] - 100.0], "max": [hi[0], hi[1], 2000.0]})).unwrap();
+    let mut kept = Kept::of(&s);
+    for (cmd, p) in [
+        ("move", json!({"ids": [walls[1]], "by": [500, 0]})),
+        // Shown otherwise, and made as it was.
+        ("graphics", json!({"view": "{3D}", "elements": {walls[2].to_string(): {"transparency": 30}}})),
+        ("graphics", json!({"view": "{3D}", "elements": {of(&s, "floor")[0].to_string(): {"hidden": true}}})),
+        ("section_box", json!({"min": [lo[0] - 100.0, lo[1] + 1500.0, lo[2] - 100.0], "max": [hi[0], hi[1], 1700.0]})),
+        ("modify", json!({"id": walls[0], "height": 3500})),
+    ] {
+        kept.run(&mut s, cmd, &p);
+    }
+    assert!(kept.made.patches >= 4, "{:?}", kept.made);
+}
+
+#[test]
+fn an_edit_of_the_library_is_no_patch_and_one_nothing_is_seen_of_is_none() {
+    let mut s = house();
+    let mut kept = Kept::of(&s);
+    kept.run(&mut s, "material", &json!({"name": "Timber", "color": [200, 40, 40]}));
+    assert_eq!((kept.made.patches, kept.made.whole), (0, 1), "a material may be any element's");
+    let scene = Arc::clone(&kept.scene);
+    assert!(matches!(scene.patched(&s.model, &s.model, &|m| Look::of_3d(m), &|| false), Patched::Same), "nothing changed");
+    let before = Arc::clone(&s.model);
+    s.execute("move", &json!({"ids": [of(&s, "wall")[0]], "by": [0, 10]})).unwrap();
+    assert!(matches!(scene.patched(&before, &s.model, &|m| Look::of_3d(m), &|| true), Patched::Cancelled));
+}
+
+#[test]
+fn random_edits_of_a_tower_are_patches_as_the_whole_scene_and_mesh() {
+    let model = openarchistudio_core::sample::tower::small_tower(1).unwrap();
+    openarchistudio_test_support::at_once([(1u64, false), (2, true)], |(seed, more)| {
+        let mut s = Session::new();
+        s.reset(model.clone(), None);
+        let mut kept = Kept { step: 4, ..Kept::of(&s) };
+        let mut dice = Dice(0x5a5a_0f0f_1234_9876 ^ seed);
+        for _ in 0..12 {
+            let (cmd, p) = if more { edit_more(&mut s, &mut dice) } else { edit(&mut s, &mut dice) };
+            if s.execute(&cmd, &p).is_ok() {
+                kept.follow(&s, &format!("seed {seed}: {cmd} {p}"));
+            }
+        }
+        eprintln!("seed {seed}: {:?}", kept.made);
+        assert!(kept.made.patches > 2, "{:?}", kept.made);
+    });
+}
