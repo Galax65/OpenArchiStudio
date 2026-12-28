@@ -55,7 +55,7 @@ impl Project<'_> {
         }
         // Distinguish geometric components by role, independently of
         // their translated names or the material on their first face.
-        for (role, value) in [("morph", "morph"), ("opening", "void")] {
+        for (role, value) in [("opening", "void")] {
             for &id in db.ids(role) {
                 if let Some(e @ openarchistudio_core::model::Element::Component(_)) = m.elements.get_mut(native_guid(id))
                     && let Some(params) = e.params_mut()

@@ -1294,7 +1294,7 @@ impl<'a> Project<'a> {
             return name.clone();
         }
         let there = self.session.model.type_names(category);
-        let taken = |n: &str| there.iter().any(|t| *t == n);
+        let taken = |n: &str| there.contains(&n);
         if !taken(title) {
             return title.to_owned();
         }
