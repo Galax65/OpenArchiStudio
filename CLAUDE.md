@@ -1,6 +1,6 @@
 # OpenArchiStudio: instructions for agents
 
-OpenArchiStudio is an independent BIM editor based on [BIMCraft](https://github.com/IPedrax/BIMCraft). Follow the [Rust and library rules](AGENTS.md). See [object formats](crates/oas/CLAUDE.md) and [library import](crates/object-library/CLAUDE.md).
+OpenArchiStudio is a desktop BIM editor written in Rust. Follow the [Rust and library rules](AGENTS.md). See [object formats](crates/oas/CLAUDE.md) and [library import](crates/object-library/CLAUDE.md).
 The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roadmap](ROADMAP.md).
 
 ## Rules

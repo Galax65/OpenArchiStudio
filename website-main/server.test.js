@@ -52,11 +52,11 @@ const checks = {
     assert.deepEqual([c.status, c.headers.location], [308, "/download"]);
   },
   async "the redirects of vercel.json"() {
-    const d = await raw("/discord");
-    assert.equal(d.status, 307);
-    assert.match(d.headers.location, /^https:\/\/discord\.gg\//);
-    const w = await raw("/wiki/Features");
-    assert.equal(w.headers.location, "/download#build");
+    const repo = "https://github.com/OpenArchiStudio/OpenArchiStudio";
+    const d = await raw("/issues");
+    assert.deepEqual([d.status, d.headers.location], [307, repo + "/issues"]);
+    const w = await raw("/features");
+    assert.equal(w.headers.location, repo + "/blob/main/docs/status.md");
     const p = await raw("/downloads");
     assert.deepEqual([p.status, p.headers.location], [308, "/download"]);
   },

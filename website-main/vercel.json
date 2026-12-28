@@ -3,11 +3,14 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "redirects": [
-    { "source": "/discord", "destination": "https://discord.gg/aAkWMcevR3", "permanent": false },
-    { "source": "/wiki", "destination": "/download#build", "permanent": false },
-    { "source": "/wiki/:page", "destination": "/download#build", "permanent": false },
-    { "source": "/github", "destination": "/download#build", "permanent": false },
-    { "source": "/releases", "destination": "/download#build", "permanent": false },
+    { "source": "/docs", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio#readme", "permanent": false },
+    { "source": "/issues", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio/issues", "permanent": false },
+    { "source": "/features", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio/blob/main/docs/status.md", "permanent": false },
+    { "source": "/examples", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio/tree/main/samples", "permanent": false },
+    { "source": "/contribute", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio/blob/main/AGENTS.md", "permanent": false },
+    { "source": "/agents", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio/blob/main/apps/CLAUDE.md", "permanent": false },
+    { "source": "/github", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio", "permanent": false },
+    { "source": "/releases", "destination": "https://github.com/OpenArchiStudio/OpenArchiStudio/releases", "permanent": false },
     { "source": "/downloads", "destination": "/download", "permanent": true }
   ],
   "rewrites": [

@@ -1238,22 +1238,22 @@ pre.code .c {
 
 /* The showcase video under the hero */
 
-.video {
+.workspace {
   margin: 0;
   border: 1px solid var(--line-strong);
   background: var(--paper-2);
   padding: 8px;
 }
 
-.video video {
+.workspace img {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 13 / 8;
   background: var(--ink);
 }
 
-.video figcaption {
+.workspace figcaption {
   display: flex;
   justify-content: space-between;
   gap: 16px;
@@ -1265,17 +1265,17 @@ pre.code .c {
   color: var(--ink-3);
 }
 
-.video figcaption b {
+.workspace figcaption b {
   color: var(--forest);
   font-weight: 500;
 }
 
-.video figcaption span + span {
+.workspace figcaption span + span {
   white-space: nowrap;
 }
 
 @media (max-width: 620px) {
-  .video figcaption span + span {
+  .workspace figcaption span + span {
     display: none;
   }
 }

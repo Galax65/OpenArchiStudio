@@ -2,7 +2,7 @@
 // Nothing is stored here: every link resolves to a file on GitHub's release page.
 // Files under api/ that start with "_" are not routes on Vercel; this one is shared by release.js and download.js.
 
-export const REPO = process.env.OPENARCHISTUDIO_REPOSITORY || "";
+export const REPO = process.env.OPENARCHISTUDIO_REPOSITORY || "OpenArchiStudio/OpenArchiStudio";
 export const RELEASES_PAGE = REPO ? `https://github.com/${REPO}/releases/latest` : "/download#build";
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 

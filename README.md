@@ -4,7 +4,7 @@
 
 OpenArchiStudio is a free, open-source desktop BIM editor written in Rust. Draw a floor plan, inspect the building in 3D, then place plans, sections and schedules on sheets and print them to PDF. All of these views share one model.
 
-This independent fork of [BIMCraft](https://github.com/IPedrax/BIMCraft) aims to make everyday drafting and documentation familiar to architects who work in Archicad. The desktop, command line and MCP server share the same engine.
+The workspace is designed to feel familiar to architects who draw and document buildings in Archicad. The desktop, command line and MCP server share the same engine.
 
 **Pre-release.** Keep your originals and work on copies. The native `.arch` format may change between builds.
 
@@ -37,8 +37,8 @@ cargo run --locked -p openarchistudio -- target/apartment.arch
 
 Use IFC for model exchange and DWG or DXF for drawings. **Experimental PLN import** reads a subset of Archicad 27 and 30 data offline. Open a copy with **File → Open** and save it as `.arch`. Check the import report, openings, objects and quantities before relying on the result. There is no PLN export. See [import coverage](crates/archicad/README.md).
 
-## Origins and license
+## License and credits
 
 We use workflows and printed results, including comparisons of PDF sheets, as references. The Rust importer reads user-supplied files. OpenArchiStudio includes no Archicad application code or Graphisoft object libraries. Archicad is a registered trademark of Graphisoft. This project is independent of Graphisoft and has no affiliation with or endorsement from it.
 
-The code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. Copyright belongs to IPedrax, the BIMCraft contributors and the OpenArchiStudio contributors for their respective work. See [NOTICE](NOTICE) for attribution and separate terms covering third-party components, fonts and assets.
+Based on [BIMCraft](https://github.com/IPedrax/BIMCraft). The code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. See [NOTICE](NOTICE) for credits and third-party terms.

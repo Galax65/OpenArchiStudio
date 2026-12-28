@@ -20,7 +20,9 @@ export async function GET(request) {
     return redirect("/download", "public, max-age=0, s-maxage=86400");
   }
 
-  const asset = findAsset(await latestRelease(), id);
+  const release = await latestRelease();
+  if (!release) return redirect("/download#build", "private, no-store");
+  const asset = findAsset(release, id);
   if (!asset) return redirect(RELEASES_PAGE, "public, max-age=0, s-maxage=60");
 
   // The answer for a named file is the same for everyone: Vercel's CDN keeps it for five minutes.

@@ -14,14 +14,14 @@
   <meta property="og:url" content="/">
   <meta property="og:title" content="OpenArchiStudio: free, open-source BIM software">
   <meta property="og:description" content="Model a building with OpenArchiStudio. Plans, sections, sheets and IFC on Windows, macOS and Linux.">
-  <meta property="og:image" content="/assets/screens/looks.png">
+  <meta property="og:image" content="/assets/screens/editor.png">
   <meta property="og:image:width" content="1865">
   <meta property="og:image:height" content="1000">
   <meta property="og:image:alt" content="A five-storey office building in OpenArchiStudio's 3D view, in the app's Light, Dark, Midnight and Dracula looks">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="OpenArchiStudio: free, open-source BIM software">
   <meta name="twitter:description" content="Model a building with OpenArchiStudio. Windows, macOS and Linux.">
-  <meta name="twitter:image" content="/assets/screens/looks.png">
+  <meta name="twitter:image" content="/assets/screens/editor.png">
 
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -57,8 +57,8 @@
         "operatingSystem": "Windows 10, Windows 11, macOS 11 or later, Linux",
         "url": "/",
         "downloadUrl": "/download",
-        "installUrl": "/wiki/Installing",
-        "screenshot": "/assets/screens/looks.png",
+        "installUrl": "https://github.com/OpenArchiStudio/OpenArchiStudio#try-it",
+        "screenshot": "/assets/screens/editor.png",
         "license": "https://opensource.org/license/mit",
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -79,8 +79,8 @@
       </a>
       <nav class="nav" aria-label="Main">
         <a href="/download"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-download"></use></svg><span class="n">01.</span><span class="t">Download</span></a>
-        <a href="/wiki"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-book-open"></use></svg><span class="n">02.</span><span class="t">Wiki</span></a>
-        <a href="/discord" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-discord"></use></svg><span class="n">03.</span><span class="t">Discord</span></a>
+        <a href="/docs"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-book-open"></use></svg><span class="n">02.</span><span class="t">Docs</span></a>
+        <a href="/issues" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg><span class="n">03.</span><span class="t">Issues</span></a>
         <a href="/github"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg><span class="n">04.</span><span class="t">GitHub</span></a>
       </nav>
       <div class="header-cta">
@@ -101,7 +101,7 @@
             <a class="btn btn-primary btn-lg" href="/download" data-hero-download>
               <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-download"></use></svg><span class="t">Download OpenArchiStudio</span>
             </a>
-            <a class="btn btn-ghost btn-lg" href="/wiki/Getting-Started">
+            <a class="btn btn-ghost btn-lg" href="/examples">
               <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-book-open"></use></svg>Getting started
             </a>
           </div>
@@ -133,15 +133,10 @@
 
     <section class="section" aria-labelledby="film">
       <div class="wrap">
-        <figure class="video framed">
+        <figure class="workspace framed">
           <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
-          <video data-autoplay muted playsinline loop controls preload="none" width="1920" height="1080"
-            poster="https://github.com/user-attachments/assets/5d5dbb90-f4b8-47d2-afd4-a2df47f24708"
-            data-src="https://github.com/user-attachments/assets/46488109-fdc4-4ce5-a6bd-92b3b95af16c"
-            aria-describedby="film">
-            <a href="https://github.com/user-attachments/assets/46488109-fdc4-4ce5-a6bd-92b3b95af16c">Watch OpenArchiStudio in 34 seconds</a>
-          </video>
-          <figcaption><span id="film"><b>OpenArchiStudio in 34 seconds:</b> the sample house built from 58 lines of text, its plans, sections, sheets and 3D view, a wall moved with its doors and room areas following, IFC in and out, and an agent building a house over MCP.</span><span>0:34 · voiceover</span></figcaption>
+          <img src="/assets/screens/editor.png" width="2340" height="1440" alt="A two-storey house with a detached pavilion in the 3D view">
+          <figcaption id="film"><b>OpenArchiStudio in 3D</b><span>Desktop editor · Dark theme</span></figcaption>
         </figure>
       </div>
     </section>
@@ -151,9 +146,9 @@
         <div class="section-head">
           <div>
             <span class="label">Why OpenArchiStudio</span>
-            <h2 id="why">Everything a building needs.<br>Nothing to sign up for.</h2>
+            <h2 id="why">From floor plan to printed sheet.</h2>
           </div>
-          <a class="btn btn-ghost" href="/wiki/Features"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-layers"></use></svg>Every feature</a>
+          <a class="btn btn-ghost" href="/features"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-layers"></use></svg>Every feature</a>
         </div>
 
         <div class="bento">
@@ -203,7 +198,7 @@
             <h3>Drawings that follow the model</h3>
             <p>Plans, ceiling plans, sections, elevations, schedules and sheets, drawn from the one model and printed to PDF. Move a wall: tags, dimensions and room areas move with it.</p>
             <figure class="shot" style="margin-top:auto">
-              <img src="/assets/screens/sample-plan.png" width="1600" height="1000" loading="lazy" decoding="async" alt="Level 1 of the sample house: walls, door swings, windows, furniture, room tags with areas, grid bubbles and dimensions">
+              <img src="/assets/screens/floor-plan.png" width="2340" height="1440" loading="lazy" decoding="async" alt="Apartment plan with room areas, furniture and three section markers">
             </figure>
           </article>
 
@@ -262,45 +257,21 @@
         <div class="section-head">
           <div>
             <span class="label">A closer look</span>
-            <h2 id="tour">Small things, done properly.</h2>
+            <h2 id="tour">Plans, models and sheets.</h2>
           </div>
         </div>
         <div class="shots">
-          <figure class="shot color">
-            <img src="/assets/screens/looks.png" width="1865" height="1000" loading="lazy" decoding="async" alt="A five-storey office building in the 3D view, split into bands showing the Light, Dark, Midnight and Dracula looks of the window">
-            <figcaption><b>Your look.</b> Light, Dark, Midnight, Dracula and more, with your own accent and panel colours.</figcaption>
+          <figure class="shot">
+            <img src="/assets/screens/floor-plan.png" width="2340" height="1440" loading="lazy" decoding="async" alt="Floor plan of the example apartment">
+            <figcaption><b>Plan.</b> Inspect room areas, door swings and section markers.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/screens/openarchistudio-profile.png" width="1919" height="1029" loading="lazy" decoding="async" alt="OpenArchiStudio's own profile in dark mode: the Tools palette, the Inspector and the Navigator around a room box in 3D">
-            <figcaption><b>Project tools.</b> The Tools palette, Inspector and Navigator.</figcaption>
+            <img src="/assets/screens/editor.png" width="2340" height="1440" loading="lazy" decoding="async" alt="3D view of the example house">
+            <figcaption><b>3D.</b> Check the roof, openings and site objects.</figcaption>
           </figure>
           <figure class="shot">
-            <img src="/assets/screens/room-floor-ceiling.png" width="1918" height="1030" loading="lazy" decoding="async" alt="A room selected in 3D, its volume shown in blue, and Properties with its connected floor and ceiling, area, perimeter and volume">
-            <figcaption><b>Rooms that build.</b> A room makes its floor and ceiling and keeps them connected; area and volume follow.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="/assets/screens/framing.png" width="1917" height="1030" loading="lazy" decoding="async" alt="A timber-framed wall in 3D with its studs, plates and headers, and the Type Properties of its framing type with a labelled preview of top plate, cripple, header, sill, jack, king and stud">
-            <figcaption><b>Wood framing.</b> Studs, plates, headers, cripples and jacks, worked out from the wall and its openings.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="/assets/screens/underlay.png" width="1919" height="1032" loading="lazy" decoding="async" alt="The East elevation with the Level 1 plan drawn faintly under it in a light colour, and the Underlay Settings dialog with its view, colour, fills and position">
-            <figcaption><b>Underlay.</b> Any plan faintly under a view, in the colour you pick, moved and turned to trace from.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="/assets/screens/curtain-wall-pattern.png" width="1918" height="1031" loading="lazy" decoding="async" alt="The Edit Pattern dialog of a curtain wall with column and row sizes, borders and corner mullions, and a preview where a spandrel panel is picked">
-            <figcaption><b>Curtain walls.</b> Grids, borders, corner mullions and panel types, picked right in the preview.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="/assets/screens/materials.png" width="1918" height="1032" loading="lazy" decoding="async" alt="The Materials window on Brick: shading colour, surface and cut patterns, a texture, a textured cube preview and product parameters">
-            <figcaption><b>Materials.</b> Patterns, textures, a live preview and product data, with favourites shared across projects.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="/assets/screens/building-codes.png" width="1917" height="1033" loading="lazy" decoding="async" alt="The Building Codes dialog with DIN 18065 stair rules, each with its value and its source">
-            <figcaption><b>Building codes.</b> A code for each discipline, from many countries; every rule shows its source.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="/assets/screens/export.png" width="1919" height="1031" loading="lazy" decoding="async" alt="The Export dialog for a plan to PDF: a custom region tiled over four A4 pages, with paper, scale and placement, and a preview">
-            <figcaption><b>Export.</b> Any view or sheet to PDF and more, tiled over pages, at any scale, with a preview.</figcaption>
+            <img src="/assets/screens/layout.png" width="2340" height="1440" loading="lazy" decoding="async" alt="An A3 drawing sheet">
+            <figcaption><b>Sheet.</b> Combine the apartment plan, sections and door schedule for printing.</figcaption>
           </figure>
         </div>
       </div>
@@ -311,9 +282,9 @@
         <div class="section-head">
           <div>
             <span class="label">And there's more</span>
-            <h2 id="more">Some of the good stuff.</h2>
+            <h2 id="more">Exchange files and coordinate models.</h2>
           </div>
-          <a class="btn btn-ghost" href="/wiki/Features"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-layers"></use></svg>The full list</a>
+          <a class="btn btn-ghost" href="/features"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-layers"></use></svg>The full list</a>
         </div>
         <ul class="cool">
           <li><b>Line Pattern Creator</b> dashes, waves and text along a line, previewed on a curve</li>
@@ -347,17 +318,17 @@
           </div>
         </div>
         <div class="bento three">
-          <a class="cell link-card" href="/wiki">
+          <a class="cell link-card" href="/docs">
             <svg class="icon big" aria-hidden="true"><use href="/assets/icons.svg#i-book-open"></use></svg>
-            <h3>Wiki</h3>
-            <p>Every tool explained step by step, from your first house to driving OpenArchiStudio with an agent.</p>
-            <span class="go">Open the wiki <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-up-right"></use></svg></span>
+            <h3>Docs</h3>
+            <p>Build the editor, open a sample model and print a drawing set.</p>
+            <span class="go">Read the guide <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-up-right"></use></svg></span>
           </a>
-          <a class="cell link-card" href="/discord" rel="noopener">
-            <svg class="icon big" aria-hidden="true"><use href="/assets/icons.svg#i-discord"></use></svg>
-            <h3>Discord</h3>
-            <p>Ask a question, show what you built, and hear about new releases first.</p>
-            <span class="go">Join the server <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-up-right"></use></svg></span>
+          <a class="cell link-card" href="/issues" rel="noopener">
+            <svg class="icon big" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg>
+            <h3>Issues</h3>
+            <p>Report a problem with a reproducible example or suggest an improvement.</p>
+            <span class="go">Browse issues <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-up-right"></use></svg></span>
           </a>
           <a class="cell link-card" href="/github">
             <svg class="icon big" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg>
@@ -378,14 +349,14 @@
             <h2 id="contrib">How to contribute?</h2>
             <p>You don't need permission, and you don't need to be an expert. Make a change in your own copy and send it as a pull request; most of OpenArchiStudio was written by people working with a coding agent, and the guide shows you how, step by step.</p>
             <div class="cta-row">
-              <a class="btn btn-primary btn-lg" href="/wiki/Contributing"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-git-branch"></use></svg>Contributing guide</a>
+              <a class="btn btn-primary btn-lg" href="/contribute"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-git-branch"></use></svg>Contributing guide</a>
               <a class="btn btn-ghost btn-lg" href="/github/issues/new/choose"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg>Report a bug</a>
             </div>
           </div>
           <ol class="ways">
             <li><b>Report a bug</b> what you did, what you expected, what happened</li>
-            <li><b>Suggest an idea</b> in GitHub Discussions, or on Discord</li>
-            <li><b>Improve the wiki</b> fix a mistake, explain it better, add a picture</li>
+            <li><b>Suggest an idea</b> in a GitHub issue with a small example</li>
+            <li><b>Improve the documentation</b> fix a mistake, explain it better, add a picture</li>
             <li><b>Translate</b> the words live in .po files any translation tool opens</li>
             <li><b>Fix or build</b> with your agent and a strong model, then open a pull request</li>
           </ol>
@@ -412,15 +383,15 @@
   <footer class="site-footer">
     <div class="wrap">
       <div>
-        <p>OpenArchiStudio is an independent fork of <a href="https://github.com/IPedrax/BIMCraft">BIMCraft</a>, available under MIT or Apache-2.0.</p>
+        <p>OpenArchiStudio is available under MIT or Apache-2.0. <a href="https://github.com/OpenArchiStudio/OpenArchiStudio/blob/main/NOTICE">Credits and third-party notices</a>.</p>
         <p>Archicad is a registered trademark of Graphisoft. Graphisoft does not sponsor or endorse OpenArchiStudio.</p>
       </div>
       <nav class="foot-links" aria-label="Footer">
         <a href="/download"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-download"></use></svg>Download</a>
-        <a href="/wiki"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-book-open"></use></svg>Wiki</a>
-        <a href="/discord" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-discord"></use></svg>Discord</a>
+        <a href="/docs"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-book-open"></use></svg>Docs</a>
+        <a href="/issues" rel="noopener"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg>Issues</a>
         <a href="/github"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-github"></use></svg>GitHub</a>
-        <a href="/wiki/Contributing"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-git-branch"></use></svg>Contribute</a>
+        <a href="/contribute"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-git-branch"></use></svg>Contribute</a>
       </nav>
     </div>
   </footer>

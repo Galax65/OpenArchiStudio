@@ -1,12 +1,8 @@
 # OpenArchiStudio website
 
-The preview uses placeholder links until a repository and domain are configured. Set `OPENARCHISTUDIO_REPOSITORY` to `owner/repo` to enable GitHub release downloads. Before deploying, replace the example host in the site configuration and point the redirects in `vercel.json` to the published project.
+The site links to the [OpenArchiStudio repository](https://github.com/OpenArchiStudio/OpenArchiStudio), its documentation, public samples and issue tracker. The download function uses GitHub releases. If no release is available, it points to the source build instructions. Set `OPENARCHISTUDIO_REPOSITORY` to override the release source for a preview.
 
-A local preview of the site: a home page, a download page, and links to the wiki, Discord and GitHub. It lives in this repository but is not
-part of the Rust workspace: Cargo, CI and the project's tests and rules don't apply here.
-
-No release files are stored here. Every download link goes through one small function that redirects to the matching file of
-the newest release on GitHub.
+Before deployment, replace the example domain in the site configuration. The site has its own Node server and routing tests, separate from the Rust workspace.
 
 ## What's here
 
@@ -21,7 +17,7 @@ the newest release on GitHub.
 | `api/download.js` | `/download/<target>`: a 302 to that file of the newest release |
 | `api/release.js` | `/api/release`: the newest version, date and file names and sizes, as JSON |
 | `api/_release.js` | Shared: GitHub lookup (API, then the `/releases/latest` redirect if the API fails), a 5-minute cache, the targets |
-| `vercel.json` | Clean URLs, the `/download/<target>` rewrite, `/discord` `/wiki` `/github` `/releases` redirects, headers |
+| `vercel.json` | Clean URLs, the `/download/<target>` rewrite, documentation, issues and release redirects, headers |
 
 ## Permanent download links
 
@@ -45,7 +41,7 @@ the release workflow renames its files, update `TARGETS` in `api/_release.js`.
 
 ### Links to keep up to date
 
-- **Discord:** the invite is in `vercel.json` (`/discord`); every Discord link on the site goes through it.
+- **Repository links** are in `vercel.json`. Check them with `node server.test.js`.
 - **Domain:** canonical URLs, social cards, `sitemap.xml` and `robots.txt` use `https://openarchistudio.example`.
 
 ## Running it on a server of our own
@@ -56,7 +52,7 @@ Only the files found at start are served, from memory, by the exact path asked. 
 path reaches anything else.
 
 `Dockerfile` makes an image of it, and `.github/workflows/website-image.yml` publishes that image to
-`ghcr.io/<owner>/openarchistudio-website` on every change to this folder on main. Set `OPENARCHISTUDIO_IMAGE` to the published image before deploying.
+`ghcr.io/openarchistudio/openarchistudio-website` on every change to this folder on main. Set `OPENARCHISTUDIO_IMAGE` to the published image before deploying.
 
 The server runs `deploy/compose.yml` behind its web server (`deploy/nginx.conf`: HTTPS for openarchistudio.example, then port 8081) and
 `deploy/update.sh` from cron every five minutes, which pulls the newest image and restarts the container only when there is one. A new

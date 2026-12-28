@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting this. A bug that can be reproduced can be fixed, so the more of this form you fill in, the faster it goes.
+        Include the build, steps to reproduce and expected result. If you need a model, start with a [public example](https://github.com/OpenArchiStudio/OpenArchiStudio/tree/main/samples). Remove client names, file paths and private data from logs and screenshots.
 
         Please look through the open issues first. If yours is there, add what you know to it instead of opening another.
 
