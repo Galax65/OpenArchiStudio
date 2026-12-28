@@ -139,6 +139,8 @@ enum Kind {
     ScopeBox,
     /// A percent, 0 to 100, on a slider: set once it is let go, one undo step.
     Percent,
+    /// A material of the project's, picked by its look; where it may have none, what that is called.
+    MaterialOr(Option<&'static str>),
 }
 
 use Kind::*;
@@ -292,6 +294,28 @@ fn rows(category: &str) -> &'static [Row] {
             ("Dimensions", "openings_area_m2", msg!("Openings Area"), AreaShown),
             ("Dimensions", "thickness", "Thickness", LengthShown),
             ("Dimensions", "volume_m3", "Volume", VolumeShown),
+        ],
+        "morph" => &[
+            ("Constraints", "level", "Level", Level),
+            ("Constraints", "offset", "Height Offset From Level", Length),
+            ("Constraints", "top", msg!("Top Elevation"), LengthShown),
+            ("Constraints", "bottom", msg!("Bottom Elevation"), LengthShown),
+            ("Construction", "material", msg!("Building material"), MaterialOr(None)),
+            ("Construction", "angle", msg!("Rotation"), Angle),
+            ("Graphics", "surface", msg!("Surface"), MaterialOr(Some(msg!("By building material")))),
+            (
+                "Graphics",
+                "shadow.cast",
+                msg!("Cast Shadows"),
+                Choice(&[("auto", msg!("Automatic")), ("on", msg!("Always")), ("off", msg!("Never"))]),
+            ),
+            ("Graphics", "shadow.receive", msg!("Receive Shadows"), Flag),
+            ("Dimensions", "area_m2", msg!("Surface Area"), AreaShown),
+            ("Dimensions", "plan_area_m2", msg!("Plan Area"), AreaShown),
+            ("Dimensions", "volume_m3", "Volume", VolumeShown),
+            ("Dimensions", "faces", msg!("Faces"), Shown),
+            ("Dimensions", "edges", msg!("Edges"), Shown),
+            ("Dimensions", "points", msg!("Points"), Shown),
         ],
         "shell" => &[
             ("Constraints", "level", "Level", Level),
@@ -891,6 +915,7 @@ pub(crate) fn icon(category: &str) -> Icon {
         "stair" => Icon::Stair,
         "roof" => Icon::Roof,
         "shell" => Icon::Vault,
+        "morph" => Icon::Morph,
         "floor" => Icon::Floor,
         "ceiling" | "ceiling plan" => Icon::Ceiling,
         "shaft" => Icon::Shaft,
@@ -2577,6 +2602,7 @@ impl BimApp {
             ([], Tool::Railing(_), _) => Subject::New("railing"),
             ([], Tool::Roof | Tool::ExtrusionRoof(_), _) => Subject::New("roof"),
             ([], Tool::Shell(_), _) => Subject::New("shell"),
+            ([], Tool::Morph(_), _) => Subject::New("morph"),
             ([], Tool::Dormer, _) => Subject::New("wall"),
             ([], Tool::Floor, _) => Subject::New("floor"),
             ([], Tool::Ceiling, _) => Subject::New("ceiling"),
@@ -3923,6 +3949,13 @@ impl BimApp {
                         LineEnd => {
                             if let Some(head) = crate::linestyles::markers::property(ui, model, id, label, val) {
                                 change = Some((key, Ok(head)));
+                            }
+                        }
+                        MaterialOr(automatic) => {
+                            let width = ui.available_width().max(80.);
+                            let now = val.as_str().filter(|n| !n.is_empty());
+                            if let Some(picked) = crate::attributes::material_or(ui, model, width, now, automatic, label) {
+                                change = Some((key, Ok(picked.map_or(Value::Null, Value::from))));
                             }
                         }
                         LineStyle => {

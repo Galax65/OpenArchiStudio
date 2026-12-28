@@ -245,7 +245,14 @@ fn selected_nodes(m: &Model, d: &Drawing, selection: &[Id]) -> Vec<(Id, P2)> {
                 out.extend(d.text_points_of(id).into_iter().flatten().map(|p| (id, d.view.mm(p))));
                 continue;
             }
-            Some(Element::Ceiling(_) | Element::Roof(_) | Element::Shaft(_) | Element::Shell(_) | Element::FilledRegion(_)) => {
+            Some(
+                Element::Ceiling(_)
+                | Element::Roof(_)
+                | Element::Shaft(_)
+                | Element::Shell(_)
+                | Element::Morph(_)
+                | Element::FilledRegion(_),
+            ) => {
                 let contour = openarchistudio_core::contour::Contour::of(m, id);
                 out.extend(contour.iter().flat_map(|c| c.nodes()).take(MOST_NODES).map(|p| (id, p)));
                 continue;

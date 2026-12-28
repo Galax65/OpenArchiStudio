@@ -395,6 +395,7 @@ const TOOL_COMMANDS: &[&str] = &[
     "roof",
     "ceiling",
     "shell",
+    "morph",
     "shaft",
     "stair",
     "ramp",
@@ -591,6 +592,22 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.find", "Find", Category::Edit, ActionKind::Dialog, "Find"),
     ("ui.find_select", msg!("Find and Select"), Category::Edit, ActionKind::Dialog, "Find and Select"),
     ("ui.solid_operations", msg!("Solid Element Operations"), Category::Architecture, ActionKind::Dialog, "Solid Element Operations"),
+    ("ui.morph.convert", msg!("Convert Selection to Morph"), Category::Architecture, ActionKind::Immediate, "Convert Selection to Morph"),
+    ("ui.morph.merge", msg!("Smooth and Merge Faces"), Category::Architecture, ActionKind::Immediate, "Smooth and Merge Faces"),
+    ("ui.morph.solidify", msg!("Check and Solidify"), Category::Architecture, ActionKind::Immediate, "Check and Solidify"),
+    ("ui.morph.cover", msg!("Cover with Faces"), Category::Architecture, ActionKind::Immediate, "Cover with Faces"),
+    ("ui.morph.hard", msg!("All Edges Hard"), Category::Architecture, ActionKind::Immediate, "All Edges Hard"),
+    ("ui.morph.soft", msg!("All Edges Soft"), Category::Architecture, ActionKind::Immediate, "All Edges Soft"),
+    ("ui.morph.hidden", msg!("All Edges Hidden"), Category::Architecture, ActionKind::Immediate, "All Edges Hidden"),
+    ("ui.morph.union", msg!("Union of Morphs"), Category::Architecture, ActionKind::Immediate, "Union of Morphs"),
+    (
+        "ui.morph.subtract",
+        msg!("Subtract from the First Morph"),
+        Category::Architecture,
+        ActionKind::Immediate,
+        "Subtract from the First Morph",
+    ),
+    ("ui.morph.intersect", msg!("Intersection of Morphs"), Category::Architecture, ActionKind::Immediate, "Intersection of Morphs"),
     ("ui.edit.modify", "Modify", Category::Edit, ActionKind::Tool, "Modify"),
     ("ui.edit.select_all_instances", "Select All Instances", Category::Edit, ActionKind::Immediate, "Select All Instances"),
     ("ui.tool.floor_structural", "Floor: Structural", Category::Structure, ActionKind::Tool, "Floor: Structural"),
@@ -874,9 +891,9 @@ fn command_category(id: &str, menu: Option<&str>) -> Category {
         | "delete" | "paint" | "linework" | "match_properties" | "fillet" | "join_polyline" | "explode" | "vertex" | "convert_spline"
         | "create_group" | "ungroup" | "detail_line" | "detail_group" | "repeating_detail" | "flip" | "select_by_id" | "ids_of"
         | "filter_selection" => Category::Edit,
-        "wall" | "door" | "window" | "floor" | "ceiling" | "roof" | "shell" | "stair" | "ramp" | "railing" | "room" | "room_separator"
-        | "shaft" | "mass" | "show_mass" | "mass_floors" | "wall_by_face" | "floor_by_face" | "roof_by_face" | "update_by_face"
-        | "component" | "dormer" | "sketch" => Category::Architecture,
+        "wall" | "door" | "window" | "floor" | "ceiling" | "roof" | "shell" | "morph" | "stair" | "ramp" | "railing" | "room"
+        | "room_separator" | "shaft" | "mass" | "show_mass" | "mass_floors" | "wall_by_face" | "floor_by_face" | "roof_by_face"
+        | "update_by_face" | "component" | "dormer" | "sketch" => Category::Architecture,
         "column" | "structural_column" | "beam" | "footing" | "rebar" | "reinforce" | "reinforcement_preset" | "strip_footing" => {
             Category::Structure
         }
@@ -2852,6 +2869,13 @@ impl BimApp {
                 true
             }
             "ui.solid_operations" => self.open_solid_operations(),
+            id if let Some((modify, ..)) = crate::morph::Modify::ALL.into_iter().find(|(_, own, _)| *own == id) => {
+                let can = self.can_modify_morph(modify);
+                if can {
+                    self.modify_morph(modify);
+                }
+                can
+            }
             "ui.drawing_manager" => {
                 self.open_drawing_manager();
                 self.drawing_manager.visible
@@ -3062,6 +3086,7 @@ impl BimApp {
             "Roof by Extrusion" => self.set_tool(Tool::ExtrusionRoof(Vec::new())),
             "Ceiling" => self.set_tool(Tool::Ceiling),
             "Shell" => self.set_tool(Tool::Shell(Vec::new())),
+            "Morph" => self.set_tool(Tool::Morph(Vec::new())),
             "Shaft Opening" => self.set_tool(Tool::Shaft(None)),
             "Stair" => self.set_tool(Tool::Stair(Vec::new())),
             "Ramp" => self.set_tool(Tool::Ramp(Vec::new())),

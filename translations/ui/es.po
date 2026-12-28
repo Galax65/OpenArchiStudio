@@ -84,6 +84,10 @@ msgstr "0 para cualquier puerto libre; un puerto abierto pasa a uno nuevo"
 msgid "0 groups by the whole value."
 msgstr ""
 
+#: crates/ui-egui/src/morph.rs
+msgid "0 makes a flat face"
+msgstr ""
+
 #: crates/ui-egui/src/cowork.rs
 msgid "0.0.0.0 listens on every address of this machine's. From outside this network, guests need the port forwarded to it, which is for you to set up."
 msgstr "0.0.0.0 escucha en todas las direcciones de esta máquina. Desde fuera de esta red, los invitados necesitan que el puerto se redirija a ella, algo que te corresponde configurar a ti."
@@ -1649,6 +1653,21 @@ msgstr "Guías de alineación activadas"
 msgid "All"
 msgstr "Todo"
 
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "All Edges Hard"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "All Edges Hidden"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "All Edges Soft"
+msgstr ""
+
 #: crates/model/src/schedule.rs
 msgid "All Surfaces"
 msgstr ""
@@ -1659,6 +1678,10 @@ msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "All corners"
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "All edges"
 msgstr ""
 
 #: crates/ui-egui/src/graphic_overrides.rs
@@ -1862,6 +1885,7 @@ msgstr "Altitud"
 
 #: crates/ui-egui/src/adaptive_editor.rs
 #: crates/ui-egui/src/cowork/chat.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Always"
 msgstr "Siempre"
@@ -2053,6 +2077,7 @@ msgstr "Ángulo al norte verdadero"
 
 #: crates/ui-egui/src/editor/modify.rs
 #: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/morph.rs
 #: crates/ui-egui/src/shell.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Angle:"
@@ -2420,10 +2445,18 @@ msgstr ""
 msgid "As the framing type lays them out"
 msgstr ""
 
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "As the morph"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/spots.rs
 msgid "As the units show"
 msgstr "Como muestran las unidades"
+
+#: crates/ui-egui/src/morph.rs
+msgid "As the walls' core"
+msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "As thick as the framing type's Depth"
@@ -3179,6 +3212,10 @@ msgstr "Inferior"
 msgid "Bottom (ground)"
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
+msgid "Bottom Elevation"
+msgstr ""
+
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/framing_members.rs
 msgid "Bottom Plate"
@@ -3442,6 +3479,8 @@ msgid "Building information modelling, open and free."
 msgstr "Modelado de información de construcción, abierto y libre."
 
 #: crates/ui-egui/src/attributes.rs
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Building material"
 msgstr ""
 
@@ -3476,6 +3515,10 @@ msgstr ""
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Built-in — read-only"
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Bulge the face"
 msgstr ""
 
 #: crates/ui-egui/src/stairsettings.rs
@@ -3523,6 +3566,10 @@ msgstr "Por vista"
 
 #: crates/model/src/model.rs
 msgid "By Wall"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "By building material"
 msgstr ""
 
 #: crates/ui-egui/src/notes/format.rs
@@ -3879,6 +3926,10 @@ msgstr "Tarjeta: {}"
 msgid "Carriage"
 msgstr ""
 
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Carry the face along a line"
+msgstr ""
+
 #: crates/ui-egui/src/stairtype.rs
 msgid "Carry the stringers on round the free edges of each landing, so a landing is framed like its flights."
 msgstr ""
@@ -3895,6 +3946,10 @@ msgstr ""
 #: crates/ui-rune/src/messages.rs
 msgid "Casework"
 msgstr "Carpintería"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Cast Shadows"
+msgstr ""
 
 #: crates/ui-egui/src/display.rs
 msgid "Cast shadows"
@@ -4260,6 +4315,11 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Check Surge Protection"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Check and Solidify"
 msgstr ""
 
 #: crates/ui-egui/src/updates.rs
@@ -4923,6 +4983,10 @@ msgid "Click each line to trim or extend to it, on the part to keep; Esc picks a
 msgstr "Haga clic en cada línea que recortar o alargar hasta ella, en la parte que conservar; Esc elige otro límite."
 
 #: crates/ui-egui/src/lib.rs
+msgid "Click how far across it goes, to either side. Esc cancels."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
 msgid "Click how far across the roof is swept, to either side of the line. Esc cancels."
 msgstr "Haz clic hasta dónde se extiende la cubierta, a cualquier lado de la línea. Esc cancela."
 
@@ -4988,6 +5052,10 @@ msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Click its opposite corner. Edit Boundary redraws it in any shape."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click its opposite corner. Esc cancels."
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -5108,6 +5176,10 @@ msgid "Click the end of its first axis."
 msgstr "Haga clic en el extremo del primer eje."
 
 #: crates/ui-egui/src/lib.rs
+msgid "Click the end of its side. Esc cancels."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
 msgid "Click the end of the angle. Esc cancels."
 msgstr "Haz clic en el final del ángulo. Esc cancela."
 
@@ -5121,6 +5193,10 @@ msgstr ""
 
 #: crates/ui-egui/src/draw.rs
 msgid "Click the end of the first edge."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click the end of the line it turns about. Esc cancels."
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -5146,6 +5222,14 @@ msgstr "Haz clic en el final del tramo. Esc detiene la cadena."
 #: crates/ui-egui/src/lib.rs
 msgid "Click the first corner of the mass's footprint."
 msgstr "Haz clic en la primera esquina de la huella de la masa."
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click the first corner of the morph's outline."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click the first corner of the outline to turn."
+msgstr ""
 
 #: crates/ui-egui/src/draw.rs
 msgid "Click the first point the spline passes through."
@@ -5211,6 +5295,10 @@ msgstr ""
 msgid "Click the next corner; Enter, or the first corner again, finishes the mass. Esc cancels."
 msgstr "Haz clic en la siguiente esquina; Enter, o la primera esquina otra vez, termina la masa. Esc cancela."
 
+#: crates/ui-egui/src/lib.rs
+msgid "Click the next corner; Enter, or the first corner again, finishes the morph. Esc cancels."
+msgstr ""
+
 #: crates/ui-egui/src/draw.rs
 msgid "Click the next point it passes through; Enter finishes it. Esc cancels."
 msgstr "Haga clic en el siguiente punto por el que pasa; Intro termina. Esc cancela."
@@ -5241,6 +5329,14 @@ msgid "Click the other end."
 msgstr "Haga clic en el otro extremo."
 
 #: crates/ui-egui/src/lib.rs
+msgid "Click the outline's next corner. Esc cancels."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click the outline's next corner; its first closes it, Enter leaves it open. Esc cancels."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
 msgid "Click the path's next point. Enter finishes, Esc cancels."
 msgstr "Haz clic en el siguiente punto del recorrido. Enter termina, Esc cancela."
 
@@ -5268,6 +5364,10 @@ msgstr "Haga clic en el punto que lee la coordenada de punto; se ajusta."
 #: crates/ui-rune/src/messages.rs
 msgid "Click the points of the shape; Finish Edit Mode when the lines close into loops."
 msgstr "Haz clic en los puntos de la forma; Finalizar modo de edición cuando las líneas se cierren en bucles."
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click the rectangle's first corner."
+msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 msgid "Click the reference to align to."
@@ -5324,6 +5424,10 @@ msgstr ""
 #: crates/ui-egui/src/lib.rs
 msgid "Click the start of the angle, or type an angle and press Enter."
 msgstr "Haga clic en el inicio del ángulo, o escriba un ángulo y pulse Intro."
+
+#: crates/ui-egui/src/lib.rs
+msgid "Click the start of the line the outline turns about, beside it. Esc cancels."
+msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Click the start of the line the roof's profile runs along."
@@ -6294,6 +6398,13 @@ msgid "Convert Lines: make the selected folding lines split lines, so the top ke
 msgstr "Convertir líneas: convierte las líneas de pliegue seleccionadas en líneas de división, para que la cara superior siga plegándose a lo largo de ellas"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Convert Selection to Morph"
+msgstr ""
+
+#: crates/core/src/commands.rs
 #: crates/ui-egui/src/draw.rs
 msgid "Convert Spline"
 msgstr "Convertir spline"
@@ -6716,6 +6827,11 @@ msgstr ""
 msgid "Cover fills"
 msgstr ""
 
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Cover with Faces"
+msgstr ""
+
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/groups.rs
@@ -6805,6 +6921,11 @@ msgstr "Crear masa"
 
 #: crates/ui-egui/src/materials.rs
 msgid "Create Material"
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/orbit.rs
+msgid "Create Morph"
 msgstr ""
 
 #: crates/ui-egui/src/groups.rs
@@ -7124,6 +7245,7 @@ msgid "Curtain Walls"
 msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 msgid "Curve edge"
 msgstr ""
 
@@ -7319,6 +7441,10 @@ msgstr ""
 msgid "Cut fills"
 msgstr ""
 
+#: crates/ui-egui/src/project_layers.rs
+msgid "Cut only"
+msgstr ""
+
 #: crates/ui-egui/src/select_title_block/view.rs
 msgid "Cut surface fill"
 msgstr ""
@@ -7329,6 +7455,10 @@ msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "Cut the corner"
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Cut the edge"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -8254,6 +8384,7 @@ msgstr "Disociar: el plano de trabajo se queda donde está ahora su plano de ref
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/canvas/tracker.rs
 #: crates/ui-egui/src/canvas.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 msgid "Distance"
 msgstr ""
 
@@ -8649,6 +8780,10 @@ msgstr ""
 msgid "Draw infill outlines as demolished"
 msgstr ""
 
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Draw on the face"
+msgstr ""
+
 #: crates/ui-egui/src/sketch.rs
 #: crates/ui-rune/src/object/sketch/finish.rs
 msgid "Draw one outline, with any openings inside it: these lines make {} separate outlines."
@@ -9005,8 +9140,13 @@ msgstr ""
 msgid "Edge {}"
 msgstr ""
 
+#: crates/model/src/schedule.rs
 #: crates/ui-egui/src/properties.rs
 msgid "Edges"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+msgid "Edges of a Morph"
 msgstr ""
 
 #: crates/ui-egui/src/browser.rs
@@ -9112,6 +9252,10 @@ msgstr ""
 #: crates/ui-egui/src/fillpatterns.rs
 msgid "Edit Lines"
 msgstr "Editar líneas"
+
+#: crates/core/src/commands.rs
+msgid "Edit Morph"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/editor/nested.rs
@@ -10225,6 +10369,11 @@ msgstr "Tela"
 
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Face = triangle index + barycentric coordinates; edge/vertex = native mesh index."
+msgstr ""
+
+#: crates/model/src/schedule.rs
+#: crates/ui-egui/src/properties.rs
+msgid "Faces"
 msgstr ""
 
 #: crates/ui-egui/src/halftone.rs
@@ -12095,6 +12244,10 @@ msgstr "Cediendo la sesión a {}…"
 msgid "Handle Height"
 msgstr ""
 
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Hard edge"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Has Shoulder"
@@ -12203,6 +12356,7 @@ msgid "Height of the bar"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/morph.rs
 #: crates/ui-egui/src/shell.rs
 msgid "Height:"
 msgstr "Altura:"
@@ -12249,6 +12403,10 @@ msgstr "Líneas ocultas"
 
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Hidden drawings"
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Hidden edge"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/view.rs
@@ -13201,6 +13359,7 @@ msgid "Insert from File"
 msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 msgid "Insert node"
 msgstr ""
 
@@ -13393,6 +13552,11 @@ msgstr "Intersección"
 
 #: crates/ui-egui/src/project_layers.rs
 msgid "Intersection group (0 disables wall joins)"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Intersection of Morphs"
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
@@ -15844,6 +16008,7 @@ msgstr ""
 #: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/editor/modify.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-rune/src/object/tools/edit.rs
 msgid "Mirror"
@@ -16052,6 +16217,11 @@ msgstr ""
 #: crates/ui-egui/src/lib.rs
 msgid "Modify Lines"
 msgstr "Modificar líneas"
+
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/context.rs
+msgid "Modify Morph"
+msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Modify Ramp"
@@ -16319,6 +16489,20 @@ msgstr ""
 msgid "More parameters"
 msgstr ""
 
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/lib.rs
+msgid "Morph"
+msgstr ""
+
+#: crates/core/src/commands.rs
+msgid "Morph Body"
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Morph: a body of any shape, drawn by its outline or a profile turned, then edited by its faces, edges and points"
+msgstr ""
+
 #: crates/ui-egui/src/railingtype.rs
 msgid "Most space between"
 msgstr ""
@@ -16333,6 +16517,7 @@ msgstr "Altura de montaje"
 #: crates/ui-egui/src/clouds.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/underlay.rs
 msgid "Move"
 msgstr "Mover"
@@ -16407,6 +16592,10 @@ msgstr "Mover las coordenadas compartidas con él"
 
 #: crates/ui-egui/src/underlay.rs
 msgid "Move the underlay by two points picked in the view"
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Move this part"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -16711,6 +16900,7 @@ msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
 #: crates/ui-egui/src/cowork/chat.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Never"
 msgstr "Nunca"
@@ -17316,6 +17506,7 @@ msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/attributes.rs
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/browser.rs
 #: crates/ui-egui/src/curtain.rs
@@ -17454,6 +17645,7 @@ msgid "Not a key: \"{}\""
 msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 msgid "Not a length:"
 msgstr ""
 
@@ -18080,6 +18272,10 @@ msgstr ""
 #: crates/ui-egui/src/editor/views.rs
 #: crates/ui-rune/src/object/tools/reading.rs
 msgid "Offset takes reference planes and reference lines: edit a form's sketch to offset its lines."
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Offset the face's edges"
 msgstr ""
 
 #: crates/ui-egui/src/draw.rs
@@ -18778,6 +18974,7 @@ msgid "Overhead Lines"
 msgstr "Líneas superiores"
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/project_layers.rs
 msgid "Overhead all"
 msgstr ""
 
@@ -20611,6 +20808,7 @@ msgstr ""
 
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/editor.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Points"
 msgstr "Puntos"
@@ -20624,6 +20822,7 @@ msgid "Poles"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/morph.rs
 msgid "Polygon"
 msgstr ""
 
@@ -21132,6 +21331,7 @@ msgid "Projected coordinate system"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/project_layers.rs
 msgid "Projected with overhead"
 msgstr ""
 
@@ -21278,6 +21478,10 @@ msgstr "Purgar {}"
 msgid "Purged {} unused."
 msgstr "Se purgaron {} no usados."
 
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Push or pull the face"
+msgstr ""
+
 #: crates/ui-egui/src/railingtype.rs
 msgid "Put Back Deleted Parts ({})"
 msgstr ""
@@ -21374,6 +21578,7 @@ msgstr ""
 #: crates/ui-egui/src/draw.rs
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-egui/src/editor.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-rune/src/ui/object/sketch.rs
 msgid "Radius"
 msgstr "Radio"
@@ -21665,6 +21870,10 @@ msgstr ""
 msgid "Rebuilding the index of {} was cancelled."
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
+msgid "Receive Shadows"
+msgstr ""
+
 #: crates/ui-egui/src/cowork.rs
 #: crates/ui-rune/src/app/cowork.rs
 msgid "Receiving from the host: {} of {} MB"
@@ -21719,6 +21928,7 @@ msgstr "Copia de recuperación: {}"
 
 #: crates/model/src/draw.rs
 #: crates/ui-egui/src/leveltypes.rs
+#: crates/ui-egui/src/morph.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Rectangle"
@@ -22198,6 +22408,10 @@ msgstr ""
 #: crates/ui-egui/src/codes.rs
 msgid "Remove this amendment"
 msgstr "Quitar esta enmienda"
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Remove this part"
+msgstr ""
 
 #: crates/ui-egui/src/codes.rs
 msgid "Remove this rule from the amendment. The value from the code below it is used again."
@@ -22745,6 +22959,7 @@ msgid "Revolve: sketch a profile and an axis line on the work plane, turned abou
 msgstr "Revolución: dibuja un perfil y una línea de eje en el plano de trabajo, girado alrededor del eje"
 
 #: crates/model/src/shells/tool.rs
+#: crates/ui-egui/src/morph.rs
 msgid "Revolved"
 msgstr "De revolución"
 
@@ -23030,6 +23245,7 @@ msgstr ""
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/underlay.rs
 #: crates/ui-rune/src/object/tools/edit.rs
 msgid "Rotate"
@@ -23136,6 +23352,7 @@ msgid "Rotate: what is selected, about its centre, by the angle between two clic
 msgstr ""
 
 #: crates/model/src/draw.rs
+#: crates/ui-egui/src/morph.rs
 msgid "Rotated rectangle"
 msgstr ""
 
@@ -23188,6 +23405,10 @@ msgstr ""
 
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "Round the corner"
+msgstr ""
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Round the edge"
 msgstr ""
 
 #: crates/ui-egui/src/stairtype.rs
@@ -25341,6 +25562,11 @@ msgstr ""
 msgid "Smallest Panel"
 msgstr ""
 
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Smooth and Merge Faces"
+msgstr ""
+
 #: crates/ui-egui/src/settings.rs
 msgid "Smooth lines (anti-aliasing)"
 msgstr "Líneas suaves (antialiasing)"
@@ -25456,6 +25682,10 @@ msgstr "Referencias: a qué se pega un punto señalado (extremos, medios, cruces
 #: crates/model/src/object.rs
 msgid "Sofa"
 msgstr "Sofá"
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "Soft edge"
+msgstr ""
 
 #: crates/ui-egui/src/display.rs
 msgid "Soft shadows where faces meet inside a corner"
@@ -26399,6 +26629,11 @@ msgstr "Sustrato"
 msgid "Subtotals by this field"
 msgstr ""
 
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Subtract from the First Morph"
+msgstr ""
+
 #: crates/ui-egui/src/solid_operations.rs
 msgid "Subtraction"
 msgstr ""
@@ -26478,10 +26713,12 @@ msgstr ""
 #: crates/model/src/schedule.rs
 #: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Surface"
 msgstr ""
 
 #: crates/model/src/schedule.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Surface Area"
 msgstr ""
 
@@ -27606,6 +27843,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 msgid "The ends of walls, grids and what else is drawn, and the points picked so far"
 msgstr "Los extremos de muros, ejes y lo demás dibujado, y los puntos ya señalados"
+
+#: crates/ui-egui/src/orbit/morphs.rs
+msgid "The face's surface"
+msgstr ""
 
 #: crates/ui-egui/src/dialog.rs
 msgid "The file dialog did not answer; try again."
@@ -29137,6 +29378,10 @@ msgid "Top Constraint"
 msgstr "Restricción superior"
 
 #: crates/ui-egui/src/properties.rs
+msgid "Top Elevation"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Top Level"
 msgstr "Nivel superior"
@@ -29899,6 +30144,11 @@ msgstr ""
 
 #: crates/ui-egui/src/select_title_block/view.rs
 msgid "Uniform outline pen"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Union of Morphs"
 msgstr ""
 
 #: crates/model/src/codes.rs
@@ -32387,6 +32637,14 @@ msgstr ""
 msgid "modify sub elements: `{}` is not an elevation"
 msgstr "modificar subelementos: `{}` no es una elevación"
 
+#: crates/ui-egui/src/morph.rs
+msgid "morph: `{}` is not a height"
+msgstr ""
+
+#: crates/ui-egui/src/morph.rs
+msgid "morph: `{}` is not an angle"
+msgstr ""
+
 #: crates/ui-egui/src/editor/drag_move.rs
 #: crates/ui-rune/src/object/tools/edit.rs
 msgid "nested instance {}"
@@ -34403,6 +34661,11 @@ msgid "Model Group"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs
+msgctxt "category"
+msgid "Morph"
+msgstr ""
+
+#: crates/ui-egui/src/lang.rs
 #: crates/ui-rune/src/props/names.rs
 msgctxt "category"
 msgid "Mullion"
@@ -34927,6 +35190,11 @@ msgstr ""
 #: crates/ui-rune/src/props/names.rs
 msgctxt "category-plural"
 msgid "Model Groups"
+msgstr ""
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category-plural"
+msgid "Morphs"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs

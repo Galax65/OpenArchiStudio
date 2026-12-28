@@ -99,6 +99,7 @@ mod materials;
 mod mep;
 mod mesh;
 mod minimap;
+mod morph;
 mod motion;
 mod notes;
 mod objects;
@@ -410,6 +411,8 @@ pub enum Tool {
     ExtrusionRoof(Vec<P2>),
     /// A shell as its method on the Options Bar takes clicks (`shells::tool`): the points clicked so far.
     Shell(Vec<P2>),
+    /// A morph as its method on the Options Bar takes clicks (`morph::Method`): the points clicked so far.
+    Morph(Vec<P2>),
     /// A dormer where a roof's slope is clicked.
     Dormer,
     /// The roof footprint edge clicked stands upright, a gable end, or slopes again.
@@ -893,6 +896,8 @@ pub struct BimApp {
     roof_gable: bool,
     roof_shed: bool,
     /// The Shell tool's method, its profile's shape and height, and how far a revolved one turns.
+    morph: morph::Morphing,
+    morph3d: orbit::Shaping,
     shell_method: openarchistudio_core::shells::tool::Method,
     shell_shape: openarchistudio_core::shells::tool::Shape,
     shell_rise: String,
@@ -2116,6 +2121,8 @@ impl BimApp {
             roof_overhang: units.length(500.0),
             roof_gable: false,
             roof_shed: false,
+            morph: morph::Morphing::new(units),
+            morph3d: orbit::Shaping::default(),
             shell_method: Default::default(),
             shell_shape: Default::default(),
             shell_rise: units.length(2000.0),
@@ -2657,6 +2664,7 @@ impl BimApp {
             Tool::Roof => Some(msg!("Create Roof Footprint")),
             Tool::ExtrusionRoof(_) => Some(msg!("Create Extrusion Roof")),
             Tool::Shell(_) => Some(msg!("Create Shell")),
+            Tool::Morph(_) => Some(msg!("Create Morph")),
             Tool::Dormer => Some("Dormer"),
             Tool::Floor => Some(msg!("Create Floor")),
             Tool::Ceiling => Some(msg!("Place Ceiling")),
@@ -3143,6 +3151,7 @@ impl BimApp {
         self.edit_group_frame(ui);
         self.transform_palette(ui);
         self.contour_panel(ui);
+        self.morph_panel(ui);
     }
 
     /// Properties: shown, or hidden.
@@ -3603,6 +3612,14 @@ impl BimApp {
             self.commit_dimension_refs();
             enter = false;
         }
+        if enter
+            && self.sheet == Sheet::View3D
+            && matches!(self.tool, Tool::Morph(_))
+            && let Some((_, plane)) = self.orbit.plane
+        {
+            self.finish_morph(plane.level, false);
+            enter = false;
+        }
         if enter && let Some(level) = self.plan_level() {
             match (&self.tool, self.typed_length.is_empty() && self.drawing.other.is_empty()) {
                 (&Tool::Rotate { centre, .. }, false) if let Some(angle) = self.typed_angle() => {
@@ -3619,6 +3636,7 @@ impl BimApp {
                 (Tool::Stair(_), true) if self.stair_shape == StairShape::Risers => self.finish_stair_sketch(level),
                 (Tool::Stair(_), true) if self.stair_shape != StairShape::Spiral => self.finish_stair_path(level),
                 (Tool::Mass(_), true) => self.finish_mass(level),
+                (Tool::Morph(_), true) => self.finish_morph(level, false),
                 (Tool::DetailLine(_), true) => self.finish_detail_line(self.plan_key().unwrap_or(level)),
                 (Tool::SketchLine(_), true) if self.shape().open_ended() => self.finish_open_shape(),
                 (_, true) => self.finish_wall(),
@@ -3954,6 +3972,7 @@ impl BimApp {
             Some(Element::Roof(r)) if r.extrusion.is_some() => Tool::ExtrusionRoof(Vec::new()),
             Some(Element::Roof(_)) => Tool::Roof,
             Some(Element::Shell(_)) => Tool::Shell(Vec::new()),
+            Some(Element::Morph(_)) => Tool::Morph(Vec::new()),
             Some(Element::Column(_)) => Tool::Column,
             Some(Element::StructuralColumn(_)) => Tool::Stand("structuralcolumn"),
             Some(Element::Footing(_)) => Tool::Stand("footing"),
@@ -4118,6 +4137,7 @@ impl BimApp {
                     | Tool::Ceiling
                     | Tool::Roof
                     | Tool::Shell(_)
+                    | Tool::Morph(_)
                     | Tool::Shaft(_)
                     | Tool::Component
                     | Tool::Stair(_)
@@ -4643,6 +4663,7 @@ impl BimApp {
             Tool::Stair(pts) | Tool::Ramp(pts) | Tool::Railing(pts) | Tool::Mass(pts) | Tool::DetailLine(pts) | Tool::SketchLine(pts) => {
                 pts.last().copied()
             }
+            Tool::Morph(pts) => pts.last().copied(),
             _ => None,
         }
     }
@@ -4835,6 +4856,10 @@ impl BimApp {
             Tool::AddSplitLine(Some(_)) => Tool::AddSplitLine(None),
             Tool::ExtrusionRoof(pts) if !pts.is_empty() => Tool::ExtrusionRoof(Vec::new()),
             Tool::Shell(pts) if !pts.is_empty() => Tool::Shell(Vec::new()),
+            Tool::Morph(pts) if !pts.is_empty() || self.morph.profile().is_some() => {
+                self.morph.forget();
+                Tool::Morph(Vec::new())
+            }
             Tool::SketchLine(pts) if !pts.is_empty() => Tool::SketchLine(Vec::new()),
             // Fillet Arc's lines picked so far go first, then the tool.
             Tool::DetailLine(pts) if !self.drawing.fillet.is_empty() => {
@@ -5117,6 +5142,7 @@ impl BimApp {
             | Tool::Railing(pts)
             | Tool::ExtrusionRoof(pts)
             | Tool::Shell(pts)
+            | Tool::Morph(pts)
             | Tool::Mass(pts)
             | Tool::DetailLine(pts) => pts.clear(),
             Tool::Move(_)
@@ -6045,6 +6071,14 @@ impl BimApp {
                     "Shell",
                     msg!("Shell: an extruded, a revolved or a ruled surface in layers; the Options Bar says which, then click its lines"),
                     Tool::Shell(Vec::new()),
+                ),
+                (
+                    Icon::Morph,
+                    msg!("Morph"),
+                    msg!(
+                        "Morph: a body of any shape, drawn by its outline or a profile turned, then edited by its faces, edges and points"
+                    ),
+                    Tool::Morph(Vec::new()),
                 ),
                 (Icon::Floor, "Floor", msg!("Floor: click inside the walls to floor them"), Tool::Floor),
                 (Icon::Ceiling, "Ceiling", msg!("Ceiling: click inside a room for a ceiling out to its walls"), Tool::Ceiling),
@@ -7658,6 +7692,7 @@ impl BimApp {
                     ui.checkbox(&mut self.roof_shed, t("Shed"));
                 }
                 Tool::Shell(_) => self.shell_options(ui),
+                Tool::Morph(_) => self.morph_options(ui),
                 Tool::Dormer => {
                     let hint = self.session.model.units.name();
                     let l = ui.label(t("Width:"));
@@ -8278,6 +8313,26 @@ impl BimApp {
                     (Method::Ruled, 0) => msg!("Click the start of the shell's first line."),
                     (Method::Ruled, 2) => msg!("Click the start of its second line. Esc cancels."),
                     (Method::Ruled, _) => msg!("Click the end of the line. Esc cancels."),
+                }
+            }
+            Tool::Morph(pts) => {
+                use morph::Method;
+                match (self.morph.method, self.morph.profile().is_some(), pts.len()) {
+                    (Method::Revolved, true, 0) => msg!("Click the start of the line the outline turns about, beside it. Esc cancels."),
+                    (Method::Revolved, true, _) => msg!("Click the end of the line it turns about. Esc cancels."),
+                    (Method::Revolved, _, 0) => msg!("Click the first corner of the outline to turn."),
+                    (Method::Revolved, ..) => {
+                        msg!("Click the outline's next corner; its first closes it, Enter leaves it open. Esc cancels.")
+                    }
+                    (Method::Polygon, _, 0) => msg!("Click the first corner of the morph's outline."),
+                    (Method::Polygon, _, 1 | 2) => msg!("Click the outline's next corner. Esc cancels."),
+                    (Method::Polygon, ..) => {
+                        msg!("Click the next corner; Enter, or the first corner again, finishes the morph. Esc cancels.")
+                    }
+                    (_, _, 0) => msg!("Click the rectangle's first corner."),
+                    (Method::Rotated, _, 1) => msg!("Click the end of its side. Esc cancels."),
+                    (Method::Rotated, ..) => msg!("Click how far across it goes, to either side. Esc cancels."),
+                    (Method::Rectangle, ..) => msg!("Click its opposite corner. Esc cancels."),
                 }
             }
             Tool::ExtrusionRoof(pts) if pts.is_empty() => msg!("Click the start of the line the roof's profile runs along."),

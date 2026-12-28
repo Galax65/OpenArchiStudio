@@ -452,9 +452,33 @@ struct SurfaceChoice<'a> {
     tip: &'static str,
 }
 
+/// The field a material is chosen in; `automatic`, what having none is called, or none where there must be one. The name picked,
+/// if one was.
+pub(crate) fn material_or(
+    ui: &mut Ui,
+    model: &Model,
+    width: f32,
+    shown: Option<&str>,
+    automatic: Option<&'static str>,
+    tip: &'static str,
+) -> Option<Option<String>> {
+    let choice = SurfaceChoice { shown, assigned: shown, mixed: false, clearable: automatic.is_some(), tip };
+    named_field(ui, model, width, choice, automatic.unwrap_or(msg!("None"))).map(|name| name.map(str::to_owned))
+}
+
 fn material_field<'a>(ui: &mut Ui, model: &'a Model, width: f32, choice: SurfaceChoice<'_>) -> Option<Option<&'a str>> {
+    named_field(ui, model, width, choice, msg!("By construction"))
+}
+
+fn named_field<'a>(
+    ui: &mut Ui,
+    model: &'a Model,
+    width: f32,
+    choice: SurfaceChoice<'_>,
+    automatic: &'static str,
+) -> Option<Option<&'a str>> {
     let SurfaceChoice { shown, assigned, mixed, clearable, tip } = choice;
-    let automatic = t(msg!("By construction"));
+    let automatic = t(automatic);
     let label = if mixed { t("Multiple") } else { shown.map_or(automatic, |key| crate::objects::material_caption(model, key)) };
     let mat = shown.filter(|_| !mixed).and_then(|key| model.materials.get(key));
     let button = field(ui, model, width, label, tip, Preview::Surface(mat));

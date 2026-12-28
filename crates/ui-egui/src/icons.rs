@@ -158,6 +158,7 @@ icon_names! {
     Railing,
     ExtrusionRoof,
     Vault,
+    Morph,
     Dormer,
     GableEdge,
     Materials,
@@ -1581,6 +1582,13 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             g.line(&[(9.0, 9.5), (15.0, 4.5), (18.3, 6.0), (20.4, 9.5), (21.0, 14.0), (15.0, 19.0)]);
             g.line(&[(3.0, 19.0), (5.5, 19.0)]);
             g.line(&[(12.5, 19.0), (15.0, 19.0)]);
+        }
+        Icon::Morph => {
+            // A body of flat faces, a corner of it pulled out of the box it was.
+            g.closed(&[(3.0, 9.5), (13.0, 11.5), (13.0, 21.0), (3.0, 18.0)]);
+            g.line(&[(3.0, 9.5), (10.0, 5.5), (21.0, 3.0), (13.0, 11.5)]);
+            g.line(&[(21.0, 3.0), (19.5, 15.5), (13.0, 21.0)]);
+            g.dot((21.0, 3.0));
         }
         Icon::Dormer => {
             // A glazed gabled projection. The front IS the window, with a roof

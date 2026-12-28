@@ -22,9 +22,11 @@
 //! alone. The project's tools (grips, the section box, shape editing, sketching, dimensions, the work plane) stay in
 //! `BimApp::view3d`, between them.
 
+mod morphs;
 mod openings;
 mod placement;
 mod tools3d;
+pub(crate) use morphs::Shaping;
 use placement::PlacementDrag;
 
 use std::sync::Arc;
@@ -564,7 +566,7 @@ pub struct Orbit {
     rooms: Option<(Arc<Model>, std::collections::BTreeMap<Id, RoomSolid>)>,
     /// The last point a drawing tool clicked here, in plan, and the plane it went on: a wall chain under way stays on it, and
     /// a run's end falls back to it where nothing is under the cursor.
-    plane: Option<(P2, CursorPlane)>,
+    pub(crate) plane: Option<(P2, CursorPlane)>,
     /// While the Wall tool places a point in the 3D view, the base offset its walls take there: the height of the face they
     /// stand on over their level, which `BimApp::wall_params` puts in.
     pub(crate) wall_base: Option<f64>,
@@ -857,13 +859,13 @@ fn draw_chain(p: &egui::Painter, m: &openarchistudio_core::model::Model, points:
 
 /// Whether `tool` draws in the 3D view on the face under the cursor.
 fn draws_on_faces(tool: &Tool) -> bool {
-    matches!(tool, Tool::Wall(_) | Tool::Run(..) | Tool::Column | Tool::Stand(_) | Tool::Component | Tool::Fixture(_))
+    matches!(tool, Tool::Wall(_) | Tool::Run(..) | Tool::Column | Tool::Stand(_) | Tool::Component | Tool::Fixture(_) | Tool::Morph(_))
 }
 
 /// The point the tool's next goes on from, in plan: a wall chain's last, a run's start.
 fn base_point(tool: &Tool) -> Option<P2> {
     match tool {
-        Tool::Wall(chain) => chain.last().copied(),
+        Tool::Wall(chain) | Tool::Morph(chain) => chain.last().copied(),
         Tool::Run(_, start) => *start,
         _ => None,
     }
@@ -1911,6 +1913,7 @@ impl BimApp {
                 let micron = |v: f64| (v * 1e3).round() / 1e3 + 0.0;
                 self.place_run_lifted(from.level, at, (from.offset, micron(plane.z - m.elevation(from.level))));
             }
+            Tool::Morph(_) => self.morph_click(plane.level, plane.offset, at),
             Tool::Column => self.place_column(plane.level, at, plane.offset),
             Tool::Stand(category) => self.place_stand_lifted(plane.level, at, category, plane.offset),
             Tool::Component | Tool::Fixture(_) => {
@@ -1968,13 +1971,14 @@ impl BimApp {
         let title = match &self.tool {
             Tool::Wall(_) => Some(msg!("Place Wall")),
             Tool::Column => Some(msg!("Place Column")),
+            Tool::Morph(_) => Some(msg!("Create Morph")),
             Tool::Run(..) | Tool::Stand(_) => crate::structure::title(&self.tool),
             Tool::Component => Some(msg!("Place Component")),
             Tool::Fixture(key) => crate::mep::fixture(key).map(|f| f.title),
             _ => None,
         };
         let title = title.map(t).unwrap_or_default();
-        if matches!(self.tool, Tool::Wall(_) | Tool::Run(..)) {
+        if matches!(self.tool, Tool::Wall(_) | Tool::Run(..) | Tool::Morph(_)) {
             tf(
                 "{}: in the 3D view its points go on a level face (the top of a floor, a column, a flat roof or a level): point at one",
                 &[title],
@@ -2051,6 +2055,12 @@ impl BimApp {
                 self.orbit.placement_drag = Some(drag);
             }
         }
+        // A selected morph's parts, and an edit of one that follows the pointer (`orbit/morphs.rs`).
+        let shaping_morph = !placement_captured && self.shape_morph(ui, &response, rect, hover);
+        if shaping_morph {
+            model = self.view_model();
+        }
+        let placement_captured = placement_captured || shaping_morph;
         // Door and Window: the opening a click would make in the wall under the cursor.
         let on_view = hover.filter(|at| rect.contains(*at)).map(px);
         if !placement_captured {
@@ -2122,6 +2132,7 @@ impl BimApp {
             (Tool::Wall(chain), crate::draw::Shape::Line) => chain.clone(),
             (Tool::Wall(chain), _) if chain.len() < 2 => chain.clone(),
             (Tool::Run(_, start), _) => start.iter().copied().collect(),
+            (Tool::Morph(pts), _) => pts.clone(),
             _ => Vec::new(),
         };
         // Place on Face: the Component tool placing a work plane-based object on the face clicked.
@@ -2339,8 +2350,10 @@ impl BimApp {
             }
             Some((id, cam.on_plane(px(pos), a[2])?))
         };
-        let anchor_id = single.filter(|_| {
+        // A morph's own points are its panel's.
+        let anchor_id = single.filter(|id| {
             !placement_captured
+                && model.morph(*id).is_none()
                 && !picking
                 && self.sketch.is_none()
                 && self.roof_edge_edit.is_none()
@@ -3103,7 +3116,10 @@ impl BimApp {
         // none, the plane of its start). The point is shown as a plan shows a snap, and the wall or run from the point before.
         let drawing = draws_on_faces(&self.tool) && sketch_z.is_none();
         let last3 = o.plane.filter(|(q, _)| base_point(&self.tool) == Some(*q));
-        let held = last3.filter(|_| matches!(self.tool, Tool::Wall(_))).map(|(_, p)| p);
+        let held = last3.filter(|_| matches!(self.tool, Tool::Wall(_) | Tool::Morph(_))).map(|(_, p)| p);
+        // The line an outline turns about is on the outline's plane.
+        let held =
+            held.or_else(|| o.plane.filter(|_| matches!(self.tool, Tool::Morph(_)) && self.morph.profile().is_some()).map(|(_, p)| p));
         let fallback = last3.filter(|_| matches!(self.tool, Tool::Run(..))).map(|(_, p)| p);
         let aimed = |picker: &Option<Picker>, at: Pos2| -> Option<(P3, CursorPlane, Found)> {
             let under = picker.as_ref().and_then(|k| k.surface(Some(scene), &cam, px(at)));
@@ -3139,6 +3155,14 @@ impl BimApp {
                     }
                     if high.len() >= 3 {
                         p.add(egui::Shape::closed_line(high, Stroke::new(1.5, pal().accent)));
+                    }
+                }
+            }
+            if let Tool::Morph(pts) = &self.tool {
+                let with: Vec<P2> = pts.iter().copied().chain([P2(q[0], q[1])]).collect();
+                for (a, b) in self.morph.wire(&model, &with) {
+                    if let Some([a, b]) = cam.in_front(a, b).map(|ends| ends.map(screen)) {
+                        p.line_segment([a, b], Stroke::new(1.5, pal().accent));
                     }
                 }
             }
@@ -3599,6 +3623,7 @@ impl BimApp {
         if let (Some(drag), Some(cam)) = (&self.orbit.placement_drag, self.orbit.camera) {
             drag.outline(&p, |q| on_screen(&cam, rect, self.orbit.ppp, q));
         }
+        self.paint_shaping(&p, &cam, rect);
         self.nav_bar3d(ui, &p, rect);
         // The view house or the navigation triad, over the picture whichever painter made it; Alt and a click on the triad sets
         // the work plane.

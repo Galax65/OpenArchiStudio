@@ -494,6 +494,12 @@ impl BimApp {
                 self.open_solid_operations();
                 ui.close();
             }
+            let mut modify = None;
+            egui::containers::menu::SubMenuButton::new(t(msg!("Modify Morph"))).ui(ui, |ui| modify = self.morph_menu(ui));
+            if let Some(modify) = modify {
+                self.modify_morph(modify);
+                ui.close();
+            }
             ui.separator();
         }
         if tab == Tab::Modify {
@@ -575,6 +581,7 @@ impl BimApp {
             (Icon::Floor, "Floor", Tool::Floor),
             (Icon::Roof, "Roof", Tool::Roof),
             (Icon::Vault, "Shell", Tool::Shell(Vec::new())),
+            (Icon::Morph, msg!("Morph"), Tool::Morph(Vec::new())),
             (Icon::Stair, "Stair", Tool::Stair(Vec::new())),
             (Icon::Railing, "Railing", Tool::Railing(Vec::new())),
             (Icon::CurtainGridVertical, CURTAIN_TOOL, Tool::Wall(Vec::new())),

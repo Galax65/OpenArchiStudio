@@ -166,6 +166,8 @@ pub(crate) enum Action {
     OverrideGraphics,
     CreateGroup,
     Order(Option<&'static str>),
+    /// Modify Morph's rows; one of them, picked.
+    Morph(Option<crate::morph::Modify>),
     SolidOperations,
     DrawingManager,
     UpdateDrawings,
@@ -249,6 +251,8 @@ impl Action {
             Action::HideCategory => "Hide Category",
             Action::OverrideGraphics => "Override Graphics",
             Action::Order(_) => msg!("Display order"),
+            Action::Morph(Some(crate::morph::Modify::Convert)) => msg!("Convert Selection to Morph"),
+            Action::Morph(_) => msg!("Modify Morph"),
             Action::SolidOperations => msg!("Solid Element Operations"),
             Action::DrawingManager => msg!("Drawing Manager"),
             Action::UpdateDrawings => msg!("Update Drawings"),
@@ -490,6 +494,12 @@ impl BimApp {
                         Item::new(Action::RemoveConnections, self.can_disconnect_solids()),
                     ]);
                 }
+                let convert = crate::morph::Modify::Convert;
+                if self.solid_view() && self.can_modify_morph(crate::morph::Modify::Solidify) {
+                    groups.push(vec![Item::new(Action::Morph(None), true)]);
+                } else if self.solid_view() && self.can_modify_morph(convert) {
+                    groups.push(vec![Item::new(Action::Morph(Some(convert)), true)]);
+                }
                 if self.order_available() {
                     groups.push(vec![Item::new(Action::Order(None), true)]);
                 }
@@ -670,6 +680,11 @@ impl BimApp {
             Action::DrawingManager => self.open_drawing_selection(&self.selection.clone()),
             Action::UpdateDrawings => {
                 self.update_selected_drawings();
+            }
+            Action::Morph(modify) => {
+                if let Some(modify) = modify {
+                    self.modify_morph(modify);
+                }
             }
             Action::Order(op) => {
                 if let Some(op) = op {

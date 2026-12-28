@@ -121,14 +121,22 @@ fn measures(action: Action) -> &'static str {
 }
 
 impl BimApp {
-    /// Whether a contour's edit follows the pointer, which takes the numbers typed.
+    /// Whether a contour's edit follows the pointer, or a morph's in the 3D view, which takes the numbers typed.
     pub(crate) fn editing_contour(&self) -> bool {
-        self.canvas.contours.edit.is_some()
+        self.canvas.contours.edit.is_some() || self.morph3d.editing()
     }
 
     /// Escape: a number typed for the edit goes first, then the edit, with nothing changed. A panel that only offers goes as well,
     /// and the key does what else it does.
     pub(crate) fn cancel_contour(&mut self) -> bool {
+        if self.morph3d.editing() {
+            if self.typed_length.is_empty() {
+                self.morph3d.cancel();
+            }
+            self.clear_typed();
+            return true;
+        }
+        self.morph3d.cancel();
         if self.canvas.contours.edit.is_some() {
             if self.typed_length.is_empty() {
                 self.canvas.contours.edit = None;
@@ -148,13 +156,13 @@ impl BimApp {
                 self.finish_reshape(edit);
                 true
             }
-            None => false,
+            None => self.enter_shaping(),
         }
     }
 
     /// F, or Shift+F: the edit does the panel's next thing, or the one before.
     pub(crate) fn next_contour_action(&mut self, back: bool) {
-        let Some(edit) = self.canvas.contours.edit.as_ref() else { return };
+        let Some(edit) = self.canvas.contours.edit.as_ref() else { return self.next_shaping(back) };
         let actions: Vec<Action> = edit.contour.actions(edit.spot.part).into_iter().filter(|a| !a.at_once()).collect();
         let Some(i) = actions.iter().position(|a| *a == edit.action) else { return };
         let n = actions.len();
@@ -169,7 +177,7 @@ impl BimApp {
     }
 
     /// Whether element `id` may be edited by its parts here: not pinned, nor held by a group.
-    fn free_to_edit(&self, id: Id) -> bool {
+    pub(crate) fn free_to_edit(&self, id: Id) -> bool {
         let m = &self.session.model;
         !m.is_pinned(id)
             && (self.group_suspended || m.selection_group(id).is_none())
@@ -538,6 +546,11 @@ impl BimApp {
 
     /// The panel itself, over the view.
     pub(crate) fn contour_panel(&mut self, ui: &Ui) {
+        // It is a plan's: another view opened takes it away.
+        if self.plan_key().is_none() {
+            self.canvas.contours.edit = None;
+            self.canvas.contours.put_away();
+        }
         let shown = match (&self.canvas.contours.edit, &self.canvas.contours.panel) {
             (Some(edit), _) if edit.held => None,
             (Some(edit), panel) => Some((edit.spot, Some(edit.action), panel.as_ref().map_or(edit.from, |p| p.at))),

@@ -13,19 +13,36 @@ points: Archicad's Morph. It is an element of its own, with a building material 
   one's. `shadow`: whether it casts (`auto`: a solid does) and receives.
 - `solid_cuts`: elements whose bodies are cut out of it, as a wall's are.
 
-A plan draws it as `layers {ids, symbol: {display}}` says: `projected_with_overhead` (the default: cut, below and, dashed, above),
+A plan draws it as `layers {ids, symbol: {display}}` says: `projected_overhead` (the default: cut, below and, dashed, above),
 `projected`, `cut`, `outlines` (its silhouette from above, uncut) or `overhead`. A section cuts it in its material; the 3D view draws its
 hard edges.
 
 ## Commands
 
-- `morph`: an outline raised (or left a flat face), a profile turned, a body given whole, or triangles, those in one plane made one face.
+- `morph`: an outline raised (or left a flat face), a profile turned (about its own axis, or about a line of the plan, `axis`), a body
+  given whole, or triangles, those in one plane made one face. `morph_of` and `morph_edited` give a front end what `morph` and
+  `edit_morph` would make, to show before the click.
 - `morph_from`: a morph of each element named, in the materials it shows. The elements go, unless `keep`.
 - `edit_morph`: what is done to faces, edges and points (`MORPH_ACTIONS`); `morph_body` lists them with their numbers, which an edit may
   change.
 - `edit_contour`: the same from a plan. What stands over a point of the plan is one node of it there, and what stands over a line one
   edge (`morphs/plan.rs`): moved, rounded, cut, bent and given nodes as a slab's outline is.
 - `modify`, `move`, `rotate`, `mirror`, `copy`, `scale_elements`, `solid_operation` take it as they take the rest.
+
+## In the window
+
+- **The Morph tool** (`crates/ui-egui/src/morph.rs`; Design > Morph, the toolbox): Polygon, Rectangle, Rotated rectangle and Revolved, with
+  a height (0 leaves a flat face) or an angle and a building material on its Options Bar. It draws in a plan, and in the 3D view on the
+  level face clicked. A Revolved outline ends with Enter, or closed by its first corner; two clicks more are the line it turns about.
+- **In a plan** the action panel edits it by its nodes and edges ([the desktop](desktop.md#the-action-panel)).
+- **In the 3D view** (`crates/ui-egui/src/orbit/morphs.rs`) the panel comes up by a face, an edge or a point of the morph selected. A face
+  is pushed, moved, offset, bulged, carried along a line, drawn on, removed, or given a surface; an edge moved, rounded, cut, curved, given
+  a node, made hard, soft or hidden; a point moved or removed. The first click begins, the pointer or a number typed says how much, the
+  second ends it. Shift keeps a move to one axis; a corner of the model near the pointer is taken; F goes through the panel's edits. The
+  line of a tube, or on a face, takes a click for each point and ends with Enter.
+- **Design > Modify Morph**, and the right-click menu: Convert Selection to Morph, Smooth and Merge Faces, Check and Solidify, Cover with
+  Faces, every edge hard, soft or hidden, and the union, the difference and the intersection of the morphs selected, the first of them kept.
+- Properties: where it stands, its material and surface, shadows, and what it measures; Floor plan display in the Info Box.
 
 ## The body
 
@@ -41,4 +58,5 @@ Every edit ends in the same check (`sound`), so what it can't make is an error, 
 `crates/archicad/src/solids.rs` reads a PLN's morphs: points, edges (hard or soft), faces with holes, each face's surface, the building
 material, the plan's pen and display. IFC4 has no morph class: one goes out as an IfcBuildingElementProxy with ObjectType `Morph`.
 
-Tests: `polyhedron/tests.rs` (geometry), `core-tests/tests/building/morph_tests.rs` (commands, plans, sections, schedules, IFC).
+Tests: `polyhedron/tests.rs` (geometry), `core-tests/tests/building/morph_tests.rs` (commands, plans, sections, schedules, IFC),
+`ui-egui/src/tests/morphs.rs` (the tool, the panels, the menu).

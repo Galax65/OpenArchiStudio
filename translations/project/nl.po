@@ -299,6 +299,10 @@ msgstr "Oost"
 msgid "Edge Surface Area"
 msgstr ""
 
+#: crates/model/src/schedule.rs
+msgid "Edges"
+msgstr ""
+
 #: crates/parametric/src/fixtures.rs
 msgid "Elbow 90"
 msgstr "Bocht 90"
@@ -339,6 +343,10 @@ msgstr "Geëxtrudeerd"
 #: crates/model/src/object.rs
 msgid "Fabric"
 msgstr "Stof"
+
+#: crates/model/src/schedule.rs
+msgid "Faces"
+msgstr ""
 
 #: crates/parametric/src/model.rs
 msgid "Fixed"
@@ -721,6 +729,10 @@ msgstr "Metaal"
 
 #: crates/parametric/src/object.rs
 msgid "Model Opening Angle"
+msgstr ""
+
+#: crates/exchange/src/ifc.rs
+msgid "Morph"
 msgstr ""
 
 #: crates/parametric/src/fixtures.rs

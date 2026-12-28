@@ -375,6 +375,7 @@ pub fn category(category: &str, several: bool) -> String {
         "material" => (msg!("category", "Material"), msg!("category-plural", "Materials")),
         "toposolid" => (msg!("category", "Toposolid"), msg!("category-plural", "Toposolids")),
         "shell" => (msg!("category", "Shell"), msg!("category-plural", "Shells")),
+        "morph" => (msg!("category", "Morph"), msg!("category-plural", "Morphs")),
         "region" => (msg!("category", "Filled Region"), msg!("category-plural", "Filled Regions")),
         "massfloor" => (msg!("category", "Mass Floor"), msg!("category-plural", "Mass Floors")),
         // A type category, not an element's: its types under Objects, Type Properties' system object.

@@ -147,29 +147,47 @@ impl BimApp {
             self.run("layers", args);
             self.keep_visible_selection();
         }
+        use openarchistudio_core::project_layers::Representation as R;
         if self.selection.iter().all(|&id| matches!(m.elements.get(id), Some(Element::Shell(_)))) {
-            self.shell_display(ui, &m);
+            let choices = [(R::Projected, "projected", msg!("Projected")), (R::Outlines, "outlines", msg!("Outlines only"))];
+            self.plan_display(ui, &m, &choices);
+        }
+        if self.selection.iter().all(|&id| m.morph(id).is_some()) {
+            let choices = [
+                (R::ProjectedOverhead, "projected_overhead", msg!("Projected with overhead")),
+                (R::Projected, "projected", msg!("Projected")),
+                (R::Cut, "cut", msg!("Cut only")),
+                (R::Outlines, "outlines", msg!("Outlines only")),
+                (R::Overhead, "overhead", msg!("Overhead all")),
+            ];
+            self.plan_display(ui, &m, &choices);
         }
     }
 
-    // Whether the shells picked show in a plan with their cut or by their outlines only.
-    fn shell_display(&mut self, ui: &mut Ui, m: &Model) {
-        use openarchistudio_core::project_layers::Representation;
-        let outlined = |id| m.plan_symbol(id).is_some_and(|s| s.display == Representation::Outlines);
-        let count = self.selection.iter().filter(|&&id| outlined(id)).count();
-        let shared = count == 0 || count == self.selection.len();
-        let choices = [(false, "projected", t(msg!("Projected"))), (true, "outlines", t(msg!("Outlines only")))];
-        let label = if shared { choices[usize::from(count > 0)].2 } else { "—" };
+    /// How a plan shows the elements picked, one of `choices`: what it is, its word in `layers` and its label. Another a shell or a
+    /// morph may have shows as the first.
+    fn plan_display(
+        &mut self,
+        ui: &mut Ui,
+        m: &Model,
+        choices: &[(openarchistudio_core::project_layers::Representation, &'static str, &'static str)],
+    ) {
+        let of = |id: &Id| {
+            let shown = m.plan_symbol(*id).map(|s| s.display);
+            choices.iter().position(|(kind, ..)| Some(*kind) == shown).unwrap_or(0)
+        };
+        let first = self.selection.first().map(of);
+        let now = first.filter(|_| self.selection.iter().all(|id| Some(of(id)) == first));
+        let label = now.and_then(|i| choices.get(i)).map_or("—", |(.., name)| t(name));
         let mut next = None;
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.;
             ui.spacing_mut().interact_size.y = 22.;
             let name = ui.small(t(msg!("Floor plan display"))).id;
-            let shown = egui::ComboBox::from_id_salt("shell-display").width(187.).selected_text(label).show_ui(ui, |ui| {
-                for (outlines, key, name) in choices {
-                    let current = shared && outlines == (count > 0);
-                    if ui.selectable_label(current, name).clicked() && !current {
-                        next = Some(key);
+            let shown = egui::ComboBox::from_id_salt("plan-display").width(187.).selected_text(label).show_ui(ui, |ui| {
+                for (i, (_, key, name)) in choices.iter().enumerate() {
+                    if ui.selectable_label(now == Some(i), t(name)).clicked() && now != Some(i) {
+                        next = Some(*key);
                     }
                 }
             });

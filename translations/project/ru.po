@@ -299,6 +299,10 @@ msgstr "Восток"
 msgid "Edge Surface Area"
 msgstr "Площадь торцов"
 
+#: crates/model/src/schedule.rs
+msgid "Edges"
+msgstr "Рёбра"
+
 #: crates/parametric/src/fixtures.rs
 msgid "Elbow 90"
 msgstr "Отвод 90°"
@@ -339,6 +343,10 @@ msgstr "Выдавленная"
 #: crates/model/src/object.rs
 msgid "Fabric"
 msgstr "Ткань"
+
+#: crates/model/src/schedule.rs
+msgid "Faces"
+msgstr "Грани"
 
 #: crates/parametric/src/model.rs
 msgid "Fixed"
@@ -722,6 +730,10 @@ msgstr "Металл"
 #: crates/parametric/src/object.rs
 msgid "Model Opening Angle"
 msgstr "Угол открывания в 3D"
+
+#: crates/exchange/src/ifc.rs
+msgid "Morph"
+msgstr "Морф"
 
 #: crates/parametric/src/fixtures.rs
 msgid "Mounting Height"

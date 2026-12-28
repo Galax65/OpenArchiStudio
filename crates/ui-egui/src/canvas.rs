@@ -2163,7 +2163,13 @@ fn round(p: P2) -> P2 {
     P2((p.0 / 10.0).round() * 10.0, (p.1 / 10.0).round() * 10.0)
 }
 
-fn point(p: P2) -> Value {
+/// The numbers by the pointer of an edit under way in another view: each its name, its value and whether it is typed; `focus` the one
+/// being typed, `avoid` what they keep off.
+pub(crate) fn measured(p: &Painter, at: Pos2, fields: &[(&str, &str, bool)], focus: Option<usize>, avoid: Option<Rect>) {
+    tracker::draw(p, at, fields, focus, true, [avoid, None]);
+}
+
+pub(crate) fn point(p: P2) -> Value {
     json!([p.0, p.1])
 }
 
@@ -2284,7 +2290,7 @@ fn picked(tool: &Tool) -> Vec<P2> {
         Tool::Wall(p) | Tool::Railing(p) | Tool::Mass(p) | Tool::DetailLine(p) | Tool::SketchLine(p) | Tool::Stair(p) | Tool::Ramp(p) => {
             p.clone()
         }
-        Tool::ExtrusionRoof(p) | Tool::Shell(p) => p.clone(),
+        Tool::ExtrusionRoof(p) | Tool::Shell(p) | Tool::Morph(p) => p.clone(),
         Tool::Grid(p)
         | Tool::ReferencePlane(p)
         | Tool::RoomSeparator(p)
@@ -3045,6 +3051,7 @@ impl BimApp {
                 | Tool::SketchLine(_)
                 | Tool::Railing(_)
                 | Tool::Mass(_)
+                | Tool::Morph(_)
                 | Tool::Move(_)
                 | Tool::Copy(_)
                 | Tool::Column
@@ -5184,6 +5191,14 @@ impl BimApp {
                     }
                 }
             }
+            Tool::Morph(pts) => {
+                let pts = pts.clone();
+                let p = self.snap_point(m, level, v, at, &pts, mods.shift);
+                self.place(level, self.typed_end(&pts, p));
+                if self.drawing.armed {
+                    self.clear_typed();
+                }
+            }
             // On the roof's slope under the cursor, as the Options Bar says.
             Tool::Dormer => {
                 match (hovered, m.units.parse(&self.dormer_width), m.units.parse(&self.dormer_height), number(&self.roof_slope)) {
@@ -5974,6 +5989,9 @@ impl BimApp {
         // In the plan on screen, a plan view's own rather than its level's.
         if matches!(self.tool, Tool::DetailLine(_)) {
             return self.place_detail_line(self.plan_key().unwrap_or(level), p);
+        }
+        if matches!(self.tool, Tool::Morph(_)) {
+            return self.morph_click(level, 0., p);
         }
         match &mut self.tool {
             // A line: each click after the first builds the wall from the one before it.
@@ -7511,6 +7529,23 @@ impl BimApp {
                     sketched(&Element::Shell(shell));
                 }
                 return;
+            }
+            // The morph a click would make, and the outline one turns, drawn already.
+            Tool::Morph(pts) => {
+                let mut with = pts.clone();
+                with.push(self.typed_end(pts, self.found(sc, q, pts, shift)));
+                if let Some((profile, closed)) = self.morph.profile() {
+                    let mut line: Vec<Pos2> = profile.iter().map(|q| sc.screen(*q)).collect();
+                    line.extend(line.first().copied().filter(|_| *closed));
+                    p.add(Shape::line(line, Stroke::new(2.0, pal().accent)));
+                }
+                if let Some(morph) = self.morph.drawn(m, level, &with) {
+                    sketched(&Element::Morph(morph));
+                    if !self.morph.outlining() {
+                        return;
+                    }
+                }
+                pts.as_slice()
             }
             // The edge a click would stand up, or slope.
             Tool::GableEdge => {

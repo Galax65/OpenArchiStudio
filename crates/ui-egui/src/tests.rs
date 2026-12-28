@@ -4249,9 +4249,22 @@ mass {"boundary": [[1000, 1000], [3000, 1000], [3000, 2000], [1000, 2000]], "nam
         press(&mut h, tr("Demolish"));
         missed.extend(english(&h, l));
         // A wall's Properties and its contextual tab; a door's; a roof's; the tools' Options Bars.
-        let tools =
-            ["Wall", "Roof", "Roof by Extrusion", "Shell", "Floor", "Ceiling", "Shaft", "Dormer", "Stair", "Ramp", "Railing", "Component"]
-                .map(|t| (P2(0.0, 0.0), Some(t)));
+        let tools = [
+            "Wall",
+            "Roof",
+            "Roof by Extrusion",
+            "Shell",
+            "Morph",
+            "Floor",
+            "Ceiling",
+            "Shaft",
+            "Dormer",
+            "Stair",
+            "Ramp",
+            "Railing",
+            "Component",
+        ]
+        .map(|t| (P2(0.0, 0.0), Some(t)));
         // A wall, a door, a roof's edge, a WC's cistern.
         // (and a mass's outline).
         let picks = [
@@ -5384,7 +5397,7 @@ fn every_schedule_category_starts_with_a_capital_in_every_interface_language() {
 #[test]
 fn the_core_category_list_keeps_the_models_order_and_keys() {
     let categories = openarchistudio_core::schedule::categories();
-    assert_eq!(categories.len(), 42);
+    assert_eq!(categories.len(), 43);
     assert_eq!(&categories[..5], ["region", "inventory", "finish", "buildingmaterial", "opening"], "what no one element is, first");
     let own: Vec<&str> = categories.iter().copied().skip_while(|c| *c != "propertyline").take(5).collect();
     assert_eq!(own, ["propertyline", "room", "door", "window", "wall"]);
@@ -8992,6 +9005,7 @@ mod extrusion_properties;
 mod fly;
 mod highlight3d;
 mod industrial_doors;
+mod morphs;
 mod nested_objects;
 mod object_align_forms;
 mod object_align_turn;
