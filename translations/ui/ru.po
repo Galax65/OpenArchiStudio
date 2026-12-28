@@ -31444,6 +31444,7 @@ msgid "Wide open arrow"
 msgstr "Широкая открытая стрелка"
 
 #: crates/parametric/src/object.rs
+#: crates/ui-egui/src/canvas/text_width.rs
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/lineweights.rs

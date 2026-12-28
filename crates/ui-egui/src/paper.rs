@@ -396,7 +396,9 @@ impl BimApp {
             let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 1. } };
             let ready = self.tool == Tool::Modify && !self.passive;
             reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
+            reshaping = self.text_width_drag(ui, &response, &board, ready && !reshaping) || reshaping;
             self.paint_contour(&p, &board);
+            self.paint_text_width(&p, &board);
         }
         if let (Tool::DetailLine(path), Some(own)) = (&self.tool, own) {
             if let Some((u, v)) = local {
@@ -479,10 +481,12 @@ impl BimApp {
         };
         self.canvas.note_grips(nodes.iter().map(|(_, q)| *q));
         let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 0.5 } };
+        let widening = self.text_width_drag(ui, &response, &board, modify && !self.passive && self.paper.drag.is_none());
         let by_node = |q: Pos2| nodes.iter().find(|(_, at)| at.distance(q) <= NODE as f32).map(|(id, _)| *id);
         // A view dragged moves by the paper between where it was pressed and where it's let go.
         if response.drag_started_by(PointerButton::Primary)
             && modify
+            && !widening
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
             && let Some(vp) = by_node(o).or_else(|| pick(o)).filter(|v| {
                 matches!(
@@ -563,14 +567,15 @@ impl BimApp {
             return;
         }
         // The sheet's own lines and regions by their nodes and edges, with the action panel.
-        let ready = modify && !self.passive && self.paper.drag.is_none();
-        let reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
+        let ready = modify && !self.passive && self.paper.drag.is_none() && !widening;
+        let reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready) || widening;
         self.paint_contour(&p, &board);
         for (_, q) in &nodes {
             let hot = mouse.is_some_and(|m| m.distance(*q) <= NODE as f32);
             let ink = if hot { pal().accent } else { Color32::BLACK };
             p.circle(*q, if hot { 5. } else { 3.5 }, ink, Stroke::new(1., Color32::WHITE));
         }
+        self.paint_text_width(&p, &board);
         // Where a dragged view would go: its turned frame, moved.
         if let Some(by) = by {
             for vp in &self.selection {

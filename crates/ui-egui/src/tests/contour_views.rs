@@ -274,6 +274,44 @@ fn a_sheets_view_is_taken_by_a_click_on_its_corner_and_put_down_by_the_next() {
 }
 
 #[test]
+fn a_texts_side_is_taken_by_a_click_in_a_plan_and_on_a_sheet_and_its_lines_break_anew() {
+    let text = "Walls of the ground floor are of brick on a lime mortar";
+    let mut h = app(&format!(
+        "wall {{\"points\": [[0,0],[12000,0],[12000,8000]]}}\ntext {{\"text\": \"{text}\", \"at\": [1000,5000]}}\nsheet {{\"name\": \"Notes\", \"title_block\": \"none\"}}"
+    ));
+    let sheet = ids(&h, "sheet")[0];
+    h.state_mut().session.execute("text", &json!({"text": text, "at": [40, 100], "view": sheet})).unwrap();
+    for (k, id) in ids(&h, "text").into_iter().enumerate() {
+        if k == 1 {
+            h.state_mut().open_sheet(Sheet::Paper(sheet));
+            h.run();
+        }
+        h.state_mut().selection = vec![id];
+        h.run();
+        let note = |h: &Harness<BimApp>| match h.state().session.model.elements.get(id) {
+            Some(Element::Text(n)) => (n.clone(), openarchistudio_core::render::note_box(&h.state().session.model, n)),
+            _ => panic!("a text"),
+        };
+        let (was, [a, b, c, d]) = note(&h);
+        assert!(!was.wrap);
+        let (right, left) = ((b + c) * 0.5, (a + d) * 0.5);
+        let half = left + (right - left) * 0.5;
+        let (from, to) = (on_board(&h, [right.0, right.1, 0.0]), on_board(&h, [half.0, half.1, 0.0]));
+        window_click(&mut h, from);
+        h.hover_at(to);
+        h.run_steps(3);
+        assert!(h.state().canvas.holding() && note(&h).0 == was, "nothing changes until the second click");
+        window_click(&mut h, to);
+        let (now, [a2, b2, _, d2]) = note(&h);
+        assert!(now.wrap && !h.state().canvas.holding(), "{k}: {}", h.state().status.text);
+        near(a2, a, b.dist(a) / 50.0);
+        assert!((b2.dist(a2) / b.dist(a) - 0.5).abs() < 0.05, "{k}: {} of {}", b2.dist(a2), b.dist(a));
+        assert!(d2.dist(a2) > d.dist(a) * 1.5, "{k}: on more lines");
+        assert_eq!(h.state().selection, [id]);
+    }
+}
+
+#[test]
 fn a_line_drawn_in_a_3d_document_is_where_it_was_clicked() {
     let mut h = app("wall {\"points\": [[0,0],[6000,0]]}");
     let document = h.state_mut().run("document_3d", json!({"name": "Look"})).expect("a document")["id"].as_u64().unwrap();

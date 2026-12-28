@@ -9,6 +9,7 @@ pub(crate) mod guides;
 mod held;
 mod object_grips;
 mod owners;
+mod text_width;
 mod tracker;
 pub(crate) use guides::Guides;
 pub(crate) use openarchistudio_core::inquiry::PlanContents as Owners;
@@ -691,6 +692,7 @@ pub struct Canvas {
     /// A selected framing system's box grip being dragged: the system, and which grip (4 corners, then 4 sides).
     framing_grip: Option<(Id, usize)>,
     object_grips: object_grips::Controls,
+    text_width: Option<text_width::Widening>,
     selected_nodes: guides::SelectedNodes,
     pub(crate) contours: contours::Contours,
     held: held::Held,
@@ -774,6 +776,7 @@ impl Default for Canvas {
             level_grip: None,
             framing_grip: None,
             object_grips: object_grips::Controls::default(),
+            text_width: None,
             selected_nodes: guides::SelectedNodes::default(),
             contours: Default::default(),
             held: Default::default(),
@@ -3454,6 +3457,7 @@ impl BimApp {
         let contour_edit = self.contour_controls(ui, &response, &board, &nodes, hovered, by_parts);
         let resizing =
             contour_edit || self.object_grip_drag(ui, &response, rect, &view, key, object_controls && self.selected_floor().is_none());
+        let resizing = self.text_width_drag(ui, &response, &board, by_parts && !resizing) || resizing;
         if placing_guide && let Some(p) = self.clicked_at(&response) {
             let q = (p.x - rect.left(), p.y - rect.top());
             let at = self.snap_point(&model, level, &view, q, &[], ui.input(|i| i.modifiers.shift));
@@ -3952,6 +3956,7 @@ impl BimApp {
             guides::paint_nodes(&p, rect, &nodes, &view, local, (!self.group_suspended).then_some(model.as_ref()));
             self.canvas.object_grips.paint(&p, &view, rect, local, &model);
             self.paint_contour(&p, &board);
+            self.paint_text_width(&p, &board);
         }
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
             p.extend(box_shapes(rect, from, q));

@@ -737,7 +737,9 @@ impl BimApp {
         let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 10.0 } };
         let ready = modifying && !picking && self.sketch.is_none() && self.ac.selection_corner.is_none() && !self.canvas.dragging_mark();
         let reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
+        let reshaping = self.text_width_drag(ui, &response, &board, ready && !reshaping) || reshaping;
         self.paint_contour(&p, &board);
+        self.paint_text_width(&p, &board);
         let boxed = if gripped || reshaping { Vec::new() } else { self.drag_box(ui, &response, rect, inside) };
         let completed = self.ac.selection_corner.and_then(|from| {
             let at = self.clicked_at(&response)?;

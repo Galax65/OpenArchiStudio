@@ -1266,12 +1266,16 @@ why when it is clicked, and goes on. A second click where the first was changes 
 and held is still dragged. While an edit is on, the panel stands still near the pointer and comes along behind it once it is far.
 A message in the view's corner lies under the panel.
 
-The other grips (a stair's, a crop region's, a section mark's, an object's, a scope box's, an image's, a grid's end,
+The other grips (a stair's, a crop region's, a section mark's, an object's, a scope box's, an image's, a grid's end, a text's sides,
 the corners and the middle of what is selected on a sheet, those of the 3D view) are taken both ways as well: `canvas/held.rs`
 keeps from the window what comes between the click that takes one and the click that puts it down, so to the grip's own code it is one drag. Each view names its grips as it looks for one (`Canvas::note_grips`), the
 Object Editor's among them: a side's and an end's handle, a pivot's grips, a sketched line's ends (`Views::takable`), and an adaptive
 object's selected point with its arrows (`Modeller::takable`).
 Escape or the secondary button puts a grip back where it was taken.
+
+A text selected alone has a grip in the middle of each side (`canvas/text_width.rs`), in every view it is written in. A side brought in
+or out sets the width its lines wrap at, by half millimetres of paper, and the other side stays where it is, whatever point of its
+block the text is anchored by (`render::note_widened`).
 
 ## Background grids
 
