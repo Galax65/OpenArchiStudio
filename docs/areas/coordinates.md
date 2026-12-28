@@ -52,10 +52,7 @@ triangulation's grid assume small numbers. Shared values are bounded by `MAX_MAP
 `Coordinates::check` (from `Model::check`) refuses a point out of range, more than `MAX_LOCATIONS` sites, a name that is empty
 or more than a line, the active name listed again among the others, and a site out of bounds (`Georeference::check`).
 
-**FORMAT 34.** A build that reads up to 33 would refuse a georeference without a CRS and lose the points and sites, so files
-with coordinates are 34. Files of 19 and 33 need no step: their georeference is the active site, both points at the
-internal origin. #284's own files (its unreleased builds wrote 19) keep their points; its `locations` and `crs` are left
-out and `open` lists them (`left_out`).
+Project coordinates are stored with the current project schema. Inspect omitted items (`left_out`).
 
 ## A map's CRS and WGS84
 
@@ -188,8 +185,7 @@ where it stands (`at`, `angle`, `raised`). A link placed by `base` or `shared` i
 link's site, so that the link's origin, where it stands now, has the link's map coordinates here, and its map system
 comes with it. From a CAD drawing placed in the project: its file's coordinates are taken for the map's, so where its origin
 stands the shared coordinates are its (in mm, by its scale), its axes are the map's (the angle is less its turn), and the
-elevation stays. The reply adds `acquired: {from, location}`. A Revit file can't be linked yet, and the Revit reader doesn't
-read a file's survey or base point, so a Revit project's coordinates come over through its IFC export. In the desktop,
+elevation stays. The reply adds `acquired: {from, location}`. For model exchange, check the survey point and project origin in the linked IFC. In the desktop,
 it is on the Location window's Manage tab: an Acquire button for each link and drawing, and Pick in the View, a tool
 (`Tool::Acquire`) whose click takes a linked model's element (`link::link_of` finds its link) or a drawing.
 
@@ -236,7 +232,7 @@ North) under Detail Level for a plan and a ceiling plan. Tests: `coordinates_tes
 Choose **Annotate > North Arrow**, then click in the plan to place the symbol. The `north_arrow` command takes `at` and
 optionally `view`. The same arrow points toward the active location's true north in either orientation. It points up in a
 True North plan and turns by the site's angle in a Project North plan. The symbol keeps its paper size and exports through
-the plan's viewport on a sheet. The map and the sun are on the [roadmap](../../ROADMAP.md) (0.9).
+the plan's viewport on a sheet. See the [roadmap](../../ROADMAP.md) for site and survey work.
 
 ## The desktop: Manage > Project Location
 

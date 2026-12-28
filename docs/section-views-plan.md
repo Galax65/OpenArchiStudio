@@ -1,5 +1,7 @@
 # Sections and elevations that scale
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 A plan, in pieces like [the spatial core's](spatial-core-plan.md) (it is the part of its piece 7 that concerns sections,
 elevations and the 3D scene they are drawn from), to make drawing a section or an elevation cost what it shows, not the
 size of the project. Every piece keeps the result: the same pixels in the picture, the same primitives over it, the same

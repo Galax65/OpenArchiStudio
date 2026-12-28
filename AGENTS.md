@@ -11,6 +11,12 @@
 - OpenArchiStudio has not shipped yet. Remove obsolete commands, shortcuts, response shapes and compatibility shims when replacing an unreleased workflow. Update callers and scenarios in the same change. Do not retain aliases such as `family` just to run old scripts. Keep external terminology and file quirks at import boundaries. Preserve actual user project data, stable IDs, undo and export behaviour.
 - Create the built-in library from scratch. Use other products as references for tasks and expected behaviour only. Keep user imports separate. Never bundle vendor objects, scripts, artwork, translations or converted assets. Use original examples for versioned tests.
 
+## Public examples and private tests
+
+- Use original, synthetic examples for public tests, screenshots, benchmarks and bug reports. Put reproducible input scripts in `samples/` and document the commands and expected results in [samples/README.md](samples/README.md). Generate projects and exports under `target/`. Keep the examples usable offline on a fresh checkout.
+- Keep private projects, libraries and every derived file outside Git. Store local test instructions and results in ignored directories. Never publish project names, paths, identifiers, measurements, screenshots, logs or links to private notes in tracked files, commit messages, issues or CI artifacts. This applies even when the input itself is ignored.
+- Reproduce a private finding with a new minimal example and fictional metadata. Do not copy or rename the original data. Check redistribution rights for every asset and inspect staged files and images before committing. Before the first public push, review the history of the branch being published as well as its tip.
+
 ## Fast builds and tests
 
 - Follow the user's explicit verification instructions. For documentation-only changes, review the diff and run `git diff --check`. Skip builds and tests unless requested.

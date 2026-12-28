@@ -1,85 +1,44 @@
-<img src="assets/app-icon/openarchistudio.svg" alt="" width="96" height="96">
+<img src="assets/app-icon/openarchistudio.svg" width="72" height="72" alt="">
 
 # OpenArchiStudio
 
-OpenArchiStudio — настольный BIM-редактор для архитектурного проектирования. В одном проекте можно построить здание на поэтажных планах, проверить его в 3D, подготовить разрезы и собрать чертежи на листах.
+OpenArchiStudio is a free, open-source desktop BIM editor written in Rust. Draw a floor plan, inspect the building in 3D, then place plans, sections and schedules on sheets and print them to PDF. All of these views share one model.
 
-**Проект в разработке.** Основной интерфейс работает на Rust и egui. По умолчанию открывается рабочее пространство в стиле Archicad с навигатором, панелью инструментов и информационным табло. В настройках можно выбрать русский язык и светлую или тёмную тему.
+This independent fork of [BIMCraft](https://github.com/IPedrax/BIMCraft) aims to make everyday drafting and documentation familiar to architects who work in Archicad. The desktop, command line and MCP server share the same engine.
 
-## Первый проект
+**Pre-release.** Keep your originals and work on copies. The native `.arch` format may change between builds.
 
-1. Создайте проект или откройте существующий через **Ctrl+O**. Чтобы посмотреть готовую модель, запустите редактор с параметром `--sample`.
-2. Выберите этаж в навигаторе. Инструментом «Стена» можно построить отдельный отрезок, цепочку, прямоугольник или дугу. Для перекрытия обведите замкнутый контур.
-3. Разместите двери, окна и объекты из библиотеки. **Ctrl+T** открывает параметры выбранного элемента, **Ctrl+L** — слои и их комбинации.
-4. Проверьте модель в 3D. Для перемещения выделите элемент и щёлкните по его опорной точке. **Esc** отменяет действие.
-5. Нажмите **Ctrl+S** и сохраните проект в файле **`.arch`**.
+![OpenArchiStudio in dark mode with a two-storey house, the design tools and the project navigator](docs/images/editor.png)
 
-## Что уже работает
-
-| Задача | Возможности |
+| Floor plan | Print layout |
 | --- | --- |
-| Моделирование | Стены, проёмы, колонны, перекрытия, потолки, крыши и лестницы. Построение по контуру, привязки и редактирование на плане и в 3D |
-| Библиотека | Выбор типоразмера, размеров, материалов и точки вставки, просмотр объекта в плане и в 3D |
-| Виды | Поэтажные планы, разрезы, 3D, ведомости и комбинации слоёв для отдельных видов |
-| Книга макетов | Основные макеты, форматы и поля листов, штампы, поднаборы, нумерация, редакции и выпуски |
-| Обмен данными | Импорт и экспорт IFC, чтение PLN, экспорт модели в GLB, планов в SVG и PNG, листов в PDF |
+| [![Floor plan with room areas, furniture and section markers](docs/images/floor-plan.png)](docs/images/floor-plan.png) | [![A3 sheet with a floor plan, three sections and a door schedule](docs/images/layout.png)](docs/images/layout.png) |
 
-[Построение, выделение и работа с макетами](docs/editor.ru.md) · [Рабочее пространство и библиотека](docs/archicad-library.md) · [Описание объектов и перенос GSM](tools/object-library/README.md)
+## Try it
 
-## Файлы проекта
+Install Rust 1.95 or newer, Cargo and a linker for your platform. From the repository root, build the desktop and open the sample house.
 
-`.arch` хранит модель, виды, параметры и макеты. По умолчанию редактор сжимает проект при сохранении. Чтобы сохранить его как обычный JSON, отключите сжатие в настройках файлов. Редактор открывает оба варианта автоматически.
-
-| Расширение | Назначение |
-|---|---|
-| `.arch` | Проект |
-| `.tarch` | Шаблон открывается как новый проект |
-| `.barch` | Отдельная копия для восстановления, например `house.arch.barch` |
-| `.oas` | Редактируемый объект |
-| `.oaslib` | Библиотека объектов с материалами |
-| `.oasassets` | Набор ресурсов проекта |
-| `.oasparams` | Словарь параметров |
-| `.oasshared` | Общие параметры объектов с GUID, группами и категориями вариантов |
-| `.oasstd` | Пользовательский стандарт |
-| `.oaspc` | Индекс облака точек |
-
-Приложение ещё не выпущено. Для работы используйте текущие форматы файлов. Изменение расширения не конвертирует данные.
-
-## Импорт Archicad PLN
-
-`.pln` можно перетащить в окно или выбрать на стартовом экране через **Открыть…** (Ctrl+O). Редактор прочитает файл в фоне и покажет модель в 3D. Чтобы добавить элементы в открытую модель, выберите **Файл → Импортировать PLN в проект…**. Такое добавление можно отменить одним нажатием **Ctrl+Z**.
-
-**Импорт экспериментальный.** Он проверен на отдельных проектах Archicad 27. Перед выпуском чертежей проверьте геометрию, проёмы и библиотечные объекты. Часть объектов восстанавливается лишь по габаритам. GDL не выполняется, внешние библиотеки и текстуры не загружаются. Запись обратно в PLN не поддерживается.
-
-Чтение встроено в редактор. Для него не нужны Archicad, Python и отдельный конвертер. [Подробнее об устройстве и ограничениях импорта](crates/archicad/README.md).
-
-## Сборка и запуск в Windows
-
-Понадобятся Rust 1.95 или новее, Cargo и компоновщик для выбранного набора инструментов Rust. Выполните в PowerShell из корня репозитория
-
-```powershell
-cargo verify build
-.\target\debug\OpenArchiStudio.exe --sample
+```sh
+cargo run --locked -p openarchistudio -- --sample
 ```
 
-Для локальной проверки `cargo verify build` собирает редактор и CLI с общим кешем тестов и ограничением памяти. Можно собрать только редактор (`cargo verify build desktop`) или CLI (`cargo verify build cli`). Для совместной работы с идентификатором сборки из Git используйте `cargo build --locked --config ci/fast-build.toml -p openarchistudio -p openarchistudio-cli`.
+Open **3D** in the Navigator, then return to **Level 1**. Move a wall and check the same change in a section. Run without `--sample` to start a new project or open a file.
 
-Без аргументов редактор покажет стартовый экран. Первым аргументом можно передать путь к проекту. Настройки Windows хранятся в `%APPDATA%\OpenArchiStudio`.
+To generate the apartment shown above and print its sheet, run these commands from the same directory.
 
-### Командная строка
-
-Создайте демонстрационный проект, проверьте его содержимое и выгрузите модель для обмена
-
-```powershell
-.\target\debug\openarchistudio-cli.exe run --sample --save house.arch
-.\target\debug\openarchistudio-cli.exe info house.arch
-.\target\debug\openarchistudio-cli.exe convert house.arch house.ifc
+```sh
+cargo run --locked -p openarchistudio-cli -- run --script samples/starter-apartment.txt --save target/apartment.arch --save target/apartment.pdf
+cargo run --locked -p openarchistudio -- target/apartment.arch
 ```
 
-Список доступных операций выводит `.\target\debug\openarchistudio-cli.exe commands`.
+[More examples](samples/README.md) · [Features and limitations](docs/status.md) · [Roadmap](ROADMAP.md) · [Development](CLAUDE.md) · [Руководство на русском](docs/editor.ru.md)
 
-## Происхождение и лицензии
+## File exchange
 
-OpenArchiStudio создан на основе [BIMCraft](https://github.com/IPedrax/BIMCraft).
+Use IFC for model exchange and DWG or DXF for drawings. **Experimental PLN import** reads a subset of Archicad 27 and 30 data offline. Open a copy with **File → Open** and save it as `.arch`. Check the import report, openings, objects and quantities before relying on the result. There is no PLN export. See [import coverage](crates/archicad/README.md).
 
-Исходный код распространяется на условиях [MIT](LICENSE-MIT) или [Apache-2.0](LICENSE-APACHE) с учётом лицензий отдельных компонентов. Условия для отдельных компонентов, включая чтение LAZ и COPC, шрифты и материалы, приведены в [NOTICE](NOTICE).
+## Origins and license
+
+We use workflows and printed results, including comparisons of PDF sheets, as references. The Rust importer reads user-supplied files. OpenArchiStudio includes no Archicad application code or Graphisoft object libraries. Archicad is a registered trademark of Graphisoft. This project is independent of Graphisoft and has no affiliation with or endorsement from it.
+
+The code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. Copyright belongs to IPedrax, the BIMCraft contributors and the OpenArchiStudio contributors for their respective work. See [NOTICE](NOTICE) for attribution and separate terms covering third-party components, fonts and assets.

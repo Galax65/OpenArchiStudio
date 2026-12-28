@@ -84,12 +84,7 @@ is edited at a time for everyone in the session, and Cancel takes back what ever
 
 ## Files
 
-FORMAT 21, the release after 0.12's. A detail group of a file of 20 or before had no members of its own (its type's were drawn
-in its place): once the file is read and its names are names again, `Model::place_old_groups` places them, so each becomes an
-instance with real members. It counts them first, as a view drew them, and refuses a file whose groups and repeating details
-would place more than `groups::MAX_PLACED` members in one view, as 0.12 did, before it makes any; the read's memory budget
-stops one that would place too many across all its views.
-Repeating details still draw their type's members, as before.
+Placed detail groups have their own members. Repeating details draw their type's members.
 
 ## On the desktop
 

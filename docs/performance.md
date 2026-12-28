@@ -9,9 +9,9 @@ Generate another size with `highrise {"storeys": 40}` (1–80).
 
 ```sh
 cargo run --release -p openarchistudio -- --highrise
-cargo run --release -p openarchistudio-cli -- run --highrise --save dist/highrise.arch
+cargo run --release -p openarchistudio-cli -- run --highrise --save target/highrise.arch
 # Equivalently, use the small version-controlled script:
-cargo run --release -p openarchistudio-cli -- run --script samples/highrise.txt --save dist/highrise.arch
+cargo run --release -p openarchistudio-cli -- run --script samples/highrise.txt --save target/highrise.arch
 ```
 
 ## Repeatable measurements
@@ -42,22 +42,6 @@ its time is not orbit rendering throughput. Core frame times exclude GPU upload/
 interactive input latency and scene rebuild after an edit. Core frames use `Scene::render`'s
 all-visible shaded default; the UI probe includes project/view graphics, so their costs differ.
 
-## Private local fixtures
-
-`/test_model/` is ignored in Git, including reports, exported models, images and derived files.
-Keep all results from private inputs there. Do not move them into public sample or documentation
-folders. Inspect source IFCs outside OpenArchiStudio with IfcOpenShell. For local measurements:
-
-```sh
-target/release/examples/performance --input test_model/PRIVATE.ifc --repeat 9 --report test_model/results/private.json
-```
-
-Reports from private inputs can contain sensitive import error messages. Do not publish them.
-The probe records the number of skip notices; inspect the full `open` command response locally
-before interpreting a timing as successful import of the source building. Some IFC classes and
-representations are unsupported, so a fast partial import is not a faithful full-project benchmark.
-For example, a space-only coordination file may yield levels but no usable building geometry.
-
 ## Changes driven by the baseline
 
 * Plans reuse their drawing while the immutable model snapshot, level, framing and plan/ceiling
@@ -69,7 +53,7 @@ For example, a space-only coordination file may yield levels but no usable build
   openings. Candidate walls still go through the original exact overlap/join rules, in stable
   element order. Tall walls use a broad fallback, and bucket references are capped at one million
   to prevent unbounded expansion. This is a vertical index, not yet an XY spatial tree.
-* Repeated component instances reuse local family geometry within an operation. Cache keys include
+* Repeated component instances reuse local object geometry within an operation. Cache keys include
   family, type, mirroring and instance parameters. Heights are tested before placing off-floor
   geometry. No mutable model or global geometry cache is introduced.
 * Large scenes build geometry in parallel from immutable inputs. Indexed chunk collection preserves
@@ -530,6 +514,22 @@ The three GPU intervals cover preparation (including shadows), surfaces and post
 preparation and encoding overlap. The asynchronous reader drops samples when all slots are busy. Compare sample counts
 and use the frame intervals for end-to-end responsiveness. A multi-draw counts as one API call.
 
+For a public comparison, generate the [sample apartment](../samples/README.md) and save these steps as
+`target/viewport.txt`. Run the desktop with `target/apartment.arch --bench target/viewport.txt --bench-out target/viewport.json`.
+Keep the model, camera, window size, renderer and build profile fixed between runs. The first wait includes opening the
+project. Compare the orbit separately from the cost of building the first 3D view.
+
+```text
+wait 30
+view 3d
+wait 30
+orbit 40
+wait 30
+view plan
+wait 30
+quit
+```
+
 On supported Vulkan and DirectX 12 cards, large sets of repeated objects use the current frame's opaque depth.
 An 8 × 8 tile can hide a copy only when every pixel in every tile covering its padded bounds is nearer.
 The GPU packs the surviving copies in their original order and issues indirect draws. Small workloads, clipped views,
@@ -606,7 +606,7 @@ The upload packs the vertices into the bytes the card reads on several threads t
 place, so the bytes are those packed one after another): on the same tower through the real card (Metal, `tower_scene_and_upload_leave_the_requesting_thread_free`)
 the upload went from 155 ms to 70 ms; frames and picks are unchanged.
 
-## Verification
+## Historical verification of the original baseline
 
 `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
 `cargo test --workspace` passed: 850 tests (471 core, 253 UI, 118 updater, 8 CLI).
@@ -616,8 +616,6 @@ Plan and 3D screenshots were inspected in both light and dark themes. The origin
 The generated IFC passed IfcOpenShell validation with EXPRESS rules (zero statements), and
 representative geometry from every generated class was built. A 300 × 300 mm, 3.6 m column is
 0.324 m³; a 6 m, 200 × 500 mm beam is 0.600 m³, matching the resulting meshes.
-All four private inputs completed the final import/render probe; imported element counts were
-unchanged by the indexing optimization. Their detailed reports and skip diagnostics stay local.
 
 ## Targets and next steps
 

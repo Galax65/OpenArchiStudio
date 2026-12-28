@@ -1,5 +1,7 @@
 # Title block objects: the plan
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 **Goal, in plain words.** A title block becomes an object, as in Revit. You open it in the Object Editor on a sheet of paper
 of a chosen size and orientation, draw lines, regions and text on it, put in pictures and a CAD drawing, nest generic
 annotation symbols, and place **labels** that show the sheet's and the project's information. Load it into a project, pick

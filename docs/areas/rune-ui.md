@@ -275,7 +275,7 @@ needs no flag on those machines. A pinned `WGPU_ADAPTER_NAME`, `RUNE_CPU_FIRST=0
 
 Rune's wgpu on Linux compiles the Vulkan backend only (at the pinned revision, `crates/rune-gpu/Cargo.toml` enables `wgpu`'s `vulkan`
 for Linux and `gles` for Android alone). On a machine with no Vulkan adapter — the Fermi Quadro 600 of discussion #751, where Mesa
-offers OpenGL 4.3 through `NVC1` — Rune therefore had no GPU path and drew with its CPU painter, while the 0.12.0 egui build used
+offers OpenGL 4.3 through `NVC1` — Rune therefore had no GPU path and drew with its CPU painter, while the upstream 0.12.0 egui build used
 OpenGL.
 
 `crates/ui-rune/Cargo.toml` now carries a Linux-only direct dependency on the same `wgpu ~30.0.1` with the `gles` feature. Nothing in
@@ -547,7 +547,7 @@ them. Beyond those, on purpose or not yet built:
 - **The 3D view** has no graphics-card path (the `Compositor` pass waits for a measurement run), and docking and tabs are not built.
 
 **What no run has proved.** A GUI start from any package (no job opens one), Flatpak's GUI and portals, an Intel macOS slice, Linux on
-`ubuntu-22.04` and on arm64, `+crt-static` on Windows, and the update from an installed 0.12.0 to this build on each system. The gate
+`ubuntu-22.04` and on arm64, `+crt-static` on Windows, and the update from a previously installed package to this build on each system. The gate
 every installed copy applies is `openarchistudio --version`, asserted by the release jobs. **riscv64 is not packaged**: Rune asserts lock-free
 128-bit atomics when `Live::new` runs in `App::new`, so a board without them stops at start (inferred, never run); the APT index keeps
 riscv64 only for the old versions it still lists. macOS stays at 11 (Rune's own bundles ask for 13, but its library falls back to wgpu

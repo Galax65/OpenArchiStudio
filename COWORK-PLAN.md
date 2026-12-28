@@ -452,7 +452,7 @@ not the lanes.
   3,000 words (`agent_docs`).
 - `crates/update`'s `network_offenders` test: `openarchistudio-cowork` joins the crates only the desktop may depend on.
 - `docs/areas/assistant.md`: the shared conversation, the modes, the ask, turns across keys.
-- ROADMAP.md, 1.x: Co-Work goes in as live co-editing on a host's window, before the central server with element ownership,
+- [Co-Work](docs/areas/cowork.md) supports live co-editing in a host window alongside folder-based worksharing,
   which it doesn't replace (no server, no offline work, no ownership).
 - Translations: every new string through `lang::t` or `msg!`, then `cargo i18n update`.
 

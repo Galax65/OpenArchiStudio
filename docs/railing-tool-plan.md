@@ -1,5 +1,7 @@
 # Railing tool upgrade: plan
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 Branch `feat/railing-tool-upgrade`. The railing today (`stairs::railing`, `stairs::railing_parts`, `RailingType` in
 `model.rs`) is a line, sketched on a level or taken from a stair's or a ramp's walk line moved out to one side, carrying one
 50 mm square rail at its type's `height` and 20 mm square balusters its type's `spacing` apart. A type has nothing else: no

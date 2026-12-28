@@ -1,5 +1,7 @@
 # Classification Manager: plan
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 Branch `feat/classification-manager`, on top of `feat/parameter-manager` (PR #250). Worktree `../OpenArchiStudio-classify`.
 
 The goal: pick a classification system, load its parameters and its tables into the project, then classify the elements

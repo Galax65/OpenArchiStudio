@@ -1,6 +1,6 @@
 # Updates and installs
 
-Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the map, and this file is read when the area is touched.
+This describes the update client. The build currently targets `OpenArchiStudio/OpenArchiStudio` in [the updater](../../crates/update/src/lib.rs). Before distributing binaries, verify ownership of the release repository and configure both the API endpoint and the download allowlist. Source builds do not imply a published release.
 
 Updates (`crates/update`, drawn by `crates/ui-egui/src/updates.rs`). At startup the desktop asks `api.github.com` for the latest
 release (`LATEST_URL`: never a draft or a pre-release) on a thread of its own, and compares its tag, `vMAJOR.MINOR.PATCH`, with the

@@ -1,5 +1,7 @@
 # Manage Links and the Asset Manager: plan
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 Status: every step built (draft PR #540). Each step lands with
 its test, and this file says where it stands. How it works now: [views and graphics](areas/views-and-graphics.md#manage-links)
 and [assets](areas/assets.md).

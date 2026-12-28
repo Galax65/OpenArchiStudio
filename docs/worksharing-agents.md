@@ -175,7 +175,7 @@ A snapshot has the ordinary project format. Unload linked projects before creati
 the paths of links. The reader uses the budgeted project parser and restores library names without migrating or
 repairing current-build data. It checks each loaded snapshot once.
 
-The folder layout starts at 1. While model format 21 is in development, every client needs the same format, package
+The folder layout starts at 1. All clients need the same current project format, package
 version and build identifier. The `min_app` field holds the exact build identifier for this layout. A clean Git
 build uses its commit. A checkout with modified core inputs adds a fingerprint of those inputs, including new
 source files. An archive uses the source fingerprint. An explicit `OPENARCHISTUDIO_BUILD_ID` overrides either source.

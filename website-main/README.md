@@ -1,6 +1,6 @@
 # OpenArchiStudio website
 
-The local build has no public repository or domain. Set `OPENARCHISTUDIO_REPOSITORY` to `owner/repo` to enable GitHub release downloads. Before deploying, replace the example host in the site configuration and point the redirects in `vercel.json` to the published project.
+The preview uses placeholder links until a repository and domain are configured. Set `OPENARCHISTUDIO_REPOSITORY` to `owner/repo` to enable GitHub release downloads. Before deploying, replace the example host in the site configuration and point the redirects in `vercel.json` to the published project.
 
 A local preview of the site: a home page, a download page, and links to the wiki, Discord and GitHub. It lives in this repository but is not
 part of the Rust workspace: Cargo, CI and the project's tests and rules don't apply here.
@@ -16,7 +16,7 @@ the newest release on GitHub.
 | `download.html` | Downloads for Windows, macOS and Linux, the permanent links, checksums, building from source |
 | `404.html` | Not found |
 | `assets/site.css`, `assets/site.js` | The look, and the system detection and release details (version, sizes) |
-| `assets/icons.svg` | Icon sprite: Simple Icons (CC0) for brands, Lucide (ISC) for the rest, a drawn Windows mark |
+| `assets/icons.svg` | Icon sprite: Simple Icons (CC0) for brands, [Lucide and Feather](assets/LICENSE-LUCIDE) for the rest, a drawn Windows mark |
 | `assets/mosaic.svg`, `assets/logo.svg` | The background grid and the app's logo |
 | `api/download.js` | `/download/<target>`: a 302 to that file of the newest release |
 | `api/release.js` | `/api/release`: the newest version, date and file names and sizes, as JSON |

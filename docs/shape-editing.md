@@ -1,5 +1,7 @@
 # Shape editing for floors and flat roofs: design
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 This is the plan for IDEAS **MOD-16**: points and split lines on the top of a floor or a flat roof, so one element can fall
 to drains, carry cross-falls, ridges and valleys, and keep a flat structure under a screed that tapers. It is what a
 terrace, a roof garden, a podium's paving, a shower floor or a car park deck needs, and what OpenArchiStudio can't model today:

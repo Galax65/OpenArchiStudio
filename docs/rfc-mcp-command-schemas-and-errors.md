@@ -1,6 +1,6 @@
-# RFC: Typed JSON `inputSchema` & Structured Command Errors (Roadmap Section 4)
+# RFC: Typed JSON `inputSchema` & Structured Command Errors
 
-- **Target track**: `ROADMAP.md` Section 4 ("JSON Schema for every command's params" & "Structured errors: a code, a field path and a suggestion, not only text")
+- [Automation and collaboration](../ROADMAP.md#automation-and-collaboration) covers command schemas and structured errors.
 - **Status**: Draft RFC / Community proposal
 - **License**: MIT OR Apache-2.0
 

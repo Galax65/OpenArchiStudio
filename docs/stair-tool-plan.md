@@ -1,5 +1,7 @@
 # An advanced stair tool
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 A plan, in pieces, for stairs that are better than Revit's rather than as good. It starts from research: what people who
 draw stairs for a living say is wrong with Revit's tool, and what Archicad, Vectorworks and BricsCAD do instead, good and
 bad. Then what OpenArchiStudio's stair was before, the principles the new one follows, the pieces in the order they were built,

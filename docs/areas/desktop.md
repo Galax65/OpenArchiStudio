@@ -564,7 +564,7 @@ a Windows-only slowness is to be looked for in presentation first: run the bench
 
 No graphics card (software rendering). Where the machine has no graphics card, wgpu draws on a software adapter: Direct3D's WARP
 ("Microsoft Basic Render Driver") on Windows, llvmpipe or lavapipe on Linux. Measured on a two-core Windows 11 VM with only a QXL display
-(0.12.0, 2026-11-24): a frame that cost the window 4 to 7 ms took WARP 450 to 1000 ms of both cores, moving the pointer over a plan held
+(upstream build 0.12.0, 2026-11-24): a frame that cost the window 4 to 7 ms took WARP 450 to 1000 ms of both cores, moving the pointer over a plan held
 the process at 1.78 of 2 cores and starved the other applications, the processor stayed busy for 2 s after the pointer stopped (two frames
 queued), and the pan's frames alternated between about 1050 ms and 50 to 90 ms, wgpu's one-second wait for the swap chain timing out. Now
 `main` reads the adapter's type when the window comes up (`pacing::software`: type `Cpu`, or a known rasterizer's name), the log's
@@ -588,7 +588,7 @@ The window drawn on the processor (`ui-egui/src/software/`). WARP's cost is emul
 triangles, so where the machine has no graphics card the window doesn't use wgpu at all. `main` chooses before the window opens
 (`software::choose`): `OPENARCHISTUDIO_RENDERER=software` or `gpu` (the user's, logged, never kept); else Settings > Performance > Drawing
 (Automatic, Graphics card, Processor: `drawing` in `settings.json`, read at the next start); else the processor when the graphics
-ladder reached its last rung, `software` (`startup.rs`: every backend died; a 0.12.0 mark that ended on OpenGL moves on to it);
+ladder reached its last rung, `software` (`startup.rs`: every backend died; an upstream 0.12.0 mark that ended on OpenGL moves on to it);
 else wgpu lists the adapters (`software::adapters`, no device made) and the processor draws when every one is a software one or
 there is none. The log says which and why (`drawing on the processor: no graphics card found, only Microsoft Basic Render Driver`).
 `software::window::run` then opens a winit window as eframe would (egui-winit's `create_window`, `State`, `update_viewport_info`,
@@ -724,8 +724,7 @@ colour (`RoomType::colour`, red, green and blue, none for no fill), which plans 
 the model, as Revit's colour fill is (`render.rs`, `Drawing::solid_fills_under`): whatever stands in the room is drawn over it, and so
 are a floor's outline and its pattern's lines, while a floor's solid fill (its material's, or a view's override of its background)
 lies under it and shows only where no coloured room is. A limit: in a plan with a coloured room, every floor's solid fill is under
-every floor's lines, so a floor seen through another's solid fill shows its lines. OK and Apply give them to the `type` command; a file from before format 20, whose rooms held a colour of
-their own, opens with each on a type of its colour (`Model::coloured_room_type`).
+every floor's lines, so a floor seen through another's solid fill shows its lines. OK and Apply give them to the `type` command.
 A room that has a floor or a ceiling of its own shows them first in Properties
 (`finishes.rs`, `connected_finishes`, under the Edit Type row): for each, its type, a link of its id that selects it, and Disconnect
 (`room_finish`), after which the row says Disconnected and the button is Regenerate, which makes another; a room with neither has no
@@ -849,7 +848,7 @@ the view, as ArchiCAD's: a small square of it (`work_plane_ring`, the same size 
 on a level plane and about the point it was set through on another, lit with the plane's name under the cursor, that a click in Modify
 opens the dialog from (where a wall in front hides it, the click is the wall's); so do the 3D view's right-click menu (Set Work Plane…, `Action::WorkPlane`) and the Architecture tab's Set, in
 its Datum panel. The 3D view's control bar has Work Plane, a `footer::menu_button` showing the plane (`Level : Level 1`, `Reference
-Plane : Ramp`, `Surface, 90°` or `Three points, 14°`, and `+ offset` when moved), which opens Revit's Work Plane dialog (T12,
+Plane : Ramp`, `Surface, 90°` or `Three points, 14°`, and `+ offset` when moved), which opens the Work Plane dialog (T12,
 `workplane::Draft`, a `popup::Modal`). Current Work Plane names it (a surface by the way it faces), with Show (`BimApp::show_work_plane`:
 the plane drawn in the 3D view whether or not the dialog is up) and Dissociate (enabled only for a work plane on a reference
 plane: `work_plane {dissociate}`, leaving it where the plane is now). Specify a new Work Plane takes it four ways (`By`): Name, a level or
@@ -1355,7 +1354,7 @@ Each annotation tool makes what it makes in the view it is used in: a plan view'
 (`ceiling`), a callout's own, a section's or an elevation's. `tests/annotation_views.rs` uses every tool in each kind of view and
 checks where it landed.
 
-Commands: `dimension {view, refs, at:[along,height], ...}` and `move {view, ids, by:[along,up]}`; all other mutations retain existing commands. A vertical dimension's `level` anchor is its view GUID, also stored in `view`. Format 21 prevents older readers from resolving it as a plan dimension or dropping it. Format 20 needs no data conversion.
+Commands: `dimension {view, refs, at:[along,height], ...}` and `move {view, ids, by:[along,up]}`; all other mutations retain existing commands. A vertical dimension's `level` anchor is its view GUID, also stored in `view`.
 
 Level places a level where the click is, its line across the view at the cursor's height until then; the Options Bar's
 elevation and Create still work. Move takes levels too, up or down only, and what stands on them goes with them. Copy copies
@@ -1394,7 +1393,7 @@ paths. Object Editor, the separate stair-rule table and other dialogs are outsid
 
 ## Units in values and signs
 
-**Manage > Project Units** opens Revit's dialog: a discipline (Common), a table of the kinds of value a project shows —
+**Manage > Project Units** opens the units dialog with a discipline (Common), a table of the kinds of value a project shows —
 Length, Area, Volume, Angle, Slope, Mass Density, Time, Speed and Currency — each with the format it is shown in, and a format
 dialog of its own for the row picked. Length takes its units, rounding and places; Area and Volume take their own square and
 cubic units; Slope degrees or percent; Mass Density kg/m³ or lb/ft³; Time s, min or h; Speed m/s, km/h, ft/s or mph; Currency

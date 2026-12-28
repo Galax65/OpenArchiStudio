@@ -1,5 +1,7 @@
 # Coordinates: research
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 What Revit does with coordinates, what its users complain about, where OpenArchiStudio stands, and where we can do better.
 This write-up comes before the code. Its proposal is for the owner to decide on (see "Open questions" at the end).
 

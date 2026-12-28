@@ -4,7 +4,10 @@
 target/
 .compliance/
 /dist
-# Private local performance fixtures; never publish project files or derived results.
+# Private interoperability inputs, test instructions and derived data.
+*.[pP][lL][nN]
+*.[pP][lL][aA]
+/.local/
 /test_model/
 /COMPILADO/
 /COMPILADO_COMPLETO/

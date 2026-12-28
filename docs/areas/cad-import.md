@@ -1,7 +1,6 @@
 # Importing and linking CAD drawings
 
-On the roadmap under 0.9 Interoperability, as Revit's Import CAD and Link CAD: a consultant's or a surveyor's DXF drawing
-brought into a project and drawn under the model in the plans of a level, to trace walls over and to check against. A project
+A consultant's or surveyor's DXF drawing can be brought into a project and drawn under the model in the plans of a level, to trace walls over and to check against. A project
 holds each drawing once, an import element places it, plans draw and snap to it, and the desktop brings one in (Insert > Import
 CAD, Link CAD). A DWG comes in as the DXF it becomes (below); DXF export, exploding an import into detail lines (which waits on detail lines, issue #58), and
 images and PDFs as underlays are still to come.

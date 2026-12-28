@@ -41,7 +41,7 @@ User-Agent that says who is asking: OpenArchiStudio's does). The tile policy was
 ## The Massing tab's site tools
 
 The window never waits on the network. `crates/ui-egui/src/site/` takes the box's area and options on the window's thread, asks the
-fetcher the session holds on a thread of its own (`Job`, one at a time, the busy box with Cancel, as reading a Revit file does), and
+fetcher the session holds on a thread of its own (`Job`, one at a time, the busy box with Cancel), and
 when the answer comes hands it to the **unchanged** `fetch_osm` through `geo::Prefetched`: a `GeoSource` that holds that one reply for
 that one box and query and answers only it, taking its credits from the real fetcher. `session.geo` is swapped for it for the length of
 the command and put back whatever the command says. So there is one validation path, one undo step, one report and one attribution

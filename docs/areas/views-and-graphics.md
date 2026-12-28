@@ -13,8 +13,7 @@ laid out one pixel to the pixel and grown about its anchor), and 1 on a sheet (`
 sets paper size. Every plan, section and elevation has a scale: one with none of its own is at its project units' default,
 1 : 100 or 1/8" = 1'-0" (`Units::default_scale`, `Graphics::scale_n`, `graphics::scale_of`), and `scale` refuses null. A viewport
 placed with no scale takes the view's, and follows it when the view's scale changes (`sheet::follow_scale`); one placed
-at a scale of its own (`place` with `scale`, or `modify`) keeps that one (`Viewport::follow_scale`, written only when off,
-FORMAT 18, and Properties' Follow View Scale switches it); `follow_scale: true` gives it its view's scale at once, whatever
+at a scale of its own (`place` with `scale`, or `modify`) keeps that one (`Viewport::follow_scale`, written only when off, and Properties' Follow View Scale switches it); `follow_scale: true` gives it its view's scale at once, whatever
 `scale` the same `modify` gives. An unscaled 3D view instead takes the finest offered project scale from the
 default up at which `sheet::spot` finds it and its title a place in the sheet's room, clear of the views there and the title
 block, or in the title block's drawing area (`sheet::default_scale`); if none fits, it takes the coarsest offered scale and may
@@ -128,8 +127,7 @@ and the plan leaves out a mark whose subcategory the view hides (`Graphics::hide
 object style, and `Look::dress` the view's row for it (`Look::sub_paint`: the row laid over the category's, under the filters and
 the element's own override). Object Styles has a row for each (`styles::model_sub`, `model_subs`; the desktop's dialog lists it as
 Doors > Opening), drawing in its category's pens until given its own (`styles::inherited`). Rooms' subcategories have no Object
-Styles row. Revit's Plan Swing and Elevation Swing aren't rows: OpenArchiStudio has no elevation symbols, and the swing is Opening. A view,
-template or Object Styles naming either key is part of what FORMAT 18 says an older build would refuse.
+Styles row. Revit's Plan Swing and Elevation Swing aren't rows: OpenArchiStudio has no elevation symbols, and the swing is Opening.
 Walls > Framing (`framing`) is a framed wall's members ([wood framing](structure-and-mep.md#wood-framing)): shown, the 3D view
 and sections draw the members and not the structure layer they stand in, and a plan at medium or fine detail clears that layer's
 band and fills and outlines the members its cut plane crosses (coarse draws the wall as before); hidden, the layer comes back.
@@ -167,7 +165,7 @@ parameters. A0 is 5945 × 4205 px and ARCH E 6096 × 4572 px; longer roll sheets
 or out-of-range dimensions on creation and editing alike.
 
 A viewport may be turned on its sheet: `Viewport.angle` is degrees counter-clockwise about its middle (`at`), kept in
-`[0, 360)` and written only when it isn't 0 (FORMAT 21). Its frame, its paper and its contents turn together; its title
+`[0, 360)` and written only when it isn't 0. Its frame, its paper and its contents turn together; its title
 (the view's name, rule and scale) stays horizontal under the turned frame's bounds. `place` takes `angle`, `modify` sets
 it, and `rotate` turns it about its middle (`about` may be left out for one viewport); a viewport is never copied or
 mirrored, and it turns apart from model elements. `footprint`, `spot` and `off_paper` use the turned bounds, so a view's
@@ -198,8 +196,7 @@ goes by in a file (a test compares them), and a new one goes in `MODEL` and `COM
 A new project starts with three plan templates for the electrical disciplines that control the categories alone
 (`graphics::starter_templates`, named by the project's language through `Language::word`): Electrical Power (luminaires in halftone),
 Electrical Lighting (outlets hidden) and Electrical Ceiling (the devices that stand on the floor or the wall hidden, luminaires and cable
-trays kept). A project from before has none. File format 13 is the one that has these rows: a build that reads up to 12 refuses it on
-opening, with an error about a category, not "saved by a newer OpenArchiStudio".
+trays kept).
 
 Detail lines and their line styles (`lines.rs`): a `LinePattern` is a freely ordered sequence of 1–32 graphic segments, each length mm
 on paper, so it reads the same at any scale (`Solid` is none, a name no pattern takes); a `LineStyle` is a pen, a colour and a
@@ -1130,8 +1127,7 @@ The set is open: any type may be changed, duplicated or made on any pattern of t
 Project Browser's Objects lists the project's grid types under Grids, where a right click's Delete Type, or Del on the picked
 row, deletes one nothing uses. A type a
 grid uses can't be deleted; `purge` leaves grid types alone, as it leaves text and dimension types. `insert` brings a grid
-type, and the line pattern it names, from another project, and format 21 holds them: a file of 20 or before opens with each
-grid in `Grid - ISO 128` (or the first type there is) and the starter set put back (`Model::typed_grids`).
+type and its line pattern from another project.
 
 ## Dimensions
 
@@ -1143,13 +1139,13 @@ element's upright plan references (a wall's faces and ends, a column's, a jamb o
 the view line, as tall as the element. A height that isn't one level line (a sloped or shaped floor, a wall or a column
 attached over or under, a profiled wall) and an upright face at an angle to the view are refused, saying what to measure
 instead. Their placement is `[along,height]`, and both `level` and `view`
-hold the view GUID. Format 21 protects that interpretation; format 20 needs no data conversion. These dimensions
+hold the view GUID. These dimensions
 measure only: locks, equality and driving values are refused. The plan reference/constraint behavior below remains
 unchanged. See [vertical drawing tools](desktop.md#drawing-tools-in-sections-and-elevations) for the supported input.
 
 A dimension (`Dimension`, the `dimension` command) measures the model as it is, so it follows what it measures. Its `refs` are lines
 (`Reference {id, face}`: a wall's centre line, faces and ends, a door's or window's centre and jambs, a column's or structural column's two
-centre lines, along its angle and across it (`Face::Across`, file format 18), its left and right faces and its start and end caps (`Model::column_reference_line`;
+centre lines, along its angle and across it (`Face::Across`), its left and right faces and its start and end caps (`Model::column_reference_line`;
 a round one has only its centre lines), a grid, a straight detail line, a component's reference planes) or, with
 `point: start|end`, the point at that end of one (`Model::reference_point`: a wall's centre line ends where its location line does, a face where
 the outline turns off it, so at the mitred corner; a detail line of any shape at its ends; `reference_points` lists them, `endpoint_at` finds the
@@ -1210,8 +1206,7 @@ and the reference's (`to`, else whatever has a line along it), its one segment l
 `constraints::keep` holds as it holds the others, so the two lines stay on one line whatever either is moved by; one that can't hold
 with the other locks is refused, and the project is as it was. A lock is drawn by a front end, never on paper (`render/dimensions.rs`
 draws nothing of it): the window shows each locked segment's shut padlock whether its dimension is selected or not, and each alignment
-lock's padlock beside where its lines meet, which a click unlocks (deletes). Format 15 holds them; 14 would read one as a dimension of
-nothing.
+lock's padlock beside where its lines meet, which a click unlocks (deletes).
 `render/dimensions.rs` draws them all as the type says (`Ink`: its lines, ticks and witness lines, and its numbers laid out by `crate::text`
 over the paper where the background is opaque).
 
@@ -1346,8 +1341,7 @@ carried on; on the line itself it stays as it was. Moved alone (or with other ma
 turned, mirrored or copied together with anything else, the reference goes through the same motion (`transformed`), so a
 building moved with its elevations keeps them as they were. The desktop draws a mark dragged alone as it will stand, turned
 round past its line. `modify` with `reference` null lets the line go, and the elevation is then an ordinary one;
-the building elevations of `facing` and those of `start` and `end` never have one. `reference` is one of FORMAT 18's: a build
-that reads up to 17 refuses the file, saying it is from a newer OpenArchiStudio, rather than drop the line the elevation looks at.
+the building elevations of `facing` and those of `start` and `end` never have one.
 
 ## A section's and an elevation's extent in plan
 
@@ -1368,7 +1362,7 @@ line the way it looks, which is how a drag from an elevation's line off its mark
 
 A section or an elevation sees a band parallel to its line: from `near` mm past the line, the way it looks, to `depth` mm past
 it (`Section::near`, `Section::depth`; one struct holds both kinds of view). Without `near` the band starts at the line, and
-without `depth` it has no far end, so a view of an old file (FORMAT 21 and before) draws as it always did. `near` is 0 or more,
+without `depth` it has no far end. `near` is 0 or more,
 `depth` is above 0, and both are lengths in mm from the line, never absolute heights; with both, `near` must be short of
 `depth`. `elevation` and `section` take them, `modify {near, depth}` changes either (`null` puts `near` back to 0 and drops the
 far clip), and `elements` gives `near` (0 when none) and `depth` (null when none).
@@ -1385,8 +1379,7 @@ An elevation's mark is apart from its line (`Section::mark`; none while it has n
 the line's middle). A drag of an elevation's mark runs `move` with `end: mark`: the mark alone goes anywhere. When it crosses
 the line the elevation looks at, the elevation turns round and its line comes over to the mark's side, as far from the
 reference as it was; moved whole across (the Move tool, or with other things), the line turns round where it stands. Changing
-the line (its grips, `crop`) pins the mark where it stood. `mark` is FORMAT 18's too, so a build that reads up to 17 never draws
-the mark back at the middle.
+the line (its grips, `crop`) pins the mark where it stood.
 
 ## Underlays
 

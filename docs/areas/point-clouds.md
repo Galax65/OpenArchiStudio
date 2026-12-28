@@ -61,7 +61,7 @@ thins a new one to what the others leave. A project file is held to the same whi
 through `cloud::deserialize_scans`, which refuses the entry past the count, and the scan that takes the points past the budget,
 before unpacking the next (unpacking is where the memory goes, and the file is read twice, by the lenient walk and the strict read).
 
-A survey's stations come in as one scan, as ReCap gathers a project's scans and Revit links the project: `path` may be a list of
+A survey's stations come in as one scan. `path` may be a list of
 up to `MAX_STATIONS` files. Each is read with an even share of what the project leaves, and `cloud::merge` puts them about the
 middle of them all, keeps one point in each cube of `spacing` across them (so where stations overlap they aren't kept twice), and
 greys a file with no colours among ones with. The `Cloud` keeps a `Station` for each file, its name and its share of the points

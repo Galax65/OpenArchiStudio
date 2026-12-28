@@ -62,7 +62,7 @@ edge the cut's line runs along already is left to it (`render::below_cut`). So a
 between its cut jambs, and a sill board outside the wall its edge; nothing above the cut is drawn. An object's plan is the
 project's drawing of its scratch model, so it shows the same. Past `MAX_BELOW` triangles, each form's outline stands for it.
 
-F10d, part of FORMAT 18: a void's `cuts` (`object::Cuts`): `both` (left out of the file) cuts the solid forms listed before it that it
+F10d: a void's `cuts` (`object::Cuts`): `both` (left out of the file) cuts the solid forms listed before it that it
 reaches and, in a door's or a window's object, the wall wherever it reaches into it, whatever its place in the list; `host`
 the wall alone, never the object's forms (the opening's void round its frame, which it would otherwise cut away: Revit's
 Uncut Geometry, as one setting); `forms` the forms alone, leaving the wall to the rest (a sash's light, as the Casement
@@ -442,7 +442,7 @@ Tests: `tests/object_view_graphics.rs`, `tests/object_hide_override.rs`, `tests/
 
 ### Visibility Settings (F8)
 
-F8, part of FORMAT 18 (`object/visibility.rs`). Revit's Object Element Visibility Settings: a form's, a void's and a nested instance's
+F8 (`object/visibility.rs`). Revit's Object Element Visibility Settings: a form's, a void's and a nested instance's
 `visibility` is `{plan, front_back, left_right, coarse, medium, fine, only_when_cut}`, each true by default but `only_when_cut`,
 and a file or a command writes only what differs (`{"plan": false}`); a symbol's takes only `coarse`, `medium` and `fine`
 (`Visibility::check_symbol`, refused in `ObjectDefinition::check` naming the symbol), as Revit's symbolic lines do. They are drawing
@@ -559,7 +559,7 @@ drawn in the host's axes and `from` and `to` run along its normal (Revit's Extru
 shorthand accepted by `FormIn` for command inputs. `xy` and `yz`
 are Ref. Level and Center (Left/Right) as they were; `xz` swept along +y and Center (Front/Back)'s normal is -y, so its
 `from` and `to` are negated and swap places (a formula wrapped as `-(…)`), a revolve's angles kept. The starter objects
-still say `plane`, and build the same triangles (`object_plane_tests`); FORMAT 18 holds this change. The `object` command
+still say `plane`, and build the same triangles (`object_plane_tests`). The `object` command
 replaces the lists with `ref_planes` and `ref_lines` (datums given back as they are are kept), patches one with `ref_plane`
 and `ref_line` and deletes with `delete_ref_plane` and `delete_ref_line` by id or GUID, as forms; deleting one a form or a
 line is drawn on is refused, naming them. A new plane or line may carry a GUID of its own, so forms are drawn on it in the
@@ -649,7 +649,7 @@ Remove Constraints. `constraints::align` is Align. Deleting a plane or a form ta
 it (`forget_reference`; one left with a single reference goes). The `object` command takes `dimensions`, `dimension` (added,
 or patched by id or GUID) and `delete_dimension`, and reads a type's solve with `solve`. A dimension measuring to what the
 object hasn't is refused, unless `invalid_dimensions: "delete"` (T14's Delete Dimension(s)); a file opened leaves it out and
-lists it in `left_out` (`Model::read`). Part of FORMAT 18.
+lists it in `left_out` (`Model::read`).
 
 In the object document (`editor/dimensions.rs`), Create > Dimension > Aligned Dimension picks reference planes (by the
 view's drawing) and extrusion ends seen edge on (`constraints::end_faces`), parallel to the first, and a click on nothing
@@ -674,7 +674,7 @@ dimension (a label measures one segment). A lock is never lost without a word: t
 is refused unless the two segments it parts are both locked (they become one, locked at their sum), adding one inside a
 locked segment drops that lock and says so, and EQ left with one segment ends and says so. No new field: it edits `refs`.
 
-F7b, part of FORMAT 18: sketch lines locked. A dimension may also measure to a straight line of a form's sketch, `{"form": guid,
+F7b: sketch lines locked. A dimension may also measure to a straight line of a form's sketch, `{"form": guid,
 "line": guid}` (the plane through it square to the form's plane: Revit's sketch line seen edge on), to a line's end or a
 circle's centre, `{"form", "line", "point": "start" | "end" | "centre"}` (measured along the dimension's other references, so
 one of them must face a way), and to a reference line's face, `{"line": guid, "face": …}` (fixed but for moving with the plane
@@ -748,7 +748,7 @@ swing holds it). A form's face doesn't turn: "Align turns a plane or a line onto
 to it". A click on a form that hits none of its faces says what Align takes of a form. What a turn leaves must still build, or
 the draft stays as it was; a padlock whose lock the object can't keep is refused.
 
-F7c, part of FORMAT 18: angles, turning reference lines and arcs. `kind: "angular"` measures the angles
+F7c: angles, turning reference lines and arcs. `kind: "angular"` measures the angles
 between 2 to `MAX_DIM_REFS` lines seen as lines in its view: reference planes seen edge on (their traces), reference lines
 (`{"line": guid, "face": …}`, any face: the line's way counts) and straight sketch lines on a plane seen flat. Segment *i* is the
 angle from reference *i* to *i + 1*, in degrees; the sector is the one `at` lies in as drawn (each line's half on `at`'s side of
@@ -786,7 +786,7 @@ of what it measures. Radial and Diameter also pick an arc by its edge within its
 centre is picked as a circle's. Turning a reference line with the mouse is F7d's pivot and its rotate grip (below), with
 T18's line grips.
 
-F7d, part of FORMAT 18: pivots (`object/constraints/pivot.rs`). A reference line or a reference plane
+F7d: pivots (`object/constraints/pivot.rs`). A reference line or a reference plane
 may carry a `pivot` (`Pivot`), one each: it keeps a point of its element (`at`: `start`, `end` or `{"along": mm}`; a plane's
 along the line it is drawn as) on a point (`to`, `PivotPoint`: where two planes holding the pivot's axis cross, a reference
 line's end, a point of a sketch, or a fixed point), and turns about it; the axis is the normal of what a line is drawn on
@@ -816,7 +816,7 @@ names takes the pivot off (`forget_pivots`); a file's pivot naming what the obje
 45° snapped to it, stopped at the limits) as `Edit::Parameter`, or as `Edit::PivotAngle` with no parameter; a formula's
 parameter refuses. A pivoted plane can't be dragged square to itself. `drag_line_end` is T18's end grip. `pivot_marks` and
 `pivot_targets` are what a view draws and snaps to. The `object` command patches `pivot` through `ref_line` and `ref_plane`
-(`null` takes it off) and `solve` lists each plane's ends. FORMAT 18: a build that reads up to 17 would leave `pivot` out of the file.
+(`null` takes it off) and `solve` lists each plane's ends.
 
 In the object document (`editor/pivot.rs`), a click on a reference line selects it ("Modify | Reference Lines", Delete,
 over a plane's trace beneath it). Rotation > Pivot, on a selected line or plane of the object's own, waits for a click: the
@@ -1220,7 +1220,7 @@ plans and elevations show its test placement and nothing more (no selection, no 
 
 ## Sketches of forms
 
-F5, part of FORMAT 18. A form's profile is its `sketch` (`object/sketch.rs`): lines (`start`, `end`), arcs (`turn` degrees
+F5. A form's profile is its `sketch` (`object/sketch.rs`): lines (`start`, `end`), arcs (`turn` degrees
 counter-clockwise from start to end) and whole circles (`centre`, `radius`) in its host plane's own axes, each number a number or a
 formula, each line a part of the object (an id and a GUID, `parts_now`'s "sketch line", kept by place when a form is given again,
 `Form::keep_lines`) so F7 can dimension and lock it. A revolve's axis is a line of its sketch with `axis: true`, one at most. The
@@ -1366,7 +1366,7 @@ isn't a parameter, and its handle isn't drawn.
 
 ## Blends, sweeps and swept blends
 
-F6, part of FORMAT 18 (`object/forms.rs`). A form's `sketch` is always drawn in its host plane's axes: an extrusion's or a revolve's
+F6 (`object/forms.rs`). A form's `sketch` is always drawn in its host plane's axes: an extrusion's or a revolve's
 profile, a Blend's base, a Sweep's or a Swept Blend's path. What a form is follows from what it holds (`Form::kind`,
 `FormKind`): a `top` (lines in the host's axes) makes it a Blend, its base at `from` (First End) and its top at `to` (Second
 End) along the normal; a `sweep` (`{profile, end?}`) a Sweep, or with `end` a Swept Blend. A profile is drawn in the profile
@@ -1408,10 +1408,7 @@ Second End are measured as an extrusion's Start and End. A sweep's profile lines
 (`forms::profile_frames`, `Layout::profiles`, `Seen::profile`), which moves with no unknown, so a profile's lines are
 measured among themselves alone (`check_dimensions` refuses one with what lies off its plane: the plane follows the path, as
 nothing else does). Labels, locks and EQ on them flex the profile in its own axes; no FORMAT change, `{"form", "line"}`
-naming a profile line as it names any other. Older builds: a project file's such dimension is left out and listed in
-`left_out`, as one measuring to nothing; an object file holding one isn't filtered there (`read_object_file`), and Load into
-Project refuses it (their sweep-profile check, which no `invalid_dimensions` passes), so such an object can't be loaded from
-an older build until the shared FORMAT 19 to 20 step marks it. `edit_work_plane`'s `keep` maps a Blend's top too (and
+naming a profile line as it names any other. `edit_work_plane`'s `keep` maps a Blend's top too (and
 swaps base and top on a plane facing the other way) and refuses a sweep on a plane facing the other way or mirrored.
 
 In the object document (`editor/sketch.rs`), Create > Blend, Sweep and Swept Blend, and Void Forms' Void Blend, Void Sweep
@@ -1556,7 +1553,7 @@ component with a `host` or placed by its points, which tilt it themselves. Rotat
 (its directions' y the other way, beside `mirrored`). `Model::shape_key` keys a component's shape by the values its object
 reads only, so a plan of thousands of tilted copies of few shapes builds each shape once and places its corners
 (`Components::corners`) for its heights and outline, and the 3D view takes its placed triangles without an outline
-(`Components::solids`). FORMAT 21 holds it: a build that reads up to 20 would leave it out and stand the component up.
+(`Components::solids`).
 
 The desktop's Component tool, placing a work plane-based object, shows Place on Work Plane and a Placement Plane (the plan's
 level, or a reference plane of the project) on its Options Bar, and for any object Rotate after placement, which selects what
@@ -1603,8 +1600,7 @@ and [x, y, z] onto a wall's side (its nearest point; [x, y] alone is refused the
 gives `host_element` and component schedules a Host field. Always Vertical is a component option: an annotation object is 2D
 and has no sloped host to stay upright on, so its row is shown greyed.
 IFC keeps the placement and writes no host relation (IFC4 has
-none for an element that fills nothing). FORMAT 18 holds this change: a build that reads up to 17 knows no `host`, and a file
-of 17 holds none.
+none for an element that fills nothing).
 The desktop's Component tool offers Place on Face beside Place on Work Plane: in plan it places on the top of the highest
 floor or roof of the level under the click, in a ceiling plan on the underside of the lowest ceiling (`Model::face_in_plan`),
 in the 3D view on the face clicked (`Model::face_role`). A wall's top and ends, the faces of other elements and of linked
@@ -1743,11 +1739,7 @@ stands (the simplest rule; no flipping by quadrant). Symbols are annotation of t
 plan and its ceiling plan whatever height the component's forms reach (a ceiling light shows its symbols in the floor plan) and
 on no other level's; the forms are outlined by the old rule (whole while any of them is between the view's depth and cut plane,
 and not in ceiling plans). A component with no forms draws its symbols the same way. IFC export ignores symbols (they are plan notation, not geometry); the Object Editor's Annotate > Detail makes
-all five parts. Library parts: a symbol of any kind has its own id and GUID (`HasPart`, `keep_parts`). A file written with
-`text` or `dot` symbols, or symbols on a category other than a door or a window, is read by an older version only with them left
-out or refused, so the file format is unchanged. A component's `fill` and `color` came with format 21 (see `FORMAT`): a project of 21 is
-refused by a build that reads up to 20, and an object file, which has no format, is refused by an older build's strict reading
-(an unknown field), so neither is lost without a word.
+all five parts. Library parts: a symbol of any kind has its own id and GUID (`HasPart`, `keep_parts`).
 
 
 ## Symbol sets
@@ -1860,8 +1852,7 @@ their groups, each with Revit's "=" (`Field::Nested`, `NestedRows`). The Project
 and their types, with Edit Object and Delete on the right-click. Edit Object (also on the instance's contextual tab) opens the
 nested object's own document over the host's (`BimApp::object_hosts`): its Load into Project and Load into Project and Close load
 it back into the host, asking Object Already Exists in the object's words; Close Object goes back without loading. The project is
-untouched until the host is loaded. A nested instance is moved by its Properties; dragging it in a view is T6b's. FORMAT 18
-says an older build would leave both fields out of a file.
+untouched until the host is loaded. A nested instance is moved by its Properties; dragging it in a view is T6b's.
 
 ## Reloading an object
 

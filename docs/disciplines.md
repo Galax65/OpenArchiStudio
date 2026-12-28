@@ -1,5 +1,7 @@
 # The discipline tabs: design
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 A client asked for the complementary-project tabs Revit users know: structure (estrutural), plumbing and drainage
 (hidrossanitário), electrical (elétrico), lightning protection (SPDA) and data and voice (lógica, dados e voz). This note
 is how OpenArchiStudio builds all five with as little new machinery as possible. All five are built, each a follow-up that added data

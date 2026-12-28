@@ -1,5 +1,7 @@
 # Building codes for all standards: the plan
 
+> **Historical design notes.** Release numbers, comparisons and migration proposals below describe earlier design work. For supported workflows, see [current capabilities](status.md) and [the project rules](../AGENTS.md). Only the current native schema is accepted.
+
 #386 brought the **building code**: a project names a code, its stairs are held to that code's rules, any rule can be
 changed for a state's or a city's own numbers, and a code goes from one project to another as an XML file. Stairs are only
 the first case. The electrical and hydraulic work since #290 has gone the same way, one data file at a time

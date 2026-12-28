@@ -1,6 +1,6 @@
 # OpenArchiStudio: instructions for agents
 
-OpenArchiStudio is an independent, clean-room BIM editor. Follow the [Rust and library rules](AGENTS.md). See [object formats](crates/oas/CLAUDE.md) and [library import](crates/object-library/CLAUDE.md).
+OpenArchiStudio is an independent BIM editor based on [BIMCraft](https://github.com/IPedrax/BIMCraft). Follow the [Rust and library rules](AGENTS.md). See [object formats](crates/oas/CLAUDE.md) and [library import](crates/object-library/CLAUDE.md).
 The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roadmap](ROADMAP.md).
 
 ## Rules
@@ -26,7 +26,7 @@ The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roa
 - **Documentation is English.** Docs under `docs/`, `README.md` and elsewhere are English; Russian only where asked.
 - **No code values in code.** A standard's, utility's or practice's number is a building code's rule in `data/codes/`,
   with its source; Rust holds the method, physics and caps ([building codes](docs/areas/building-codes.md)).
-- **Clean-room.** Keep project and library migration focused on Archicad. Keep vendor content out of the built-in library and distribution.
+- **Original content.** Keep project and library migration focused on Archicad. Keep vendor content out of the built-in library and distribution.
   Use original or openly licensed assets. The lettering of drawings is drawn in code (`font.rs`), the exceptions being
   IBM Plex under the OFL, the interface's font and one text types letter notes in (`assets/fonts`, read by `text.rs`;
   `NOTICE` and each OFL.txt go in every package), and PDFium's Foxit fonts (BSD-3, `NOTICE`) for a placed PDF's text (hayro); a text type may also name a font the user's system has, read where it is and never bundled or copied into a project.
@@ -48,6 +48,8 @@ The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roa
   pixels of the PNG, entity references in the STEP file.
 - **Keep the agent docs layered.** This file stays short: the rules, the checks, the conventions and a map of the modules. A
   feature's detail lives in `docs/areas/<area>.md` or the nearest crate's `CLAUDE.md`, never here (see the end of this file).
+
+Keep public examples reproducible from original inputs. Follow [the test data rules](AGENTS.md#public-examples-and-private-tests) for instructions, captures, commits and reports.
 
 ## Before you finish
 

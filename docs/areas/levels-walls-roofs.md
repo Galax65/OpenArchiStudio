@@ -193,14 +193,13 @@ Pad and strip footings carry `Qto_FootingBaseQuantities`: `Length`, `Width`, `He
 An attached top or base follows the roof's or floor's plane
 over each part of the wall (a roof's slopes each over its own part of the plan); a mirrored wall runs back the other way.
 A wall's top is `Model::own_top`, and 3D, sections, plans, IFC and what a wall is attached to all read it there (`walls::heights`
-takes it, or what the wall is attached to): its `top_level`'s elevation plus its `top_offset` (file format 15, Revit's Top Offset,
+takes it, or what the wall is attached to): its `top_level`'s elevation plus its `top_offset` (Top Offset,
 mm, negative below the level), or its base plus its `height` when it has no top level, which an offset does not touch.
 `Model::check` refuses a wall whose top does not come out above its base, saying how tall it comes out and by how much to raise it.
 The Properties palette shows Top Offset under Top Constraint for a wall that has one.
 A wall, a floor, a roof, a ceiling, a column, a structural column, a beam, a pipe, a duct or a cable tray may carry a **shape another program drew it in**
 (`imported`, `ImportedShape`: triangles in the model's axes, mm, in parts by material, at most `MAX_IMPORTED_PARTS` parts and
-`MAX_IMPORTED_TRIANGLES` triangles; the Revit import gives each its Revit geometry: a wall's corners and lean, a roof's and a
-floor's slopes, a column's and a run's section). The 3D view draws that in place of the element's own geometry (`view3d::imported_solids`, each
+`MAX_IMPORTED_TRIANGLES` triangles). The 3D view draws that in place of the element's own geometry (`view3d::imported_solids`, each
 part in its material's colour) while the element is the one it was drawn for: the shape holds a key (`imported::key`, FNV-1a over
 the element's JSON without the shape and its parameters' values, its type, what it points at (its levels, what it is attached
 to) and each door and window set in it, with their types), and once an edit changes any of them, the element is drawn from its
@@ -266,7 +265,7 @@ the outline's, and every ring keeps its numbers whichever way round it runs, so 
 At creation, an explicit `boundary` or `sketch` is the wall line: `overhang` (0 by default) moves the eaves outward and
 into each courtyard, preserving edge numbers and sketch slopes. A ring that collapses is refused. The stored boundary
 and Edit Boundary are the resulting eaves, so finishing an unchanged sketch does not apply the overhang again.
-`Roof::slopes` (file format 15) gives each edge a slope of its own, in degrees, numbered as `gables` are: 0 is the roof's `slope`,
+`Roof::slopes` gives each edge a slope of its own, in degrees, numbered as `gables` are: 0 is the roof's `slope`,
 and an empty list, every edge. `Model::roof_faces` then moves an edge in at the run over the rise of its slope, scaled so the
 shallowest moves at 1 (every edge at one slope still moves at exactly 1), so edges of different slopes reach the same height
 together and the slopes meet along their hips; the eaves stay level, the roof's base `overhang` in from them lowered by the roof's
@@ -543,7 +542,7 @@ a spike or a corner touching an edge, so the message says the outline isn't simp
 and, for a roof's opening, which `edit_boundary` does not edit, give `modify` a simple `openings`, and from `dormer` change the
 dormer's width, height or position. That is a change from the base, which let
 `modify` and the commands that weren't given points set such an outline. `Model::check` doesn't judge the whole project by
-it: a file, an IFC import or a Revit import with a keyhole outline still opens, and what leaves its outline alone (`modify`
+it: a file or an IFC import with a keyhole outline still opens, and what leaves its outline alone (`modify`
 of its offset, `delete`, `edit_boundary` with a sketch that is simple) still works, and so does what moves, copies, turns or mirrors
 it, which makes it no worse (a copy is judged against the elements the command was given, so a new floor drawn with a bow tie
 the file also holds is refused); what changes its shape is asked to redraw it first. One line that crosses itself (a closed polyline round a bow tie, a spline with a loop) is found as two lines

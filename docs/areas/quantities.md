@@ -66,8 +66,7 @@ In the window it is **View > Schedules > Material Takeoff…** (its categories, 
 **Structure > Quantities > Materials > Material Takeoff…**; OK makes the view and opens its table, which the Project
 Browser lists under Schedules/Quantities (all) like any schedule's.
 
-Densities come with the starter library (brick, concrete, timber, mineral wool, gypsum board, membrane) and a project of an
-older format gets them by its materials' names on opening, in its own language. A material with no density of its name adds
+Densities come with the starter library (brick, concrete, timber, mineral wool, gypsum board, membrane). A material with no density of its name adds
 none; `material {name, density}` and `material {name, mass_per_m2}` set it by hand. A framed wall, floor or roof adds its
 studs, joists or rafters as the framing type lays them out (`framing::of`): their volume is each member's section by its cut
 length by its plies, and a framing member is linear, so its own row has a volume and a mass but no area. The takeoff's rules

@@ -9,7 +9,7 @@ renaming one changes only its display name. A dependency never implies that one 
 
 ## For an agent picking this up
 
-**The goal** is Revit's behaviour for adaptive components, in OpenArchiStudio's own clean-room code: model a Generic Model Adaptive object
+**The goal** is to model an adaptive object
 in a 3D view (points, adaptive numbering, lines, forms, gizmo), place instances by clicking their points, reshape them by their
 grips. When in doubt about how a tool should behave, it should behave as Revit's does; the user tests it against Revit. Nothing
 here is copied from Autodesk (the root rules).
@@ -34,9 +34,7 @@ take about 25 minutes. To look at an adaptive object's Properties in the three l
 `target/`) and run `cargo test -p openarchistudio-ui-egui adaptive_editor_visual_preview_in_three_looks`; to try it by hand,
 `cargo run -p openarchistudio`.
 
-**What Revit does**, tool by tool and with its defaults, and where we differ, is in
-[adaptive-revit-parity.md](../adaptive-revit-parity.md): read it before changing a tool. **What to do next** is under Status and
-next steps, below; each step is a tool of Revit's, with a core test for its edit or
+Follow the status and next steps below. Pair a core test for each edit or
 command and a desktop test that drives it as a user would (`tests/adaptive_modelling.rs` shows how: `click_model` at a model
 point, the view's buttons by label).
 
@@ -196,24 +194,20 @@ follows.
 
 ## Status and next steps
 
-Done: the definition and its evaluator (frames, hosts, curves, forms, diagnostics), persistence (file format 18, with the Object Editor's), the commands
+Done: the definition and its evaluator (frames, hosts, curves, forms, diagnostics), persistence, the commands
 (`adaptive_capture`, `adaptive_place`, `adaptive_move`, `adaptive_evaluate`), the modelling view with Point, Line, Make Adaptive,
 Create Form, the gizmo, Delete and Undo, Properties, and placing and reshaping instances in a plan. Of the parity study's step 1:
 point types with shape handles, Revit's numbering, Orients to as measured in Revit, the six measurement types, and the show
 options. Each is covered by tests in `adaptive/tests.rs`, `adaptive/edit_tests.rs`, `adaptive/point_tests.rs` (orientation, numbering and measurement)
 and the desktop's `tests/adaptive_modelling.rs`.
 
-Next: the order of work in [adaptive-revit-parity.md](../adaptive-revit-parity.md), the study of how Revit does it (with its
-defaults, observed in Revit 2025) and where each tool here differs. What is left of step 1: Mirrored and Flipped, and dragging shape handles in a project;
-then the object editor's space, Create Form, the 3D control, placing
-in the project, and divided surfaces.
+Remaining work includes mirror and flip controls, dragging shape handles, form creation, 3D placement and divided surfaces.
 
 ## Frame convention
 
 A Frame stores origin and unit right-handed X/Y/Z axes. Coordinates are millimetres, angles degrees, column-vector convention. OffsetX/Y/Z translate along the unrotated host axes. Rotation then occurs about the translated origin, with intrinsic local X, then moved local Y, then moved local Z: `Fchild = Fhost * T(offset) * Rx * Ry * Rz`. The origin is the pivot; rotation does not rotate the offset around the host origin. World, complete-frame, XY/XZ/YZ-plane, adaptive-point, curve and native mesh-subelement hosts are explicit alternatives. XZ uses (X,Z,-Y); YZ uses (Y,Z,X).
 
-**Orients to** (`OrientsTo`, `oriented`) sets an adaptive point's axes once placed, as measured in Revit 2025
-([the study](../adaptive-revit-parity.md) §1.4). A placement frame is where the point was placed and its host's axes there (a click
+**Orients to** (`OrientsTo`, `oriented`) sets an adaptive point's axes once placed. A placement frame is where the point was placed and its host's axes there (a click
 on the level gives the project's). The instance's own axes (`Evaluation::instance`) are the rigid motion that best takes the
 object's placement points onto the placed ones (`frame::best_fit`, Horn's quaternion method; one point only moves, points in a line
 turn the shortest way), so they flip when the points are placed in the other order. Instance (xyz), Revit's default for a new
@@ -261,6 +255,6 @@ An adaptive component (frames of its own, or its object's test placement) is pla
 
 `adaptive_evaluate {id}` returns the containing object, definition, exact placement, raw instance parameter overrides, selected type and evaluation with fully resolved parameters. `Evaluation::replay` uses the saved resolved parameters and frames for standalone reproduction. The ordered results and diagnostics identify node, error code, dependency path and cause; valid independent and upstream results survive missing dependencies, cycles and geometric failures. Structural invalidity is previewable while editing, but a committed definition must have unique IDs/numbers, existing dependencies and no cycles. Failed geometric instance placements remain saveable and reopenable.
 
-Limits: 1024 nodes, dependency depth 128, polyline up to 256 points, 64 loft sections, 256 correspondence samples, per-mesh 4096 vertices/20000 triangles and per-evaluation 400000 triangles. Frames must be finite, orthonormal and within the coordinate budget. New projects use file format 19 so older builds cannot silently discard adaptive definitions; existing projects migrate with empty adaptive fields.
+Limits: 1024 nodes, dependency depth 128, polyline up to 256 points, 64 loft sections, 256 correspondence samples, per-mesh 4096 vertices/20000 triangles and per-evaluation 400000 triangles. Frames must be finite, orthonormal and within the coordinate budget.
 
 The initial scope deliberately has no graph editor, nested adaptive objects, live cross-instance constraints or analytic host surfaces. Future editing must continue using this canonical definition rather than adding a disconnected geometry recipe.

@@ -19,8 +19,8 @@ So here, inside `crates/ui-rune`:
   `.github/workflows/rune-ui.yml`. The toolchain is pinned in
   `rust-toolchain.toml` (Rune's own, 1.99.1), not `stable`.
 - **The version** in this crate's `Cargo.toml` is a literal that follows the root's `[workspace.package]` version: bump both, and the
-  `Cargo.lock` here (`tests/entry.rs` fails when they differ, and `--locked` builds when the lock does not). The installed copies of
-  0.12.0 run a new build with `--version` and take the update only if it prints exactly `openarchistudio <version>`.
+  `Cargo.lock` here (`tests/entry.rs` fails when they differ, and `--locked` builds when the lock does not). The updater runs the new build with `--version`.
+  It should take the update only if it prints exactly `openarchistudio <version>`.
 - **Bumping Rune** is one revision in every `rev` of `Cargo.toml`: `rune`, `rune-kit` and the nine `[patch.crates-io]` lines (winit, sctk-adwaita,
   parley_engine, wgpu-hal, naga, and accesskit_windows, accesskit_macos, accesskit_atspi_common and accesskit_unix), all the same hash.
   Read Rune's root `Cargo.toml` at the new revision for its patch list first (it gained `accesskit_unix` at 3c25119c6; a patch line Rune does

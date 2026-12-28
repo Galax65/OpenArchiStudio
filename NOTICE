@@ -1,3 +1,35 @@
+OpenArchiStudio
+==============================================================================
+
+OpenArchiStudio is an independent fork of BIMCraft.
+https://github.com/IPedrax/BIMCraft
+Upstream base: 59b9c9b6265d4d59e5aefaf8dcb5c8f3561a65e1
+
+Copyright (c) 2026 IPedrax and the BIMCraft contributors
+Copyright (c) 2026 the OpenArchiStudio contributors, for their changes
+
+BIMCraft made the inherited project code available under MIT OR Apache-2.0.
+OpenArchiStudio uses that code under the MIT license. The combined project
+code is offered under MIT OR Apache-2.0 at your option. See LICENSE-MIT and
+LICENSE-APACHE. Separate terms and notices apply to third-party material.
+
+Additional changes after the upstream base include browser and localization
+work by dansity, dronov-dmitry and streletskiy.
+
+OpenArchiStudio contributors changed the desktop workspace, project formats,
+library tools, import, drawing and publishing workflows, among other parts.
+
+The vendored egui-winit 0.36.2 includes a local window-class patch.
+https://github.com/emilk/egui/tree/49682f8baa058bf49e011035cfbd6e825f88a5ef
+Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
+See vendor/egui-winit/LICENSE-MIT for the upstream MIT notice. The permission
+and warranty terms of LICENSE-MIT also apply to this component under MIT.
+
+The offline map and starter material images have their own credits in
+assets/map/README.md and crates/model/assets/materials/README.md.
+The website's icon sprite uses Simple Icons (CC0) and Lucide icons, including
+Feather-derived icons. See website-main/assets/LICENSE-LUCIDE.
+
 ==============================================================================
 Third-party dependencies
 ==============================================================================
