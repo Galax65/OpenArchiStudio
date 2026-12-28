@@ -46,6 +46,9 @@ pub struct PlanKept {
     boxes: BTreeMap<Id, [f64; 4]>,
     #[cfg(any(test, feature = "oracles"))]
     pub again: bool,
+    /// How many hosts of dimensions it didn't measure anew.
+    #[cfg(any(test, feature = "oracles"))]
+    pub hosts_kept: usize,
 }
 
 impl PlanKept {
@@ -107,6 +110,8 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
             (raw, boxes)
         }
     };
+    #[cfg(any(test, feature = "oracles"))]
+    let hosts_kept = witnesses.len();
     let d = plan_finish(m, how.key, how.up, how.titled, raw.d.copy(), &raw.underlay, &mut witnesses);
     // Its twin, which tests hold it to: the whole plan drawn again.
     #[cfg(any(test, feature = "oracles"))]
@@ -183,6 +188,8 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
         boxes,
         #[cfg(any(test, feature = "oracles"))]
         again,
+        #[cfg(any(test, feature = "oracles"))]
+        hosts_kept,
     };
     (d, kept)
 }
@@ -418,10 +425,10 @@ fn again(m: &Arc<Model>, kept: PlanKept, witnesses: &mut crate::dims3d::Witnesse
             }
         }
         let merged = merge(base, old, new)?;
-        if isolated {
-            saved.retain(|id, _| !changed.contains(id));
-            *witnesses = saved;
-        }
+        // What its dimensions measure as it was: hosts the edit is not near and which point at nothing it changed. One the plan
+        // doesn't look at is measured again, as what is near it isn't known here.
+        saved.retain(|id, _| if isolated { !changed.contains(id) } else { !only.contains(id) && boxes.contains_key(id) });
+        *witnesses = saved;
         // The boxes of what was drawn again, the rest as they were.
         boxes.retain(|id, _| !only.contains(id) && ids.contains(id));
         let only_set: HashSet<Id> = only.iter().copied().collect();

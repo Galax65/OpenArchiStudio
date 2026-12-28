@@ -274,10 +274,12 @@ impl PlanCache {
     /// Only a complete drawing covering this view can supply unchanged pieces.
     fn before(&mut self, level: Id, view: View, ceiling: bool, open: usize) -> Option<(View, render::PlanKept)> {
         let (_, id, source, up, n, d) = self.shown.as_ref()?;
-        if self.partial || (*id, *up, *n) != (level, ceiling, open) || !fits_drawing(d, view) {
+        if self.partial || (*id, *up, *n) != (level, ceiling, open) {
             return None;
         }
-        Some((*source, self.kept.0.take()?))
+        // One that doesn't cover the view is drawn whole, but what its dimensions measure is the model's and stays.
+        let source = if fits_drawing(d, view) { *source } else { view };
+        Some((source, self.kept.0.take()?))
     }
 
     /// The drawing of a view at `view`: the one shown, or made now of the points of scans' indexes read already, the rest asked

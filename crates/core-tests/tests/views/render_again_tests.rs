@@ -101,6 +101,54 @@ fn plan_again_after_a_free_instance_move_keeps_cuts_and_updates_dimension_witnes
     assert_eq!(label(&b), label(&whole));
 }
 
+/// What dimensions measure is asked again only of what an edit is near or that points at it, and of nothing where only the view
+/// changed: an imported plan's nine hundred spans took most of the time it was drawn in after a wall was moved.
+#[test]
+fn a_plan_drawn_again_measures_again_only_the_hosts_near_the_edit() {
+    use openarchistudio_core::model::Element;
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points": [[0, 0], [6000, 0]]}
+            component {"object": "Table", "variant": "1600 x 900", "at": [1500, 2800]}
+            wall {"points": [[40000, 0], [46000, 0]]}
+            component {"object": "Table", "variant": "1600 x 900", "at": [41500, 2800]}"#,
+    )
+    .unwrap();
+    let level = s.model.levels()[0].0;
+    let (walls, tables) = (of_kind(&s, "wall"), of_kind(&s, "component"));
+    let hosts = openarchistudio_core::view3d::witness_geometry(&s.model, &walls.iter().chain(&tables).copied().collect());
+    assert_eq!(hosts.len(), 4);
+    let mut dims = Vec::new();
+    for (wall, table, x) in [(walls[0], tables[0], 1500.0), (walls[1], tables[1], 41500.0)] {
+        let anchors = [wall, table].map(|id| json!({"element": s.model.guid(id), "bounds": hosts[&id].bounds}));
+        let fresh = || s.model.elements.fresh();
+        let (from, to) = (hosts[&wall].bounds[1][1], hosts[&table].bounds[0][1]);
+        let d = serde_json::from_value(json!({
+            "type": "Diagonal - 2.5mm Arial", "view": s.model.guid(level), "refs": [{"at": [x, from, 0]}, {"at": [x, to, 0]}], "at": [x + 1500.0, from, 0],
+            "chain": {"source": fresh(), "witnesses": [fresh(), fresh()], "origins": [[x, from, 0], [x, to, 0]], "anchors": anchors}
+        }))
+        .unwrap();
+        dims.push(s.model_mut().insert(Element::Dimension3D(d)));
+    }
+    let view = plan_fit(&s.model, level, 900, 400, false);
+    let label = |d: &Drawing, dim: Id| d.dimension_labels.iter().find(|l| l.owner == dim).unwrap().text.clone();
+    let (first, kept) = draw_near_kept(&s.model, level, view, false, None);
+    assert_eq!(kept.hosts_kept, 0);
+    s.execute("move", &json!({"ids": [walls[0]], "by": [0, 300]})).unwrap();
+    let (moved, kept) = draw_near_kept(&s.model, level, view, false, Some(kept));
+    assert!(kept.again);
+    assert_eq!(kept.hosts_kept, 3, "all but the wall moved: both tables stand clear of it");
+    assert!(rgba(&moved, None).unwrap() == rgba(&draw_near(&s.model, level, view), None).unwrap());
+    assert_ne!(label(&moved, dims[0]), label(&first, dims[0]));
+    assert_eq!(label(&moved, dims[1]), label(&first, dims[1]));
+    // Closer in, the plan is another drawing of the same model.
+    let near = View { scale: view.scale * 2.0, ..view };
+    let (closer, kept) = draw_near_kept(&s.model, level, near, false, Some(kept));
+    assert!(!kept.again);
+    assert_eq!(kept.hosts_kept, 4);
+    assert!(rgba(&closer, None).unwrap() == rgba(&draw_near(&s.model, level, near), None).unwrap());
+}
+
 #[test]
 fn a_plan_drawn_again_after_an_edit_is_the_whole_plan_drawn_again() {
     let (s, level) = house();

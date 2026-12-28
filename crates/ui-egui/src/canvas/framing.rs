@@ -355,14 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn plan_frame_reuses_only_complete_coverage_for_an_edit() {
+    fn plan_frame_reuses_only_a_complete_drawing_for_an_edit() {
         let (model, level) = walls();
         let mut cache = PlanCache::default();
         let view = render::plan_fit(&model, level, 800, 420, false);
         cache.drawing(&model, level, view, false);
         assert!(cache.before(level, view, true, 0).is_none());
         let outside = View { cx: view.mm((534., 210.)).0, ..view };
-        assert!(cache.before(level, outside, false, 0).is_none());
         assert!(cache.before(level, view, false, 1).is_none());
         cache.partial = true;
         assert!(cache.before(level, view, false, 0).is_none());
@@ -370,6 +369,10 @@ mod tests {
         let shifted = View { cx: view.cx + 1., ..view };
         assert_eq!(cache.before(level, shifted, false, 0).unwrap().0, view);
         assert!(cache.before(level, view, false, 0).is_none());
+        // One past what it covers is drawn whole, at its own view, from what the drawing before knows of the model.
+        cache = PlanCache::default();
+        cache.drawing(&model, level, view, false);
+        assert_eq!(cache.before(level, outside, false, 0).unwrap().0, outside);
     }
 
     /// Two edits in a row, the second while a worker draws the plan after the first: the plan is drawn again from what the worker
