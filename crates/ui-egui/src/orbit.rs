@@ -630,8 +630,10 @@ pub struct Orbit {
     /// The 3D view it shows (none: the default `{3D}`, as an object's view does): what it hides, its filters and template,
     /// its section box. Set by [`Orbit::show_view`].
     pub(crate) view: Option<Id>,
+    /// Applying graphic overrides visits the model. Only the section box can change during a drag.
+    appearance: Option<(std::sync::Weak<Model>, Option<Id>, Look)>,
     /// Each room's solid as the model shown last has it: its outline, bottom and top. Found once for each model.
-    rooms: Option<(Arc<Model>, std::collections::BTreeMap<Id, RoomSolid>)>,
+    rooms: Option<RoomCache>,
     /// The last point a drawing tool clicked here, in plan, and the plane it went on: a wall chain under way stays on it, and
     /// a run's end falls back to it where nothing is under the cursor.
     pub(crate) plane: Option<(P2, CursorPlane)>,
@@ -746,6 +748,7 @@ impl Default for Orbit {
             lift: None,
             built: None,
             view: None,
+            appearance: None,
             rooms: None,
             plane: None,
             wall_base: None,
@@ -939,6 +942,12 @@ fn base_point(tool: &Tool) -> Option<P2> {
         Tool::Run(_, start) => *start,
         _ => None,
     }
+}
+
+struct RoomCache {
+    model: std::sync::Weak<Model>,
+    ids: Option<Vec<Id>>,
+    solids: std::collections::BTreeMap<Id, RoomSolid>,
 }
 
 /// A room as a see-through solid, drawn over the 3D view's picture in the selection's colour: its outline swept from its
@@ -1238,6 +1247,19 @@ impl Orbit {
     /// What the 3D view it shows looks like, in `model`.
     pub(crate) fn look(&self, model: &Model) -> Look {
         Look::of_3d_view(model, self.view)
+    }
+
+    fn appearance(&mut self, model: &Arc<Model>) -> Look {
+        let key = Arc::downgrade(model);
+        if let Some((m, view, look)) = &self.appearance
+            && m.ptr_eq(&key)
+            && *view == self.view
+        {
+            return look.clone();
+        }
+        let look = self.look(model);
+        self.appearance = Some((key, self.view, look.clone()));
+        look
     }
 
     pub(crate) fn suspend(&mut self) {
@@ -2013,7 +2035,7 @@ impl Orbit {
                 // A patch is the card's: where it fails, the scene under it is drawn until the whole is made (`prepare`).
                 let scene = scene.under.as_ref().map_or(scene, |u| &u.scene);
                 // As the view shown says: what it hides, and the colours it draws in.
-                let look = self.look(model);
+                let look = self.appearance(model);
                 let look = if reboxed.is_some() { look.with_section_box(reboxed) } else { look };
                 // The nodes the indexes' cache holds of those the picture wants; the loaders read the rest.
                 let detail = nodes.map(|_| view3d::scan_detail(model, &cam, &look, self.nodes_most(false), false)).unwrap_or_default();
@@ -2564,7 +2586,8 @@ impl BimApp {
         }
         // The section box, while it's on; in Modify a drag from one of its grips moves that face along its axis, and the view
         // shows the cut as it goes. The command runs when the drag ends.
-        let boxed = o.look(&model).section_box();
+        let appearance = o.appearance(&model);
+        let boxed = appearance.section_box();
         if let Some(b) = boxed.filter(|_| modify) {
             self.canvas.note_grips(box_grips(b).into_iter().map(|p| on_screen(&cam, rect, ppp, p)));
         }
@@ -2788,7 +2811,7 @@ impl BimApp {
         }
         let boxed_ids = selected_box
             .filter(|_| sketch_z.is_none() && self.roof_edge_edit.is_none())
-            .map(|(from, to)| scene.in_box(&cam, px(from), px(to), to.x < from.x, &o.look(&model)))
+            .map(|(from, to)| scene.in_box(&cam, px(from), px(to), to.x < from.x, &appearance))
             .map(|ids| ids.into_iter().filter(|id| there(*id)).collect::<Vec<_>>());
         // On the card when the user asked for it and it can draw what the view shows; else on the processor.
         let mesh = match o.card_mesh(ui.ctx(), &mut self.card, card_ready) {
@@ -2804,7 +2827,7 @@ impl BimApp {
             }
         };
         let section_box = reboxed.or(boxed);
-        let look3 = o.look(&model).with_section_box(section_box);
+        let look3 = appearance.clone().with_section_box(section_box);
         let cut_now = section_box.filter(|_| self.cut_fills_3d && look3.style() != VisualStyle::Wireframe);
         let caps = cut_now.and_then(|cut| o.caps_for(ui.ctx(), &model, cut));
         // The processor's temporary half-resolution picture leaves the caps hollow while a grip moves.
@@ -2855,7 +2878,7 @@ impl BimApp {
         // The pointer sticks to a node, then an edge, near it: with Quick Selection where the picture shows nothing at the
         // pointer itself, without it wherever it is.
         let shows = |picker: &Option<Picker>, at| magnet && pick(picker, at).is_some();
-        let sticks = hover.filter(|at| modify && picks_ready && !shows(&o.picker, *at));
+        let sticks = hover.filter(|at| modify && o.drag.is_none() && picks_ready && !shows(&o.picker, *at));
         let node = sticks.and_then(|at| node_at(&o.picker, at));
         let contour = sticks.filter(|_| node.is_none()).and_then(|at| edge_at(&o.picker, at));
         if node.is_some() {
@@ -3233,20 +3256,33 @@ impl BimApp {
         let all_rooms = active
             .and_then(|v| openarchistudio_core::graphics::graphics_of(&model, v))
             .is_some_and(|g| g.resolved(&model).shows_in_3d("room"));
-        let look = all_rooms.then(|| o.look(&model));
-        if !o.rooms.as_ref().is_some_and(|(m, _)| Arc::ptr_eq(m, &model)) {
+        let look = all_rooms.then_some(&appearance);
+        if o.rooms.as_ref().is_some_and(|cache| !cache.model.ptr_eq(&Arc::downgrade(&model))) {
             o.rooms = None;
         }
-        let solids = &mut o.rooms.get_or_insert_with(|| (Arc::clone(&model), std::collections::BTreeMap::new())).1;
-        let selected: std::collections::HashSet<Id> = selection.iter().copied().collect();
-        for (id, e) in model.elements.iter() {
-            let shown = selected.contains(id) || look.as_ref().is_some_and(|l| l.shows(*id));
-            if let (true, openarchistudio_core::model::Element::Room(r)) = (shown, e) {
-                let solid = solids.entry(*id).or_insert_with(|| {
+        if all_rooms || !selection.is_empty() {
+            // Preserve model order for overlapping solids. A moving camera never changes the list of rooms.
+            let cache = o.rooms.get_or_insert_with(|| RoomCache { model: Arc::downgrade(&model), ids: None, solids: Default::default() });
+            let selected: std::collections::BTreeSet<Id> = selection.iter().copied().collect();
+            let mut draw = |id, picked| {
+                let Some(openarchistudio_core::model::Element::Room(r)) = model.elements.get(id) else { return };
+                let solid = cache.solids.entry(id).or_insert_with(|| {
                     let (bottom, top) = model.room_span(r);
                     (model.room_outline(r).0, bottom, top)
                 });
-                room_solid(&p, solid, selected.contains(id), &|q: P3| on_screen(&cam, rect, ppp, q));
+                room_solid(&p, solid, picked, &|q: P3| on_screen(&cam, rect, ppp, q));
+            };
+            if let Some(look) = look {
+                for &id in cache.ids.get_or_insert_with(|| model.rare("room")).iter() {
+                    let picked = selected.contains(&id);
+                    if picked || look.shows(id) {
+                        draw(id, picked);
+                    }
+                }
+            } else {
+                for id in selected {
+                    draw(id, true);
+                }
             }
         }
         // The selected level's grips, and its plane as the held one would leave it.
@@ -3697,7 +3733,7 @@ impl BimApp {
         let box_end = if modify && self.roof_edge_edit.is_none() && sketch_z.is_none() {
             click.zip(self.ac.selection_corner).map(|(at, (x, y))| {
                 let from = rect.min + vec2(x, y);
-                scene.in_box(&cam, px(from), px(at), at.x < from.x, &o.look(&model))
+                scene.in_box(&cam, px(from), px(at), at.x < from.x, &appearance)
             })
         } else {
             None
@@ -4225,6 +4261,13 @@ mod edits {
             .find_map(|(id, e)| matches!(e, openarchistudio_core::model::Element::View3D(v) if v.name == "Walk").then_some(*id))
             .unwrap();
         let model = Arc::clone(&s.model);
+        let wall = model.elements.iter().find(|(_, e)| matches!(e, openarchistudio_core::model::Element::Wall(_))).unwrap().0;
+        let mut orbit = Orbit::default();
+        assert!(orbit.appearance(&model).shows(*wall));
+        orbit.view = Some(walk);
+        assert!(!orbit.appearance(&model).shows(*wall));
+        orbit.view = None;
+        assert!(orbit.appearance(&model).shows(*wall));
         let made = |view: Option<Id>| {
             let (send, receive) = mpsc::channel();
             let worker = crate::view_worker::Latest::new(build_scene, move || {

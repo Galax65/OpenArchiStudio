@@ -398,6 +398,24 @@ pub(crate) struct BrowserDrag {
     pub tree: Option<OrgTree>,
 }
 
+/// The project snapshot owns the rows, their order, labels and placements. The
+/// window supplies the active rows and available menu actions. Search, folding,
+/// drag targets, renaming and multi-selection are applied live to this tree.
+pub(crate) struct CachedTree {
+    model: std::sync::Weak<openarchistudio_core::model::Model>,
+    tab: Tab,
+    lang: crate::lang::Lang,
+    sheet: Sheet,
+    view: Option<Id>,
+    selected: Option<Id>,
+    guest: bool,
+    drawings: bool,
+    updates: bool,
+    types: std::collections::BTreeMap<&'static str, String>,
+    component: Option<(String, String)>,
+    nodes: std::sync::Arc<Vec<Node>>,
+}
+
 /// An entry of the tree, or a group of them.
 #[derive(Clone, Debug)]
 struct Node {
@@ -1006,7 +1024,7 @@ impl BimApp {
                 ui.data_mut(|d| d.remove::<(Guid, bool)>(report_key));
             }
         }
-        let tree = self.browser_tree();
+        let tree = self.navigator_rows();
         let words = words(&self.browser_find);
         // A target that undo, a delete or closing the project took away is no longer picked or edited.
         if self.browser_ren.as_ref().is_some_and(|r| !self.ren_exists(r)) {
@@ -1050,7 +1068,9 @@ impl BimApp {
             }
             n.kids.iter().filter(|_| !n.sheet).for_each(|k| collect(k, out));
         }
-        shown.iter().for_each(|n| collect(n, &mut moves));
+        if self.browser_sel.len() > 1 {
+            shown.iter().for_each(|n| collect(n, &mut moves));
+        }
         for node in &shown {
             self.browser_node(ui, node, &words, "", &mut act, &mut click, &moves);
         }
@@ -2006,6 +2026,50 @@ impl BimApp {
     }
 
     /// What the browser lists under the tab in force.
+    fn navigator_rows(&mut self) -> std::sync::Arc<Vec<Node>> {
+        let model = std::sync::Arc::downgrade(&self.session.model);
+        let view = self.active_3d;
+        let selected = match self.selection.as_slice() {
+            [id] => Some(*id),
+            _ => None,
+        };
+        let guest = self.guest();
+        let drawings = self.drawings_available();
+        let updates = drawings && self.session.read_only.is_none() && !self.drawing_manager.busy();
+        let component = (self.tool == Tool::Component).then_some(&self.component).and_then(Option::as_ref);
+        if let Some(tree) = &self.browser_tree
+            && tree.model.ptr_eq(&model)
+            && tree.tab == self.browser_tab
+            && tree.lang == self.lang
+            && tree.sheet == self.sheet
+            && tree.view == view
+            && tree.selected == selected
+            && tree.guest == guest
+            && tree.drawings == drawings
+            && tree.updates == updates
+            && tree.types == self.types
+            && tree.component.as_ref() == component
+        {
+            return std::sync::Arc::clone(&tree.nodes);
+        }
+        let nodes = std::sync::Arc::new(self.browser_tree());
+        self.browser_tree = Some(CachedTree {
+            model,
+            tab: self.browser_tab,
+            lang: self.lang,
+            sheet: self.sheet,
+            view,
+            selected,
+            guest,
+            drawings,
+            updates,
+            types: self.types.clone(),
+            component: component.cloned(),
+            nodes: std::sync::Arc::clone(&nodes),
+        });
+        nodes
+    }
+
     fn browser_tree(&self) -> Vec<Node> {
         let tab = self.browser_tab;
         let wants = |t: Tab| tab == Tab::All || tab == t;
@@ -2875,6 +2939,28 @@ mod tests {
         let away = name_at(&ctx, None).expect("the name is painted");
         let over = name_at(&ctx, Some(egui::pos2(40.0, 15.0))).expect("the name is painted");
         assert_eq!(away, over);
+    }
+
+    #[test]
+    fn navigator_reuses_rows_until_the_project_or_window_changes() {
+        use std::sync::Arc;
+        let mut app = BimApp::new(openarchistudio_core::engine::Session::new());
+        let rows = app.navigator_rows();
+        app.browser_find = "level".into();
+        assert!(Arc::ptr_eq(&rows, &app.navigator_rows()));
+        app.browser_tab = Tab::Schedules;
+        let schedules = app.navigator_rows();
+        assert!(!Arc::ptr_eq(&rows, &schedules));
+        app.session.script(r#"schedule {"name":"My Schedule","category":"multicategory"}"#).unwrap();
+        let changed = app.navigator_rows();
+        assert!(!Arc::ptr_eq(&schedules, &changed));
+        assert!(changed.iter().any(|n| holds(n, "My Schedule")));
+        app.session.script("undo").unwrap();
+        assert!(!app.navigator_rows().iter().any(|n| holds(n, "My Schedule")));
+        app.sheet = Sheet::View3D;
+        let now = app.navigator_rows();
+        app.types.insert("walls", "Other".to_owned());
+        assert!(!Arc::ptr_eq(&now, &app.navigator_rows()));
     }
 
     /// A view's icon is in the accent once it is on a sheet, and only then.

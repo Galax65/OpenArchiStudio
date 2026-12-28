@@ -1418,6 +1418,7 @@ pub struct BimApp {
     pane: Rect,
     /// What the Project Browser keeps to, and its search.
     browser_tab: browser::Tab,
+    browser_tree: Option<browser::CachedTree>,
     browser_find: String,
     /// The object just loaded, highlighted in the browser, and whether it still has to be scrolled to.
     browser_reveal: Option<String>,
@@ -2453,6 +2454,7 @@ impl BimApp {
             view_rect: Rect::ZERO,
             pane: Rect::ZERO,
             browser_tab: browser::Tab::All,
+            browser_tree: None,
             browser_find: String::new(),
             closing: false,
             title: String::new(),

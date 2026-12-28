@@ -103,7 +103,13 @@ fn the_format_list_offers_what_the_view_can_be_written_as_and_a_model_format_wri
     // A table format can't take a plan, so the dialog doesn't open on it but on one that can.
     h.state_mut().export_dialog = None;
     h.state_mut().open_export(Some("csv"));
-    h.run();
+    // The fallback can have a preview. Its worker finishes independently of the frame rate.
+    h.step();
+    until(&mut h, |app| {
+        app.export_dialog
+            .as_ref()
+            .is_some_and(|d| app.session.exports.find(&d.format).is_ok_and(|format| !format.paged() || d.preview_ready()))
+    });
     assert_ne!(h.state().export_dialog.as_ref().unwrap().format, "csv");
     // IFC from a plan is the whole project.
     h.state_mut().export_dialog = None;

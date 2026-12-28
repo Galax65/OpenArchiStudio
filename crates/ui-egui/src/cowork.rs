@@ -155,6 +155,7 @@ impl BimApp {
             None => {
                 // The chat of a session over is gone with it.
                 self.cowork_ai = Ai::default();
+                self.cowork_seen.sent = None;
                 return;
             }
         };
@@ -252,9 +253,14 @@ impl BimApp {
             (seen.following, seen.followed) = (None, None);
             return;
         }
-        // Where this window is, as often as the others need it: more would only crowd what goes to the host.
-        if seen.sent.is_some_and(|at| at.elapsed() < PRESENT_EVERY) {
-            ctx.request_repaint_after(PRESENT_EVERY);
+        // Logic and painting can pump the same frame. Use the same clock as
+        // repaint scheduling and don't wake an idle window for that second pump.
+        let now = ctx.input(|i| i.time);
+        let elapsed = seen.sent.map(|at| now - at);
+        if let Some(dt) = elapsed.filter(|dt| (0.0..PRESENT_EVERY.as_secs_f64()).contains(dt)) {
+            if dt > 0.0 {
+                ctx.request_repaint_after(PRESENT_EVERY.saturating_sub(Duration::from_secs_f64(dt)));
+            }
         } else {
             let p = self.my_presence();
             match &mut self.cowork {
@@ -262,7 +268,7 @@ impl BimApp {
                 Some(Live::Guest(j)) => j.present(p),
                 None => {}
             }
-            self.cowork_seen.sent = Some(Instant::now());
+            self.cowork_seen.sent = Some(now);
         }
         self.follow();
     }
@@ -862,7 +868,7 @@ pub(crate) type Boxes = (usize, Vec<(usize, Id)>, Vec<(usize, (P3, P3))>);
 pub struct Seen {
     /// The pointer on a plan: the plan's key and the model point under it.
     pub(crate) pointer: Option<(Id, P2)>,
-    sent: Option<Instant>,
+    sent: Option<f64>,
     /// Others' edits still lit: since when, in whose colour, which elements.
     pub(crate) flashes: Vec<(Instant, usize, Vec<Id>)>,
     /// The host's: knocks waiting for an answer (the knock, the name, the digits); whether to close once the session is handed over.

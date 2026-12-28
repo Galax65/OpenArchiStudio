@@ -524,6 +524,18 @@ a mesh is brought up to date where an edit reached); the drawing over the pictur
 
 ## 3D on the graphics card
 
+For a repeatable camera trace, run the desktop with `--bench` and `--bench-out` on the same project and window size.
+Set `OPENARCHISTUDIO_GPU_PROFILE=1` to include a `render` section for each measured step on cards with timestamp queries.
+The three GPU intervals cover preparation (including shadows), surfaces and post-processing. CPU times for visibility,
+preparation and encoding overlap. The asynchronous reader drops samples when all slots are busy. Compare sample counts
+and use the frame intervals for end-to-end responsiveness. A multi-draw counts as one API call.
+
+On supported Vulkan and DirectX 12 cards, large sets of repeated objects use the current frame's opaque depth.
+An 8 × 8 tile can hide a copy only when every pixel in every tile covering its padded bounds is nearer.
+The GPU packs the surviving copies in their original order and issues indirect draws. Small workloads, clipped views,
+patches, point clouds and progressive frames use direct draws. For comparisons, set `OPENARCHISTUDIO_GPU_OCCLUSION=0`
+to disable this path or `1` to bypass its triangle threshold. The other eligibility checks still apply.
+
 `view3d::gpu::Mesh` keeps a view's shown triangles for the card (retained geometry, uploaded once for each model on a view worker), and
 `crates/ui-egui/src/gpu.rs` draws them in passes (components and round runs as one shape placed for each copy: on the annotated 10-storey tower all
 62,020 components and 16,970 runs come from 21 shapes, and a frame on an RTX 2060 is about 9 ms, against 55 ms with each copy's

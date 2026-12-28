@@ -501,7 +501,7 @@ pub struct Mesh {
     pub cube: std::ops::Range<usize>,
     pub cube_planes: u32,
     /// Each shape's box, in its axes.
-    shape_boxes: Vec<(P3, P3)>,
+    pub shape_boxes: Vec<(P3, P3)>,
     pub group_spheres: Vec<(P3, f64)>,
     pub copy_spheres: Vec<(P3, f64)>,
     cells: Vec<Cell>,
@@ -1208,47 +1208,36 @@ impl Mesh {
         }
         let f = |p: [f32; 3]| p.map(f64::from);
         let wide = radius * 2.0 * GROUP_WIDE;
-        let triangle = |t: &[Vertex]| {
-            let corners: [P3; 3] = std::array::from_fn(|k| t.get(k).map_or([0.0; 3], |v| f(v.position)));
-            bounds(corners.iter().take(t.len())).unwrap_or_default()
-        };
-        let triangles: Vec<(P3, P3)> = match pool {
-            Some(pool) => pool.install(|| {
-                use rayon::prelude::*;
-                mesh.vertices.par_chunks(3).map(triangle).collect()
-            }),
-            None => mesh.vertices.chunks(3).map(triangle).collect(),
-        };
-        mesh.groups = grouped(triangles.into_iter(), |k| k * 3 == mesh.clear_from, GROUP_TRIANGLES, wide);
+        // Feed the ordered run builder directly. Keeping every triangle's pair of
+        // f64 corners until grouping is finished costs 48 MB per million triangles.
+        let triangles = mesh.vertices.as_chunks::<3>().0.iter().map(|[a, b, c]| {
+            let [a, b, c] = [f(a.position), f(b.position), f(c.position)];
+            (std::array::from_fn(|k| a[k].min(b[k]).min(c[k])), std::array::from_fn(|k| a[k].max(b[k]).max(c[k])))
+        });
+        mesh.groups = grouped(triangles, |k| k * 3 == mesh.clear_from, GROUP_TRIANGLES, wide);
         if cancelled() {
             return Ok(None);
         }
         // A copy's reach: its shape's box as the card places it.
-        let local: Vec<(P3, P3)> = mesh
+        mesh.shape_boxes = mesh
             .shapes
             .iter()
             .map(|sh| {
-                bounds(
-                    mesh.shape_vertices
-                        .get(sh.vertices.clone())
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|v| f(v.position))
-                        .collect::<Vec<_>>()
-                        .iter(),
-                )
-                .unwrap_or_default()
+                super::bounds(mesh.shape_vertices.get(sh.vertices.clone()).unwrap_or_default().iter().map(|v| f(v.position)))
+                    .map(|[lo, hi]| (lo, hi))
+                    .unwrap_or_default()
             })
             .collect();
-        mesh.shape_boxes.clone_from(&local);
-        let shape_of: Vec<usize> = mesh.shapes.iter().enumerate().flat_map(|(n, sh)| std::iter::repeat_n(n, sh.instances.len())).collect();
+        let boxes = mesh
+            .shapes
+            .iter()
+            .zip(&mesh.shape_boxes)
+            .flat_map(|(shape, &(lo, hi))| std::iter::repeat_n((mul(add(lo, hi), 0.5), mul(sub(hi, lo), 0.5)), shape.instances.len()));
         mesh.copy_spheres = mesh
             .instances
             .iter()
-            .zip(&shape_of)
-            .map(|(c, &n)| {
-                let (middle, half) =
-                    local.get(n).map_or(([0.0; 3], [0.0; 3]), |(lo, hi)| (mul(add(*lo, *hi), 0.5), mul(sub(*hi, *lo), 0.5)));
+            .zip(boxes)
+            .map(|(c, (middle, half))| {
                 let axes = c.axes.map(f);
                 let at: P3 = std::array::from_fn(|i| f64::from(c.at[i]) + (0..3).map(|a| middle[a] * axes[a][i]).sum::<f64>());
                 let reach: P3 = std::array::from_fn(|i| (0..3).map(|a| half[a] * axes[a][i].abs()).sum::<f64>());
@@ -1399,8 +1388,12 @@ impl Mesh {
             .shapes
             .iter()
             .map(|sh| {
-                let n: usize =
-                    seen.instances.iter().map(|r| r.start.max(sh.instances.start)..r.end.min(sh.instances.end)).map(|r| r.len()).sum();
+                let first = seen.instances.partition_point(|r| r.end <= sh.instances.start);
+                let n: usize = seen.instances[first..]
+                    .iter()
+                    .take_while(|r| r.start < sh.instances.end)
+                    .map(|r| r.end.min(sh.instances.end) - r.start.max(sh.instances.start))
+                    .sum();
                 n * (sh.vertices.len() / 3)
             })
             .sum();

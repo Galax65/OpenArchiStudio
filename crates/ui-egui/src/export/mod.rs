@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
 
 use egui::{Align, ComboBox, Context, DragValue, Layout, Painter, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use openarchistudio_core::export::page::{self, Anchor, Colour, Orientation, PageSetup, Pages, Scale};
@@ -1057,7 +1056,7 @@ impl Preview {
             self.made = None;
             self.shown = None;
             let (send, answer) = channel();
-            let (m, repaint) = (Arc::clone(m), ctx.clone());
+            let (m, repaint, viewport) = (Arc::clone(m), ctx.clone(), ctx.viewport_id());
             let spawned = std::thread::Builder::new().name("export-preview".into()).spawn(move || {
                 let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let m =
@@ -1069,8 +1068,10 @@ impl Preview {
                     }
                 }))
                 .unwrap_or_else(|_| Err("the preview stopped".to_string()));
-                let _ = send.send(made);
-                repaint.request_repaint();
+                // Wake the window that asked once, and only if it still needs this preview.
+                if send.send(made).is_ok() {
+                    repaint.request_repaint_of(viewport);
+                }
             });
             self.answer = spawned.ok().map(|_| answer);
             if self.answer.is_none() {
@@ -1083,7 +1084,7 @@ impl Preview {
                     self.made = Some(made.map(Arc::new));
                     self.answer = None;
                 }
-                Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+                Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
                     self.made = Some(Err("the preview stopped".to_string()));
                     self.answer = None;

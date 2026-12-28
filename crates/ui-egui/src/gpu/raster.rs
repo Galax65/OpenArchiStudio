@@ -15,9 +15,15 @@ pub fn point_features() -> wgpu::Features {
     wgpu::Features::SHADER_INT64 | wgpu::Features::SHADER_INT64_ATOMIC_MIN_MAX
 }
 
-/// The features a device is asked for to draw any model: `asked`, and [`point_features`] where `adapter` has them. Never more
-/// than the adapter has, so the device is made whatever it lacks.
+/// Only request optional rendering and profiling features that this adapter supports.
 pub fn features_for(adapter: &wgpu::Adapter, asked: wgpu::Features) -> wgpu::Features {
+    let mut asked = asked;
+    if !std::env::var("OPENARCHISTUDIO_GPU_OCCLUSION").is_ok_and(|v| v == "0") && super::occlusion::supported(adapter) {
+        asked |= super::occlusion::features();
+    }
+    if std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1") && adapter.features().contains(super::timing::features()) {
+        asked |= super::timing::features();
+    }
     if trying() && adapter.get_info().backend != wgpu::Backend::Gl && adapter.features().contains(point_features()) {
         asked | point_features()
     } else {

@@ -18,9 +18,11 @@ use openarchistudio_core::view3d::{Camera, Caps, MAX_SIDE, PlaneMark};
 
 use crate::view_worker::{drop_later, let_go};
 
+mod occlusion;
 #[cfg(test)]
 mod patch_tests;
 mod raster;
+pub(crate) mod timing;
 pub use raster::{features_for, points_drawn_by};
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -144,6 +146,7 @@ pub(crate) struct ReadBack {
 /// The opaque surfaces' three targets, those seen through's three, and the picture they are put together in.
 struct Targets {
     size: (u32, u32),
+    through: bool,
     color: wgpu::TextureView,
     /// The colour target itself, which a wireframe drawn in parts is copied from.
     color_texture: wgpu::Texture,
@@ -205,6 +208,7 @@ struct Uploaded {
     shadow: wgpu::TextureView,
     shadow_cut: Option<Cut>,
     lookups: Vec<[u32; 12]>,
+    lookup_scale: Option<f64>,
     /// The buffers bound, made again when the segments' buffer is.
     bind: Option<wgpu::BindGroup>,
 }
@@ -715,6 +719,8 @@ impl Uploaded {
 
 /// The card, and what it keeps between pictures.
 pub struct Gpu {
+    occlusion: Option<occlusion::Culler>,
+    pub(crate) timing: Option<timing::Clock>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     state: Option<RenderState>,
@@ -805,16 +811,19 @@ pub fn limits_for(adapter: &wgpu::Adapter, asked: wgpu::Limits) -> wgpu::Limits 
 }
 
 /// Which vertices of which buffer `range` is, buffers holding `per` vertices each, in order.
-fn spans(per: u64, range: std::ops::Range<u64>) -> Vec<(usize, std::ops::Range<u32>)> {
+fn spans(per: u64, range: std::ops::Range<u64>) -> impl Iterator<Item = (usize, std::ops::Range<u32>)> {
     let per = per.max(3);
-    let (mut out, mut at) = (Vec::new(), range.start);
-    while at < range.end {
+    let mut at = range.start;
+    std::iter::from_fn(move || {
+        if at >= range.end {
+            return None;
+        }
         let k = at / per;
         let stop = ((k + 1) * per).min(range.end);
-        out.push((k as usize, (at - k * per) as u32..(stop - k * per) as u32));
+        let part = (at - k * per) as u32..(stop - k * per) as u32;
         at = stop;
-    }
-    out
+        Some((k as usize, part))
+    })
 }
 
 /// The bytes of a buffer, 32-bit words as the card's byte order has them.
@@ -1099,10 +1108,10 @@ fn surfaces(
             queue.write_buffer(buffer, 0, &bytes);
         }
     }
-    let mut draws = Vec::new();
+    let mut draws = Vec::with_capacity(seen.vertices.len() + mesh.shapes.len());
     for clear in [false, true] {
         let own = if clear { up.clear_from as usize..up.count as usize } else { 0..up.clear_from as usize };
-        draws.extend(within(&seen.vertices, own).into_iter().map(|r| (clear, Draw::Own(r))));
+        draws.extend(within(&seen.vertices, own).map(|r| (clear, Draw::Own(r))));
         for (n, shape) in mesh.shapes.iter().enumerate() {
             let corners = if clear { shape.clear_from..shape.vertices.end } else { shape.vertices.start..shape.clear_from };
             if corners.is_empty() {
@@ -1142,14 +1151,13 @@ fn put_copy(into: &mut Words, c: &Instance, start: u32) {
 }
 
 /// What of `span` the runs `seen` (in order, apart) hold, in order.
-fn within(seen: &[std::ops::Range<usize>], span: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
+fn within(seen: &[std::ops::Range<usize>], span: std::ops::Range<usize>) -> impl Iterator<Item = std::ops::Range<usize>> {
     let first = seen.partition_point(|r| r.end <= span.start);
     seen[first..]
         .iter()
-        .take_while(|r| r.start < span.end)
-        .map(|r| r.start.max(span.start)..r.end.min(span.end))
+        .take_while(move |r| r.start < span.end)
+        .map(move |r| r.start.max(span.start)..r.end.min(span.end))
         .filter(|r| !r.is_empty())
-        .collect()
 }
 
 #[cfg(test)]
@@ -1584,7 +1592,18 @@ impl Gpu {
         let guard = scopes(&device);
         let raster = raster::Raster::new(&device, &group0, &node_layout, stride);
         let raster = caught(guard).ok().and(raster);
+        let guard = scopes(&device);
+        let occlusion = occlusion::Culler::new(&device);
+        let occlusion = match caught(guard) {
+            Ok(()) => occlusion,
+            Err(error) => {
+                eprintln!("GPU occlusion unavailable: {error}");
+                None
+            }
+        };
         Ok(Gpu {
+            occlusion,
+            timing: None,
             solar,
             device,
             queue,
@@ -1791,6 +1810,11 @@ impl Gpu {
     /// Asks the card to hold half of what it does, and starts the picture again: a parked mesh is let go of first. False where it
     /// holds no more than one buffer.
     pub(crate) fn hold_less(&mut self) -> bool {
+        if self.occlusion.as_ref().and_then(|c| c.batch()).is_some() {
+            self.occlusion = None;
+            self.forget_progress();
+            return true;
+        }
         if self.preloaded.take().is_some() {
             return true;
         }
@@ -2156,7 +2180,10 @@ impl Gpu {
         if !self.upload_over(shown)? {
             return if self.hold_less() { Ok(false) } else { Err(TOO_LITTLE.into()) };
         }
-        self.size(w, h);
+        let glass =
+            |m: &Mesh| m.clear_from < m.vertices.len() || m.shapes.iter().any(|s| s.clear_from < s.vertices.end && !s.instances.is_empty());
+        let through = glass(mesh) || (shown.under.is_some() && glass(shown)) || !mesh.clear_owners.is_empty();
+        self.size(w, h, through);
         // What the view can see, the rest left out as leaving no pixel; in the order it is drawn either way.
         let visible = |mesh: &Mesh| {
             if self.cull {
@@ -2168,7 +2195,7 @@ impl Gpu {
                 }
             }
         };
-        let seen = visible(mesh);
+        let started = self.timing.as_ref().map(|_| std::time::Instant::now());
         // The caps, sent again when they or the mesh change; the picture is then made again whatever else stayed.
         let caps = caps.filter(|c| cut.is_some() && !c.is_empty() && !mesh.wireframe);
         let same = match (&self.caps, caps) {
@@ -2237,25 +2264,21 @@ impl Gpu {
             }
             up.tints = Some(tints.to_vec());
         }
-        // Each skin as the zoom looks it up: written again only when a level changes.
-        let lookups = mesh.lookups(cam);
-        if lookups != up.lookups {
-            let mut skins = Words::new();
-            for words in &lookups {
-                put_words(&mut skins, words);
+        // Rotation leaves the zoom (and hence every mip level) unchanged.
+        let update_skins = |mesh: &Mesh, up: &mut Uploaded| {
+            if up.lookup_scale == Some(cam.scale) {
+                return;
             }
-            write(&up.skins, &skins);
-            up.lookups = lookups;
-        }
-        // The patch's, where it has textures the mesh under it hasn't.
-        if let Some(Over { mesh, up, .. }) = &mut up.over {
             let lookups = mesh.lookups(cam);
             if lookups != up.lookups {
-                let mut skins = Words::new();
-                lookups.iter().for_each(|words| put_words(&mut skins, words));
-                write(&up.skins, &skins);
+                write(&up.skins, bytemuck::cast_slice(&lookups));
                 up.lookups = lookups;
             }
+            up.lookup_scale = Some(cam.scale);
+        };
+        update_skins(mesh, up);
+        if let Some(Over { mesh, up, .. }) = &mut up.over {
+            update_skins(mesh, up);
         }
         // Each mark's lines, from the mesh's origin so that f32 holds them.
         let mut lines = Words::new();
@@ -2291,12 +2314,6 @@ impl Gpu {
         // The view: scaled so that a mm is as many pixels in clip space as in the picture, and the mesh's depth is 0 to 1.
         let view = shown.view(cam);
         let (width, height) = (w as f32, h as f32);
-        // A scan seen through is too: its points, and its nodes.
-        let sees_through = |mesh: &Mesh, up: &Uploaded| {
-            up.clear_from < up.count || mesh.shapes.iter().any(|s| s.clear_from < s.vertices.end && !s.instances.is_empty())
-        };
-        let through =
-            sees_through(mesh, up) || up.over.as_ref().is_some_and(|o| sees_through(&o.mesh, &o.up)) || !mesh.clear_owners.is_empty();
         let mut globals = Words::new();
         // In perspective, a mm a mm in front of the eye: the focal length.
         let across = view.perspective.map_or(view.scale, |p| p.focal);
@@ -2368,45 +2385,83 @@ impl Gpu {
         let budget = self.budget.max(1);
         // A picture's points are few enough that they are all drawn: what is left of a frame is the surfaces'.
         let dots = mesh.dots.len();
+        let at = self.timing.as_ref().map(|_| std::time::Instant::now());
+        let reuse = matches!(&up.progress, Some((c,k,Stage::Exact {done,total})) if c == cam && *k == cut && done >= total);
+        let seen = if reuse { Visible::default() } else { visible(mesh) };
+        let visible_ms = timing::elapsed(at);
+        let total_seen = if reuse { 0 } else { mesh.cost(&seen).saturating_add(dots) };
+        let fits = total_seen <= budget && seen.vertices.iter().all(|r| up.vertices.holds(r)) && up.dots.holds(&(0..dots));
         let frame = match &up.progress {
-            Some((c, k, Stage::Exact { done, total })) if c == cam && *k == cut && done >= total => Frame::Picture,
+            _ if reuse => Frame::Picture,
             Some((c, k, Stage::Exact { done, .. })) if c == cam && *k == cut => Frame::Exact(*done),
             Some((c, k, Stage::Moving)) if c == cam && *k == cut => Frame::Exact(0),
-            _ if mesh.cost(&seen).saturating_add(dots) <= budget
-                && seen.vertices.iter().all(|r| up.vertices.holds(r))
-                && up.dots.holds(&(0..mesh.dots.len())) =>
-            {
-                Frame::Exact(0)
-            }
+            _ if fits => Frame::Exact(0),
             _ => Frame::Moving,
         };
+        // A single, resident, opaque pass must precede the copies. Preserve
+        // the normal ordering of patches, caps, scans and progressive frames.
+        if let Some(culler) = self.occlusion.as_mut() {
+            culler.retain(mesh);
+        }
+        let indirect = frame == Frame::Exact(0)
+            && self.cull
+            && cut.is_none()
+            && !mesh.wireframe
+            && dots == 0
+            && self.nodes.drawn.is_empty()
+            && up.over.is_none()
+            && mesh.instances.len() >= 128
+            && mesh.clear_from > 0
+            && fits
+            && self.occlusion.as_mut().is_some_and(|c| {
+                // Reducing the depth buffer costs pixels even when only a few
+                // copies remain after frustum culling. Prefer direct draws then.
+                let own: usize = seen.vertices.iter().map(|r| r.len() / 3).sum();
+                let worth = total_seen.saturating_sub(own) >= 200_000.max(w as usize * h as usize / 4);
+                (c.force || worth) && c.prepare(device, queue, &self.globals, up, targets.size)
+            });
+        let culler = self.occlusion.as_ref().filter(|_| indirect);
+        let batch = culler.and_then(|c| c.batch());
         let limit = self.vertex_bytes.min(device.limits().max_buffer_size);
         let (draws, first) = match frame {
             Frame::Picture => (Vec::new(), false),
+            Frame::Exact(0) if indirect => {
+                let mut own = Vec::with_capacity(seen.vertices.len() + 1);
+                for (clear, span) in [(false, 0..mesh.clear_from), (true, mesh.clear_from..mesh.vertices.len())] {
+                    own.extend(within(&seen.vertices, span).map(|r| (clear, Draw::Own(r))));
+                }
+                let total = total_seen;
+                up.progress = Some((*cam, cut, Stage::Exact { done: total, total }));
+                (own, true)
+            }
             Frame::Exact(done) => {
                 let all = surfaces(mesh, up, queue, device, &seen, &[], limit);
                 let total: usize = all.iter().map(|(_, d)| d.cost()).sum();
                 // A budget's worth, or as much as the card holds at once, what it has drawn let go for what comes next: the
                 // picture is in the targets, whatever is held, so however little it holds it comes to the same one.
                 let mut end = done.saturating_add(budget).min(total);
-                let part = loop {
-                    let part = part_of(&all, done, end);
-                    let wanted = up.wanted_by(&part);
-                    let bytes: u64 = wanted.iter().map(|(kind, k)| up.store(*kind).bytes_of(*k)).sum();
-                    if bytes <= up.room {
-                        let keep = |kind: Kind, k: usize| wanted.contains(&(kind, k));
-                        let mut whole = true;
-                        for &one in &wanted {
-                            whole &= up.bring_in((device, queue), mesh, one, &keep, full_at)?;
+                let part = if done == 0 && end == total && fits {
+                    all
+                } else {
+                    loop {
+                        let part = part_of(&all, done, end);
+                        let wanted = up.wanted_by(&part);
+                        let bytes: u64 = wanted.iter().map(|(kind, k)| up.store(*kind).bytes_of(*k)).sum();
+                        if bytes <= up.room {
+                            let keep = |kind: Kind, k: usize| wanted.contains(&(kind, k));
+                            let mut whole = true;
+                            for &one in &wanted {
+                                whole &= up.bring_in((device, queue), mesh, one, &keep, full_at)?;
+                            }
+                            if whole {
+                                break part;
+                            }
                         }
-                        if whole {
-                            break part;
+                        if end <= done.saturating_add(1) {
+                            return Err(TOO_LITTLE.into());
                         }
+                        end = done + ((end - done) / 2).max(1);
                     }
-                    if end <= done.saturating_add(1) {
-                        return Err(TOO_LITTLE.into());
-                    }
-                    end = done + ((end - done) / 2).max(1);
                 };
                 up.progress = Some((*cam, cut, Stage::Exact { done: end, total }));
                 (part, done == 0)
@@ -2517,14 +2572,15 @@ impl Gpu {
         }
         let Some(bind) = up.bind.clone() else { return Err("nothing to draw with".into()) };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-3d") });
+        let prepared_ms = timing::elapsed(started);
+        timing::stamp(&self.timing, &mut encoder, 0);
         if shown.solar.is_some() && up.shadow_cut != Some(cut) {
             self.solar.draw(device, &self.globals, up, &mut encoder)?;
             up.shadow_cut = Some(cut);
         }
+        timing::stamp(&self.timing, &mut encoder, 1);
         // The opaque surfaces, then (when the view sees through any) those seen through, the nearest in front of them: begun
         // afresh in a frame's first part, and carried on in the same targets in the next.
-        let load = if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
-        let depth_load = if first { wgpu::LoadOp::Clear(0.0) } else { wgpu::LoadOp::Load };
         for (clear, color, ids, z) in
             [(false, &targets.color, &targets.ids, &targets.depth), (true, &targets.clear_color, &targets.clear_ids, &targets.clear_depth)]
         {
@@ -2532,24 +2588,7 @@ impl Gpu {
             if (clear && !through) || (!first && !draws.iter().any(|(c, _)| *c == clear) && nodes_here.is_empty()) {
                 continue;
             }
-            let attachment = |view| wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-            };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(if clear { "openarchistudio-3d-seen-through" } else { "openarchistudio-3d-surfaces" }),
-                color_attachments: &[Some(attachment(color)), Some(attachment(ids))],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: z,
-                    depth_ops: Some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = surface_pass(&mut encoder, clear, color, ids, z, first);
             let (own, copies) = match (clear, cut.is_some()) {
                 (true, _) => (&self.clear, &self.instanced_clear),
                 (false, true) => (&self.scene_cut, &self.instanced_cut),
@@ -2629,6 +2668,19 @@ impl Gpu {
                     }
                 }
             }
+            if let (Some(culler), Some(batch), Some(shapes)) = (culler, batch, &up.shape_vertices) {
+                if !clear {
+                    drop(pass);
+                    culler.encode(device, &mut encoder, targets);
+                    pass = surface_pass(&mut encoder, false, color, ids, z, false);
+                }
+                pass.set_pipeline(copies);
+                pass.set_bind_group(0, &bind, &[]);
+                if clear {
+                    pass.set_bind_group(1, &targets.bind, &[]);
+                }
+                batch.draw(&mut pass, clear, shapes);
+            }
             // The section box's caps, once a picture, with the opaque surfaces: on the box's faces, which they aren't cut to.
             if !clear
                 && first
@@ -2686,6 +2738,7 @@ impl Gpu {
                 raster.draw((device, queue), &mut encoder, &bind, &self.node_layout, (color, ids, z), (w, h), &jobs, &owners);
             }
         }
+        timing::stamp(&self.timing, &mut encoder, 2);
         if !picture {
             self.queue.submit([encoder.finish()]);
             return Ok(false);
@@ -2858,9 +2911,69 @@ impl Gpu {
         if marked {
             mark(&self.marking, targets, &mut encoder, &bind);
         }
+        if let Some(clock) = &self.timing {
+            clock.finish(
+                &mut encoder,
+                batch.map(|b| &b.triangles),
+                timing::Sample {
+                    step: clock.step,
+                    visible_ms,
+                    prepared_ms,
+                    encoded_ms: timing::elapsed(started),
+                    triangles: draws.iter().chain(&over_draws).map(|(_, d)| d.cost()).sum(),
+                    draws: draws.len() + over_draws.len() + batch.map_or(0, |b| b.calls()),
+                    groups: mesh.groups.len(),
+                    copies: mesh.instances.len(),
+                    ..Default::default()
+                },
+            );
+        }
         self.queue.submit([encoder.finish()]);
         Ok(complete && !stands_in)
     }
+}
+
+impl Gpu {
+    pub(crate) fn profile_step(&mut self, step: usize, samples: &mut Vec<timing::Sample>) {
+        if self.timing.is_none() && self.device.features().contains(timing::features()) {
+            self.timing = Some(timing::Clock::new(&self.device, &self.queue));
+            eprintln!("bench: GPU timestamps on {}", self.adapter);
+        }
+        if let Some(clock) = &mut self.timing {
+            clock.step = step;
+            clock.collect(samples);
+        }
+    }
+}
+
+fn surface_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    clear: bool,
+    color: &wgpu::TextureView,
+    ids: &wgpu::TextureView,
+    z: &wgpu::TextureView,
+    first: bool,
+) -> wgpu::RenderPass<'a> {
+    let load = if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+    let depth_load = if first { wgpu::LoadOp::Clear(0.0) } else { wgpu::LoadOp::Load };
+    let attachment = |view| wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+    };
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(if clear { "openarchistudio-3d-seen-through" } else { "openarchistudio-3d-surfaces" }),
+        color_attachments: &[Some(attachment(color)), Some(attachment(ids))],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: z,
+            depth_ops: Some(wgpu::Operations { load: depth_load, store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
 }
 
 /// Pass 5: the marks over the picture in `targets`, where nothing opaque is nearer, through pipeline `marking`.
@@ -3014,11 +3127,11 @@ impl Gpu {
         if cancelled() {
             return Err("3D upload was cancelled".into());
         }
-        let vertex_buffer = |label: &str, bytes: &[u8]| {
+        let vertex_buffer = |label: &str, bytes: &[u8], extra| {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: bytes.len() as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                usage: extra | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             queue.write_buffer(&buffer, 0, bytes);
@@ -3026,7 +3139,7 @@ impl Gpu {
         };
         // The shapes, each vertex in its object's axes.
         let shape_vertices = match (!mesh.shape_vertices.is_empty()).then(|| pack_vertices(&mesh.shape_vertices, cancelled)) {
-            Some(Some(bytes)) => Some(vertex_buffer("openarchistudio-3d-shapes", &bytes)),
+            Some(Some(bytes)) => Some(vertex_buffer("openarchistudio-3d-shapes", &bytes, wgpu::BufferUsages::empty())),
             Some(None) => return Err("3D upload was cancelled".into()),
             None => None,
         };
@@ -3043,7 +3156,12 @@ impl Gpu {
             for (c, start) in part.iter().zip(starts) {
                 put_copy(&mut bytes, c, *start);
             }
-            instances.push(vertex_buffer("openarchistudio-3d-instances", &bytes));
+            let storage = if device.features().contains(occlusion::features()) && bytes.len() as u64 <= binding {
+                wgpu::BufferUsages::STORAGE
+            } else {
+                wgpu::BufferUsages::empty()
+            };
+            instances.push(vertex_buffer("openarchistudio-3d-instances", &bytes, storage));
             queue.submit([]);
         }
         let planes = Gpu::storage(device, mesh.instance_planes.len() as u64 * 4);
@@ -3085,6 +3203,7 @@ impl Gpu {
             shadow: solar::map(device, mesh),
             shadow_cut: None,
             lookups: Vec::new(),
+            lookup_scale: None,
             bind: None,
             // An array in a shader is at least one element long.
             owners: Gpu::storage(device, mesh.owners.len().max(1) as u64 * OWNER),
@@ -3094,8 +3213,8 @@ impl Gpu {
     }
 
     /// Targets of `w` by `h` pixels, made again where the picture's size changed, and put in egui's reach.
-    fn size(&mut self, w: u32, h: u32) {
-        if self.targets.as_ref().is_some_and(|t| t.size == (w, h)) {
+    fn size(&mut self, w: u32, h: u32, through: bool) {
+        if self.targets.as_ref().is_some_and(|t| t.size == (w, h) && (t.through || !through)) {
             return;
         }
         // New targets hold no surfaces yet.
@@ -3103,10 +3222,10 @@ impl Gpu {
             up.progress = None;
             up.wire_stream = None;
         }
-        let texture = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
+        let make = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages, (width, height)| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -3117,14 +3236,18 @@ impl Gpu {
         };
         let (render, sampled) = (wgpu::TextureUsages::RENDER_ATTACHMENT, wgpu::TextureUsages::TEXTURE_BINDING);
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture = |label, format, usage| make(label, format, usage, (w, h));
+        // The post shader still needs bindings when transparency is off.
+        // Defer all three full-size attachments (12 bytes/pixel) until needed.
+        let glass = |label, format, usage| view(&make(label, format, usage, if through { (w, h) } else { (1, 1) }));
         let color_texture = texture("openarchistudio-3d-color", COLOR, render | sampled | wgpu::TextureUsages::COPY_SRC);
         let ids_texture = texture("openarchistudio-3d-ids", IDS, render | sampled | wgpu::TextureUsages::COPY_SRC);
         let (color, ids, depth) =
             (view(&color_texture), view(&ids_texture), view(&texture("openarchistudio-3d-depth", DEPTH, render | sampled)));
         let (clear_color, clear_ids, clear_depth) = (
-            view(&texture("openarchistudio-3d-clear-color", COLOR, render | sampled)),
-            view(&texture("openarchistudio-3d-clear-ids", CLEAR_IDS, render | sampled)),
-            view(&texture("openarchistudio-3d-clear-depth", DEPTH, render)),
+            glass("openarchistudio-3d-clear-color", COLOR, render | sampled),
+            glass("openarchistudio-3d-clear-ids", CLEAR_IDS, render | sampled),
+            glass("openarchistudio-3d-clear-depth", DEPTH, render),
         );
         let picture =
             texture("openarchistudio-3d-picture", COLOR, render | sampled | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST);
@@ -3155,6 +3278,7 @@ impl Gpu {
         }
         self.targets = Some(Targets {
             size: (w, h),
+            through,
             color,
             color_texture,
             ids,
@@ -3866,6 +3990,58 @@ mod tests {
                 let differ = own.chunks(4).zip(placed.chunks(4)).filter(|(a, b)| a != b).count();
                 assert!(differ <= pixels_that_may_differ(), "{name}, {} tints: {differ} pixels differ", tints.len());
             }
+        }
+    }
+
+    #[test]
+    fn occlusion_shader_validates_without_a_card() {
+        use wgpu::naga;
+        let source = include_str!("gpu/occlusion.wgsl");
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default());
+        validator.validate(&module).unwrap_or_else(|e| panic!("{e:?}"));
+    }
+
+    #[test]
+    fn occlusion_keeps_pixels_and_owners_while_orbiting_and_zooming() {
+        let Some(mut gpu) = headless() else { return };
+        if !gpu.device.features().contains(occlusion::features()) {
+            return;
+        }
+        let mut culler = gpu.occlusion.take().expect("the card supports indirect draws");
+        culler.force = true;
+        let mut s = with_copies();
+        for i in 0..132 {
+            let (x, y) = (100 + i % 12 * 730, 200 + i / 12 * 510);
+            s.execute("component", &serde_json::json!({"object":"Lamp","at":[x,y],"angle":i*7%360})).unwrap();
+        }
+        let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
+        let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
+        assert!(mesh.instances.len() >= 128 && mesh.clear_from > 0);
+        let cam = scene.fit_in(AZIMUTH, ELEVATION, 641, 479, &look);
+        let owner = mesh.owners[mesh.instances[0].owner as usize - 1].id;
+        let perspective = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..cam }, &look);
+        for camera in [
+            cam,
+            Camera { azimuth: 180., elevation: -25., ..cam },
+            Camera { scale: cam.scale * 6., ..cam },
+            Camera { width: 712, height: 531, ..cam },
+            perspective,
+            inside(&s, perspective),
+        ] {
+            let tints = [(owner, Rgb(255, 160, 0))];
+            assert!(gpu.draw(&mesh, &camera, &tints, PAPER).unwrap());
+            let direct = (read(&gpu), read_ids(&gpu));
+            if camera == perspective {
+                culler.clear();
+            }
+            gpu.occlusion = Some(culler);
+            gpu.forget_progress();
+            assert!(gpu.draw(&mesh, &camera, &tints, PAPER).unwrap());
+            culler = gpu.occlusion.take().unwrap();
+            assert!(culler.batch().is_some(), "indirect path did not run");
+            assert!(direct.0 == read(&gpu), "colours changed at {camera:?}");
+            assert!(direct.1 == read_ids(&gpu), "owner or plane changed at {camera:?}");
         }
     }
 
@@ -4943,11 +5119,11 @@ floor {}"#,
     #[test]
     fn within_finds_what_of_a_span_is_seen_in_order() {
         let seen = [0..3, 6..12, 15..30];
-        assert_eq!(within(&seen, 0..30), vec![0..3, 6..12, 15..30]);
-        assert_eq!(within(&seen, 3..6), vec![]);
-        assert_eq!(within(&seen, 9..18), vec![9..12, 15..18]);
-        assert_eq!(within(&seen, 30..40), vec![]);
-        assert_eq!(within(&[], 0..9), vec![]);
+        assert_eq!(within(&seen, 0..30).collect::<Vec<_>>(), vec![0..3, 6..12, 15..30]);
+        assert_eq!(within(&seen, 3..6).collect::<Vec<_>>(), vec![]);
+        assert_eq!(within(&seen, 9..18).collect::<Vec<_>>(), vec![9..12, 15..18]);
+        assert_eq!(within(&seen, 30..40).collect::<Vec<_>>(), vec![]);
+        assert_eq!(within(&[], 0..9).collect::<Vec<_>>(), vec![]);
     }
 
     #[test]
@@ -4984,13 +5160,16 @@ floor {}"#,
 
     #[test]
     fn spans_are_whole_and_in_order_across_buffers() {
-        assert_eq!(spans(6, 0..15), vec![(0, 0..6), (1, 0..6), (2, 0..3)]);
-        assert_eq!(spans(6, 3..9), vec![(0, 3..6), (1, 0..3)]);
-        assert_eq!(spans(6, 6..12), vec![(1, 0..6)]);
-        assert_eq!(spans(6, 4..4), vec![]);
+        assert_eq!(spans(6, 0..15).collect::<Vec<_>>(), vec![(0, 0..6), (1, 0..6), (2, 0..3)]);
+        assert_eq!(spans(6, 3..9).collect::<Vec<_>>(), vec![(0, 3..6), (1, 0..3)]);
+        assert_eq!(spans(6, 6..12).collect::<Vec<_>>(), vec![(1, 0..6)]);
+        assert_eq!(spans(6, 4..4).collect::<Vec<_>>(), vec![]);
         // Past what 32 bits count, each buffer's own stay small.
         let far = 9_000_000_000 / 300 * 300;
-        assert_eq!(spans(300, far..far + 600), vec![((far / 300) as usize, 0..300), ((far / 300 + 1) as usize, 0..300)]);
+        assert_eq!(
+            spans(300, far..far + 600).collect::<Vec<_>>(),
+            vec![((far / 300) as usize, 0..300), ((far / 300 + 1) as usize, 0..300)]
+        );
     }
 
     /// Draws until the picture is exact, the card never holding more than `room` bytes of vertices; how many frames it took.

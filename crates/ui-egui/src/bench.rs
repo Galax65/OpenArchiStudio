@@ -30,6 +30,7 @@
 //! quit
 //! ```
 //!
+//! OPENARCHISTUDIO_GPU_PROFILE=1 adds asynchronous GPU timestamps where supported. Samples are tagged at submission.
 //! The report (`--bench-out FILE`, JSON) has each step's time, its frames' times (the time between frames, which holds
 //! everything the user waits for, and the window's own work in the frame), the memory the process had allocated and the
 //! longest frame; a summary goes to standard error as each step ends. A successful wait records the current view, selection,
@@ -239,6 +240,7 @@ struct Done {
 
 /// A scenario being run on a window.
 pub struct Bench {
+    gpu: Vec<crate::gpu::timing::Sample>,
     steps: Vec<Step>,
     at: usize,
     /// When the step under way began, its frames, and how far through it is (wheel notches, drag frames).
@@ -271,6 +273,7 @@ impl Bench {
     pub fn new(steps: Vec<Step>, out: Option<PathBuf>) -> Bench {
         let now = Instant::now();
         Bench {
+            gpu: Vec::new(),
             steps,
             at: 0,
             began: now,
@@ -328,6 +331,9 @@ impl Bench {
 
     /// Runs the step under way for this frame, on the window, before its pass.
     pub(crate) fn step(&mut self, app: &mut BimApp, ctx: &Context, cpu: f32) {
+        if let Some(gpu) = &mut app.card.gpu {
+            gpu.profile_step(self.at, &mut self.gpu);
+        }
         let now = Instant::now();
         if let Some(last) = self.last {
             let memory = (self.memory)();
@@ -634,10 +640,11 @@ impl Bench {
         let steps: Vec<Value> = self
             .done
             .iter()
-            .map(|d| {
+            .enumerate()
+            .map(|(index, d)| {
                 let ms: Vec<f64> = d.frames.iter().map(|f| f.interval * 1000.0).collect();
                 let cpu: Vec<f64> = d.frames.iter().map(|f| f.cpu * 1000.0).collect();
-                json!({
+                let mut value = json!({
                     "step": d.step,
                     "settled": d.settled,
                     "seconds": d.seconds,
@@ -649,7 +656,21 @@ impl Bench {
                     "surface_failures": d.surface_failures,
                     "memory_peak_mb": d.frames.iter().filter_map(|f| f.memory).max().map(|b| b as f64 / 1e6),
                     "frame_intervals_ms": ms,
-                })
+                });
+                let samples: Vec<_> = self.gpu.iter().filter(|s| s.step == index).collect();
+                if let Some(first) = samples.first() {
+                    let summary = |get: fn(&crate::gpu::timing::Sample) -> f64| stats(&samples.iter().map(|s| get(s)).collect::<Vec<_>>());
+                    value["render"] = json!({
+                        "samples": samples.len(), "groups": first.groups, "instances": first.copies,
+                        "indirect_frames": samples.iter().filter(|s| s.indirect).count(),
+                        "triangles": summary(|s| s.triangles as f64), "draws": summary(|s| s.draws as f64),
+                        "cpu_visibility_ms": summary(|s| s.visible_ms), "cpu_prepare_ms": summary(|s| s.prepared_ms),
+                        "cpu_encode_ms": summary(|s| s.encoded_ms), "gpu_ms": summary(|s| s.pre_ms + s.surfaces_ms + s.post_ms),
+                        "gpu_pre_ms": summary(|s| s.pre_ms), "gpu_surfaces_ms": summary(|s| s.surfaces_ms),
+                        "gpu_post_ms": summary(|s| s.post_ms),
+                    });
+                }
+                value
             })
             .collect();
         let report = json!({
