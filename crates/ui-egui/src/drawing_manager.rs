@@ -385,7 +385,7 @@ impl BimApp {
     fn relink_drawing(&mut self, ctx: &Context, id: Id) {
         let Some(Element::Image(_)) = self.session.model.elements.get(id) else { return };
         let source = Source::new(self);
-        let extensions = &["png", "jpg", "jpeg", "pdf"];
+        let extensions = &["png", "jpg", "jpeg", "webp", "pdf"];
         let dialog = rfd::AsyncFileDialog::new().add_filter(t("Files of this kind"), extensions);
         self.ask_file(ctx, dialog, false, move |app, path| {
             if !source.current(app) {

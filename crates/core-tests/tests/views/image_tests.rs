@@ -97,6 +97,37 @@ fn external_image_reopens_from_the_source_and_keeps_its_frame_until_reload() {
 }
 
 #[test]
+fn a_photo_is_read_from_the_project_only_once_it_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("corner.webp");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../formats/testdata/corner-lossless.webp"), &photo).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "image", json!({"path": photo, "width": 3200}));
+    run(&mut s, "material", json!({"name": "Photo", "texture": {"kind": "image", "path": photo}}));
+    let project = dir.path().join("photos.arch");
+    run(&mut s, "save", json!({"path": project}));
+    let shown = colour_at(&s, P2(-800., 400.));
+    assert!(shown.0 > shown.2, "{shown:?}");
+    let mut opened = Session::new();
+    run(&mut opened, "open", json!({"path": project}));
+    let pictures = || opened.model.images.values();
+    assert!(pictures().count() > 0 && pictures().all(|p| p.size().0 > 0 && !p.held()), "opening reads no pixels");
+    // Neither does saving it again, checking it or listing it.
+    let again = dir.path().join("again.arch");
+    let other = {
+        let mut o = Session::new();
+        run(&mut o, "open", json!({"path": project}));
+        run(&mut o, "elements", json!({}));
+        run(&mut o, "save", json!({"path": again}));
+        assert!(o.model.images.values().all(|p| !p.held()));
+        o.model.to_json().unwrap()
+    };
+    assert_eq!(other, opened.model.to_json().unwrap());
+    assert_eq!(colour_at(&opened, P2(-800., 400.)), shown);
+    assert!(opened.model.images.values().any(|p| p.held()), "a plan that shows it reads it");
+}
+
+#[test]
 fn external_image_does_not_replace_an_embedded_copy_or_trust_arbitrary_paths() {
     use openarchistudio_core::model::{Element, Model};
     let dir = tempfile::tempdir().unwrap();

@@ -975,10 +975,12 @@ pub(super) fn background(s: &mut Session, p: &Value) -> R {
                 Some(f) => Fit::named(&f).ok_or_else(|| bad(c, format!("`fit` is fill, fit or stretch, not `{f}`")))?,
             };
             let id = match (string(c, p, "path")?, string(c, p, "picture")?) {
-                (Some(_), Some(_)) => return Err(bad(c, "give `path`, a PNG or JPEG file, or `picture`, one the project holds; not both")),
+                (Some(_), Some(_)) => {
+                    return Err(bad(c, "give `path`, a PNG, JPEG or WebP file, or `picture`, one the project holds; not both"));
+                }
                 (Some(path), None) => {
                     if ext(std::path::Path::new(&path)) == "pdf" {
-                        return Err(bad(c, "a background is a PNG or JPEG picture, not a PDF"));
+                        return Err(bad(c, "a background is a PNG, JPEG or WebP picture, not a PDF"));
                     }
                     let (pic, _) = read_picture(c, s, &path, None, None)?;
                     let id = pic.id();
@@ -989,7 +991,12 @@ pub(super) fn background(s: &mut Session, p: &Value) -> R {
                 (None, Some(id)) => return Err(bad(c, format!("the project holds no picture `{id}`"))),
                 (None, None) => match &was.fill {
                     Fill::Image { picture, .. } => picture.clone(),
-                    _ => return Err(bad(c, "an image background needs `path`, a PNG or JPEG file, or `picture`, one the project holds")),
+                    _ => {
+                        return Err(bad(
+                            c,
+                            "an image background needs `path`, a PNG, JPEG or WebP file, or `picture`, one the project holds",
+                        ));
+                    }
                 },
             };
             Fill::Image { picture: id, fit }

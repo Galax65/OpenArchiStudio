@@ -309,21 +309,21 @@ msgstr "/ birini diğerinin içine koyar: Yayın/PDF"
 msgid "A Framing System type needs a Framing Rule."
 msgstr ""
 
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG of up to {} MB, kept at up to {} px a side"
-msgstr "En çok {} MB boyutunda bir JPG veya PNG; bir kenarı en çok {} px olarak saklanır"
-
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG picture in place of the patterns"
-msgstr "Desenlerin yerine bir JPG veya PNG resmi"
-
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG picture, taken into the project"
-msgstr "Projeye alınan bir JPG veya PNG resmi"
-
 #: crates/ui-rune/src/ui/dialog.rs
 msgid "A JSON object, like {\"key\": 1}"
 msgstr "Bir JSON nesnesi, örneğin {\"key\": 1}"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP of up to {} MB, kept at up to {} px a side"
+msgstr "En çok {} MB boyutunda bir WebP, JPG veya PNG; bir kenarı en çok {} px olarak saklanır"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP picture in place of the patterns"
+msgstr "Desenlerin yerine bir WebP, JPG veya PNG resmi"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP picture, taken into the project"
+msgstr "Projeye alınan bir WebP, JPG veya PNG resmi"
 
 #: crates/ui-egui/src/site/mod.rs
 msgid "A box of degrees"
@@ -12932,8 +12932,8 @@ msgid "Image"
 msgstr "Resim"
 
 #: crates/ui-egui/src/lib.rs
-msgid "Image: a PNG or JPEG picture placed under the model in the plans of this plan's level, moved and sized as an element"
-msgstr "Resim: bu planın katının planlarında modelin altına yerleştirilen, eleman gibi taşınıp boyutlandırılan bir PNG veya JPEG resmi"
+msgid "Image: a PNG, JPEG or WebP picture placed under the model in the plans of this plan's level, moved and sized as an element"
+msgstr "Resim: bu planın katının planlarında modelin altına yerleştirilen, eleman gibi taşınıp boyutlandırılan bir WebP, PNG veya JPEG resmi"
 
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/manage_links.rs
@@ -12942,8 +12942,8 @@ msgid "Images"
 msgstr "Resimler"
 
 #: crates/ui-egui/src/mesh.rs
-msgid "Images (PNG, JPEG)"
-msgstr "Resimler (PNG, JPEG)"
+msgid "Images (PNG, JPEG, WebP)"
+msgstr "Resimler (WebP, PNG, JPEG)"
 
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/lib.rs

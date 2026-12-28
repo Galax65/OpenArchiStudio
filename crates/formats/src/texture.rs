@@ -1,7 +1,8 @@
 //! Textures: what a material's surfaces look like in the 3D view. A pattern drawn in code (bricks,
-//! boards, concrete…) or a picture the user adds (a PNG or a JPEG), laid on a face at its real size in
-//! millimetres, turned and moved as its material says. A picture is kept in the project as a PNG, so
-//! a project carries its own textures.
+//! boards, concrete…) or a picture the user adds (a PNG, a JPEG or a WebP), laid on a face at its real size in
+//! millimetres, turned and moved as its material says. A picture is kept in the project as a PNG or a JPEG, so
+//! a project carries its own textures; one a camera took on its side comes in upright. Its pixels are read
+//! when they are first shown (`reading.rs` reads the files).
 
 pub use crate::commands::base64;
 use crate::model::MAX_COORD;
@@ -15,9 +16,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use zune_jpeg::JpegDecoder;
-use zune_jpeg::zune_core::bytestream::ZCursor;
-use zune_jpeg::zune_core::options::DecoderOptions;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+mod reading;
+
+pub use reading::png_frame;
+use reading::{Brought, bring, decode, is_jpeg, upright, whole};
 
 /// Pictures one project may hold: the five of the starter library's Grass, Gravel, Wood, Paving and Water among them.
 pub const MAX_IMAGES: usize = 1024;
@@ -229,6 +233,21 @@ impl Level {
         std::array::from_fn(|k| (a[k] * (1.0 - tx) + b[k] * tx) * (1.0 - ty) + (c[k] * (1.0 - tx) + d[k] * tx) * ty)
     }
 
+    /// Its file: a JPEG at quality 90 for one that lost detail already, else a PNG.
+    fn encoded(&self, lossy: bool) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        if lossy {
+            let (w, h) = (u16::try_from(self.w).map_err(|_| "it's too wide")?, u16::try_from(self.h).map_err(|_| "it's too tall")?);
+            jpeg_encoder::Encoder::new(&mut out, 90).encode(&self.rgb, w, h, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
+        } else {
+            let mut enc = png::Encoder::new(&mut out, self.w as u32, self.h as u32);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().and_then(|mut w| w.write_image_data(&self.rgb)).map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
     /// Half its size each way, a pixel the average of the four it covers.
     fn halved(&self) -> Level {
         let (w, h) = ((self.w / 2).max(1), (self.h / 2).max(1));
@@ -274,22 +293,48 @@ pub struct Picture {
     pixels: Arc<Pixels>,
 }
 
-/// The original is always decoded and validated on read. Sheets that only
-/// carry it through to print need no reduced copies. A first thumbnail or
-/// texture builds those once, shared by every view and undo snapshot.
+/// A picture's pixels, shared by every copy of it, view and undo step. A project's file is checked when it is read, and its pixels
+/// are read from it when they are first shown: a book of many photos holds only those it has shown, and a sheet that only
+/// carries one through to print reads none. A first thumbnail or texture makes the reduced copies, once.
 struct Pixels {
-    full: Level,
+    size: (usize, usize),
+    full: OnceLock<Level>,
     levels: OnceLock<Arc<Vec<Level>>>,
+    /// Whether a worker was asked to read them, and whether it has.
+    asked: AtomicU8,
 }
+
+const ASKED: u8 = 1;
+
+const TRIED: u8 = 2;
 
 impl Pixels {
     fn new(full: Level) -> Arc<Self> {
-        Arc::new(Self { full, levels: OnceLock::new() })
+        Arc::new(Self { size: (full.w, full.h), full: OnceLock::from(full), levels: OnceLock::new(), asked: AtomicU8::new(0) })
     }
 
-    fn levels(&self) -> &Arc<Vec<Level>> {
-        self.levels.get_or_init(|| Arc::new(chain(self.full.clone())))
+    /// Those of a whole file of `size` pixels, to be read when they are shown.
+    fn later((mut w, mut h): (usize, usize)) -> Arc<Self> {
+        // As `shrunk` halves them.
+        while w.max(h) > MAX_PLACED_SIDE {
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        }
+        Arc::new(Self { size: (w, h), full: OnceLock::new(), levels: OnceLock::new(), asked: AtomicU8::new(0) })
     }
+
+    /// Those of a project's `file`: checked now, and read now only where that takes reading them.
+    fn of(file: &[u8]) -> Result<Arc<Self>, String> {
+        Ok(match whole(file)? {
+            Some(size) => Pixels::later(size),
+            None => Pixels::new(shrunk(decode(file)?)),
+        })
+    }
+}
+
+/// What a picture shows whose pixels can't be read: white, as the paper under it.
+fn blank() -> &'static Arc<Vec<Level>> {
+    static BLANK: OnceLock<Arc<Vec<Level>>> = OnceLock::new();
+    BLANK.get_or_init(|| Arc::new(vec![Level { w: 1, h: 1, rgb: Arc::new(vec![255; 3]) }]))
 }
 
 impl std::fmt::Debug for Picture {
@@ -336,44 +381,77 @@ impl<'de> Deserialize<'de> for Picture {
 
 impl Picture {
     pub(crate) fn from_project(name: String, bytes: Vec<u8>) -> Result<Self, String> {
-        let base = decode(&bytes).map_err(|e| format!("picture `{name}`: {e}"))?;
         // Material imports already resized the stored file. Placed drawings keep their larger raster.
-        Ok(Picture { name, png: Arc::new(bytes), pixels: Pixels::new(shrunk(base)) })
+        let pixels = Pixels::of(&bytes).map_err(|e| format!("picture `{name}`: {e}"))?;
+        Ok(Picture { name, png: Arc::new(bytes), pixels })
     }
 
-    /// A picture named `name` from the bytes of a PNG or a JPEG file, for a material's texture; refused if it's neither, or too
-    /// big to hold. It's kept at most [`MAX_SIDE`] px a side.
+    /// Its pixels at its full size, read from its file the first time. White where the memory free now can't hold them, until
+    /// it can, and for a file that turns out not to read.
+    fn full(&self) -> &Level {
+        if let Some(full) = self.pixels.full.get() {
+            return full;
+        }
+        let (w, h) = self.pixels.size;
+        let need = (w as u64 * h as u64).saturating_mul(12);
+        if crate::memory::free().is_some_and(|free| need > free) {
+            return &blank()[0];
+        }
+        self.pixels.full.get_or_init(|| decode(&self.png).map_or_else(|_| blank()[0].clone(), shrunk))
+    }
+
+    /// Its levels, finest first, made the first time they are asked for.
+    fn levels(&self) -> &Arc<Vec<Level>> {
+        let full = self.full();
+        if self.pixels.full.get().is_none() {
+            return blank();
+        }
+        self.pixels.levels.get_or_init(|| Arc::new(chain(full.clone())))
+    }
+
+    /// Whether it can be drawn without waiting for its file to be read. Where it can't, a worker is asked, once, to read it: for
+    /// the interface's thread, which looks again on a later frame.
+    pub fn ready(&self) -> bool {
+        let small = self.pixels.size.0.max(self.pixels.size.1) <= MAX_SIDE;
+        if self.pixels.levels.get().is_some() || small && self.pixels.full.get().is_some() {
+            return true;
+        }
+        match self.pixels.asked.compare_exchange(0, ASKED, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => {
+                let picture = self.clone();
+                rayon::spawn(move || {
+                    picture.levels();
+                    picture.pixels.asked.store(TRIED, Ordering::Release);
+                });
+                false
+            }
+            Err(state) => state == TRIED,
+        }
+    }
+
+    /// Whether its pixels have been read from its file.
+    pub fn held(&self) -> bool {
+        self.pixels.full.get().is_some()
+    }
+
+    /// A picture named `name` from the bytes of a PNG, a JPEG or a WebP file, for a material's texture; refused if it's none of them,
+    /// or too big to hold. It's kept at most [`MAX_SIDE`] px a side.
     pub fn import(name: &str, bytes: &[u8]) -> Result<Picture, String> {
         Picture::import_at(name, bytes, MAX_SIDE)
     }
 
-    /// [`Picture::import`], kept at most `side` px a side. A file that fits is kept as it came, byte for byte: a JPEG stays
-    /// a JPEG, as small as it was. One halved to fit is written again as what it was, a JPEG (at quality 90) or a PNG.
+    /// [`Picture::import`], kept at most `side` px a side. A PNG or a JPEG that fits is kept as it came, byte for byte: a JPEG
+    /// stays a JPEG, as small as it was. One halved to fit, or turned upright, is written again as what it was, a JPEG (at quality
+    /// 90) or a PNG; a WebP always is, a lossy one as a JPEG.
     pub fn import_at(name: &str, bytes: &[u8], side: usize) -> Result<Picture, String> {
         let side = side.clamp(1, MAX_PLACED_SIDE);
-        let full = decode_source(bytes, side == MAX_PLACED_SIDE)?;
-        let reduced_png = png_size(bytes).is_some_and(|(w, h)| w != full.w as u64 || h != full.h as u64);
-        let mut whole = !reduced_png && full.w.max(full.h) <= side && bytes.len() <= MAX_BYTES;
-        let mut base = shrunk_to(full, side);
+        let Brought { level, turn, as_it_came, lossy } = bring(bytes)?;
+        let mut whole = as_it_came && level.w.max(level.h) <= side && bytes.len() <= MAX_BYTES;
+        let mut base = upright(shrunk_to(level, side), turn);
         // Keep the same constraints on the stored picture and on reopening.
         let file = loop {
             if base.w as u64 * base.h as u64 <= MAX_PIXELS {
-                let encoded = if whole {
-                    bytes.to_vec()
-                } else if is_jpeg(bytes) {
-                    let mut out = Vec::new();
-                    jpeg_encoder::Encoder::new(&mut out, 90)
-                        .encode(&base.rgb, base.w as u16, base.h as u16, jpeg_encoder::ColorType::Rgb)
-                        .map_err(|e| e.to_string())?;
-                    out
-                } else {
-                    let mut out = Vec::new();
-                    let mut enc = png::Encoder::new(&mut out, base.w as u32, base.h as u32);
-                    enc.set_color(png::ColorType::Rgb);
-                    enc.set_depth(png::BitDepth::Eight);
-                    enc.write_header().and_then(|mut w| w.write_image_data(&base.rgb)).map_err(|e| e.to_string())?;
-                    out
-                };
+                let encoded = if whole { bytes.to_vec() } else { base.encoded(lossy)? };
                 if encoded.len() <= MAX_BYTES {
                     break encoded;
                 }
@@ -408,13 +486,13 @@ impl Picture {
         if !(file.starts_with(b"\x89PNG\r\n\x1a\n") || is_jpeg(&file)) {
             return Picture::import(name, &file);
         }
-        let base = decode(&file)?;
-        Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), pixels: Pixels::new(shrunk(base)) })
+        let pixels = Pixels::of(&file)?;
+        Ok(Picture { name: name.chars().take(MAX_TEXT).collect(), png: Arc::new(file), pixels })
     }
 
     /// Its pixels at its full size: its width and height, px, and their red, green and blue, row by row from the top.
     pub fn pixels(&self) -> (usize, usize, &[u8]) {
-        let base = &self.pixels.full;
+        let base = self.full();
         (base.w, base.h, &base.rgb)
     }
 
@@ -436,8 +514,8 @@ impl Picture {
         if let Some(hit) = read.lock().ok().and_then(|r| r.get(name).cloned()) {
             return Some(hit);
         }
-        let base = decode(bytes).ok().filter(|l| l.w.max(l.h) <= FILL_MAX_SIDE)?;
-        let picture = Picture { name: name.into(), png: Arc::new(bytes.to_vec()), pixels: Pixels::new(base) };
+        let pixels = Pixels::of(bytes).ok().filter(|p| p.size.0.max(p.size.1) <= FILL_MAX_SIDE)?;
+        let picture = Picture { name: name.into(), png: Arc::new(bytes.to_vec()), pixels };
         if let Ok(mut r) = read.lock() {
             r.insert(name, picture.clone());
         }
@@ -450,15 +528,15 @@ impl Picture {
 
     /// Its width and height, px.
     pub fn size(&self) -> (usize, usize) {
-        (self.pixels.full.w, self.pixels.full.h)
+        self.pixels.size
     }
 
     /// Its pixels scaled to `w` by `h` px as straight RGBA, all opaque (a picture is kept over white): taken from the smallest
     /// level at least that wide, each pixel the blend of the four nearest.
     pub fn rgba(&self, w: u32, h: u32) -> Vec<u8> {
         let (w, h) = (w.max(1) as usize, h.max(1) as usize);
-        let base = &self.pixels.full;
-        let level = if w > (base.w / 2).max(1) { base } else { self.pixels.levels().iter().rev().find(|l| l.w >= w).unwrap_or(base) };
+        let base = self.full();
+        let level = if w > (base.w / 2).max(1) { base } else { self.levels().iter().rev().find(|l| l.w >= w).unwrap_or(base) };
         let (lw, lh) = (level.w.max(1), level.h.max(1));
         let pixel = |x: i64, y: i64| -> [f64; 3] {
             let (x, y) = (x.clamp(0, lw as i64 - 1) as usize, y.clamp(0, lh as i64 - 1) as usize);
@@ -504,207 +582,6 @@ fn shrunk_to(mut level: Level, side: usize) -> Level {
         level = level.halved();
     }
     level
-}
-
-/// Whether `bytes` are a JPEG's.
-fn is_jpeg(bytes: &[u8]) -> bool {
-    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
-}
-
-/// Whether `w` by `h` px is a size to take.
-fn too_big(w: u64, h: u64) -> Result<(), String> {
-    if w == 0 || h == 0 || w * h > MAX_PIXELS {
-        return Err(format!("it's {w} by {h} px; a picture has up to {MAX_PIXELS} pixels"));
-    }
-    Ok(())
-}
-
-/// Read a placed PNG directly into a reduced image. For normal scans only
-/// one band of sums is live. Adam7 revisits rows, so it needs the reduced
-/// grid, still independent of the total pixel count of the source.
-fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
-    let bad = |e: png::DecodingError| format!("cannot read placed PNG: {e}");
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
-    decoder.set_ignore_text_chunk(true);
-    decoder.set_ignore_iccp_chunk(true);
-    let mut reader = decoder.read_info().map_err(bad)?;
-    let (width, height) = reader.info().size();
-    let (w, h) = (width as usize, height as usize);
-    let (color, bits) = reader.output_color_type();
-    let channels = color.samples();
-    if w == 0 || h == 0 || bits != png::BitDepth::Eight || color == png::ColorType::Indexed {
-        return Err("invalid placed PNG format".into());
-    }
-    // Even a single-bit image needs this many scanline bytes. A DEFLATE
-    // length-distance pair emits at most 258 bytes per two bits.
-    let samples = u64::from(width) * u64::from(height);
-    if samples.div_ceil(8) > (bytes.len() as u64).saturating_mul(1032) {
-        return Err("PNG dimensions exceed compressed data".into());
-    }
-    let interlaced = reader.info().interlaced;
-    let mut step = 1usize;
-    while w.max(h).div_ceil(step) > side || w.div_ceil(step) as u64 * h.div_ceil(step) as u64 > MAX_PIXELS {
-        step *= 2;
-    }
-    let (cols, rows) = (w.div_ceil(step), h.div_ceil(step));
-    let n = if interlaced { cols * rows } else { cols };
-    let need = (n as u64 * 24 + (cols * rows) as u64 * 3).saturating_add(u64::from(width) * 32);
-    let budget = crate::memory::Budget::start(need, 1)?;
-    let mut sums = vec![[0u64; 3]; n];
-    let mut rgb = Vec::with_capacity(cols * rows * 3);
-    let passes: &[(usize, usize, usize, usize)] = if interlaced {
-        &[(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
-    } else {
-        &[(0, 0, 1, 1)]
-    };
-    let flush = |rgb: &mut Vec<u8>, row: &mut [[u64; 3]], y: usize| {
-        let dy = step.min(h - y * step);
-        for (x, cell) in row.iter_mut().enumerate() {
-            let count = step.min(w - x * step) as u64 * dy as u64;
-            rgb.extend(cell.map(|sum| ((sum + count / 2) / count) as u8));
-            *cell = [0; 3];
-        }
-    };
-    for &(x0, y0, dx, dy) in passes {
-        if x0 >= w {
-            continue;
-        }
-        for y in (y0..h).step_by(dy) {
-            if y % 256 == 0
-                && let Some(budget) = &budget
-            {
-                budget.check()?;
-            }
-            let row = reader.next_row().map_err(bad)?.ok_or("incomplete PNG")?;
-            if row.data().len() != (w - x0).div_ceil(dx) * channels {
-                return Err("inconsistent PNG scanline".into());
-            }
-            let offset = if interlaced { y / step * cols } else { 0 };
-            for (i, p) in row.data().chunks_exact(channels).enumerate() {
-                let (r, g, b, a) = match *p {
-                    [v] => (v, v, v, 255),
-                    [v, a] => (v, v, v, a),
-                    [r, g, b] => (r, g, b, 255),
-                    [r, g, b, a] => (r, g, b, a),
-                    _ => return Err("invalid PNG sample".into()),
-                };
-                let cell = &mut sums[offset + (x0 + i * dx) / step];
-                for (sum, c) in cell.iter_mut().zip([r, g, b]) {
-                    *sum += 255 - ((255 - u64::from(c)) * u64::from(a) + 127) / 255;
-                }
-            }
-            if !interlaced && ((y + 1) % step == 0 || y + 1 == h) {
-                flush(&mut rgb, &mut sums, y / step);
-            }
-        }
-    }
-    if reader.next_row().map_err(bad)?.is_some() {
-        return Err("unexpected PNG scanlines".into());
-    }
-    reader.finish().map_err(bad)?;
-    if interlaced {
-        for (y, row) in sums.chunks_exact_mut(cols).enumerate() {
-            flush(&mut rgb, row, y);
-        }
-    }
-    Ok(Level { w: cols, h: rows, rgb: Arc::new(rgb) })
-}
-
-fn png_size(bytes: &[u8]) -> Option<(u64, u64)> {
-    let size = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n")?.get(8..16)?;
-    let word = |i: usize| u64::from(u32::from_be_bytes([size[i], size[i + 1], size[i + 2], size[i + 3]]));
-    Some((word(0), word(4)))
-}
-
-/// The pixels of a PNG or a JPEG, as RGB.
-fn decode(bytes: &[u8]) -> Result<Level, String> {
-    decode_source(bytes, false)
-}
-
-/// A PNG frame's layout, its pixels and its colour profile.
-type PngFrame = (png::OutputInfo, Vec<u8>, Option<Vec<u8>>);
-
-/// Read a bounded full-size PNG frame for the texture and print paths.
-pub fn png_frame(bytes: &[u8], keep_profile: bool) -> Result<PngFrame, String> {
-    let (w, h) = png_size(bytes).ok_or("it's cut short")?;
-    too_big(w, h)?;
-    let bad = |e: png::DecodingError| format!("it isn't a PNG OpenArchiStudio can read: {e}");
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
-    decoder.set_ignore_text_chunk(true);
-    decoder.set_ignore_iccp_chunk(!keep_profile);
-    let mut reader = decoder.read_info().map_err(bad)?;
-    let mut pixels = vec![0; reader.output_buffer_size()];
-    let frame = reader.next_frame(&mut pixels).map_err(bad)?;
-    if frame.bit_depth != png::BitDepth::Eight || frame.width as u64 != w || frame.height as u64 != h {
-        return Err("invalid PNG frame".into());
-    }
-    let profile = reader.info().icc_profile.as_deref().map(<[u8]>::to_vec);
-    Ok((frame, pixels, profile))
-}
-
-fn decode_source(bytes: &[u8], placed: bool) -> Result<Level, String> {
-    if !placed && bytes.len() > MAX_BYTES {
-        return Err(format!("it's {} bytes; up to {MAX_BYTES}", bytes.len()));
-    }
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let (w, h) = png_size(bytes).ok_or("it's cut short")?;
-        if placed && (w * h > MAX_PIXELS || bytes.len() > MAX_BYTES) {
-            return reduce_png(bytes, MAX_PLACED_SIDE);
-        }
-        let (frame, pixels, _) = png_frame(bytes, false)?;
-        let (w, h) = (w as usize, h as usize);
-        // Keep RGB scanlines directly. Composite alpha over white only for
-        // images which carry it. This avoids an intermediate RGBA pixmap.
-        if frame.color_type == png::ColorType::Rgb {
-            return Ok(Level { w, h, rgb: Arc::new(pixels) });
-        }
-        let white = |c: u8, a: u8| 255 - (((255 - u16::from(c)) * u16::from(a) + 127) / 255) as u8;
-        let mut rgb = Vec::with_capacity(w * h * 3);
-        match frame.color_type {
-            png::ColorType::Rgba => {
-                for &[r, g, b, a] in pixels.as_chunks::<4>().0 {
-                    rgb.extend_from_slice(&[white(r, a), white(g, a), white(b, a)]);
-                }
-            }
-            png::ColorType::Grayscale => {
-                for c in pixels {
-                    rgb.extend_from_slice(&[c; 3]);
-                }
-            }
-            png::ColorType::GrayscaleAlpha => {
-                for &[c, a] in pixels.as_chunks::<2>().0 {
-                    rgb.extend_from_slice(&[white(c, a); 3]);
-                }
-            }
-            _ => return Err("unsupported PNG colour".into()),
-        }
-        Ok(Level { w, h, rgb: Arc::new(rgb) })
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        let edge = if placed { 65535 } else { 8192 };
-        let options = DecoderOptions::default().set_max_width(edge).set_max_height(edge);
-        let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-        decoder.decode_headers().map_err(|e| format!("it isn't a JPEG OpenArchiStudio can read: {e:?}"))?;
-        let (w, h) = decoder.dimensions().ok_or("it has no size")?;
-        if placed && w as u64 * h as u64 > MAX_PIXELS {
-            // JPEG decoding needs a full frame. Reserve headroom for
-            // coefficients, RGB output and the first reduced level.
-            let count = w as u64 * h as u64;
-            if crate::memory::Budget::start(count, 12)?.is_none() && count > 128_000_000 {
-                return Err("cannot determine available memory for large JPEG".into());
-            }
-        } else {
-            too_big(w as u64, h as u64)?;
-        }
-        let rgb = decoder.decode().map_err(|e| format!("it isn't a JPEG OpenArchiStudio can read: {e:?}"))?;
-        if rgb.len() != w * h * 3 {
-            return Err("it isn't a JPEG of colour OpenArchiStudio can read".into());
-        }
-        Ok(Level { w, h, rgb: Arc::new(rgb) })
-    } else {
-        Err("it's neither a PNG nor a JPEG".into())
-    }
 }
 
 /// Bytes from standard base64, or none if it isn't.
@@ -908,10 +785,15 @@ pub struct Sampler {
 }
 
 impl Sampler {
+    /// Whether one of `texture` can be made without waiting for its picture to be read ([`Picture::ready`]).
+    pub fn ready(texture: &Texture, images: &BTreeMap<String, Picture>) -> bool {
+        texture.kind != Kind::Image || images.get(&texture.image).is_none_or(Picture::ready)
+    }
+
     /// `texture` over a material of `color`, of a picture `images` holds; none for one that can't be: a picture it hasn't.
     pub fn new(texture: &Texture, color: [u8; 3], images: &BTreeMap<String, Picture>) -> Option<Sampler> {
         let levels = match texture.kind {
-            Kind::Image => Arc::clone(images.get(&texture.image)?.pixels.levels()),
+            Kind::Image => Arc::clone(images.get(&texture.image)?.levels()),
             kind => pattern(kind, color),
         };
         let base = levels.first()?;
@@ -1105,13 +987,13 @@ mod tests {
         let from_jpeg = Picture::import("grad", JPEG).unwrap();
         assert_eq!(from_jpeg.size(), (16, 8));
         // What it holds: red rising across it, green down it (a JPEG is lossy, so to within a few levels).
-        let (a, b) = (from_jpeg.pixels.full.at(0, 0), from_jpeg.pixels.full.at(15, 7));
+        let (a, b) = (from_jpeg.full().at(0, 0), from_jpeg.full().at(15, 7));
         for (got, want) in a.iter().chain(&b).zip([0.0, 40.0, 200.0, 240.0, 180.0, 80.0]) {
             assert!((got - want).abs() < 12.0, "{a:?} {b:?}");
         }
         // Over white where a PNG lets it through: a pixel of 50 premultiplied and half clear shows 50 and the half of 255 under it.
         let clear = Picture::import("clear", &png(2, 2, [50, 50, 50, 128])).unwrap();
-        assert!((clear.pixels.full.at(0, 0)[0] - 177.0).abs() < 3.0, "{:?}", clear.pixels.full.at(0, 0));
+        assert!((clear.full().at(0, 0)[0] - 177.0).abs() < 3.0, "{:?}", clear.full().at(0, 0));
         // A picture goes in a project file as its PNG and comes back the same; its id is the same for the same bytes.
         let text = serde_json::to_string(&from_jpeg).unwrap();
         let back: Picture = serde_json::from_str(&text).unwrap();
@@ -1141,18 +1023,20 @@ mod tests {
         let mut empty = ok.clone();
         empty[16..24].copy_from_slice(&[0; 8]);
         for (bytes, says) in [
-            (b"GIF89a....".to_vec(), "neither"),
+            (b"GIF89a....".to_vec(), "GIF"),
+            (b"\0\0\0\x18ftypheic\0\0\0\0".to_vec(), "HEIC"),
+            (b"RIFF\x10\0\0\0WEBPVP8 ".to_vec(), "WebP"),
             (Vec::new(), "neither"),
             (ok[..12].to_vec(), "cut short"),
             (ok[..30].to_vec(), "PNG"),
-            (huge, "pixels"),
+            (huge, "PNG"),
             (empty, "pixels"),
             (vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0], "JPEG"),
         ] {
             let e = Picture::import("x", &bytes).unwrap_err();
             assert!(e.contains(says), "{says}: {e}");
         }
-        assert!(Picture::import("x", &vec![0u8; MAX_BYTES + 1]).unwrap_err().contains("bytes"));
+        assert!(Picture::from_file("x", vec![0u8; MAX_BYTES + 1]).unwrap_err().contains("bytes"));
         // A project file with a picture that isn't one.
         for text in [r#"{"name": "x", "png": "!!!"}"#, r#"{"name": "x", "png": "AAAA"}"#, r#"{"name": "x"}"#] {
             assert!(serde_json::from_str::<Picture>(text).is_err(), "{text}");
@@ -1180,14 +1064,123 @@ mod tests {
         let text = serde_json::to_string(&original).unwrap();
         let picture: Picture = serde_json::from_str(&text).unwrap();
         let copy = picture.clone();
+        assert!((original.held(), picture.held(), picture.size()) == (true, false, (9, 7)), "its file says its size; its pixels wait");
         assert_eq!(copy.pixels(), original.pixels());
+        assert!(picture.held(), "read once for every copy of it");
         assert_eq!(picture.rgba(9, 7), original.rgba(9, 7));
         assert!(picture.pixels.levels.get().is_none());
         assert_eq!(copy.rgba(3, 2), [123, 51, 17, 255].repeat(6));
         let built = picture.pixels.levels.get().unwrap();
-        assert!(Arc::ptr_eq(built, copy.pixels.levels()));
-        assert!(Arc::ptr_eq(&built[0].rgb, &picture.pixels.full.rgb));
+        assert!(Arc::ptr_eq(built, copy.levels()));
+        assert!(Arc::ptr_eq(&built[0].rgb, &picture.full().rgb));
         assert_eq!(serde_json::to_string(&picture).unwrap(), text);
+    }
+
+    #[test]
+    fn a_projects_picture_is_checked_as_it_is_read_and_its_pixels_wait_for_the_first_that_shows_them() {
+        let read = |file: Vec<u8>| Picture::from_project("p".into(), file);
+        let grey = {
+            let mut out = Vec::new();
+            jpeg_encoder::Encoder::new(&mut out, 90).encode(&[77; 64], 8, 8, jpeg_encoder::ColorType::Luma).unwrap();
+            out
+        };
+        let file = png(40, 30, [9, 120, 33, 255]);
+        for (file, size) in [(file.clone(), (40, 30)), (JPEG.to_vec(), (16, 8)), (grey, (8, 8))] {
+            let p = read(file.clone()).unwrap();
+            assert_eq!((p.size(), p.held()), (size, false));
+            let (w, h, rgb) = p.pixels();
+            assert_eq!((w, h, rgb), Picture::from_file("p", file).unwrap().pixels());
+            assert!(rgb.len() == w * h * 3 && p.held());
+        }
+        // One that is damaged is refused at once, wherever the damage is: as its reader says, or by a part's checksum.
+        for at in (0..file.len()).step_by(3) {
+            let mut torn = file.clone();
+            torn[at] ^= 0x41;
+            if let Ok(p) = read(torn.clone()) {
+                assert!(p.held() || p.pixels().2 == Picture::from_file("p", torn).unwrap().pixels().2, "byte {at}");
+            }
+            // Without its last part alone, a PNG still has all its pixels.
+            assert!(read(file[..at].to_vec()).is_ok_and(|p| p.held() && at + 12 >= file.len()) || read(file[..at].to_vec()).is_err());
+        }
+        assert!(read(file[..file.len() / 2].to_vec()).is_err());
+        assert!(whole(&JPEG[..JPEG.len() - 2]).unwrap().is_none() && whole(JPEG).unwrap() == Some((16, 8)));
+        // One kept larger than a picture is shown at says the size it will be.
+        let long = read(png(5000, 3, [1, 2, 3, 255])).unwrap();
+        assert_eq!((long.size(), long.pixels().0, long.pixels().1), ((2500, 1), 2500, 1));
+    }
+
+    #[test]
+    fn a_picture_not_read_yet_is_read_by_a_worker_for_who_cannot_wait() {
+        let p = Picture::from_project("p".into(), png(40, 30, [9, 120, 33, 255])).unwrap();
+        let began = std::time::Instant::now();
+        while !p.ready() {
+            assert!(began.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(p.held() && Picture::import("p", &png(4, 4, [1, 2, 3, 255])).unwrap().ready(), "one brought in now is held already");
+        let texture = Texture::image_fill(p.id(), p.size());
+        assert!(Sampler::ready(&texture, &BTreeMap::from([(p.id(), p)])) && Sampler::ready(&Texture::new(Kind::Brick), &BTreeMap::new()));
+    }
+
+    /// The colours of a picture's four quarters, red (1) or blue (0), from its top left; white is 9.
+    fn quarters(p: &Picture) -> [u8; 4] {
+        let (w, h, rgb) = p.pixels();
+        [(w / 4, h / 4), (w * 3 / 4, h / 4), (w / 4, h * 3 / 4), (w * 3 / 4, h * 3 / 4)].map(|(x, y)| {
+            let at = (y * w + x) * 3;
+            match rgb[at..at + 3] {
+                [r, g, b] if r > 240 && g > 240 && b > 240 => 9,
+                [r, _, b] => u8::from(r > b),
+                _ => 7,
+            }
+        })
+    }
+
+    #[test]
+    fn a_webp_comes_in_as_a_png_or_a_jpeg() {
+        for (bytes, jpeg, looks) in [
+            (&include_bytes!("../testdata/corner.webp")[..], true, [1, 0, 0, 0]),
+            (&include_bytes!("../testdata/corner-lossless.webp")[..], false, [1, 0, 0, 0]),
+            (&include_bytes!("../testdata/corner-clear.webp")[..], false, [1, 0, 0, 9]),
+        ] {
+            let p = Picture::import("corner", bytes).unwrap();
+            assert_eq!((p.size(), p.is_jpeg(), quarters(&p)), ((32, 16), jpeg, looks));
+            let again: Picture = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+            assert_eq!((again.size(), quarters(&again)), ((32, 16), looks));
+            // Cut short anywhere, or with a byte wrong, it is refused or read, never a crash.
+            for n in 0..bytes.len() {
+                let _ = Picture::import("cut", &bytes[..n]);
+                let mut torn = bytes.to_vec();
+                torn[n] ^= 0xFF;
+                let _ = Picture::import("torn", &torn);
+            }
+        }
+    }
+
+    #[test]
+    fn a_photo_taken_on_its_side_comes_in_upright() {
+        for bytes in [&include_bytes!("../testdata/corner-turned.jpg")[..], &include_bytes!("../testdata/corner-turned.webp")[..]] {
+            let p = Picture::import("turned", bytes).unwrap();
+            assert_eq!((p.size(), quarters(&p)), ((32, 16), [1, 0, 0, 0]));
+            // What is kept lies upright itself.
+            assert_eq!(decode(p.file()).map(|l| (l.w, l.h)), Ok((32, 16)));
+        }
+        // Each way a camera is held, against where its first pixel goes.
+        let level = || Level { w: 2, h: 1, rgb: Arc::new(vec![1, 1, 1, 2, 2, 2]) };
+        for (o, w, first) in [(1, 2, 1), (2, 2, 2), (3, 2, 2), (4, 2, 1), (5, 1, 1), (6, 1, 1), (7, 1, 2), (8, 1, 2), (99, 2, 1)] {
+            let l = upright(level(), o);
+            assert_eq!((l.w, l.rgb[0]), (w, first), "{o}");
+        }
+    }
+
+    #[test]
+    fn a_phones_large_photo_comes_in_halved_for_a_texture_as_for_a_placed_picture() {
+        let (w, h) = (5712usize, 4284usize);
+        let mut file = Vec::new();
+        jpeg_encoder::Encoder::new(&mut file, 60).encode(&vec![90; w * h * 3], w as u16, h as u16, jpeg_encoder::ColorType::Rgb).unwrap();
+        for (side, size) in [(MAX_PLACED_SIDE, (2856, 2142)), (MAX_SIDE, (714, 535))] {
+            let p = Picture::import_at("photo", &file, side).unwrap();
+            assert_eq!((p.size(), p.is_jpeg()), (size, true));
+        }
     }
 
     #[test]

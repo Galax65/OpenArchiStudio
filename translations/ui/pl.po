@@ -309,21 +309,21 @@ msgstr "Ukośnik / umieszcza go w innym folderze: Issue/PDF"
 msgid "A Framing System type needs a Framing Rule."
 msgstr ""
 
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG of up to {} MB, kept at up to {} px a side"
-msgstr "Obraz JPG lub PNG o rozmiarze do {} MB, o wymiarach nieprzekraczających {} px na bok"
-
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG picture in place of the patterns"
-msgstr "Obraz JPG lub PNG zamiast wzorów"
-
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG picture, taken into the project"
-msgstr "Obraz JPG lub PNG dodany do projektu"
-
 #: crates/ui-rune/src/ui/dialog.rs
 msgid "A JSON object, like {\"key\": 1}"
 msgstr "Obiekt JSON, na przykład {\"key\": 1}"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP of up to {} MB, kept at up to {} px a side"
+msgstr "Obraz WebP, JPG lub PNG o rozmiarze do {} MB, o wymiarach nieprzekraczających {} px na bok"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP picture in place of the patterns"
+msgstr "Obraz WebP, JPG lub PNG zamiast wzorów"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP picture, taken into the project"
+msgstr "Obraz WebP, JPG lub PNG dodany do projektu"
 
 #: crates/ui-egui/src/site/mod.rs
 msgid "A box of degrees"
@@ -12932,8 +12932,8 @@ msgid "Image"
 msgstr "Obraz"
 
 #: crates/ui-egui/src/lib.rs
-msgid "Image: a PNG or JPEG picture placed under the model in the plans of this plan's level, moved and sized as an element"
-msgstr "Obraz: plik PNG lub JPEG umieszczony pod modelem na rzutach tej kondygnacji, z możliwością przesuwania i zmiany rozmiaru jak elementu"
+msgid "Image: a PNG, JPEG or WebP picture placed under the model in the plans of this plan's level, moved and sized as an element"
+msgstr "Obraz: plik WebP, PNG lub JPEG umieszczony pod modelem na rzutach tej kondygnacji, z możliwością przesuwania i zmiany rozmiaru jak elementu"
 
 #: crates/ui-egui/src/background.rs
 #: crates/ui-egui/src/manage_links.rs
@@ -12942,8 +12942,8 @@ msgid "Images"
 msgstr "Obrazy"
 
 #: crates/ui-egui/src/mesh.rs
-msgid "Images (PNG, JPEG)"
-msgstr "Obrazy (PNG, JPEG)"
+msgid "Images (PNG, JPEG, WebP)"
+msgstr "Obrazy (WebP, PNG, JPEG)"
 
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/lib.rs

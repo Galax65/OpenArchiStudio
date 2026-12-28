@@ -59,7 +59,8 @@ pub(crate) fn swatch(
     images: &BTreeMap<String, Picture>,
     side: usize,
 ) -> Option<TextureHandle> {
-    let sampler = Sampler::new(material.texture.as_ref()?, material.color, images)?;
+    let texture = material.texture.as_ref().filter(|x| crate::materials::tile_ready(ctx, x, images))?;
+    let sampler = Sampler::new(texture, material.color, images)?;
     Some(ctx.load_texture(id, ColorImage::from_rgb([side, side], &sampler.swatch(side)), TextureOptions::NEAREST))
 }
 

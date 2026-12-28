@@ -114,8 +114,11 @@ A generic object is full at `object::MAX_FORMS` forms or `MAX_PLANES` less three
 the same name and class numbered on, `Bolt assembly (2)`, `(3)`, up to `import::MAX_NAMESAKES` (100); past that a product is
 left out, saying so. A fastener whose file gives its size (Tekla's `Bolt Name` property) comes in in an object named with it,
 `Bolt M20`, so a steel model's thousands of bolts fill objects by size rather than one object in order.
-A material's `texture` (`texture.rs`) is a pattern drawn in code or a picture of `Model::images` (a PNG or JPEG comes in, is kept
-as a PNG of at most 1024 px, its header checked before the decoder makes room for it), laid on a face at its `size` in mm by the
+A material's `texture` (`texture.rs`) is a pattern drawn in code or a picture of `Model::images` (a PNG, JPEG or WebP comes in,
+upright as its Exif data says, and is kept as a PNG or a JPEG of at most 1024 px, its header checked before the decoder makes room for it;
+a larger photo is taken where the memory free holds it. Opening a project checks each picture's file, a PNG's by its checksums and a JPEG's by
+its headers and its end, and leaves its pixels to be read when they are first shown, once for every copy: `Picture::ready` has a worker read
+them for the window, which never waits, `texture/reading.rs`), laid on a face at its `size` in mm by the
 face's own axes (`view3d::basis`: across is level, up goes up it, east and north where it lies flat), sampled per pixel from the
 depth buffer, in the 3D view alone, from a mip chain. A triangle carries a skin (`view3d::skin`): in its low 24 bits a texture id (one more than its material's place in the
 library), in its high 8 its material's `transparency`; `Scene::new` resolves the textures. A material's `transparency` (percent,

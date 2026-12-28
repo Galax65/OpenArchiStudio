@@ -54,6 +54,9 @@ fn material_sample(ui: &Ui, model: &Model, rect: Rect, mat: &Material) {
         if let Some(texture) = texture {
             let key = egui::Id::new(("attribute-preview", mat.color, format!("{texture:?}")));
             let tile = ui.data(|d| d.get_temp::<egui::TextureHandle>(key)).or_else(|| {
+                if !crate::materials::tile_ready(ui.ctx(), texture, &model.images) {
+                    return None;
+                }
                 let rgb = openarchistudio_core::texture::Sampler::new(texture, mat.color, &model.images)?.swatch(48);
                 let tile = ui.ctx().load_texture("attribute", egui::ColorImage::from_rgb([48, 48], &rgb), egui::TextureOptions::LINEAR);
                 ui.data_mut(|d| d.insert_temp(key, tile.clone()));

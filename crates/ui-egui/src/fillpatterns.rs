@@ -458,7 +458,9 @@ pub(crate) fn prepare_picture(ui: &Ui, pattern: &FillPattern, pictures: &BTreeMa
         return;
     }
     let tex = Texture::image_fill(id.to_owned(), pic.size());
-    if let Some(s) = Sampler::new(&tex, [255; 3], pictures) {
+    if crate::materials::tile_ready(ui.ctx(), &tex, pictures)
+        && let Some(s) = Sampler::new(&tex, [255; 3], pictures)
+    {
         let tile = ui.ctx().load_texture("pattern", egui::ColorImage::from_rgb([96, 96], &s.swatch(96)), egui::TextureOptions::LINEAR);
         ui.data_mut(|d| d.insert_temp(key, tile));
     }

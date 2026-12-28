@@ -156,7 +156,7 @@ impl PlacedImage {
         };
         let relative = if path.is_absolute() { path.strip_prefix(directory).map_err(|_| denied)? } else { path };
         let ext = relative.extension().and_then(|s| s.to_str()).ok_or(denied)?.to_ascii_lowercase();
-        if !(matches!(ext.as_str(), "jpg" | "jpeg" | "png") && self.page.is_none() || ext == "pdf" && self.page.is_some()) {
+        if !(matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") && self.page.is_none() || ext == "pdf" && self.page.is_some()) {
             return Err(denied.into());
         }
         for component in relative.components() {

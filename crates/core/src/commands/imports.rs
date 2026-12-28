@@ -862,7 +862,7 @@ pub(super) fn reload_mesh(s: &mut Session, p: &Value) -> R {
     Ok(json!({"path": kept, "reloaded": reloaded, "missing": missing}))
 }
 
-/// The picture of the PNG or JPEG file at `path`, as the project would hold it; of a PDF, a picture of its page `page` (the
+/// The picture of the PNG, JPEG or WebP file at `path`, as the project would hold it; of a PDF, a picture of its page `page` (the
 /// first unless given), and the page read as a drawing.
 pub(super) fn read_picture(
     c: &str,
@@ -927,8 +927,8 @@ pub(super) fn image(s: &mut Session, p: &Value) -> R {
     let at = point_opt(c, p, "at")?.unwrap_or(P2(0.0, 0.0));
     let page = page_param(c, p)?;
     let (id, picture, path, pdf) = match (string(c, p, "path")?, string(c, p, "picture")?) {
-        (Some(_), Some(_)) => return Err(bad(c, "give `path`, a PNG or JPEG file, or `picture`, one the project holds; not both")),
-        (None, None) => return Err(bad(c, "give `path`, a PNG or JPEG file, or `picture`, the id of one the project holds")),
+        (Some(_), Some(_)) => return Err(bad(c, "give `path`, a PNG, JPEG or WebP file, or `picture`, one the project holds; not both")),
+        (None, None) => return Err(bad(c, "give `path`, a PNG, JPEG or WebP file, or `picture`, the id of one the project holds")),
         (None, Some(id)) => {
             if link {
                 return Err(bad(c, "`link` keeps the file a picture comes from: give `path`"));

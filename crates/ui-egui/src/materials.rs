@@ -17,7 +17,7 @@ use openarchistudio_core::materials::{BUILT_IN, CATEGORY, CUBE_VIEW, cube};
 use openarchistudio_core::model::{Material, Model, ParameterKind, Pattern, PatternLayer};
 use openarchistudio_core::render::pattern_swatch;
 use openarchistudio_core::standard_colors::{self, Collection, Kept};
-use openarchistudio_core::texture::{FILL_MAX_BYTES, FILL_MAX_SIDE, Kind as TextureKind, Sampler, Texture};
+use openarchistudio_core::texture::{FILL_MAX_BYTES, FILL_MAX_SIDE, Kind as TextureKind, Picture, Sampler, Texture};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
@@ -548,7 +548,7 @@ fn texture(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, as
             }
         });
         c.response.labelled_by(l.id);
-        if ui.button(t("Load Image…")).on_hover_text(t("A JPG or PNG picture, taken into the project")).clicked() {
+        if ui.button(t("Load Image…")).on_hover_text(t("A PNG, JPEG or WebP picture, taken into the project")).clicked() {
             asked.picture = true;
         }
     });
@@ -578,7 +578,7 @@ fn fill_switch(ui: &mut Ui, d: &MaterialsDialog, asked: &mut Asked, cut: bool, i
         row_label(ui, t("Fill"), 86.0);
         for (on, text, label, hover) in [
             (!image, msg!("Pattern"), names[0], msg!("A foreground and a background pattern")),
-            (image, msg!("Image"), names[1], msg!("A JPG or PNG picture in place of the patterns")),
+            (image, msg!("Image"), names[1], msg!("A PNG, JPEG or WebP picture in place of the patterns")),
         ] {
             let r = ui.selectable_label(on, t(text));
             r.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, t(label)));
@@ -593,10 +593,23 @@ fn fill_switch(ui: &mut Ui, d: &MaterialsDialog, asked: &mut Asked, cut: bool, i
     });
 }
 
+/// Whether a tile of `texture` can be drawn in this frame. One whose picture hasn't been read from the project yet is read by a
+/// worker, and looked for again shortly.
+pub(crate) fn tile_ready(ctx: &Context, texture: &Texture, images: &std::collections::BTreeMap<String, Picture>) -> bool {
+    let ready = Sampler::ready(texture, images);
+    if !ready {
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+    }
+    ready
+}
+
 /// An image fill's tile, drawn once for what it is of.
 fn fill_tile(ctx: &Context, d: &mut MaterialsDialog, model: &Model, m: &Material, x: &Texture, cut: bool) -> Option<egui::TextureId> {
     let (id, key) = ((d.picked.clone(), cut), format!("{x:?}"));
     if d.fills.get(&id).is_none_or(|(k, _)| *k != key) {
+        if !tile_ready(ctx, x, &model.images) {
+            return None;
+        }
         let side = 64;
         let rgb = Sampler::new(x, m.color, &model.images)?.swatch(side);
         let image = ColorImage::from_rgb([side, side], &rgb);
@@ -633,7 +646,7 @@ fn image_fill(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material,
             let r = ui.button(t("Replace Image…"));
             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t(label)));
             let limits = tf(
-                "A JPG or PNG of up to {} MB, kept at up to {} px a side",
+                "A PNG, JPEG or WebP of up to {} MB, kept at up to {} px a side",
                 &[&(FILL_MAX_BYTES >> 20).to_string(), &FILL_MAX_SIDE.to_string()],
             );
             if r.on_hover_text(limits).clicked() {
@@ -739,7 +752,7 @@ fn preview(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material) {
         }
     }
     let key = format!("{:?}", (m.color, &m.texture, m.transparency, d.view));
-    if d.cube.as_ref().is_none_or(|(k, _)| *k != key) {
+    if d.cube.as_ref().is_none_or(|(k, _)| *k != key) && m.texture.as_ref().is_none_or(|x| tile_ready(ui.ctx(), x, &model.images)) {
         let pixels = cube(m, &model.images, CUBE, d.view);
         let image = ColorImage::from_rgba_unmultiplied([CUBE, CUBE], &pixels);
         d.cube = Some((key, ui.ctx().load_texture("material-cube", image, TextureOptions::LINEAR)));
@@ -1138,14 +1151,14 @@ impl BimApp {
         }
         if asked.picture {
             let material = d.picked.clone();
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Pictures"), &["jpg", "jpeg", "png"]);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Pictures"), &["png", "jpg", "jpeg", "webp"]);
             self.ask_file(ctx, dialog, false, move |app, path| {
                 app.run("material", json!({"name": material, "texture": {"kind": "image", "path": path.to_string_lossy()}}));
             });
         }
         if let Some(cut) = asked.fill_picture {
             let material = d.picked.clone();
-            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Pictures"), &["jpg", "jpeg", "png"]);
+            let dialog = rfd::AsyncFileDialog::new().add_filter(t("Pictures"), &["png", "jpg", "jpeg", "webp"]);
             self.ask_file(ctx, dialog, false, move |app, path| app.load_fill_image(&material, cut, &path));
         }
         if let Some(n) = asked.picked {

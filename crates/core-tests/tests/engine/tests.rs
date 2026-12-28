@@ -5178,7 +5178,7 @@ fn a_texture_that_isnt_sound_is_refused_and_says_why_and_the_project_is_as_it_wa
         (json!({"kind": "image"}), "needs its file"),
         (json!({"kind": "image", "image": "img-nothere"}), "doesn't hold"),
         (json!({"kind": "image", "path": "/nonexistent/wood.jpg"}), "wood.jpg"),
-        (json!({"kind": "image", "path": notes}), "neither a PNG nor a JPEG"),
+        (json!({"kind": "image", "path": notes}), "neither a PNG, a JPEG nor a WebP"),
     ] {
         let e = s.execute("material", &json!({"name": "Bad", "texture": texture})).unwrap_err();
         assert!(e.contains(says), "{texture}: {e}");

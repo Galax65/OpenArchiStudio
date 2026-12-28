@@ -1110,7 +1110,12 @@ impl Orbit {
         {
             return Some((texture.clone(), *size));
         }
-        let (w, h, rgb) = model.images.get(id)?.pixels();
+        let picture = model.images.get(id)?;
+        if !picture.ready() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(30));
+            return None;
+        }
+        let (w, h, rgb) = picture.pixels();
         let image = ColorImage::from_rgb([w, h], rgb);
         let texture = ctx.load_texture(format!("{}-backdrop", self.name), image, TextureOptions::LINEAR);
         self.backdrop = Some((id.to_string(), texture.clone(), [w, h]));

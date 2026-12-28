@@ -309,20 +309,20 @@ msgstr ""
 msgid "A Framing System type needs a Framing Rule."
 msgstr ""
 
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG of up to {} MB, kept at up to {} px a side"
-msgstr ""
-
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG picture in place of the patterns"
-msgstr ""
-
-#: crates/ui-egui/src/materials.rs
-msgid "A JPG or PNG picture, taken into the project"
-msgstr ""
-
 #: crates/ui-rune/src/ui/dialog.rs
 msgid "A JSON object, like {\"key\": 1}"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP of up to {} MB, kept at up to {} px a side"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP picture in place of the patterns"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "A PNG, JPEG or WebP picture, taken into the project"
 msgstr ""
 
 #: crates/ui-egui/src/site/mod.rs
@@ -12932,7 +12932,7 @@ msgid "Image"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
-msgid "Image: a PNG or JPEG picture placed under the model in the plans of this plan's level, moved and sized as an element"
+msgid "Image: a PNG, JPEG or WebP picture placed under the model in the plans of this plan's level, moved and sized as an element"
 msgstr ""
 
 #: crates/ui-egui/src/background.rs
@@ -12942,7 +12942,7 @@ msgid "Images"
 msgstr ""
 
 #: crates/ui-egui/src/mesh.rs
-msgid "Images (PNG, JPEG)"
+msgid "Images (PNG, JPEG, WebP)"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs

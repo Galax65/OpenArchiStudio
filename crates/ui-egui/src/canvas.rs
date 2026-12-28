@@ -207,6 +207,15 @@ fn attached(model: &Model) -> usize {
     model.clouds.values().filter(|c| c.indexed().is_some()).count()
 }
 
+/// Whether the pictures placed on `level` are read from the project: until they are, its plan is drawn by the worker.
+fn pictures_read(model: &Model, level: Id) -> bool {
+    let level = model.guid(level);
+    model.rare("image").into_iter().all(|id| match model.elements.get(id) {
+        Some(Element::Image(im)) if im.level == level => im.source_picture(model).is_none_or(openarchistudio_core::texture::Picture::ready),
+        _ => true,
+    })
+}
+
 /// A copy of a canvas asks for its own.
 #[derive(Default)]
 struct PlanWork(Option<crate::view_worker::Latest<PlanJob, PlanDone>>);
@@ -418,7 +427,7 @@ impl PlanCache {
         }
         if drawing.is_none() {
             self.motion = Default::default();
-            if model.elements.len() < 1_000 {
+            if model.elements.len() < 1_000 && pictures_read(model, level) {
                 return Some(self.drawing(model, level, view, ceiling));
             }
         }
