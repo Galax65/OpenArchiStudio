@@ -191,15 +191,9 @@ fn a_grip_clicked_stays_in_hand_and_the_next_click_puts_it_down_or_escape_puts_i
         Some(Element::Grid(g)) => (g.start, g.end),
         _ => panic!("a grid"),
     };
-    // Through what the window's own events go through, which is where a click takes a grip.
     let click = |h: &mut Harness<BimApp>, p: P2| {
         let at = h.state().screen(p);
-        h.hover_at(at);
-        h.run();
-        deliver(h, vec![button(at, true)]);
-        deliver(h, vec![button(at, false)]);
-        deliver(h, vec![Event::PointerMoved(at)]);
-        h.run();
+        window_click(h, at);
     };
     let before = ends(&h);
     click(&mut h, before.1);
@@ -225,6 +219,27 @@ fn a_grip_clicked_stays_in_hand_and_the_next_click_puts_it_down_or_escape_puts_i
     deliver(&mut h, vec![button(b, false)]);
     h.run();
     assert!(!h.state().canvas.holding() && ends(&h).1.dist(P2(0.0, 7000.0)) < 200.0, "{:?}", ends(&h));
+}
+
+#[test]
+fn a_curves_own_points_are_taken_by_a_click_and_put_down_by_the_next() {
+    let mut h = app(r#"detail_line {"fit": [[0,0],[2000,3000],[4000,0],[6000,3000]]}"#);
+    let id = ids(&h, "line")[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let through = |h: &Harness<BimApp>| crate::draw::element_curve(&h.state().session.model, id).unwrap().handles();
+    let before = through(&h);
+    let taken = *before.iter().find(|p| p.dist(P2(2000.0, 3000.0)) < 1.0).expect("a point it passes through");
+    let at = h.state().screen(taken);
+    window_click(&mut h, at);
+    assert!(h.state().editing_contour(), "the button is up and the point is in hand");
+    let to = P2(2600.0, 1500.0);
+    let at = h.state().screen(to);
+    window_click(&mut h, at);
+    assert!(!h.state().editing_contour());
+    let after = through(&h);
+    assert_eq!(after.len(), before.len());
+    assert!(after.iter().any(|p| p.dist(to) < 200.0) && after.iter().all(|p| p.dist(taken) > 200.0), "{after:?}");
 }
 
 #[test]

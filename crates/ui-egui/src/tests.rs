@@ -517,6 +517,17 @@ fn button(pos: Pos2, pressed: bool) -> Event {
     Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
 }
 
+/// A click at `at` through what the window's own events go through, which is where a click takes a grip in hand and the next puts
+/// it down.
+fn window_click(h: &mut Harness<BimApp>, at: Pos2) {
+    h.hover_at(at);
+    h.run();
+    deliver(h, vec![button(at, true)]);
+    deliver(h, vec![button(at, false)]);
+    deliver(h, vec![Event::PointerMoved(at)]);
+    h.run();
+}
+
 /// What a window hands the app for one frame, then the frames the app asks for to take what it held
 /// back (`BimApp::pace`, as `raw_input_hook` runs it): a hand moves on between one frame and the next.
 fn deliver(h: &mut Harness<BimApp>, mut events: Vec<Event>) {

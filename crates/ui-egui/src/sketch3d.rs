@@ -212,6 +212,7 @@ impl BimApp {
             return false;
         }
         let Some(sk) = &mut self.sketch else { return false };
+        self.canvas.note_grips(sk.grips().map(|q| plane.screen(q)));
         if response.drag_started_by(PointerButton::Primary)
             && let Some(origin) = ui.input(|i| i.pointer.press_origin())
         {

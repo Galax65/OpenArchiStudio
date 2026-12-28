@@ -317,6 +317,9 @@ pub(crate) struct Views {
     pub(crate) ctrl: bool,
     /// Where the selected form's profile handles were last shown on screen.
     pub(crate) shapes_shown: Vec<(egui::Pos2, super::shape_handles::ShapeHandle)>,
+    /// The grips a click takes in hand where the view in use shows them this frame: the window hears of them from here
+    /// (`Canvas::note_grips`).
+    pub(crate) takable: Vec<egui::Pos2>,
     /// Where the selected form's Start and End handles were last shown on screen, and whether each can be dragged.
     pub(crate) ends_shown: Vec<(egui::Pos2, bool)>,
     /// Each view's fitted frame, and the size it was fitted for: kept while the object changes, so a drag leaves the frame
@@ -2338,6 +2341,9 @@ impl ObjectEditor {
         }
         self.views.ends_shown = handles.iter().map(|h| (screen(h.0), h.2.is_none())).collect();
         self.views.shapes_shown = shapes.iter().map(|h| (screen(h.at), h.clone())).collect();
+        // Those that refuse say why at a click as at a drag.
+        self.views.takable.extend(handles.iter().map(|h| screen(h.0)).chain(shapes.iter().map(|h| screen(h.at))));
+        self.views.takable.extend(grips.iter().map(|(_, at)| *at));
         let on_handle = |p: egui::Pos2| {
             handles.iter().any(|h| screen(h.0).distance(p) <= HANDLE) || shapes.iter().any(|h| screen(h.at).distance(p) <= HANDLE)
         };

@@ -168,6 +168,30 @@ fn edit_boundary_in_3d_keeps_the_sketch_there_and_a_corner_dragged_over_the_floo
 }
 
 #[test]
+fn in_3d_a_sketchs_corner_is_taken_by_a_click_and_put_down_by_the_next() {
+    let (mut h, _, _) = sketching();
+    h.run_steps(4);
+    key(&mut h, Key::Escape);
+    let all = lines(&h);
+    let at = on_floor(&h, all[0].middle());
+    click_at(&mut h, at);
+    assert_eq!(picked(&h), vec![0]);
+    h.run();
+    let corner = all[0].start();
+    let to = P2(corner.0 - 1000.0, corner.1 - 1000.0);
+    let camera = h.state().orbit.camera;
+    let (a, b) = (on_floor(&h, corner), on_floor(&h, to));
+    window_click(&mut h, a);
+    assert!(h.state().canvas.holding(), "the button is up and the corner is in hand");
+    assert_eq!(lines(&h), all, "nothing moves until the second click");
+    window_click(&mut h, b);
+    assert!(!h.state().canvas.holding());
+    let ends: Vec<P2> = lines(&h).iter().flat_map(|l| [l.start(), l.end()]).collect();
+    assert_eq!(ends.iter().filter(|p| p.dist(to) <= 20.0).count(), 2, "{ends:?}");
+    assert_eq!(h.state().orbit.camera, camera, "the view stays");
+}
+
+#[test]
 fn in_3d_the_draw_panels_rectangle_draws_a_hole_on_the_floors_plane() {
     let (mut h, _, f) = sketching();
     let before = h.state().orbit.camera;

@@ -1477,6 +1477,9 @@ impl ObjectEditor {
         // Paste following the pointer: where the click puts the lines' middle.
         let mut paste_at: Option<P2> = None;
         // A picked line's end, dragged with Modify: the lines joined there follow it.
+        if s.tool.is_none() && s.edit.is_none() {
+            self.views.takable.extend(s.sketch.grips().filter_map(screen));
+        }
         if s.tool.is_none()
             && s.edit.is_none()
             && response.drag_started_by(PointerButton::Primary)

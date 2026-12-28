@@ -152,6 +152,32 @@ fn in_3d(kind: &str) -> Harness<'static, BimApp> {
 }
 
 #[test]
+fn a_side_is_taken_by_a_click_and_put_down_by_the_next_in_plan_and_in_3d() {
+    let mut h = sketched("Extrusion");
+    let at = |h: &Harness<BimApp>, p: [f64; 3]| editor(h).views.screen_of(p).unwrap();
+    let (a, b) = (at(&h, [-600.0, -650.0, 0.0]), at(&h, [-400.0, -650.0, 0.0]));
+    window_click(&mut h, a);
+    assert!(h.state().canvas.holding(), "in plan the button is up and the side is in hand");
+    window_click(&mut h, b);
+    assert!(!h.state().canvas.holding());
+    assert!(near(extent(&h).0, [-1000.0, -800.0, -400.0, -500.0]), "{:?} {}", extent(&h).0, status(&h));
+    let mut h = in_3d("Extrusion");
+    let (b0, (_, to)) = extent(&h);
+    let Expr::Number(top) = to else { panic!("{to:?}") };
+    let p = [-600.0, -650.0, top / 2.0];
+    let (a, hd) = handle3(&h, p);
+    let b = a + (screen3(&h, [p[0] + hd.way[0] * 200.0, p[1] + hd.way[1] * 200.0, p[2] + hd.way[2] * 200.0]) - screen3(&h, p));
+    let turned = |h: &Harness<BimApp>| editor(h).orbit.camera.map(|c| (c.azimuth, c.elevation));
+    let camera = turned(&h);
+    window_click(&mut h, a);
+    assert!(h.state().canvas.holding(), "in 3D too");
+    window_click(&mut h, b);
+    assert!(!h.state().canvas.holding());
+    assert!((extent(&h).0[2] - b0[2] - 200.0).abs() < 20.0, "{:?} {}", extent(&h).0, status(&h));
+    assert_eq!(turned(&h), camera, "the view stays");
+}
+
+#[test]
 fn a_freshly_sketched_extrusions_four_sides_drag_in_plan() {
     let mut h = sketched("Extrusion");
     assert_eq!(editor(&h).views.shapes_shown.len(), 4);

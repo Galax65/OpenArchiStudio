@@ -1250,7 +1250,8 @@ and held is still dragged. While an edit is on, the panel stands still near the 
 
 The other grips (a stair's, a crop region's, a section mark's, an object's, a scope box's, an image's, a grid's end, those of the 3D
 view) are taken both ways as well: `canvas/held.rs` keeps from the window what comes between the click that takes one and the click
-that puts it down, so to the grip's own code it is one drag. Each view names its grips as it looks for one (`Canvas::note_grips`).
+that puts it down, so to the grip's own code it is one drag. Each view names its grips as it looks for one (`Canvas::note_grips`), the
+Object Editor's among them: a side's and an end's handle, a pivot's grips and a sketched line's ends (`Views::takable`).
 Escape or the secondary button puts a grip back where it was taken.
 
 ## Background grids

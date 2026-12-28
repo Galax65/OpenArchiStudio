@@ -1757,6 +1757,8 @@ impl BimApp {
         let panes = if tiled { object_tile_rects(area, tabs.len()) } else { vec![area] };
         let mut activate = None;
         let mut active_pane = area;
+        self.canvas.forget_grips();
+        ed.views.takable.clear();
         let freeze = ed.modal() || ui.input(|i| i.pointer.any_down()) || ui.ctx().text_edit_focused();
         for (index, tile) in panes.iter().copied().enumerate() {
             let sheet = if tiled { tabs[index] } else { self.sheet };
@@ -1776,6 +1778,7 @@ impl BimApp {
                     if let Some(e) = ed.view_2d(draw_ui, &base, which, tile, self.thin) {
                         self.status = Status { text: e, error: true };
                     }
+                    self.canvas.note_grips(ed.views.takable.drain(..));
                     if let Some(text) = ed.views.said.take() {
                         self.status = Status { text, error: false };
                     }
@@ -1790,6 +1793,7 @@ impl BimApp {
                     }
                 } else {
                     self.object_3d(draw_ui, &mut ed, tile);
+                    self.canvas.note_grips(ed.views.takable.drain(..));
                 }
             } else {
                 if let Some(which) = view {
@@ -3154,6 +3158,9 @@ impl BimApp {
         ed.keep_3d(ui.ctx().cumulative_pass_nr());
         let before = on_pane(cam, [w, h], pane);
         let handles = ed.handles_3d_on(&before, &cam);
+        if !ed.sketching() {
+            ed.views.takable.extend(handles.iter().map(|(at, ..)| *at));
+        }
         let on_handle = |p: egui::Pos2| {
             handles
                 .iter()
