@@ -27,7 +27,7 @@ no model, lower.
   `walls/slant.rs`, `walls/profile.rs`: slanted, profiled walls. `curtain.rs`, `curtain/surface.rs`: [curtain walls](../../docs/areas/curtain-walls.md).
   `shells.rs`: [shells](../../docs/areas/shells.md). `morphs.rs`: [morphs](../../docs/areas/morphs.md); `morphs/plan.rs`: one edited in a plan. `stairs.rs`, `ramps.rs`, `railings.rs`; `framing.rs`: wood framing worked out, never stored.
   `doors.rs`: sectional and roller equipment. `massing.rs`: what an element made from a mass remembers ([masses](../../docs/areas/massing.md)).
-  `hosting.rs`, `workplane.rs`: hosted components, reference planes, work planes. `component_geometry.rs`: object geometry reused in an operation.
+  `hosting.rs`, `workplane.rs`: hosted components, reference planes, work planes. `component_geometry.rs`: object geometry reused in an operation; `derived/values.rs`: an object's values, box and plan marks, kept by type and values.
   `cut_bodies.rs`: bodies cut from others, kept by what they were cut from. `contour.rs`: an outline, a line or a wall edited by its nodes and edges.
   `shell.rs`: OpenStreetMap buildings' shells. Area: [levels, walls and roofs](../../docs/areas/levels-walls-roofs.md).
 - `runs.rs`: beams, pipes, conduits and the other straight runs. `profiles.rs`: steel sections. `glue.rs`: a strip footing glued to its wall.

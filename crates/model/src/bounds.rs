@@ -225,16 +225,18 @@ pub fn primitive(m: &Model, id: Id) -> Bounds {
     }
     if let crate::model::Element::Component(c) = e {
         let Some(object) = m.objects.get(&c.object) else { return Bounds::Unknown };
-        let Ok(values) = object.values(&c.type_name, &c.params) else { return Bounds::Unknown };
         // An adaptive object's geometry is where its instance's points put it: the box of what it builds there.
         let local = match object.adaptive {
-            Some(_) => object.pieces_at(&values, c.adaptive.as_ref()).ok().and_then(|pieces| {
-                match padded(pieces.iter().flat_map(|p| p.tris.iter().flatten().copied())) {
-                    Bounds::Box(b) => Some(b),
-                    _ => None,
-                }
-            }),
-            None => object.conservative_bounds(&values),
+            Some(_) => {
+                let Ok(values) = m.component_values(c) else { return Bounds::Unknown };
+                object.pieces_at(&values, c.adaptive.as_ref()).ok().and_then(|pieces| {
+                    match padded(pieces.iter().flat_map(|p| p.tris.iter().flatten().copied())) {
+                        Bounds::Box(b) => Some(b),
+                        _ => None,
+                    }
+                })
+            }
+            None => m.component_box(&c.object, &c.type_name, &c.params),
         };
         let Some(bounds) = local else { return Bounds::Unknown };
         return place_component(m, c, bounds);

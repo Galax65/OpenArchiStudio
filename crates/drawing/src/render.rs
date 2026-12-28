@@ -4773,10 +4773,8 @@ fn near_only<'a>(m: &Model, elements: Vec<(Id, &'a Element)>, near: Option<[f64;
     let local: std::collections::HashMap<(&str, &str), Option<[crate::view3d::P3; 2]>> = types
         .into_par_iter()
         .map(|(object, type_name)| {
-            let found = m.objects.get(object).filter(|f| f.adaptive.is_none()).and_then(|f| {
-                let values = f.values(type_name, &std::collections::BTreeMap::new()).ok()?;
-                f.conservative_bounds(&values)
-            });
+            let still = m.objects.get(object).is_some_and(|f| f.adaptive.is_none());
+            let found = still.then(|| m.component_box(object, type_name, &Default::default())).flatten();
             ((object, type_name), found)
         })
         .collect();

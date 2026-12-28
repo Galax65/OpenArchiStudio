@@ -210,9 +210,7 @@ pub fn plain_envelopes<'a>(
 }
 
 fn local_envelope(m: &Model, c: &Component) -> Option<[[f64; 3]; 2]> {
-    let object = m.objects.get(&c.object)?;
-    let values = m.component_values(c).ok()?;
-    object.conservative_bounds(&values)
+    m.component_box(&c.object, &c.type_name, &c.params)
 }
 
 const SYMBOL_BYTES: usize = 16 << 20;
@@ -321,10 +319,10 @@ impl Symbols {
         f: &crate::object::ObjectDefinition,
         values: &BTreeMap<String, crate::object::Val>,
         detail: Option<crate::graphics::Detail>,
-        draw: impl FnOnce() -> Result<Vec<crate::object::Tagged>, String>,
+        draw: impl FnOnce() -> Result<Marks, String>,
     ) -> Result<Marks, String> {
         let Ok(params) = serde_json::to_string(&Model::object_overrides(f, &c.params)) else {
-            return draw().map(std::sync::Arc::new);
+            return draw();
         };
         let key = (c.object.clone(), Some(c.type_name.clone()), params, detail);
         if let Some(kept) = self.local.get(&key) {
@@ -335,26 +333,28 @@ impl Symbols {
             self.keep(key, &marks, 0);
             return Ok(marks);
         }
-        let marks = std::sync::Arc::new(draw()?);
+        let marks = draw()?;
         // A fitting pass only needs the extent. Do not retain a whole
         // project's worth of unique artwork to share its repeated symbols.
-        use crate::object::Mark;
-        let weight = marks
-            .iter()
-            .map(|(mark, _, _)| match mark {
-                Mark::Line(line) => 16 * line.len(),
-                Mark::Fill { rings, .. } | Mark::Mask(rings) => rings.iter().map(|r| 24 + 16 * r.len()).sum(),
-                Mark::Label { text, layout, .. } => 512 + text.len() * 2 + 128 * (layout.runs.len() + layout.paragraphs.len()),
-                Mark::Dot { .. } => 0,
-            })
-            .sum::<usize>();
-        if self.keep(key, &marks, std::mem::size_of_val(marks.as_slice()) + weight)
+        if self.keep(key, &marks, marks_weight(&marks))
             && let Some(alias) = projection
         {
             self.keep(alias, &marks, 0);
         }
         Ok(marks)
     }
+}
+
+/// How many bytes `marks` hold, about.
+pub(crate) fn marks_weight(marks: &[crate::object::Tagged]) -> usize {
+    use crate::object::Mark;
+    let held = marks.iter().map(|(mark, _, _)| match mark {
+        Mark::Line(line) => 16 * line.len(),
+        Mark::Fill { rings, .. } | Mark::Mask(rings) => rings.iter().map(|r| 24 + 16 * r.len()).sum(),
+        Mark::Label { text, layout, .. } => 512 + text.len() * 2 + 128 * (layout.runs.len() + layout.paragraphs.len()),
+        Mark::Dot { .. } => 0,
+    });
+    std::mem::size_of_val(marks) + held.sum::<usize>()
 }
 
 pub struct Components<'a> {
@@ -619,7 +619,7 @@ mod tests {
         let mut get = |c: &Component, detail| {
             let v = f.values(&c.type_name, &c.params).unwrap();
             let direct = f.marks_in(&v, detail).unwrap();
-            let got = cache.marks(c, &f, &v, Some(detail), || Ok(direct.clone())).unwrap();
+            let got = cache.marks(c, &f, &v, Some(detail), || Ok(Arc::new(direct.clone()))).unwrap();
             assert_eq!(got.as_ref(), &direct);
             got
         };
@@ -636,6 +636,49 @@ mod tests {
         assert!(!Arc::ptr_eq(&wider, &dashed));
         assert!(get(&c, Detail::Coarse).is_empty());
         assert!(cache.bytes <= SYMBOL_BYTES);
+    }
+
+    #[test]
+    fn a_components_marks_are_worked_out_once_for_every_view_until_its_object_or_its_values_change() {
+        let mut m = Model::new("Marks");
+        let object = |to: i32| -> ObjectDefinition {
+            serde_json::from_value(json!({
+                "parameters":[{"name":"Span","value":500,"instance":true}],
+                "types":{"T":{}},
+                "symbols":[{"line":[[0,0],["Span",to]]}]
+            }))
+            .unwrap()
+        };
+        m.objects.insert("Part".into(), object(0));
+        let mut c: Component = serde_json::from_value(json!({"object":"Part","variant":"T","level":m.guid(100000),"at":[0,0]})).unwrap();
+        // How many times they are worked out to draw `c` in a plan of its own.
+        let made = std::cell::Cell::new(0);
+        let drawn = |m: &Model, c: &Component, detail: Option<Detail>| {
+            let values = m.component_values(c).unwrap();
+            let f = m.objects.get(&c.object).unwrap();
+            let marks = m.kept_marks(c, detail, || {
+                made.set(made.get() + 1);
+                match detail {
+                    Some(d) => f.marks_in(&values, d),
+                    None => f.marks_tagged(&values),
+                }
+            });
+            // What a pass draws is them, placed.
+            assert_eq!(Components::new(m).marks(c, detail).len(), marks.as_ref().unwrap().len());
+            marks.unwrap()
+        };
+        let first = drawn(&m, &c, Some(Detail::Fine));
+        assert!(Arc::ptr_eq(&first, &drawn(&m, &c, Some(Detail::Fine))));
+        let copy = m.clone();
+        assert!(Arc::ptr_eq(&first, &drawn(&copy, &c, Some(Detail::Fine))), "a copy of the model works them out again");
+        assert_eq!(made.get(), 1);
+        assert_eq!(drawn(&m, &c, Some(Detail::Coarse)).len(), 0, "another detail level's");
+        assert_eq!(drawn(&m, &c, None), first);
+        c.params.insert("Span".into(), json!(700));
+        assert_ne!(drawn(&m, &c, Some(Detail::Fine)), first, "other values'");
+        c.params.clear();
+        m.objects.insert("Part".into(), object(9));
+        assert_ne!(drawn(&m, &c, Some(Detail::Fine)), first, "its object's before the edit");
     }
 
     #[test]
@@ -656,7 +699,7 @@ mod tests {
         }))
         .unwrap();
         let values = BTreeMap::new();
-        let draw = || f.marks_tagged(&values);
+        let draw = || f.marks_tagged(&values).map(Arc::new);
         let mut cache = Symbols::default();
         let first = cache.marks(&c, &f, &values, None, draw).unwrap();
         assert_eq!(cache.local.len(), 1);

@@ -7475,13 +7475,15 @@ impl Model {
         // An offset the checks would refuse (a tool's preview isn't checked) moves nothing.
         let marks = self.component_values(c).and_then(|v| {
             let by = crate::object::symbol_offset(&v).unwrap_or(P2(0.0, 0.0));
-            let draw = || match detail {
-                Some(d) => f.marks_in(&v, d),
-                None => f.marks_tagged(&v),
+            let draw = || {
+                self.kept_marks(c, detail, || match detail {
+                    Some(d) => f.marks_in(&v, d),
+                    None => f.marks_tagged(&v),
+                })
             };
             let drawn = match symbols {
                 Some(s) => s.marks(c, f, &v, detail, draw),
-                None => draw().map(Arc::new),
+                None => draw(),
             };
             drawn.map(|m| (m, by, v))
         });
