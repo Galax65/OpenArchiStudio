@@ -5,11 +5,14 @@
 use crate::curves::{self, Curve};
 use crate::draw;
 use crate::geom::P2;
-use crate::ids::Id;
+use crate::ids::{Guid, Id};
 use crate::model::{Element, MAX_COORD, Model, TOL};
 use crate::morphs::plan::Flat;
+use crate::shaped::Top;
 use crate::sketch::{self, SketchLine};
+use crate::walls::{self, Plane};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// What is done to a contour, at a node or at an edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +106,49 @@ pub enum Kind {
     Wall,
     /// A morph's edges, as the plan has them.
     Morph,
+    /// An outline of straight edges: a toposolid's, a mass's, a property line.
+    Ring,
+    /// A railing's path, straight from node to node.
+    Path,
+    /// One straight line from end to end: a beam's, a pipe's or another run's, a room separator.
+    Axis,
+}
+
+impl Kind {
+    /// Whether its edges are straight and stay so.
+    fn straight(self) -> bool {
+        matches!(self, Kind::Ring | Kind::Path | Kind::Axis)
+    }
+
+    /// Whether it goes round, and so has edges to be moved all at once.
+    fn closed(self) -> bool {
+        matches!(self, Kind::Sketch | Kind::Ring)
+    }
+}
+
+/// A line a view shows an element by, and what of its contour a point of it takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Side {
+    pub shown: Curve,
+    pub takes: Takes,
+}
+
+/// The part of a contour one of its [`Side`]s stands for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Takes {
+    /// The edge of that number: the point of it nearest.
+    Edge(usize),
+    /// The node there: the short side across a wall's end.
+    Node(P2),
+}
+
+/// What of a contour a point is by: the place a view shows, and the part of the contour it takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Near {
+    pub shown: P2,
+    pub part: Part,
+    /// Which of [`Contour::sides`] it is on; none at a node.
+    pub side: Option<usize>,
 }
 
 /// The lines of an element's contour, in plan.
@@ -110,13 +156,50 @@ pub enum Kind {
 pub struct Contour {
     pub kind: Kind,
     pub lines: Vec<SketchLine>,
+    /// The outline a view shows round a line with a width, a wall's or a beam's: its faces stand for the line, its corners for the
+    /// ends.
+    pub rim: Vec<P2>,
     /// The straight walls that meet a wall at one of its ends, whose lines follow its own: a corner is rounded with one.
     pub joined: Vec<(Id, SketchLine)>,
     /// A morph's body.
     pub body: Option<Flat>,
 }
 
+/// A height an element's contour stands at in space: a slab's top or its underside, a wall's base or its top.
+#[derive(Clone, Debug)]
+pub struct Tier {
+    /// The contour as it is there: a leaning wall's faces are elsewhere at its top.
+    pub contour: Contour,
+    plane: Plane,
+    /// The top of a slab with a shape, and how far under it this is.
+    shaped: Option<(Arc<Result<Top, String>>, f64)>,
+}
+
+impl Tier {
+    fn new(contour: &Contour, plane: Plane) -> Tier {
+        Tier { contour: contour.clone(), plane, shaped: None }
+    }
+
+    /// Where plan point `q` is at this height.
+    pub fn at(&self, q: P2) -> [f64; 3] {
+        let shaped = self.shaped.as_ref().and_then(|(top, under)| Some((top.as_ref().as_ref().ok()?.over(q)?, under)));
+        [q.0, q.1, shaped.map_or_else(|| self.plane.at(q), |(plane, under)| plane.at(q) - under)]
+    }
+
+    /// The plane an edit of a part at `q` moves over: this height's, there.
+    pub fn plane(&self, q: P2) -> Plane {
+        if self.shaped.is_some() { Plane::flat(self.at(q)[2]) } else { self.plane }
+    }
+}
+
+/// How sharply a wall's outline turns at a corner, degrees: a round one's chords turn less.
+const CORNER: f64 = 15.0;
+
 impl Contour {
+    fn new(kind: Kind, lines: Vec<SketchLine>) -> Contour {
+        Contour { kind, lines, rim: Vec::new(), joined: Vec::new(), body: None }
+    }
+
     /// Element `id`'s contour, where it is of a kind edited by one.
     pub fn of(m: &Model, id: Id) -> Option<Contour> {
         let outline = |sketch: &[SketchLine], ring: &[P2], holes: &[Vec<P2>]| {
@@ -125,9 +208,10 @@ impl Contour {
         if let Some(Element::Morph(s)) = m.elements.get(id) {
             let body = Flat::of(s)?;
             let lines: Vec<SketchLine> = body.lines().into_iter().map(|(a, b)| Curve::line(a, b).into()).collect();
-            return (!lines.is_empty()).then_some(Contour { kind: Kind::Morph, lines, joined: Vec::new(), body: Some(body) });
+            return (!lines.is_empty()).then_some(Contour { body: Some(body), ..Contour::new(Kind::Morph, lines) });
         }
-        let (kind, lines) = match m.elements.get(id)? {
+        let e = m.elements.get(id)?;
+        let (kind, lines) = match e {
             Element::Floor(f) => (Kind::Sketch, outline(&f.sketch, &f.boundary, &f.openings)),
             Element::Ceiling(c) => (Kind::Sketch, outline(&c.sketch, &c.boundary, &c.openings)),
             Element::Roof(r) if r.extrusion.is_none() => (Kind::Sketch, outline(&r.sketch, &r.boundary, &r.courtyards)),
@@ -136,9 +220,24 @@ impl Contour {
             Element::FilledRegion(r) => (Kind::Sketch, r.sketch.clone()),
             Element::DetailLine(l) => (Kind::Line, vec![l.curve.clone().into()]),
             Element::Wall(w) => (Kind::Wall, vec![Curve::arc(w.start, w.end, w.arc).into()]),
-            _ => return None,
+            Element::Toposolid(t) => (Kind::Ring, sketch::lines_of(&t.boundary, &[])),
+            Element::Mass(x) if x.top.is_none() => (Kind::Ring, sketch::lines_of(&x.boundary, &[])),
+            Element::PropertyLine(l) => (Kind::Ring, sketch::lines_of(&l.points, &[])),
+            Element::Railing(r) if r.host.is_none() => {
+                (Kind::Path, r.path.windows(2).filter_map(|w| w.first().zip(w.last())).map(|(a, b)| Curve::line(*a, *b).into()).collect())
+            }
+            Element::RoomSeparator(l) => (Kind::Axis, vec![Curve::line(l.start, l.end).into()]),
+            // An upright one has no line in plan.
+            _ => match e.run() {
+                Some(r) if r.start.dist(r.end) > TOL => (Kind::Axis, vec![Curve::line(r.start, r.end).into()]),
+                _ => return None,
+            },
         };
-        let joined = match m.elements.get(id)? {
+        let rim = match e {
+            Element::Wall(_) => walls::outline(m, id),
+            _ => e.run().and_then(|_| m.run_geom(e)).map(|g| g.footprint()).unwrap_or_default(),
+        };
+        let joined = match e {
             Element::Wall(w) => m
                 .elements
                 .iter()
@@ -151,13 +250,13 @@ impl Contour {
                 .collect(),
             _ => Vec::new(),
         };
-        (!lines.is_empty()).then_some(Contour { kind, lines, joined, body: None })
+        (!lines.is_empty()).then_some(Contour { rim, joined, ..Contour::new(kind, lines) })
     }
 
     /// A wall's line with those that meet it, among which its corners are rounded.
     fn with_joined(&self) -> Contour {
         let lines = self.lines.iter().cloned().chain(self.joined.iter().map(|(_, l)| l.clone())).collect();
-        Contour { kind: self.kind, lines, joined: Vec::new(), body: None }
+        Contour::new(self.kind, lines)
     }
 
     /// The wall a wall's corner at `p` is rounded with, where one straight wall meets it there.
@@ -187,6 +286,145 @@ impl Contour {
         self.pieces().into_iter().map(|l| l.curve).collect()
     }
 
+    /// Where it stands in space, lowest first: none for what has no place there (a detail line, a region), and for a morph, whose body is
+    /// edited there itself.
+    pub fn tiers(&self, m: &Model, id: Id) -> Vec<Tier> {
+        let over = |level: Guid, by: f64| Plane::flat(m.elevation(level) + by);
+        let up = |plane: Plane, by: f64| Plane { z: plane.z + by, ..plane };
+        let Some(e) = m.elements.get(id) else { return Vec::new() };
+        let planes = match e {
+            Element::Floor(_) | Element::Toposolid(_) => {
+                let Ok(f) = m.shapeable(id) else { return Vec::new() };
+                let depth = match e {
+                    Element::Toposolid(t) => m.toposolid_thickness(t),
+                    _ => m.floor_depth(&f),
+                };
+                let top = m.floor_top(&f);
+                let mut tiers = vec![Tier::new(self, up(top, -depth)), Tier::new(self, top)];
+                if !f.shape.is_empty() {
+                    let shaped = m.shaped_top(&f);
+                    // A type with a layer of its own depth is level underneath.
+                    let level = matches!(e, Element::Floor(_)) && m.floor_under(&f).is_some();
+                    for (tier, under) in tiers.iter_mut().zip([depth, 0.0]).skip(usize::from(level)) {
+                        tier.shaped = Some((Arc::clone(&shaped), under));
+                    }
+                }
+                tiers.retain(|t| t.plane.z.is_finite());
+                return tiers;
+            }
+            Element::Wall(w) => {
+                let length = w.axis().length();
+                let run = w.end - w.start;
+                // Through its height at either end.
+                let through = |at: fn(&Model, &crate::model::Wall, f64) -> f64| {
+                    let (a, b) = (at(m, w, 0.0), at(m, w, length));
+                    let g = run * ((b - a) / run.dot(run).max(TOL));
+                    Plane { z: a - g.dot(w.start), g }
+                };
+                let planes = [(through(walls::base_at), 1.0), (through(walls::top_at), -1.0)];
+                let tiers = planes.into_iter().filter(|(p, _)| p.z.is_finite() && p.g.length().is_finite());
+                // Its outline just inside its height, where the walls it meets are too.
+                return tiers
+                    .map(|(plane, inside)| {
+                        let rim = walls::outline_at(m, id, plane.at(w.start) + inside);
+                        Tier::new(&Contour { rim, ..self.clone() }, plane)
+                    })
+                    .collect();
+            }
+            Element::Ceiling(c) => {
+                let under = over(c.level, c.offset);
+                vec![under, up(under, m.types.ceiling.get(&c.type_name).map_or(0.0, |t| t.thickness))]
+            }
+            Element::Mass(x) => {
+                let (bottom, top) = m.span(x.level, x.base_offset, x.top_level, x.height);
+                vec![Plane::flat(bottom), Plane::flat(top)]
+            }
+            Element::Railing(r) => {
+                let base = over(r.level, r.base_offset);
+                vec![base, up(base, m.types.railing.get(&r.type_name).map_or(0.0, |t| t.height))]
+            }
+            Element::RoomSeparator(l) => vec![over(l.level, 0.0)],
+            Element::PropertyLine(l) => vec![over(l.level, 0.0)],
+            Element::Roof(_) | Element::Shaft(_) | Element::Shell(_) => m.sketch_plane(id).into_iter().collect(),
+            _ => {
+                let Some(g) = m.run_geom(e) else { return Vec::new() };
+                let (a, b) = (P2(g.a[0], g.a[1]), P2(g.b[0], g.b[1]));
+                let slope = (b - a) * ((g.b[2] - g.a[2]) / (b - a).dot(b - a).max(TOL));
+                let axis = Plane { z: g.a[2] - slope.dot(a), g: slope };
+                vec![up(axis, -g.half()), up(axis, g.half())]
+            }
+        };
+        planes.into_iter().filter(|p| p.z.is_finite() && p.g.length().is_finite()).map(|p| Tier::new(self, p)).collect()
+    }
+
+    /// The corners of its rim, each with the end of its line that it stands for: none for one far from both.
+    fn rim_corners(&self) -> Vec<(usize, P2, Option<P2>)> {
+        let Some(axis) = self.lines.first().map(|l| &l.curve) else { return Vec::new() };
+        let n = self.rim.len();
+        let wide = self.rim.iter().map(|p| axis.dist(*p)).fold(0.0, f64::max);
+        let turn = |i: usize| {
+            let (a, p, b) = (self.rim[(i + n - 1) % n], self.rim[i], self.rim[(i + 1) % n]);
+            (p - a).unit().dot((b - p).unit()).clamp(-1.0, 1.0).acos().to_degrees()
+        };
+        let end = |p: P2| {
+            let ends = [axis.start(), axis.end()].into_iter();
+            ends.min_by(|a, b| a.dist(p).total_cmp(&b.dist(p))).filter(|e| e.dist(p) <= 3.0 * wide + TOL)
+        };
+        (0..n).filter(|&i| turn(i) >= CORNER).map(|i| (i, self.rim[i], end(self.rim[i]))).collect()
+    }
+
+    /// The points a view shows it by, each with the node it takes: its nodes, and the corners of its rim.
+    pub fn corners(&self) -> Vec<(P2, P2)> {
+        let rim = self.rim_corners().into_iter().filter_map(|(_, p, end)| Some((p, end?)));
+        self.nodes().into_iter().map(|p| (p, p)).chain(rim).collect()
+    }
+
+    /// The lines a view shows it by: its edges, as [`Contour::edges`] counts them, then the sides of its rim.
+    pub fn sides(&self) -> Vec<Side> {
+        let own = self.edges().into_iter().enumerate();
+        let mut out: Vec<Side> = own.map(|(i, shown)| Side { shown, takes: Takes::Edge(i) }).collect();
+        let (corners, n) = (self.rim_corners(), self.rim.len());
+        for (k, &(i, _, end)) in corners.iter().enumerate() {
+            let (j, _, other) = corners[(k + 1) % corners.len()];
+            let steps = if j > i { j - i } else { j + n - i };
+            let points: Vec<P2> = (0..=steps).map(|s| self.rim[(i + s) % n]).collect();
+            let takes = match (end, other) {
+                (Some(a), Some(b)) if a == b => Takes::Node(a),
+                _ => Takes::Edge(0),
+            };
+            out.push(Side { shown: Curve::Poly { points, arcs: Vec::new(), closed: false }, takes });
+        }
+        out
+    }
+
+    /// The part of the contour that point `shown` of side `side` takes.
+    pub fn taken(&self, side: &Side, shown: P2) -> Part {
+        match side.takes {
+            Takes::Node(p) => Part::Node(p),
+            Takes::Edge(i) => {
+                let on = self.edges().get(i).map_or(shown, |edge| edge.at(edge.nearest(shown).0));
+                Part::Edge(on)
+            }
+        }
+    }
+
+    /// The node within `node` mm of `q`, else the edge within `edge`, as a view shows them.
+    pub fn near(&self, q: P2, node: f64, edge: f64) -> Option<Near> {
+        let corners = self.corners().into_iter().filter(|(p, _)| p.dist(q) <= node);
+        if let Some((shown, at)) = corners.min_by(|a, b| a.0.dist(q).total_cmp(&b.0.dist(q))) {
+            return Some(Near { shown, part: Part::Node(at), side: None });
+        }
+        let own = self.edge_near(q, edge).map(|(i, p)| Near { shown: p, part: Part::Edge(p), side: Some(i) });
+        if self.rim.is_empty() {
+            return own;
+        }
+        let sides = self.sides();
+        let rim = sides.iter().enumerate().skip(self.edges().len()).map(|(i, s)| (i, s, s.shown.at(s.shown.nearest(q).0)));
+        let rim = rim.filter(|(.., p)| p.dist(q) <= edge).min_by(|a, b| a.2.dist(q).total_cmp(&b.2.dist(q)));
+        let rim = rim.map(|(i, side, shown)| Near { shown, part: self.taken(side, shown), side: Some(i) });
+        own.into_iter().chain(rim).min_by(|a, b| a.shown.dist(q).total_cmp(&b.shown.dist(q)))
+    }
+
     /// What can be done at `part`, what a click there does first.
     pub fn actions(&self, part: Part) -> Vec<Action> {
         if let Some(body) = &self.body {
@@ -199,22 +437,28 @@ impl Contour {
                 out.push(Action::MoveNode);
                 out.extend(self.corner_with(p).map(|_| Action::Fillet));
             }
+            Part::Node(_) if self.kind == Kind::Axis => out.push(Action::MoveNode),
+            Part::Edge(_) if self.kind == Kind::Axis => out.push(Action::OffsetEdge),
             Part::Node(p) => {
                 out.push(Action::MoveNode);
                 let there = meeting(&pieces, p);
+                let open = matches!(self.kind, Kind::Line | Kind::Path);
                 // An end of an open line goes with its segment.
-                if there.len() == 1 && self.kind == Kind::Line && pieces.len() > 1 {
+                if there.len() == 1 && open && pieces.len() > 1 {
                     out.push(Action::RemoveNode);
                 }
                 if there.len() == 2 {
                     let straight = there.iter().all(|&(i, _)| straight(&pieces[i].curve));
-                    if straight {
-                        out.extend([Action::Fillet, Action::Chamfer]);
+                    if straight && !self.kind.straight() {
+                        out.push(Action::Fillet);
                     }
-                    if pieces.len() > 3 || self.kind == Kind::Line {
+                    if straight {
+                        out.push(Action::Chamfer);
+                    }
+                    if pieces.len() > 3 || open {
                         out.push(Action::RemoveNode);
                     }
-                    if self.kind == Kind::Sketch {
+                    if self.kind.closed() {
                         out.push(Action::OffsetAll);
                     }
                 }
@@ -223,7 +467,10 @@ impl Contour {
                 let Some(i) = piece_at(&pieces, q) else { return out };
                 match &pieces[i].curve {
                     c if single(c) => {
-                        out.extend([Action::OffsetEdge, Action::AddNode, Action::CurveEdge]);
+                        out.extend([Action::OffsetEdge, Action::AddNode]);
+                        if !self.kind.straight() {
+                            out.push(Action::CurveEdge);
+                        }
                         if !straight(c) {
                             out.push(Action::StraightenEdge);
                         }
@@ -319,7 +566,7 @@ impl Contour {
     fn without(&self, p: P2) -> Result<Edited, String> {
         let mut lines = self.pieces();
         let there = meeting(&lines, p);
-        if there.len() < 2 && self.kind == Kind::Line && lines.len() > 1 {
+        if there.len() < 2 && matches!(self.kind, Kind::Line | Kind::Path) && lines.len() > 1 {
             // An end of an open line: its last segment goes.
             if let Some(&(i, _)) = there.first() {
                 let value = lines[i].curve.length();
@@ -331,7 +578,7 @@ impl Contour {
             return Err("a node goes where two edges meet, and no more".into());
         };
         let (a, b) = (other(&lines[i].curve, a), other(&lines[j].curve, b));
-        if lines.len() <= 3 && self.kind == Kind::Sketch || a.dist(b) <= TOL {
+        if lines.len() <= 3 && self.kind.closed() || a.dist(b) <= TOL {
             return Err("without this node nothing of the outline is left".into());
         }
         lines[i].curve = Curve::line(a, b);
@@ -517,6 +764,19 @@ impl Contour {
         let value = curve.segments().first().and_then(|s| s.radius()).unwrap_or(0.0);
         lines[i].curve = curve;
         Ok(Edited { lines, value })
+    }
+
+    /// Its lines' points in turn, for an outline (each corner once) or a path of straight edges.
+    pub fn run(lines: &[SketchLine]) -> Vec<P2> {
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let run = chain(lines, 0);
+        let mut out: Vec<P2> = run.pieces.iter().map(|(_, c)| c.start()).collect();
+        if !run.closed {
+            out.extend(run.pieces.last().map(|(_, c)| c.end()));
+        }
+        out
     }
 
     /// Its lines as the one curve a detail line is.

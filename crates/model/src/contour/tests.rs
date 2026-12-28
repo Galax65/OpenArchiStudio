@@ -3,7 +3,7 @@ use super::*;
 /// A slab 6 by 4 m, its corners in turn from the origin.
 fn slab() -> Contour {
     let ring = [P2(0., 0.), P2(6000., 0.), P2(6000., 4000.), P2(0., 4000.)];
-    Contour { kind: Kind::Sketch, lines: sketch::lines_of(&ring, &[]), joined: Vec::new(), body: None }
+    Contour { kind: Kind::Sketch, lines: sketch::lines_of(&ring, &[]), rim: Vec::new(), joined: Vec::new(), body: None }
 }
 
 fn edit(part: Part, action: Action, to: P2) -> Edit {
@@ -124,7 +124,7 @@ fn a_node_goes_with_its_corner_and_a_triangle_keeps_its_three() {
 #[test]
 fn an_open_polyline_is_edited_by_its_segments_and_stays_one_line() {
     let c = Curve::Poly { points: vec![P2(0., 0.), P2(1000., 0.), P2(1000., 1000.)], arcs: Vec::new(), closed: false };
-    let line = Contour { kind: Kind::Line, lines: vec![c.into()], joined: Vec::new(), body: None };
+    let line = Contour { kind: Kind::Line, lines: vec![c.into()], rim: Vec::new(), joined: Vec::new(), body: None };
     let round = line.edited(&edit(Part::Node(P2(1000., 0.)), Action::Fillet, P2(800., 200.))).unwrap();
     let Some(Curve::Poly { points, arcs, closed: false }) = Contour::joined(&round.lines) else { panic!("{round:?}") };
     assert_eq!((points.len(), arcs.iter().filter(|a| **a != 0.).count()), (4, 1));

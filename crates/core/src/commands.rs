@@ -3130,7 +3130,8 @@ pub static ALL: &[Command] = &[
         ui_msg!("Edit Contour"),
         "{id, node?: [x, y] | edge?: [x, y], action?, to?: [x, y], value?, all?} edits a contour where it stands, as the plan's action \
          panel does: a floor's, a ceiling's, a roof's footprint's, a shaft's, a shell's or a filled region's outline and holes, a detail line, \
-         a wall's location line, or a morph's hard edges as the plan has them (what stands over a node or an edge goes with it). `node` is a point within 100 mm of a corner (or of an arc's middle or a circle's centre), `edge` one \
+         a wall's location line, a beam's or another run's line, a room separator, a railing's own path, a toposolid's, a mass's or a property line's \
+         outline (whose edges stay straight), or a morph's hard edges as the plan has them (what stands over a node or an edge goes with it). `node` is a point within 100 mm of a corner (or of an arc's middle or a circle's centre), `edge` one \
          within 100 mm of an edge; without either it lists the nodes and the edges, each with its `actions`, and without `action` those of \
          that one. At a node: `move_node` to `to`; `fillet` (rounds the corner) and `chamfer` (cuts it as far back along both edges), \
          through `to` or by `value` mm, `all` for every corner of the outline; `remove_node`. At an edge: `offset_edge`, moved \

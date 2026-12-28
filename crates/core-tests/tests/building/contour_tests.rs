@@ -123,3 +123,121 @@ fn a_pinned_or_a_shapeless_element_is_refused() {
     let level = *s.model.elements.iter().find(|(_, e)| matches!(e, Element::Level(_))).unwrap().0;
     assert!(edit(&mut s, level, json!({})).unwrap_err().contains("it takes a floor"));
 }
+
+/// The points of an element's straight outline or path.
+fn points(s: &Session, id: Id) -> Vec<P2> {
+    match s.model.elements.get(id) {
+        Some(Element::PropertyLine(l)) => l.points.clone(),
+        Some(Element::Toposolid(t)) => t.boundary.clone(),
+        Some(Element::Mass(m)) => m.boundary.clone(),
+        Some(Element::Railing(r)) => r.path.clone(),
+        Some(Element::RoomSeparator(l)) => vec![l.start, l.end],
+        Some(e) => e.run().map(|r| vec![r.start, r.end]).unwrap(),
+        None => panic!("no {id}"),
+    }
+}
+
+#[test]
+fn an_outline_and_a_path_of_straight_edges_stay_straight() {
+    let square = "[[0,0],[6000,0],[6000,4000],[0,4000]]";
+    let script = format!(
+        "property_line {{\"points\": {square}}}\nmass {{\"boundary\": {square}, \"height\": 3000}}\ntoposolid {{\"boundary\": {square}}}"
+    );
+    let mut s = Session::new();
+    s.script(&script).unwrap();
+    let of = |s: &Session, f: fn(&Element) -> bool| s.model.elements.iter().find(|(_, e)| f(e)).map(|(id, _)| *id).unwrap();
+    for id in [
+        of(&s, |e| matches!(e, Element::PropertyLine(_))),
+        of(&s, |e| matches!(e, Element::Mass(_))),
+        of(&s, |e| matches!(e, Element::Toposolid(_))),
+    ] {
+        let there = edit(&mut s, id, json!({"node": [6000, 4000]})).unwrap();
+        assert_eq!(there["actions"], json!(["move_node", "chamfer", "remove_node", "offset_all"]));
+        assert_eq!(edit(&mut s, id, json!({"edge": [3000, 0]})).unwrap()["actions"], json!(["offset_edge", "add_node", "offset_all"]));
+        edit(&mut s, id, json!({"node": [6000, 4000], "action": "chamfer", "to": [5000, 4000]})).unwrap();
+        assert!((geom::area(&points(&s, id)).abs() - 23.5e6).abs() < 1., "{:?}", points(&s, id));
+        edit(&mut s, id, json!({"edge": [3000, 0], "action": "offset_edge", "to": [3000, -1000]})).unwrap();
+        assert!((geom::area(&points(&s, id)).abs() - 29.5e6).abs() < 1., "{:?}", points(&s, id));
+        edit(&mut s, id, json!({"edge": [0, 2000], "action": "add_node", "to": [-500, 2000]})).unwrap();
+        assert_eq!(points(&s, id).len(), 6);
+    }
+    let (mut s, ids) = made(r#"railing {"path": [[0,0],[3000,0],[3000,2000]]}"#, "railing");
+    let id = ids[0];
+    edit(&mut s, id, json!({"node": [3000, 0], "action": "move_node", "to": [4000, 0]})).unwrap();
+    assert_eq!(points(&s, id), [P2(0., 0.), P2(4000., 0.), P2(3000., 2000.)]);
+    edit(&mut s, id, json!({"node": [3000, 2000], "action": "remove_node"})).unwrap();
+    assert_eq!(points(&s, id), [P2(0., 0.), P2(4000., 0.)], "an end goes with its segment");
+}
+
+#[test]
+fn a_beam_and_a_room_separator_go_by_their_ends_and_beside_themselves() {
+    let (mut s, ids) = made(r#"beam {"points": [[0,0],[5000,0]]}"#, "beam");
+    let id = ids[0];
+    assert_eq!(edit(&mut s, id, json!({"node": [5000, 0]})).unwrap()["actions"], json!(["move_node"]));
+    edit(&mut s, id, json!({"node": [5000, 0], "action": "move_node", "to": [5000, 2000]})).unwrap();
+    assert_eq!(points(&s, id), [P2(0., 0.), P2(5000., 2000.)]);
+    s.execute("undo", &json!({})).unwrap();
+    edit(&mut s, id, json!({"edge": [1000, 0], "action": "offset_edge", "to": [1200, 700]})).unwrap();
+    assert_eq!(points(&s, id), [P2(0., 700.), P2(5000., 700.)]);
+    let (mut s, ids) = made(r#"room_separator {"points": [[0,0],[3000,0]]}"#, "roomseparator");
+    edit(&mut s, ids[0], json!({"node": [3000, 0], "action": "move_node", "to": [3000, 1000]})).unwrap();
+    edit(&mut s, ids[0], json!({"node": [0, 0], "action": "move_node", "to": [0, 1000]})).unwrap();
+    assert_eq!(points(&s, ids[0]), [P2(0., 1000.), P2(3000., 1000.)]);
+}
+
+#[test]
+fn a_wall_is_taken_by_its_faces_and_corners_as_well_as_by_its_line() {
+    use openarchistudio_core::contour::{Contour, Part, Takes};
+    let (s, ids) = made(r#"wall {"points": [[0,0],[6000,0],[6000,4000]], "location": "centre"}"#, "wall");
+    let a = *ids.iter().find(|id| s.model.wall(**id).unwrap().start == P2(0., 0.)).unwrap();
+    let half = s.model.thickness(s.model.wall(a).unwrap()) / 2.;
+    let c = Contour::of(&s.model, a).unwrap();
+    // A face stands for the line beside it, a corner for the end it is at: the mitred one too.
+    let face = c.near(P2(3000., half + 5.), 50., 20.).unwrap();
+    assert_eq!((face.shown, face.part), (P2(3000., half), Part::Edge(P2(3000., 0.))));
+    assert!(face.side.is_some_and(|i| c.sides()[i].takes == Takes::Edge(0)));
+    for (corner, end) in [(P2(0., half), P2(0., 0.)), (P2(6000. + half, -half), P2(6000., 0.)), (P2(6000. - half, half), P2(6000., 0.))] {
+        let near = c.near(corner + P2(3., 3.), 20., 20.).unwrap();
+        assert_eq!((near.shown.dist(corner) < 1e-6, near.part), (true, Part::Node(end)), "{near:?}");
+    }
+    // The short side across its end is the end's.
+    assert_eq!(c.near(P2(-5., half / 2.), 20., 20.).unwrap().part, Part::Node(P2(0., 0.)));
+    assert_eq!(c.near(P2(3000., half * 6.), 20., 20.), None);
+    // A round one's faces are one side each, not one for each chord.
+    let (s, ids) = made(r#"wall {"points": [[0,0],[6000,0]], "arc": 120}"#, "wall");
+    let c = Contour::of(&s.model, ids[0]).unwrap();
+    assert_eq!(
+        (c.sides().len(), c.corners().len()),
+        (5, 7),
+        "its line, two faces and two ends; the arc's middle, two ends and four corners"
+    );
+}
+
+#[test]
+fn a_contour_stands_at_each_height_of_what_it_is_of() {
+    use openarchistudio_core::contour::Contour;
+    let (s, ids) = made(
+        r#"floor {"boundary": [[0,0],[6000,0],[6000,4000],[0,4000]]}
+           wall {"points": [[0,0],[6000,0]], "height": 3000}
+           beam {"points": [[0,8000],[5000,8000]]}
+           text {"at": [0, 0], "text": "A"}
+           detail_line {"points": [[0,0],[2000,0]]}"#,
+        "floor",
+    );
+    let heights = |category: &str, q: P2| -> Vec<f64> {
+        let (id, _) = s.model.elements.iter().find(|(_, e)| e.category() == category).unwrap();
+        Contour::of(&s.model, *id).unwrap().tiers(&s.model, *id).iter().map(|t| t.at(q)[2].round()).collect()
+    };
+    let depth = s.model.floor_depth(floor(&s, ids[0])).round();
+    assert_eq!(heights("floor", P2(0., 0.)), [-depth, 0.]);
+    assert_eq!(heights("wall", P2(3000., 0.)), [0., 3000.]);
+    assert_eq!(heights("beam", P2(0., 8000.)).len(), 2);
+    assert!(heights("line", P2(0., 0.)).is_empty(), "a detail line is only in its view");
+    // A slab's corner raised: its top is there, and so is an edit of it.
+    let (mut s, ids) = made(SLAB, "floor");
+    s.execute("edit_shape", &json!({"id": ids[0], "points": [{"at": [6000, 4000], "z": 500}]})).unwrap();
+    let c = Contour::of(&s.model, ids[0]).unwrap();
+    let top = c.tiers(&s.model, ids[0]).pop().unwrap();
+    assert_eq!((top.at(P2(6000., 4000.))[2].round(), top.at(P2(0., 0.))[2].round()), (500., 0.));
+    assert_eq!(top.plane(P2(6000., 4000.)).at(P2(0., 0.)).round(), 500.);
+}

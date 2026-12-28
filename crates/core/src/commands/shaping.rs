@@ -575,7 +575,8 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
         bad(
             c,
             format!(
-                "{id} is a {}: it takes a floor, a ceiling, a roof's footprint, a shaft, a shell, a morph, a filled region, a detail line or a wall",
+                "{id} is a {}: it takes a floor, a ceiling, a roof's footprint, a shaft, a shell, a morph, a filled region, a detail line, a wall, \
+                 a beam or another run, a railing's own path, a room separator, a toposolid, a mass or a property line",
                 e.category()
             ),
         )
@@ -631,6 +632,26 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
             s.model_mut().elements.insert(id, Element::DetailLine(l));
             json!({"id": id})
         }
+        (Kind::Ring | Kind::Path, ..) => {
+            let new = redrawn(e.clone(), Contour::run(&lines)).ok_or_else(|| bad(c, format!("{id} is a {}", e.category())))?;
+            s.model_mut().elements.insert(id, new);
+            json!({"id": id})
+        }
+        (_, Action::MoveNode, Element::RoomSeparator(_)) | (_, Action::OffsetEdge, Element::RoomSeparator(_)) => {
+            let line = lines.first().ok_or_else(|| bad(c, "the separator has no line"))?;
+            if let Some(Element::RoomSeparator(l)) = s.model_mut().elements.get_mut(id) {
+                (l.start, l.end) = (line.start(), line.end());
+            }
+            json!({"id": id})
+        }
+        (Kind::Axis, Action::MoveNode, _) => {
+            let at_start = contour.lines.first().is_some_and(|l| l.start().dist(part.at()) <= l.end().dist(part.at()));
+            move_elements(s, &json!({"ids": [id], "by": to - part.at(), "end": if at_start { "start" } else { "end" }}))?
+        }
+        (Kind::Axis, Action::OffsetEdge, _) => {
+            let by = lines.first().zip(contour.lines.first()).map(|(now, was)| now.start() - was.start()).unwrap_or_default();
+            move_elements(s, &json!({"ids": [id], "by": by}))?
+        }
         (_, Action::MoveNode, Element::Wall(w)) => {
             let end = if part.at().dist(w.start) <= part.at().dist(w.end) { "start" } else { "end" };
             if ![w.start, w.end].iter().any(|q| q.dist(part.at()) <= TOL) {
@@ -667,6 +688,32 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
         o.insert("value".into(), json!(hundredth(made.value)));
     }
     Ok(reply)
+}
+
+/// `e`, an outline or a path of straight edges, with these points. A railing's nodes stand as high as its path did there.
+fn redrawn(mut e: Element, points: Vec<P2>) -> Option<Element> {
+    match &mut e {
+        Element::Toposolid(t) => t.boundary = points,
+        Element::Mass(x) => x.boundary = points,
+        Element::PropertyLine(l) => l.points = points,
+        Element::Railing(r) => {
+            if points.len() != r.path.len() && !r.node_offsets.is_empty() {
+                let high = |i: usize| r.node_offsets.get(i).copied().unwrap_or(0.0);
+                let at = |q: P2| {
+                    let spans = r.path.windows(2).enumerate().filter_map(|(i, w)| {
+                        let (a, b) = (*w.first()?, *w.last()?);
+                        let k = geom::param_on_segment(q, a, b).clamp(0.0, 1.0);
+                        Some((q.dist(a + (b - a) * k), high(i) + (high(i + 1) - high(i)) * k))
+                    });
+                    spans.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |(_, z)| z)
+                };
+                r.node_offsets = points.iter().map(|q| at(*q)).collect();
+            }
+            r.path = points;
+        }
+        _ => return None,
+    }
+    Some(e)
 }
 
 /// How far a wall's line turns, degrees.
