@@ -449,3 +449,32 @@ fn a_part_of_a_note_has_its_own_pen_and_a_ground_hides_what_is_under() {
     let runs = json!([{"from": 0, "to": 1, "pen": 0}]);
     assert!(s.execute("modify", &json!({"id": id, "runs": runs})).is_err(), "pens start at 1");
 }
+
+#[test]
+fn a_side_of_a_text_brought_in_breaks_its_lines_and_leaves_the_other_side() {
+    use openarchistudio_core::render::{note_box, note_widened};
+    let mut s = Session::new();
+    let text = "Walls of the ground floor are of brick on a lime mortar";
+    for (anchor, angle) in [("top_left", 0.0), ("center", 90.0), ("bottom_right", 30.0)] {
+        let id = s.execute("text", &json!({"text": text, "at": [1000, 2000], "anchor": anchor, "angle": angle})).unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        for right in [true, false] {
+            let Some(Element::Text(n)) = s.model.elements.get(id) else { panic!("a text") };
+            let [a, b, _, d] = note_box(&s.model, n);
+            // A third of the way in from the side taken, off to one side of the block's own line.
+            let (stays, taken) = if right { (a, b) } else { (b, a) };
+            let to = stays + (taken - stays) * (2.0 / 3.0) + (d - a) * 0.4;
+            let now = note_widened(&s.model, n, right, to);
+            let fields = json!({"id": id, "wrap": now.wrap, "alignment_width": now.alignment_width, "at": [now.at.0, now.at.1]});
+            s.execute("modify", &fields).unwrap();
+            let Some(Element::Text(n)) = s.model.elements.get(id) else { panic!("a text") };
+            let [c, e, _, f] = note_box(&s.model, n);
+            let along = |p: P2| (p - stays).dot((b - a).unit());
+            let kept = if right { c } else { e };
+            assert!(along(kept).abs() < 1.0, "{anchor}, {right}: the other side went {}", along(kept));
+            assert!((e.dist(c) / b.dist(a) - 2.0 / 3.0).abs() < 0.05, "{anchor}, {right}: {} of {}", e.dist(c), b.dist(a));
+            assert!(f.dist(c) > d.dist(a) + 1.0, "{anchor}, {right}: more lines than there were");
+        }
+    }
+}

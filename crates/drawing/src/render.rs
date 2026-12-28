@@ -9661,14 +9661,45 @@ pub fn note_layout(m: &Model, n: &Note) -> crate::text::Layout {
     layout
 }
 
+/// How many mm of its view a mm of note `n`'s lettering is: one on a sheet, and as many as its scale says in a view.
+fn note_scale(m: &Model, n: &Note) -> f64 {
+    if m.sheet(n.view).is_some() { 1.0 } else { crate::graphics::scale_of(m, n.view) }
+}
+
+/// The corners of note `n`'s block in its view's own terms: top left, top right, bottom right, bottom left, as its lines run.
+pub fn note_box(m: &Model, n: &Note) -> [P2; 4] {
+    let (layout, scale) = (note_layout(m, n), note_scale(m, n));
+    let (sin, cos) = n.angle.to_radians().sin_cos();
+    let (along, down) = n.anchor.shares();
+    let corner = |x: f64, y: f64| {
+        let (x, y) = ((x - along) * layout.width * scale, (down - y) * layout.height * scale);
+        n.at + P2(x * cos - y * sin, x * sin + y * cos)
+    };
+    [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)]
+}
+
+/// Note `n` with its right side, or its left, brought to point `to` of its view: it wraps at that width, by half millimetres of
+/// paper, and its other side stays where it is.
+pub fn note_widened(m: &Model, n: &Note, right: bool, to: P2) -> Note {
+    let scale = note_scale(m, n);
+    let (sin, cos) = n.angle.to_radians().sin_cos();
+    let [a, b, ..] = note_box(m, n);
+    let from = to - if right { a } else { b };
+    let width = (from.0 * cos + from.1 * sin) * if right { 1.0 } else { -1.0 } / scale;
+    let width = if width.is_finite() { ((width * 2.0).round() / 2.0).clamp(2.0, 20_000.0) } else { return n.clone() };
+    let was = b.dist(a) / scale;
+    // Its anchor goes along with the side that moves, by its share of the way from the one that stays.
+    let share = n.anchor.shares().0;
+    let by = if right { share * (width - was) } else { (1.0 - share) * (was - width) } * scale;
+    Note { wrap: true, alignment_width: Some(width), at: n.at + P2(by * cos, by * sin), ..n.clone() }
+}
+
 /// Where note `n` is to stand for its block to stay where it is with its `anchor` there.
 pub fn note_anchored(m: &Model, n: &Note, anchor: crate::model::TextAnchor) -> P2 {
     if n.anchor == anchor {
         return n.at;
     }
-    let layout = note_layout(m, n);
-    // On a sheet a mm is a mm; in a view, as many as its scale says.
-    let scale = if m.sheet(n.view).is_some() { 1.0 } else { crate::graphics::scale_of(m, n.view) };
+    let (layout, scale) = (note_layout(m, n), note_scale(m, n));
     let ((ax, ay), (bx, by)) = (n.anchor.shares(), anchor.shares());
     let (x, y) = ((bx - ax) * layout.width * scale, (ay - by) * layout.height * scale);
     let (sin, cos) = n.angle.to_radians().sin_cos();
