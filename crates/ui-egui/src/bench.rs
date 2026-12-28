@@ -548,6 +548,23 @@ impl Bench {
                 }
             }
             Step::Command(id, params) => {
+                // Include every frame through validation and publication in the command's time.
+                if id == "move" {
+                    if self.progress == 0 && app.start_move(&params) {
+                        self.progress = 1;
+                        return;
+                    }
+                    if self.progress != 0 {
+                        if app.moving.is_none() {
+                            self.finish(Some(if app.status.error {
+                                format!("move failed: {}", app.status.text)
+                            } else {
+                                "move done".into()
+                            }));
+                        }
+                        return;
+                    }
+                }
                 let note = match app.exec(&id, &params) {
                     Ok(reply) if id == "elements" => format!("{} matching elements", reply["count"]),
                     Ok(reply)

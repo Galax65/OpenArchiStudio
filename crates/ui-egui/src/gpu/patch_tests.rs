@@ -9,6 +9,48 @@ use serde_json::{Value, json};
 
 const GROUND: Rgb = Rgb(247, 247, 245);
 
+#[test]
+fn solar_depth_is_reused_and_respects_the_cut_and_face_policy() {
+    let Some(mut gpu) = headless() else { return };
+    let cam = Camera { width: 129, height: 129, azimuth: 0., elevation: 90., target: [0.; 3], scale: 0.15, lens: None };
+    let mut draw = |cast: &str, receive: bool| {
+        let mut m = openarchistudio_core::model::Model::new("Solar");
+        m.objects.insert(
+            "Test".into(),
+            serde_json::from_value(json!({
+                "types":{"T":{}},
+                "forms":[
+                    {"profile":[[-300,-300],[300,-300],[300,300],[-300,300]],"from":-20,"to":0,
+                        "shadow":{"cast":"off","receive":receive}},
+                    {"profile":[[115,-85],[285,-85],[285,85],[115,85]],"from":180,"to":200,"shadow":{"cast":cast,"receive":true}}
+                ]
+            }))
+            .unwrap(),
+        );
+        let level = m.guid(m.levels()[0].0);
+        m.insert(openarchistudio_core::model::Element::Component(
+            serde_json::from_value(json!({"object":"Test","variant":"T","level":level,"at":[0,0]})).unwrap(),
+        ));
+        let mut look = Look::default();
+        look.sun.shadows = true;
+        look.sun.azimuth = 0.;
+        look.sun.altitude = 45.;
+        let mesh = Arc::new(Mesh::new(&Scene::new(&m), &look).unwrap());
+        let mut pixel = |cut| {
+            assert!(gpu.draw_cut(&mesh, &cam, &[], GROUND, cut).unwrap());
+            gpu.read_back().unwrap().rgba[(64 * 129 + 64) * 4]
+        };
+        let base = pixel(None);
+        assert_eq!(base, pixel(None));
+        let cut = pixel(Some(([-500.; 3], [500., 500., 80.])));
+        (base, cut)
+    };
+    let (lit, _) = draw("off", true);
+    let (shadow, cut) = draw("on", true);
+    assert!(shadow < lit && cut == lit, "shadow {shadow}, lit {lit}, cut {cut}");
+    assert_eq!(draw("on", false).0, lit);
+}
+
 /// What a pixel shows: its colour, and the element there.
 type Pixel = ([u8; 4], Option<Id>);
 

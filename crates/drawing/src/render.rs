@@ -1012,7 +1012,7 @@ impl Drawing {
                 Prim::Image { at, width, height, angle, .. } if !surfaces => {
                     edges(&ring(&Prim::image_corners(*at, *width, *height, *angle)), true)
                 }
-                Prim::Image { at, width, height, rgba, angle, .. } => {
+                Prim::Image { at, width, height, rgba, angle, source, .. } => {
                     let q = if angle.is_finite() && *angle != 0.0 {
                         let (sin, cos) = snap_sin_cos(angle.sin_cos());
                         let (mx, my) = (f64::from(at.0) + f64::from(*width) / 2.0, f64::from(at.1) + f64::from(*height) / 2.0);
@@ -1021,7 +1021,8 @@ impl Drawing {
                     } else {
                         p
                     };
-                    drawn_near(q, (*at, *width, *height), rgba, tol)
+                    let canvas = source.as_ref().filter(|s| s.canvas.is_some()).map(|s| s.rect);
+                    drawn_near(q, (*at, *width, *height), rgba, canvas, tol)
                 }
                 Prim::Text { .. } if !surfaces => {
                     text_points(prim).map_or(f64::INFINITY, |pts| ring(&pts).into_iter().map(|q| q.dist(p)).fold(f64::INFINITY, f64::min))
@@ -1120,7 +1121,7 @@ pub fn text_points(prim: &Prim) -> Option<[(f32, f32); 9]> {
 
 /// How far pixel point `p` is from the nearest pixel a picture (its corner, width and height) draws, of those within `tol`: -1
 /// on one, and none where all within it are clear. A picture picks where it isn't clear: a scan's where its points are.
-fn drawn_near(p: P2, (at, width, height): ((f32, f32), u32, u32), rgba: &[u8], tol: f32) -> f64 {
+fn drawn_near(p: P2, (at, width, height): ((f32, f32), u32, u32), rgba: &[u8], canvas: Option<[f32; 4]>, tol: f32) -> f64 {
     let (x, y) = (p.0 - f64::from(at.0), p.1 - f64::from(at.1));
     let r = f64::from(tol).ceil() + 1.0;
     let span = |v: f64, n: u32| ((v - r).floor().max(0.0) as u32, (v + r).ceil().clamp(0.0, f64::from(n)) as u32);
@@ -1129,7 +1130,13 @@ fn drawn_near(p: P2, (at, width, height): ((f32, f32), u32, u32), rgba: &[u8], t
     for py in y0..y1 {
         for px in x0..x1 {
             let alpha = (py as usize * width as usize + px as usize) * 4 + 3;
-            if rgba.get(alpha).is_none_or(|a| *a == 0) {
+            // A shared RGB level covers the signed source rectangle. Match the
+            // exported raster's transparent margin at fractional pixel edges.
+            if let Some([left, top, w, h]) = canvas {
+                if !(0.0..1.0).contains(&((px as f32 + 0.5 - left) / w)) || !(0.0..1.0).contains(&((py as f32 + 0.5 - top) / h)) {
+                    continue;
+                }
+            } else if rgba.get(alpha).is_none_or(|a| *a == 0) {
                 continue;
             }
             let (dx, dy) = ((x - f64::from(px) - 0.5).abs() - 0.5, (y - f64::from(py) - 0.5).abs() - 0.5);
@@ -3579,6 +3586,11 @@ pub struct SectionOverlay {
     levels: std::collections::BTreeMap<Id, (f64, f64)>,
 }
 
+/// A non-masking region must be able to reproduce the picture's ink on the CPU.
+pub fn needs_section_ink(m: &Model, id: Id) -> bool {
+    regions::wanted(m, id)
+}
+
 impl SectionOverlay {
     pub fn new(m: &Model, work: &SectionWork, id: Id, view: View) -> Self {
         if !work.is_of(m) {
@@ -4706,7 +4718,7 @@ pub fn draw_near_kept(
     ceiling: bool,
     kept: Option<PlanKept>,
 ) -> (Drawing, PlanKept) {
-    draw_kept_region(m, level, view, ceiling, kept, near_box(&view))
+    draw_kept_region(m, level, view, ceiling, kept, near_box(&view), false)
 }
 
 /// The canvas at Zoom to Fit needs the whole floor anyway. Do not discard
@@ -4719,7 +4731,20 @@ pub fn draw_fitted_kept(
     ceiling: bool,
     kept: Option<PlanKept>,
 ) -> (Drawing, PlanKept) {
-    draw_kept_region(m, level, view, ceiling, kept, None)
+    draw_kept_region(m, level, view, ceiling, kept, None, false)
+}
+
+/// Interactive display only. Image primitives may refer to a shared texture
+/// level. Their geometry and full sources are independent of that level.
+pub fn draw_canvas_kept(
+    m: &std::sync::Arc<Model>,
+    level: impl Key,
+    view: View,
+    ceiling: bool,
+    kept: Option<PlanKept>,
+    entire: bool,
+) -> (Drawing, PlanKept) {
+    draw_kept_region(m, level, view, ceiling, kept, if entire { None } else { near_box(&view) }, true)
 }
 
 fn draw_kept_region(
@@ -4729,9 +4754,18 @@ fn draw_kept_region(
     ceiling: bool,
     kept: Option<PlanKept>,
     near: Option<[f64; 4]>,
+    canvas: bool,
 ) -> (Drawing, PlanKept) {
-    let how =
-        again::How { key: m.guid(level), view, up: ceiling, k: annotation(m, level, view), n: scale_of(m, level), titled: false, near };
+    let how = again::How {
+        key: m.guid(level),
+        view,
+        up: ceiling,
+        k: annotation(m, level, view),
+        n: scale_of(m, level),
+        titled: false,
+        near,
+        canvas,
+    };
     again::draw_kept(m, how, kept)
 }
 
@@ -5094,7 +5128,7 @@ fn scans(d: &mut Drawing, m: &Model, range: &PlanRange, look: &Look) {
 /// its level, in each of its plans or in this one only. A PDF's page the project holds as a drawing is drawn as its lines,
 /// fills and pictures; any other image is its picture's pixels, the nearest to each of the view's. Each stands upright
 /// whatever way the view is turned, mirrored as it says.
-fn images(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::ids::Guid, look: &Look, front: bool) {
+fn images(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::ids::Guid, look: &Look, front: bool, canvas: bool) {
     for (id, e) in m.rare("image").into_iter().filter_map(|id| Some((id, m.elements.get(id)?))) {
         let Element::Image(im) = e else { continue };
         if im.front != front || im.level != level || im.view.is_some_and(|v| v != key) || !look.shows(id) {
@@ -5103,18 +5137,22 @@ fn images(d: &mut Drawing, m: &Model, key: crate::ids::Guid, level: crate::ids::
         // Even a picture just outside the old clip may come into view.
         d.window_bound = true;
         d.own(Some(id));
-        placed_picture(d, m, im);
+        placed_picture_for(d, m, im, canvas);
     }
     d.own(None);
 }
 
 pub(crate) fn placed_picture(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage) {
+    placed_picture_for(d, m, im, false);
+}
+
+fn placed_picture_for(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, canvas: bool) {
     let Some(h) = im.height(m) else { return };
     let start = d.prims.len();
     let part = std::mem::replace(&mut d.part, Part::Picture);
     let paint = |dest: &mut Drawing| match im.source_page(m) {
         Some(doc) if !doc.drawing().items.is_empty() => pdf_page(dest, im, h, doc.drawing()),
-        _ => picture_image(dest, m, im, h),
+        _ => picture_image(dest, m, im, h, canvas),
     };
     if im.missing(m) {
         if let Some([a, b]) = im.bounds(m) {
@@ -5152,9 +5190,8 @@ fn image_px(view: View, im: &crate::model::PlacedImage, h: f64) -> impl Fn(f64, 
 }
 
 /// A placed image's picture, its pixels nearest to each of the view's.
-fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: f64) {
+fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: f64, canvas: bool) {
     let Some(picture) = im.source_picture(m) else { return };
-    let (pw, ph, rgb) = picture.pixels();
     let (vw, vh) = (f64::from(d.view.width), f64::from(d.view.height));
     let (cx, cy) = d.view.px(im.at);
     let (w_px, h_px) = (im.width * d.view.scale, h * d.view.scale);
@@ -5162,10 +5199,34 @@ fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: 
     // The part of it in the view, whole pixels.
     let (a, b) = (x0.max(0.0).floor(), y0.max(0.0).floor());
     let (c, dd) = ((x0 + w_px).min(vw).ceil(), (y0 + h_px).min(vh).ceil());
-    if !(c > a && dd > b) || pw == 0 || ph == 0 {
+    if !(c > a && dd > b && w_px > 0. && h_px > 0.) {
         return;
     }
     let (cols, rows) = ((c - a) as usize, (dd - b) as usize);
+    let axis = |origin: f64, length: f64, flip: bool| {
+        if flip { ((origin + length) as f32, -length as f32) } else { (origin as f32, length as f32) }
+    };
+    let (left, w) = axis(x0 - a, w_px, im.flip_x);
+    let (top, h) = axis(y0 - b, h_px, im.flip_y);
+    let mut source = Box::new(PictureSource { data: picture.shared_file(), rect: [left, top, w, h], canvas: None });
+    if canvas
+        && w.abs().max(h.abs()) < 1e7
+        && w.abs().min(h.abs()) >= 1.0
+        && let Some((size, rgb)) = picture.canvas_pixels(w_px, h_px)
+    {
+        source.canvas = Some(CanvasPixels { size, rgb });
+        d.push(Prim::Image {
+            at: (a as f32, b as f32),
+            width: cols as u32,
+            height: rows as u32,
+            rgba: Vec::new(),
+            ink: false,
+            angle: 0.,
+            source: Some(source),
+        });
+        return;
+    }
+    let (pw, ph, rgb) = picture.pixels();
     let mut rgba = Vec::with_capacity(cols * rows * 4);
     for y in 0..rows {
         let mut v = (b + y as f64 + 0.5 - y0) / h_px;
@@ -5189,13 +5250,15 @@ fn picture_image(d: &mut Drawing, m: &Model, im: &crate::model::PlacedImage, h: 
             rgba.extend([rgb[i], rgb[i + 1], rgb[i + 2], if inside { 255 } else { 0 }]);
         }
     }
-    let axis = |origin: f64, length: f64, flip: bool| {
-        if flip { ((origin + length) as f32, -length as f32) } else { (origin as f32, length as f32) }
-    };
-    let (left, w) = axis(x0 - a, w_px, im.flip_x);
-    let (top, h) = axis(y0 - b, h_px, im.flip_y);
-    let source = Some(Box::new(PictureSource { data: picture.shared_file(), rect: [left, top, w, h] }));
-    d.push(Prim::Image { at: (a as f32, b as f32), width: cols as u32, height: rows as u32, rgba, ink: false, angle: 0.0, source });
+    d.push(Prim::Image {
+        at: (a as f32, b as f32),
+        width: cols as u32,
+        height: rows as u32,
+        rgba,
+        ink: false,
+        angle: 0.0,
+        source: Some(source),
+    });
 }
 
 /// A PDF's page placed: its fills, its lines (as wide as they print, scaled with the page, a pixel at least) and the pictures
@@ -5414,7 +5477,7 @@ fn draw_plan_among(
     among: bool,
     near: Option<[f64; 4]>,
 ) -> Drawing {
-    let raw = plan_raw(m, key, view, up, k, n, among, near, None);
+    let raw = plan_raw(m, key, view, up, k, n, among, near, None, false);
     plan_finish(m, key, up, titled, raw.d, &raw.underlay, &mut Default::default())
 }
 
@@ -5533,6 +5596,7 @@ pub(crate) fn plan_raw(
     among: bool,
     near: Option<[f64; 4]>,
     redraw: Option<Redraw<'_, '_>>,
+    canvas: bool,
 ) -> Raw {
     // The plan's own guid says what it is: its graphics, range, crop and annotation; its level is what it shows of the model.
     let level = m.plan_level(key).map_or(key, |l| m.guid(l));
@@ -5592,7 +5656,7 @@ pub(crate) fn plan_raw(
     d.stage(stage::BEHIND);
     if !up && under_again {
         scans(&mut d, m, &range, &look);
-        images(&mut d, m, key, level, &look, false);
+        images(&mut d, m, key, level, &look, false, canvas);
         cad_imports(&mut d, m, key, level, &look);
     }
     // A ceiling plan isn't cropped: the crop region is the floor plan's.
@@ -6547,7 +6611,7 @@ pub(crate) fn plan_raw(
     // The images drawn in front of the model.
     d.stage(stage::FRONT);
     if !up && under_again {
-        images(&mut d, m, key, level, &look, true);
+        images(&mut d, m, key, level, &look, true, canvas);
     }
     // Drawn again, a filled region keeps the ink of the model's whole layer under it: the layer put together first.
     let region_again =

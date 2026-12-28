@@ -500,7 +500,7 @@ impl<R: Read> Load<R> {
             self.pictures.push(picture.shared_file());
         }
         let data = self.pictures.get(id).ok_or_else(invalid)?.clone();
-        Ok(Box::new(PictureSource { rect, data }))
+        Ok(Box::new(PictureSource { rect, data, canvas: None }))
     }
     fn prim(&mut self, nested: bool) -> io::Result<Prim> {
         Ok(match self.byte()? {
@@ -704,7 +704,7 @@ mod tests {
             width: 1,
             height: 1,
             rgba: vec![10, 20, 30, 55],
-            source: Some(Box::new(PictureSource { data: Arc::new(png), rect: [3., 2., -4., 8.] })),
+            source: Some(Box::new(PictureSource { data: Arc::new(png), rect: [3., 2., -4., 8.], canvas: None })),
             ink: false,
             angle: 0.25,
         };

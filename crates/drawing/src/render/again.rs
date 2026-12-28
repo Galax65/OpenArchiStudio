@@ -32,6 +32,7 @@ pub(crate) struct How {
     pub(crate) n: f64,
     pub(crate) titled: bool,
     pub(crate) near: Option<[f64; 4]>,
+    pub(crate) canvas: bool,
 }
 
 /// A plan's draw kept with the model it was drawn of: what the next draw of the same view draws again from
@@ -105,7 +106,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
     let (raw, boxes) = match found {
         Some(found) => found,
         None => {
-            let raw = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None);
+            let raw = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None, how.canvas);
             let boxes = boxes_of(m, &raw, None);
             (raw, boxes)
         }
@@ -117,7 +118,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
     #[cfg(any(test, feature = "oracles"))]
     #[allow(clippy::panic)]
     if crate::oracles::held() && again {
-        let whole = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None);
+        let whole = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None, how.canvas);
         for ((a, x), (b, y)) in raw.outlines.iter().zip(&whole.outlines) {
             assert!(a == b && x == y, "a plan drawn again has another outline of {a} ({b}): {x:?} / {y:?}");
         }
@@ -152,7 +153,7 @@ pub(crate) fn draw_kept(m: &Arc<Model>, how: How, kept: Option<PlanKept>) -> (Dr
                     raw.drawers.get(i)
                 )
             };
-            let whole_raw = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None);
+            let whole_raw = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, None, how.canvas);
             let mut wr = whole_raw.d;
             wr.mark();
             for j in i.saturating_sub(6)..i + 6 {
@@ -407,7 +408,7 @@ fn again(m: &Arc<Model>, kept: PlanKept, witnesses: &mut crate::dims3d::Witnesse
         base.only.clone_from(&only_set);
         let redraw =
             Redraw { elements, only: only_set, outlines, coloured, under: again_under, base: Some(&mut base), free_only: isolated };
-        let new = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, Some(redraw));
+        let new = plan_raw(m, how.key, how.view, how.up, how.k, how.n, true, how.near, Some(redraw), how.canvas);
         if new.whole || (coloured || !new.coloured.is_empty()) != !old.coloured.is_empty() {
             return None;
         }

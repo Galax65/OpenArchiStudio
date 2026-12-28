@@ -320,6 +320,38 @@ fn material_edits_keep_placed_pictures_and_pdf_pages() {
 }
 
 #[test]
+fn panning_reuses_the_source_level_and_export_keeps_full_pixels() {
+    let path = dir("canvas").join("site.png");
+    picture(&path, 800, 400, RED, BLUE);
+    let mut s = Session::new();
+    run(&mut s, "image", json!({"path": path, "at": [0,0], "width": 4000}));
+    let view = View { width: 160, height: 100, cx: 0., cy: 0., scale: 0.05, angle: 0. };
+    let level = |v| {
+        let (drawing, _) = render::draw_canvas_kept(&s.model, LEVEL, v, false, None, false);
+        assert!(drawing.pick((80., 50.), 0.).is_some());
+        drawing
+            .prims
+            .into_iter()
+            .find_map(|p| match p {
+                render::Prim::Image { source: Some(source), rgba, .. } => {
+                    assert!(rgba.is_empty());
+                    Some((source.canvas.unwrap(), source.rect))
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (a, first) = level(view);
+    let (b, next) = level(View { cx: 100., ..view });
+    assert!(std::sync::Arc::ptr_eq(&a.rgb, &b.rgb));
+    assert_ne!(first, next);
+    assert_eq!(a.size, [400, 200]);
+    let full = render::draw(&s.model, LEVEL, view);
+    assert!(full.prims.iter().any(|p| matches!(p, render::Prim::Image { source: Some(s), rgba, width, height, .. }
+        if s.canvas.is_none() && rgba.len() == (*width * *height * 4) as usize)));
+}
+
+#[test]
 fn an_image_is_drawn_in_its_levels_plan_where_it_stands_at_its_width() {
     let dir = dir("drawn");
     let path = dir.join("site.png");

@@ -306,8 +306,6 @@ struct Pixels {
 
 const ASKED: u8 = 1;
 
-const TRIED: u8 = 2;
-
 impl Pixels {
     fn new(full: Level) -> Arc<Self> {
         Arc::new(Self { size: (full.w, full.h), full: OnceLock::from(full), levels: OnceLock::new(), asked: AtomicU8::new(0) })
@@ -392,12 +390,16 @@ impl Picture {
         if let Some(full) = self.pixels.full.get() {
             return full;
         }
-        let (w, h) = self.pixels.size;
-        let need = (w as u64 * h as u64).saturating_mul(12);
-        if crate::memory::free().is_some_and(|free| need > free) {
+        if !self.room_to_decode() {
             return &blank()[0];
         }
         self.pixels.full.get_or_init(|| decode(&self.png).map_or_else(|_| blank()[0].clone(), shrunk))
+    }
+
+    fn room_to_decode(&self) -> bool {
+        let (w, h) = self.pixels.size;
+        let need = (w as u64 * h as u64).saturating_mul(12);
+        crate::memory::free().is_none_or(|free| need <= free)
     }
 
     /// Its levels, finest first, made the first time they are asked for.
@@ -416,17 +418,19 @@ impl Picture {
         if self.pixels.levels.get().is_some() || small && self.pixels.full.get().is_some() {
             return true;
         }
-        match self.pixels.asked.compare_exchange(0, ASKED, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => {
-                let picture = self.clone();
-                rayon::spawn(move || {
-                    picture.levels();
-                    picture.pixels.asked.store(TRIED, Ordering::Release);
-                });
-                false
-            }
-            Err(state) => state == TRIED,
+        if self.pixels.asked.load(Ordering::Acquire) == 0
+            && self.room_to_decode()
+            && self.pixels.asked.compare_exchange(0, ASKED, Ordering::AcqRel, Ordering::Acquire).is_ok()
+        {
+            let picture = self.clone();
+            rayon::spawn(move || {
+                picture.levels();
+                // A transient refusal by the memory budget isn't a decoded picture.
+                // Only a published level allows the UI to cache a texture.
+                picture.pixels.asked.store(0, Ordering::Release);
+            });
         }
+        false
     }
 
     /// Whether its pixels have been read from its file.
@@ -494,6 +498,24 @@ impl Picture {
     pub fn pixels(&self) -> (usize, usize, &[u8]) {
         let base = self.full();
         (base.w, base.h, &base.rgb)
+    }
+
+    /// Share a level with the viewport. Keep a little headroom for animated zoom
+    /// and high-DPI screens. Larger originals remain available to export.
+    pub fn canvas_pixels(&self, width: f64, height: f64) -> Option<([usize; 2], Arc<Vec<u8>>)> {
+        // Zooming into a very large original needs the visible full-resolution crop.
+        if width.max(height) > 4096.0 && self.full().w.max(self.full().h) > 4096 {
+            return None;
+        }
+        let levels = self.levels();
+        self.pixels.full.get()?;
+        let level = levels
+            .iter()
+            .filter(|l| l.w.max(l.h) <= 4096)
+            .take_while(|l| l.w as f64 >= width * 1.5 || l.h as f64 >= height * 1.5)
+            .last()
+            .or_else(|| levels.iter().find(|l| l.w.max(l.h) <= 4096))?;
+        Some(([level.w, level.h], Arc::clone(&level.rgb)))
     }
 
     /// The file it is kept as: a PNG, or a JPEG as it came.

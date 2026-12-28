@@ -165,6 +165,8 @@ impl PlacementDrag {
         self.preview = match delta {
             None => Err(t("The drag plane is edge-on to this view.").into()),
             Some(P2(0.0, 0.0)) => Ok(Arc::clone(&self.base)),
+            // The moving outline is immediate. The exact model is validated on release.
+            Some(_) if crate::heavy_move(&self.base) && !matches!(self.picked, Picked::Window { .. }) => Ok(Arc::clone(&self.base)),
             Some(by) => {
                 let (cmd, params) = self.command(by);
                 let mut trial = Session::new();
@@ -202,8 +204,8 @@ impl PlacementDrag {
             Picked::Wall { .. } => {
                 // The move command may settle a joined end. Draw the accepted endpoints when available.
                 let (m, shift) = match &self.preview {
-                    Ok(model) => (model, P2(0.0, 0.0)),
-                    Err(_) => (&self.base, by),
+                    Ok(model) if !Arc::ptr_eq(model, &self.base) => (model, P2(0.0, 0.0)),
+                    _ => (&self.base, by),
                 };
                 let line = handles::location_line(m, self.id).into_iter().map(|p| screen([p[0] + shift.0, p[1] + shift.1, p[2]])).collect();
                 painter.add(egui::Shape::line(line, Stroke::new(2.5, ink)));

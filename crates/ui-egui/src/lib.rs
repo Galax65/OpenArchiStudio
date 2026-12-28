@@ -636,6 +636,61 @@ fn import_note(file: &str, reply: &Value) -> String {
 /// Elements' JSON (`element_json`) by id, and the model it was found in.
 type KeptJson = (Weak<Model>, HashMap<Id, Arc<Value>>);
 
+fn heavy_move(model: &Model) -> bool {
+    model.elements.len() >= 1_000 || !model.solid_operations.is_empty()
+}
+
+struct Moving {
+    params: Value,
+    worker: view_worker::Latest<(engine::MoveJob, Value), Result<engine::CheckedMove, String>>,
+}
+
+impl BimApp {
+    /// Only interactive moves whose callers need no immediate result. Scripts,
+    /// transactions and shared projects retain their synchronous semantics.
+    fn start_move(&mut self, params: &Value) -> bool {
+        if self.moving.is_some() || self.cowork.is_some() || !heavy_move(&self.session.model) {
+            return false;
+        }
+        self.made_in();
+        let Some(job) = self.session.move_job() else { return false };
+        let worker = view_worker::Latest::new(
+            |(job, params): (engine::MoveJob, Value), cancel| (!cancel.cancelled()).then(|| job.run(&params)),
+            || {},
+        );
+        worker.request((job, params.clone()));
+        self.moving = Some(Moving { params: params.clone(), worker });
+        self.status = Status { text: t("Working…").into(), error: false };
+        true
+    }
+
+    fn poll_move(&mut self, ctx: &Context) {
+        let Some(moving) = &self.moving else { return };
+        let result = if let Some(reason) = moving.worker.start().err().or_else(|| moving.worker.take_error()) {
+            Err(reason)
+        } else if let Some(done) = moving.worker.take() {
+            done.and_then(|checked| {
+                if self.cowork.is_some() {
+                    return Err(t("The project changed while moving. Please repeat the move.").into());
+                }
+                self.session.accept_move(checked)
+            })
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            return;
+        };
+        let Some(moving) = self.moving.take() else { return };
+        self.status = match result {
+            Ok(()) => Status::default(),
+            Err(text) => {
+                self.conflict_refused("move", &moving.params, &text);
+                Status { text, error: true }
+            }
+        };
+        ctx.request_repaint();
+    }
+}
+
 pub struct BimApp {
     pub session: Session,
     /// A scenario being run on the window (`openarchistudio --bench`): it drives the window and times its frames.
@@ -1398,6 +1453,7 @@ pub struct BimApp {
     pub(crate) pyaddins: pyaddins::PyAddins,
     /// A big project being read on a thread of its own (`opening.rs`).
     opening: Option<opening::Opening>,
+    moving: Option<Moving>,
     /// Whether the machine has started to swap, and the banner that says so (`swap.rs`).
     swapping: swap::Swapping,
     /// Files requested by the command line or the system while opening a document.
@@ -2416,6 +2472,7 @@ impl BimApp {
             cowork_quit: None,
             pyaddins: pyaddins::PyAddins::default(),
             opening: None,
+            moving: None,
             swapping: swap::Swapping::default(),
             export_dialog: None,
             print_sets: None,
@@ -2462,6 +2519,7 @@ impl BimApp {
     /// `logic` calls it, which runs while the window is minimised too, so a host keeps answering its guests; `show` calls it as
     /// well, for the tests that drive `show` alone (in the window it finds nothing left by then).
     pub(crate) fn pump(&mut self, ctx: &Context) {
+        self.poll_move(ctx);
         // What agents asked of the project comes before the tidying, which puts right what a command left stale.
         self.answer_agents(ctx);
         self.take_pictures(ctx);
@@ -2527,6 +2585,14 @@ impl BimApp {
     }
 
     pub(crate) fn exec(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        if self.moving.is_some() {
+            if id == "undo" {
+                self.moving = None;
+                self.status = Status::default();
+                return Ok(Value::Null);
+            }
+            return Err(t("Working…").into());
+        }
         self.made_in();
         let params = &self.in_ceiling(id, params);
         let result = match &mut self.cowork {
@@ -2565,6 +2631,9 @@ impl BimApp {
 
     /// Several commands as one undo step named `label`, all or nothing: what each gave, or the error.
     pub(crate) fn exec_batch(&mut self, label: &str, commands: &[(&str, Value)]) -> Result<Vec<Value>, String> {
+        if self.moving.is_some() {
+            return Err(t("Working…").into());
+        }
         self.made_in();
         let commands: Vec<(&str, Value)> = commands.iter().map(|(c, p)| (*c, self.in_ceiling(c, p).into_owned())).collect();
         let commands = commands.as_slice();
@@ -2897,10 +2966,14 @@ impl BimApp {
         let documents = self.objects.iter().any(|d| d.ed.as_ref().is_some_and(editor::ObjectEditor::unsaved));
         // A host whose guests are in is asked first: closing ends the session for them.
         let others_in = matches!(&self.cowork, Some(cowork::Live::Host(h)) if !h.people().is_empty());
-        let held = others_in && self.cowork_quit != Some(true);
+        let held = self.moving.is_some() || (others_in && self.cowork_quit != Some(true));
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && held {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.cowork_quit = Some(false);
+            if self.moving.is_some() {
+                self.status = Status { text: t("Working…").into(), error: false };
+            } else {
+                self.cowork_quit = Some(false);
+            }
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && !held && (self.installing() || self.dirty() || documents) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -3069,7 +3142,7 @@ impl BimApp {
             titlebar::frame(ui);
         }
         self.start_dialogs(&ctx, frame);
-        if self.plan_queries.unsent() {
+        if self.plan_queries.unsent() || self.moving.is_some() {
             ctx.request_repaint();
         }
         self.in_frame = false;
@@ -4700,6 +4773,10 @@ impl BimApp {
     /// Escape: dismiss the error, drop the chain being drawn, else leave the tool, else clear the
     /// selection.
     fn escape(&mut self) {
+        if self.moving.take().is_some() {
+            self.status = Status::default();
+            return;
+        }
         if self.ac.multiply.take().is_some() {
             self.set_tool(Tool::Modify);
             self.status = Status::default();
@@ -4974,7 +5051,8 @@ impl BimApp {
 
     /// Whether nothing is being made for what the window shows: no plan or 3D scene on a worker, nothing waited for.
     pub(crate) fn settled(&mut self) -> bool {
-        if self.find_select.as_ref().is_some_and(find_select::Palette::busy)
+        if self.moving.is_some()
+            || self.find_select.as_ref().is_some_and(find_select::Palette::busy)
             || self.drawing_manager.busy()
             || self.plan_queries.busy()
             || self.opening_busy()
@@ -9198,6 +9276,7 @@ impl BimApp {
     /// window is minimised.
     pub fn logic_on(&mut self, ctx: &Context, host: &mut dyn Host) {
         self.pace_frame(ctx, host);
+        self.poll_move(ctx);
         if let Some(mut bench) = self.bench.take() {
             // The host counts the frame before's wait as its processor time.
             let slept = self.frames.as_ref().map_or(0.0, |p| p.slept.0.as_secs_f32());

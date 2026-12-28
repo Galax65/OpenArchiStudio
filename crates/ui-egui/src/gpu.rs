@@ -39,10 +39,11 @@ const TEXTURED: u32 = 1 << 31;
 /// A vertex's colour and texture as one word: a textured face shows its texture and never its colour, so the word holds the
 /// texture (with [`TEXTURED`]) where there is one, else the colour.
 fn look(color: u32, tex: u32) -> u32 {
-    if tex == 0 { color & !TEXTURED } else { TEXTURED | tex }
+    if tex == 0 { color & 0x00ff_ffff } else { TEXTURED | tex }
 }
-/// The view's 12 vec4s, and its two marks' 7 each.
-const GLOBALS: u64 = (12 + MARKS as u64 * 7) * 16;
+/// The view's 12 vec4s, the sun's projection and the marks.
+const GLOBALS: u64 = (13 + MARKS as u64 * 7) * 16;
+mod solar;
 /// How many marks a picture has room for: the work plane and its patch.
 pub(crate) const MARKS: usize = 2;
 /// A section box: its least corner and its greatest, in the model.
@@ -98,9 +99,10 @@ impl Card {
 
     /// The card a section's or an elevation's worker draws its pictures on, where the user wants the card and it hasn't failed:
     /// the window's device, which the worker makes a card of its own on.
-    pub(crate) fn section_device(&self) -> Option<crate::section_worker::Device> {
+    pub(crate) fn section_device(&self, grid: bool) -> Option<crate::section_worker::Device> {
         let state = self.state.as_ref().filter(|s| self.wanted && !self.failed && s.adapter.get_info().backend != wgpu::Backend::Gl)?;
-        Some(crate::section_worker::Device { device: state.device.clone(), queue: state.queue.clone() })
+        let presentation = crate::style::canvas_ground().is_none().then(|| (crate::style::canvas_dark(), grid));
+        Some(crate::section_worker::Device { device: state.device.clone(), queue: state.queue.clone(), presentation })
     }
 
     /// Whether there is a card the user can ask for.
@@ -198,6 +200,10 @@ struct Uploaded {
     texels: wgpu::Buffer,
     /// The tints the owners were written with (none yet), and the textures' lookups.
     tints: Option<Vec<(Id, Rgb)>>,
+    /// An element may own several materials or faces, each with its own slot.
+    tint_slots: Vec<(Id, u32)>,
+    shadow: wgpu::TextureView,
+    shadow_cut: Option<Cut>,
     lookups: Vec<[u32; 12]>,
     /// The buffers bound, made again when the segments' buffer is.
     bind: Option<wgpu::BindGroup>,
@@ -212,6 +218,45 @@ struct Over {
 }
 
 impl Uploaded {
+    fn retint(&self, queue: &wgpu::Queue, next: &BTreeMap<Id, Rgb>) -> bool {
+        let Some(old) = &self.tints else { return false };
+        // A bulk selection is cheaper as a single write.
+        if old.len() + next.len() > 128 {
+            return false;
+        }
+        let old: BTreeMap<_, _> = old.iter().copied().collect();
+        let mut writes = Vec::new();
+        for id in old.keys().chain(next.keys().filter(|id| !old.contains_key(id))) {
+            if old.get(id) == next.get(id) {
+                continue;
+            }
+            let tint = next.get(id);
+            let [r, g, b] = tint.copied().map_or([0.; 3], rgb);
+            let rgba = [r, g, b, if tint.is_some() { 1.0 } else { 0.0 }];
+            for up in std::iter::once(self).chain(self.over.iter().map(|o| o.up.as_ref())) {
+                let first = up.tint_slots.partition_point(|(owner, _)| owner < id);
+                for &(_, slot) in up.tint_slots[first..].iter().take_while(|(owner, _)| owner == id) {
+                    if writes.len() >= 128 {
+                        return false;
+                    }
+                    writes.push((u64::from(slot) * OWNER + 16, rgba));
+                }
+            }
+        }
+        for (offset, rgba) in writes {
+            queue.write_buffer(&self.owners, offset, bytemuck::bytes_of(&rgba));
+        }
+        true
+    }
+
+    fn patch_bytes(&self) -> u64 {
+        self.over.as_ref().map_or(0, |o| o.up.held + patch_storage(&o.mesh))
+    }
+
+    fn resident(&self) -> u64 {
+        self.held + self.patch_bytes()
+    }
+
     /// The buffers to be bound again, as one of them is another.
     fn unbind(&mut self) {
         self.bind = None;
@@ -251,6 +296,26 @@ fn build_upload(job: UploadJob, cancel: &crate::view_worker::Cancel) -> Option<U
 struct Room {
     bytes: u64,
     full_at: Option<u64>,
+}
+
+impl Room {
+    fn beside(self, bytes: u64) -> Self {
+        Self { bytes: self.bytes.saturating_sub(bytes), full_at: self.full_at.map(|n| n.saturating_sub(bytes)) }
+    }
+}
+
+// The patch's private buffers besides its streamable vertex store.
+fn patch_storage(mesh: &Mesh) -> u64 {
+    mesh.shape_vertices.len() as u64 * STRIDE
+        + mesh.instances.len() as u64 * INSTANCE
+        + mesh.instance_planes.len() as u64 * 4
+        + mesh.texels.len() as u64 * 4
+        + mesh.owners.len() as u64 * OWNER * 2
+        + mesh.skins.len() as u64 * SKIN
+}
+
+pub(crate) fn preload_patch(mesh: &Mesh) -> bool {
+    mesh.under.is_some() && mesh.vertices.len() as u64 * STRIDE + patch_storage(mesh) >= 512 * 1024
 }
 
 /// Why a buffer of vertices isn't on the card: it has no room, which is a signal to hold less, or something else went wrong.
@@ -491,8 +556,8 @@ fn pack_vertices(part: &[Vertex], cancelled: &(dyn Fn() -> bool + Sync)) -> Opti
         for (slot, Vertex { position, normal, face, color, owner, plane, tex }) in out.chunks_exact_mut(stride).zip(vertices) {
             one.clear();
             put(&mut one, position);
-            put_unit(&mut one, normal);
-            put_unit(&mut one, face);
+            put_unit(&mut one, normal, color & (1 << 24) != 0);
+            put_unit(&mut one, face, color & (1 << 25) != 0);
             put_words(&mut one, &[look(*color, *tex), *owner, *plane]);
             slot.copy_from_slice(&one);
         }
@@ -671,6 +736,7 @@ pub struct Gpu {
     dots_clear: wgpu::RenderPipeline,
     node_clear_pipeline: wgpu::RenderPipeline,
     group0: wgpu::BindGroupLayout,
+    solar: solar::Pass,
     group1: wgpu::BindGroupLayout,
     group2: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
@@ -878,8 +944,8 @@ fn cap_bytes(mesh: &Mesh, caps: &Caps) -> Words {
         for p in t.p {
             let at = std::array::from_fn::<f32, 3, _>(|i| (p[i] - mesh.origin[i]) as f32);
             put(&mut bytes, &at);
-            put_unit(&mut bytes, &normal);
-            put_unit(&mut bytes, &normal);
+            put_unit(&mut bytes, &normal, false);
+            put_unit(&mut bytes, &normal, false);
             put_words(&mut bytes, &[look(color, 0), owner, plane]);
         }
     }
@@ -1106,9 +1172,16 @@ fn vertices_packed_on_many_threads_are_the_bytes_packed_one_after_another() {
     let mut one = Words::new();
     for Vertex { position, normal, face, color, owner, plane, tex } in &vertices {
         put(&mut one, position);
-        put_unit(&mut one, normal);
-        put_unit(&mut one, face);
-        put_words(&mut one, &[look(*color, *tex), *owner, *plane]);
+        // Compute the fourth snorm channels and the texture word independently.
+        for (xyz, bit) in [(normal, 24), (face, 25)] {
+            put_unit(&mut one, xyz, false);
+            if color & (1u32 << bit) != 0 {
+                let fourth = one.len() - 2;
+                one[fourth..].copy_from_slice(&32767i16.to_ne_bytes());
+            }
+        }
+        let appearance = if *tex == 0 { color & 0x00ff_ffff } else { TEXTURED | tex };
+        put_words(&mut one, &[appearance, *owner, *plane]);
     }
     assert!(pack_vertices(&vertices, &|| false) == Some(one));
     assert!(pack_vertices(&vertices, &|| true).is_none());
@@ -1127,9 +1200,9 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 }
 
 /// A unit vector as four 16-bit signed fractions, the last 0.
-fn put_unit(into: &mut Words, v: &[f32; 3]) {
+fn put_unit(into: &mut Words, v: &[f32; 3], flag: bool) {
     let q = |x: f32| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-    into.extend([q(v[0]), q(v[1]), q(v[2]), 0].iter().flat_map(|q| q.to_ne_bytes()));
+    into.extend([q(v[0]), q(v[1]), q(v[2]), if flag { i16::MAX } else { 0 }].iter().flat_map(|q| q.to_ne_bytes()));
 }
 
 fn rgb(c: Rgb) -> [f32; 3] {
@@ -1208,6 +1281,16 @@ impl Gpu {
                 buffer(storage, 3, fragment),
                 buffer(storage, 4, fragment),
                 buffer(storage, 5, vertex),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: fragment,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let texture = |binding: u32, sample_type| wgpu::BindGroupLayoutEntry {
@@ -1275,6 +1358,24 @@ impl Gpu {
         let copy_attributes = wgpu::vertex_attr_array![7 => Float32x3, 8 => Float32x3, 9 => Float32x3, 10 => Float32x3, 11 => Uint32, 12 => Uint32, 13 => Uint32];
         let instance_layout =
             wgpu::VertexBufferLayout { array_stride: INSTANCE, step_mode: wgpu::VertexStepMode::Instance, attributes: &copy_attributes };
+        let cast_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("solar depth inputs"),
+            entries: &[buffer(wgpu::BufferBindingType::Uniform, 0, vertex | fragment), buffer(storage, 1, vertex)],
+        });
+        let cast_layout = layout("solar depth", &[Some(&cast_group)]);
+        let solar = solar::Pass {
+            own: pipeline("cast", &cast_layout, "vs_cast", "fs_cast", &[Some(vertex_layout.clone())], &[], true),
+            copies: pipeline(
+                "cast copies",
+                &cast_layout,
+                "vs_cast_copy",
+                "fs_cast",
+                &[Some(vertex_layout.clone()), Some(instance_layout.clone())],
+                &[],
+                true,
+            ),
+            group: cast_group,
+        };
         let instanced = pipeline(
             "openarchistudio-3d-instanced",
             &surface_layout,
@@ -1484,6 +1585,7 @@ impl Gpu {
         let raster = raster::Raster::new(&device, &group0, &node_layout, stride);
         let raster = caught(guard).ok().and(raster);
         Ok(Gpu {
+            solar,
             device,
             queue,
             state: None,
@@ -1551,46 +1653,80 @@ impl Gpu {
     }
 
     /// The picture last drawn, read back from the card: what a section's picture is made of on its worker.
+    #[cfg(test)]
     pub(crate) fn read_back(&self) -> Result<ReadBack, String> {
+        self.section_read(true)
+    }
+
+    /// A snapshot can outlive the next draw on the section worker. Never bind a
+    /// mutable render target as the texture for an older frame's picking data.
+    pub(crate) fn section_snapshot(&self) -> Result<wgpu::Texture, String> {
+        let from = &self.targets.as_ref().ok_or("nothing has been drawn")?.picture;
+        let guard = scopes(&self.device);
+        let to = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("section snapshot"),
+            size: from.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOR,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), from.size());
+        self.queue.submit([encoder.finish()]);
+        caught(guard)?;
+        Ok(to)
+    }
+
+    pub(crate) fn section_read(&self, colors_needed: bool) -> Result<ReadBack, String> {
         let targets = self.targets.as_ref().ok_or("nothing has been drawn")?;
         let (w, h) = targets.size;
         let guard = scopes(&self.device);
-        // Each target into a buffer, its rows as wide as a copy must be.
-        let buffer = |texture: &wgpu::Texture, bytes: usize, encoder: &mut wgpu::CommandEncoder| {
-            let row = (w as usize * bytes).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("openarchistudio-section-read-back"),
-                size: (row * h as usize) as u64,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+        // One staging allocation and mapping. Strip row padding straight into
+        // the final arrays, without a temporary vector per row or per ID word.
+        let stride = |bytes: usize| (w as usize * bytes).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
+        let (color_row, ids_row) = (if colors_needed { stride(4) } else { 0 }, stride(8));
+        let ids_start = color_row * h as usize;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("openarchistudio-section-read-back"),
+            size: ((color_row + ids_row) * h as usize) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder =
+            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-section-read-back") });
+        for (texture, row, offset) in [(&targets.picture, color_row, 0), (&targets.ids_texture, ids_row, ids_start)] {
+            if row == 0 {
+                continue;
+            }
             encoder.copy_texture_to_buffer(
                 texture.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: None },
+                    layout: wgpu::TexelCopyBufferLayout { offset: offset as u64, bytes_per_row: Some(row as u32), rows_per_image: None },
                 },
                 texture.size(),
             );
-            (buffer, row)
-        };
-        let mut encoder =
-            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-section-read-back") });
-        let (colors, color_row) = buffer(&targets.picture, 4, &mut encoder);
-        let (ids, ids_row) = buffer(&targets.ids_texture, 8, &mut encoder);
-        self.queue.submit([encoder.finish()]);
-        for b in [&colors, &ids] {
-            b.slice(..).map_async(wgpu::MapMode::Read, |_| ());
         }
+        self.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| ());
         self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;
         caught(guard)?;
-        let rows = |b: &wgpu::Buffer, row: usize, bytes: usize| -> Result<Vec<u8>, String> {
-            let mapped = b.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-            Ok(mapped.chunks_exact(row).flat_map(|r| r.get(..w as usize * bytes).unwrap_or_default().to_vec()).collect())
-        };
-        let rgba = rows(&colors, color_row, 4)?;
-        let words: Vec<u32> = rows(&ids, ids_row, 8)?.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
-        let ids = words.as_chunks::<2>().0.to_vec();
+        let mapped = buffer.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
+        let (colors, numbers) = mapped.split_at(ids_start);
+        let count = w as usize * h as usize;
+        let mut rgba = Vec::with_capacity(ids_start);
+        let mut ids = Vec::with_capacity(count);
+        for row in colors.chunks_exact(color_row.max(1)) {
+            rgba.extend_from_slice(&row[..w as usize * 4]);
+        }
+        for row in numbers.chunks_exact(ids_row) {
+            ids.extend(
+                row[..w as usize * 8].as_chunks::<8>().0.iter().map(|v| bytemuck::pod_read_unaligned::<[u32; 2]>(v).map(u32::from_le)),
+            );
+        }
         Ok(ReadBack { width: w, height: h, rgba, ids })
     }
 
@@ -1635,7 +1771,7 @@ impl Gpu {
         let drawn = self.encode(mesh, cam, tints, ground, cut, caps);
         let full = out_of_memory(guard);
         if let Some(up) = &self.mesh {
-            self.card_bytes = self.card_bytes.min(up.room.saturating_add(self.parked_bytes()));
+            self.card_bytes = self.card_bytes.min(up.room.saturating_add(up.patch_bytes()).saturating_add(self.parked_bytes()));
         }
         // The card ran out in the frame's own work: hold less and draw again, rather than give it up.
         if matches!(full, Ok(true)) && drawn.is_ok() && self.hold_less() {
@@ -1673,14 +1809,15 @@ impl Gpu {
         up.progress = None;
         up.wire_stream = None;
         // Nothing is parked here: it went first.
-        self.card_bytes = self.card_bytes.min(up.room);
+        self.card_bytes = self.card_bytes.min(up.room.saturating_add(up.patch_bytes()));
         true
     }
 
     /// Starts the large first upload away from the interface thread. A result belongs to its exact mesh snapshot.
     /// Tests that call `draw` directly retain the synchronous path there.
     pub(crate) fn prepare_upload(&mut self, ctx: &egui::Context, mesh: &Arc<Mesh>) -> Result<bool, String> {
-        // A patch is little: it goes up with the picture, over the mesh under it.
+        // A large patch may already be beside the mesh. It is bound during encode,
+        // within the frame's validation and allocation error scopes.
         let mesh = mesh.under.as_ref().map_or(mesh, |u| &u.mesh);
         if self.mesh.as_ref().is_some_and(|u| Arc::ptr_eq(&u.mesh, mesh)) || self.unpark(mesh) {
             return Ok(true);
@@ -1718,7 +1855,11 @@ impl Gpu {
         if Arc::ptr_eq(&drawn.mesh, mesh) || self.preloaded.as_ref().is_some_and(|u| Arc::ptr_eq(&u.mesh, mesh)) {
             return Ok(true);
         }
-        let (beside, room) = (drawn.held, self.room());
+        let extra = if mesh.under.is_some() { patch_storage(mesh) } else { 0 };
+        let room = self.room().beside(drawn.resident()).beside(extra);
+        if room.bytes == 0 {
+            return Ok(true);
+        }
         if let Some(done) = self.upload_worker.as_ref().and_then(crate::view_worker::Latest::take)
             && Arc::ptr_eq(&done.mesh, mesh)
         {
@@ -1737,7 +1878,7 @@ impl Gpu {
         }
         if !self.upload_requested.as_ref().is_some_and(|m| Arc::ptr_eq(m, mesh)) {
             let_go(&mut self.preloaded, None);
-            self.request_upload(ctx, mesh, Room { bytes: room.bytes.saturating_sub(beside), ..room });
+            self.request_upload(ctx, mesh, room);
         }
         self.uploading(ctx)?;
         Ok(false)
@@ -1790,6 +1931,15 @@ impl Gpu {
         self.upload_worker = None;
         self.upload_requested = None;
         let_go(&mut self.preloaded, None);
+    }
+
+    pub(crate) fn finish_upload(&mut self, shown: &Arc<Mesh>) {
+        if shown.under.is_some() && self.preloaded.as_ref().is_some_and(|up| Arc::ptr_eq(&up.mesh, shown)) {
+            self.upload_worker = None;
+            self.upload_requested = None;
+        } else {
+            self.suspend_upload();
+        }
     }
 
     pub(crate) fn forget_mesh(&mut self) {
@@ -1971,12 +2121,12 @@ impl Gpu {
 
     /// How many bytes of its own vertices the parked mesh holds.
     fn parked_bytes(&self) -> u64 {
-        self.parked.as_ref().map_or(0, |up| up.held)
+        self.parked.as_ref().map_or(0, Uploaded::resident)
     }
 
     /// The room a mesh uploaded now has: what the card holds at most, less what the parked one holds.
     fn room(&self) -> Room {
-        Room { bytes: self.card_bytes.saturating_sub(self.parked_bytes()), full_at: self.full_at }
+        Room { bytes: self.card_bytes, full_at: self.full_at }.beside(self.parked_bytes())
     }
 
     /// Whether the card keeps `mesh` parked, for a test.
@@ -2008,14 +2158,17 @@ impl Gpu {
         }
         self.size(w, h);
         // What the view can see, the rest left out as leaving no pixel; in the order it is drawn either way.
-        let seen = if self.cull {
-            mesh.visible_cut(cam, cut)
-        } else {
-            Visible {
-                vertices: std::iter::once(0..mesh.vertices.len()).collect(),
-                instances: std::iter::once(0..mesh.instances.len()).collect(),
+        let visible = |mesh: &Mesh| {
+            if self.cull {
+                mesh.visible_cut(cam, cut)
+            } else {
+                Visible {
+                    vertices: std::iter::once(0..mesh.vertices.len()).collect(),
+                    instances: std::iter::once(0..mesh.instances.len()).collect(),
+                }
             }
         };
+        let seen = visible(mesh);
         // The caps, sent again when they or the mesh change; the picture is then made again whatever else stayed.
         let caps = caps.filter(|c| cut.is_some() && !c.is_empty() && !mesh.wireframe);
         let same = match (&self.caps, caps) {
@@ -2052,34 +2205,36 @@ impl Gpu {
         // Each owner's edge, how much of it shows, and its tint: written again only when the tints change.
         if up.tints.as_deref() != Some(tints) {
             let tinted: BTreeMap<Id, Rgb> = tints.iter().copied().collect();
-            let mut owners = Words::with_capacity((mesh.owners.len() + shown.owners.len()) * OWNER as usize);
-            for (o, gone) in shown.every_owner() {
-                let (e, t) = (rgb(o.edge), tinted.get(&o.id));
-                let c = t.map_or([0.0; 3], |c| rgb(*c));
-                let shows = if gone { -1.0 } else { 1.0 - f32::from(o.transparency) / 100.0 };
-                put(
-                    &mut owners,
-                    &[
-                        e[0],
-                        e[1],
-                        e[2],
-                        shows,
-                        c[0],
-                        c[1],
-                        c[2],
-                        if t.is_some() { 1.0 } else { 0.0 },
-                        o.frame[0],
-                        o.frame[1],
-                        o.frame[2],
-                        o.frame[3],
-                        o.pane as f32,
-                        0.0,
-                        0.0,
-                        0.0,
-                    ],
-                );
+            if !up.retint(queue, &tinted) {
+                let mut owners = Words::with_capacity((shown.owners_from as usize + shown.owners.len()) * OWNER as usize);
+                for (o, gone) in shown.every_owner() {
+                    let (e, t) = (rgb(o.edge), tinted.get(&o.id));
+                    let c = t.map_or([0.0; 3], |c| rgb(*c));
+                    let shows = if gone { -1.0 } else { 1.0 - f32::from(o.transparency) / 100.0 };
+                    put(
+                        &mut owners,
+                        &[
+                            e[0],
+                            e[1],
+                            e[2],
+                            shows,
+                            c[0],
+                            c[1],
+                            c[2],
+                            if t.is_some() { 1.0 } else { 0.0 },
+                            o.frame[0],
+                            o.frame[1],
+                            o.frame[2],
+                            o.frame[3],
+                            o.pane as f32,
+                            0.0,
+                            0.0,
+                            0.0,
+                        ],
+                    );
+                }
+                write(&up.owners, &owners);
             }
-            write(&up.owners, &owners);
             up.tints = Some(tints.to_vec());
         }
         // Each skin as the zoom looks it up: written again only when a level changes.
@@ -2116,8 +2271,13 @@ impl Gpu {
             }
         }
         // The caps' outlines and patterns, in their colours or their elements' tints.
-        for ([a, b], c, owner) in self.caps.as_ref().map_or(&[][..], |up| &up.caps.lines[..]) {
-            let c = rgb(tints.iter().find(|(id, _)| id == owner).map_or(*c, |(_, t)| *t));
+        let outlines = self.caps.as_ref().map_or(&[][..], |up| &up.caps.lines[..]);
+        let cap_tints = (tints.len() > 8 && outlines.len() > 8).then(|| tints.iter().rev().copied().collect::<BTreeMap<_, _>>());
+        for ([a, b], c, owner) in outlines {
+            let c = rgb(match &cap_tints {
+                Some(map) => map.get(owner).copied().unwrap_or(*c),
+                None => tints.iter().find(|(id, _)| id == owner).map_or(*c, |(_, t)| *t),
+            });
             let rel = |p: &[f64; 3]| std::array::from_fn::<f32, 3, _>(|i| (p[i] - mesh.origin[i]) as f32);
             let (a, b) = (rel(a), rel(b));
             put(&mut lines, &[a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 0.0, c[0], c[1], c[2], 0.0]);
@@ -2167,6 +2327,12 @@ impl Gpu {
         put(&mut globals, &[hi[0], hi[1], hi[2], 0.0]);
         let [x, y, z] = shown.sunlight;
         put(&mut globals, &[x, y, z, 0.0]);
+        let (strength, contours) = shown.solar.unwrap_or_default();
+        let radius = shown.radius.max(1.0) as f32 * 1.01;
+        put(
+            &mut globals,
+            &[radius, 2.0 * radius / solar::side(device, mesh) as f32, f32::from(strength) / 100., if contours { 1. } else { 0. }],
+        );
         // The marks, from the mesh's origin; a mark not there is drawn nowhere.
         for k in 0..MARKS {
             match self.marks.get(k) {
@@ -2264,15 +2430,9 @@ impl Gpu {
                 (surfaces(mesh, up, queue, device, &near.seen, &near.stand_ins, limit), true)
             }
         };
-        // The patch, whole, with a picture's first part: what it draws is little.
+        // The same frustum and section planes apply to the edit as to the base.
         let over_draws = match up.over.as_mut().filter(|_| first) {
-            Some(Over { mesh, up, .. }) => {
-                let all = Visible {
-                    vertices: std::iter::once(0..mesh.vertices.len()).collect(),
-                    instances: std::iter::once(0..mesh.instances.len()).collect(),
-                };
-                surfaces(mesh, up, queue, device, &all, &[], limit)
-            }
+            Some(Over { mesh, up, .. }) => surfaces(mesh, up, queue, device, &visible(mesh), &[], limit),
             None => Vec::new(),
         };
         let node_draws: Vec<crate::stream::Key> = match (nodes_shown, first) {
@@ -2341,6 +2501,7 @@ impl Gpu {
                     entry(3, &skins.skins),
                     entry(4, &skins.texels),
                     entry(5, &of.planes),
+                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&up.shadow) },
                 ],
             })
         };
@@ -2356,6 +2517,10 @@ impl Gpu {
         }
         let Some(bind) = up.bind.clone() else { return Err("nothing to draw with".into()) };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-3d") });
+        if shown.solar.is_some() && up.shadow_cut != Some(cut) {
+            self.solar.draw(device, &self.globals, up, &mut encoder)?;
+            up.shadow_cut = Some(cut);
+        }
         // The opaque surfaces, then (when the view sees through any) those seen through, the nearest in front of them: begun
         // afresh in a frame's first part, and carried on in the same targets in the next.
         let load = if first { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
@@ -2734,6 +2899,7 @@ impl Gpu {
     /// Puts what `shown`, the mesh drawn, is a patch of on the card beside the mesh under it, in place of the patch there was;
     /// nothing where it is no patch. False where the card has no room for it.
     fn upload_over(&mut self, shown: &Arc<Mesh>) -> Result<bool, String> {
+        let available = self.room();
         let Some(up) = &mut self.mesh else { return Ok(true) };
         let there = match (&up.over, &shown.under) {
             (Some(over), Some(_)) => Arc::ptr_eq(&over.mesh, shown),
@@ -2744,15 +2910,26 @@ impl Gpu {
             return Ok(true);
         }
         // The elements drawn, and all else a picture was made with, are others.
-        up.over = None;
+        up.room = up.room.saturating_add(up.patch_bytes()).min(available.bytes);
+        let_go(&mut up.over, None);
+        up.shadow_cut = None;
         (up.tints, up.progress) = (None, None);
         if shown.under.is_none() {
             return Ok(true);
         }
-        let room = Room { bytes: u64::MAX, full_at: None };
+        let extra = patch_storage(shown);
+        let room = available.beside(up.held).beside(extra);
+        if extra > available.bytes.saturating_sub(up.held) {
+            return Ok(false);
+        }
         let bytes = (self.vertex_bytes, self.share_corners);
-        let over = match Self::make_uploaded(&self.device, &self.queue, bytes, room, shown, &|| false) {
-            Ok(over) if over.vertices.holds(&(0..shown.vertices.len())) => over,
+        let uploaded = if let Some(over) = self.preloaded.take_if(|up| Arc::ptr_eq(&up.mesh, shown)) {
+            Ok(over)
+        } else {
+            Self::make_uploaded(&self.device, &self.queue, bytes, room, shown, &|| false)
+        };
+        let over = match uploaded {
+            Ok(over) if over.held <= room.bytes && over.vertices.holds(&(0..shown.vertices.len())) => over,
             Ok(_) => return Ok(false),
             Err(e) if e == TOO_LITTLE => return Ok(false),
             Err(e) => return Err(e),
@@ -2767,6 +2944,7 @@ impl Gpu {
             up.owners = Self::storage(&self.device, (owners + owners / 4 / OWNER * OWNER).min(most));
             up.bind = None;
         }
+        up.room = up.room.saturating_sub(over.held + extra).max(up.held);
         up.over = Some(Over { mesh: Arc::clone(shown), up: Box::new(over), bind: None });
         Ok(true)
     }
@@ -2880,6 +3058,8 @@ impl Gpu {
         if !words.is_empty() {
             queue.write_buffer(&texels, 0, &words);
         }
+        let mut tint_slots: Vec<_> = mesh.owners.iter().enumerate().map(|(i, o)| (o.id, mesh.owners_from + i as u32)).collect();
+        tint_slots.sort_unstable();
         Ok(Uploaded {
             mesh: Arc::clone(mesh),
             over: None,
@@ -2901,6 +3081,9 @@ impl Gpu {
             progress: None,
             planes,
             tints: None,
+            tint_slots,
+            shadow: solar::map(device, mesh),
+            shadow_cut: None,
             lookups: Vec::new(),
             bind: None,
             // An array in a shader is at least one element long.
@@ -3058,7 +3241,7 @@ pub(crate) fn headless() -> Option<Gpu> {
 #[cfg(test)]
 pub(crate) fn headless_device() -> Option<crate::section_worker::Device> {
     let gpu = headless()?;
-    Some(crate::section_worker::Device { device: gpu.device.clone(), queue: gpu.queue.clone() })
+    Some(crate::section_worker::Device { device: gpu.device.clone(), queue: gpu.queue.clone(), presentation: None })
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! The 2D canvas's triangles kept on the card: made once by egui's own tessellator from the shapes `canvas::paint` makes, and drawn
 //! by the sums and blending of egui's own shader, so a frame that changes nothing costs a draw call, and the pixels are the ones
-//! egui would have drawn. A window with no card, and a drawing with a picture, stay on `canvas::paint`.
+//! egui would have drawn. Textured quads separate runs. A window without a card uses `canvas::paint`.
 //!
 //! While a view moves they are drawn moved, whole, until a worker's exact drawing and triangles replace them ([`make`], [`Retained::adopt`]).
 use crate::canvas::{self, Place};
@@ -130,6 +130,8 @@ impl Pipeline {
 /// Triangles on the card: a drawing's, as runs of its primitives' ([`Run`]), so a drawing that differs in a few keeps the rest.
 pub(crate) struct Mesh {
     runs: Vec<Arc<Run>>,
+    /// Vector runs before each textured quad, and the quad's primitive.
+    pictures: Vec<(usize, usize)>,
     /// Each run's first primitive in the drawing.
     starts: Vec<u32>,
     pub locals: wgpu::Buffer,
@@ -203,13 +205,14 @@ impl Mesh {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: locals.as_entire_binding() }],
         });
         let motion = runs.iter().all(|r| r.triangles.is_none() || r.motion.is_some());
-        Mesh { runs, starts, locals, group, motion }
+        Mesh { runs, starts, locals, group, motion, pictures: Vec::new() }
     }
 }
 
 struct Draw {
     pipeline: Arc<Pipeline>,
     mesh: Arc<Mesh>,
+    runs: std::ops::Range<usize>,
     /// How far they are scaled and then moved from where they were made, points.
     k: f32,
     moved: egui::Vec2,
@@ -246,7 +249,7 @@ impl egui_wgpu::CallbackTrait for Draw {
         // the drawing's order: what a draw call draws is blended in order, and so are the draw calls.
         let zoomed = self.mesh.motion && self.k != 1.0;
         pass.set_pipeline(if zoomed { &self.pipeline.motion } else { &self.pipeline.pipeline });
-        for run in &self.mesh.runs {
+        for run in &self.mesh.runs[self.runs.clone()] {
             let Some((vertices, indices, count)) = (if zoomed { &run.motion } else { &run.triangles }) else { continue };
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -442,8 +445,26 @@ impl Retained {
         hovered: Option<Id>,
         thin: bool,
     ) -> bool {
-        // What the shapes' own painter would do to them, and what needs a texture, is left to it.
-        if at.paper || p.opacity() != 1.0 || holds_picture(d) {
+        self.paint_layers(ctx, pipeline, p, at, base, d, selected, hovered, thin, &[])
+    }
+
+    /// Keep a plan's vector runs even with pictures between them. The same painter
+    /// as the immediate path places and tints each quad, in exact painter's order.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint_layers(
+        &mut self,
+        ctx: &Context,
+        pipeline: &Arc<Pipeline>,
+        p: &Painter,
+        at: Place,
+        base: egui::Pos2,
+        d: &Arc<Drawing>,
+        selected: &[Id],
+        hovered: Option<Id>,
+        thin: bool,
+        pictures: &[egui::TextureId],
+    ) -> bool {
+        if at.paper || p.opacity() != 1.0 {
             return false;
         }
         let moved = at.k != 1.0 || at.origin != base || self.dragging || self.placing();
@@ -500,13 +521,44 @@ impl Retained {
         }
         match self.kept.as_ref() {
             Some((old, Kept::Mesh(mesh, _))) => {
-                let draw = Draw {
-                    pipeline: Arc::clone(pipeline),
-                    mesh: Arc::clone(mesh),
-                    k: at.k,
-                    moved: if moved { at.origin - old.look.origin * at.k } else { egui::Vec2::ZERO },
+                if pictures.len() != mesh.pictures.len() {
+                    return false;
+                }
+                let vectors = |runs: std::ops::Range<usize>| {
+                    if runs.is_empty() {
+                        return;
+                    }
+                    let draw = Draw {
+                        pipeline: Arc::clone(pipeline),
+                        mesh: Arc::clone(mesh),
+                        runs,
+                        k: at.k,
+                        moved: if moved { at.origin - old.look.origin * at.k } else { egui::Vec2::ZERO },
+                    };
+                    p.add(egui_wgpu::Callback::new_paint_callback(p.clip_rect(), draw));
                 };
-                p.add(egui_wgpu::Callback::new_paint_callback(p.clip_rect(), draw));
+                let mut first = 0;
+                if !pictures.is_empty() {
+                    let set = selected.iter().copied().collect();
+                    let mut textures = pictures.iter();
+                    for &(end, i) in &mesh.pictures {
+                        vectors(first..end);
+                        canvas::paint_prim(
+                            &mut |shape| {
+                                p.add(shape);
+                            },
+                            p.clip_rect(),
+                            at,
+                            (&d.prims[i], d.owners[i], d.parts[i]),
+                            &set,
+                            hovered,
+                            thin,
+                            &mut textures,
+                        );
+                        first = end;
+                    }
+                }
+                vectors(first..mesh.runs.len());
                 true
             }
             Some((_, Kept::Nothing)) => true,
@@ -529,10 +581,6 @@ impl Retained {
     }
 }
 
-fn holds_picture(d: &Drawing) -> bool {
-    d.prims.iter().any(|prim| matches!(prim, openarchistudio_core::render::Prim::Image { .. }))
-}
-
 /// A drawing's triangles, made away from the interface's thread.
 pub(crate) struct Made {
     key: Key,
@@ -548,9 +596,6 @@ pub(crate) fn make(
     hovered: Option<Id>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Option<Made> {
-    if holds_picture(&drawing) {
-        return None;
-    }
     let key = Key { drawing, look };
     let kept = build(pipeline, &key, selected, hovered, cancelled, None)?;
     Some(Made { key, kept })
@@ -585,10 +630,18 @@ fn hashes(d: &Drawing) -> Vec<u64> {
 
 /// Where a drawing's primitives are cut into runs: after one whose hash is a multiple of [`CUT`], once a run holds [`LEAST`], and
 /// at [`MOST`]. Cut by what is drawn, an edit's primitives change the runs they are in and leave where the others are cut.
-fn cuts(hashes: &[u64]) -> Vec<std::ops::Range<usize>> {
+fn cuts(hashes: &[u64], d: &Drawing, pictures: &mut Vec<(usize, usize)>) -> Vec<std::ops::Range<usize>> {
     let mut runs = Vec::new();
     let mut start = 0;
     for (i, h) in hashes.iter().enumerate() {
+        if matches!(d.prims.get(i), Some(openarchistudio_core::render::Prim::Image { .. })) {
+            if start < i {
+                runs.push(start..i);
+            }
+            pictures.push((runs.len(), i));
+            start = i + 1;
+            continue;
+        }
         let len = i + 1 - start;
         if (len >= LEAST && h % CUT == 0) || len >= MOST {
             runs.push(start..i + 1);
@@ -634,7 +687,8 @@ fn build(
     let (at, reach, look) = (key.look.place(), key.look.reach(), &key.look);
     let set: HashSet<Id> = selected.iter().copied().collect();
     let hashes = hashes(d);
-    let ranges = cuts(&hashes);
+    let mut pictures = Vec::new();
+    let ranges = cuts(&hashes, d, &mut pictures);
     // The runs kept: each of another drawing's found by its hash and length, and checked to the bit.
     let mut found: Vec<Option<Arc<Run>>> = vec![None; ranges.len()];
     if let Some((old, mesh)) = again {
@@ -717,7 +771,7 @@ fn build(
         return None;
     }
     let Some(runs) = made.into_iter().collect::<Option<Vec<Arc<Run>>>>() else { return Some(Kept::TooBig) };
-    if runs.iter().all(|run| run.triangles.is_none()) {
+    if pictures.is_empty() && runs.iter().all(|run| run.triangles.is_none()) {
         return Some(Kept::Nothing);
     }
     let starts: Vec<u32> = ranges.iter().map(|r| r.start as u32).collect();
@@ -729,7 +783,8 @@ fn build(
             run.pieces.iter().map(move |(id, piece)| (*id, Piece { prim: piece.prim + start, run: r as u32, ..*piece }))
         })
         .collect();
-    let mesh = Mesh::new(pipeline, runs, starts);
+    let mut mesh = Mesh::new(pipeline, runs, starts);
+    mesh.pictures = pictures;
     Some(Kept::Mesh(Arc::new(mesh), Tinted { pieces, owned: None, asked: 0, selected: selected.to_vec(), hovered }))
 }
 
@@ -941,6 +996,55 @@ mod tests {
         let view = render::plan(&m, level, SIDE[0], SIDE[1]).view;
         let owner = render::draw(&m, level, view).owners.iter().flatten().next().copied().unwrap();
         (m, level, view, owner)
+    }
+
+    #[test]
+    fn pictures_between_vector_runs_keep_their_order_and_their_tint() {
+        let Some(card) = card() else { return };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let pipeline = Arc::new(Pipeline::new(&card.0, &card.1, format));
+        let (_, _, view, owner) = drawing();
+        let mut drawing = Drawing::new(view);
+        drawing.own(Some(owner));
+        let line = |y| render::Prim::Line {
+            pts: vec![(0., y), (400., y)],
+            width: 12.,
+            color: openarchistudio_core::render::PAPER,
+            dash: None,
+            closed: false,
+        };
+        drawing.push(line(80.));
+        for x in [45., 82.] {
+            drawing.push(render::Prim::Image {
+                at: (x, 30.),
+                width: 100,
+                height: 100,
+                rgba: vec![180; 40000],
+                ink: false,
+                angle: 0.2,
+                source: None,
+            });
+        }
+        drawing.push(line(100.));
+        let d = Arc::new(drawing);
+        let mut kept = Retained::default();
+        let mut paint = |retain| {
+            frame(&card, format, 1., Rect::from_min_max(pos2(40., 20.), pos2(300., 200.)), |p, ctx| {
+                let textures = [Color32::RED, Color32::GREEN]
+                    .map(|c| ctx.load_texture("ink", egui::ColorImage::filled([2, 2], c), egui::TextureOptions::NEAREST));
+                let pictures = textures.each_ref().map(egui::TextureHandle::id);
+                let at = Place::at(Pos2::ZERO);
+                if retain {
+                    assert!(kept.paint_layers(ctx, &pipeline, p, at, at.origin, &d, &[owner], None, false, &pictures));
+                } else {
+                    canvas::paint(p, at, &d, &[owner], None, false, &pictures);
+                }
+            })
+        };
+        let expected = paint(false);
+        assert!(paint(true) == expected);
+        assert!(paint(true) == expected);
+        assert_eq!(kept.built, 1);
     }
 
     #[test]
@@ -1454,7 +1558,7 @@ mod tests {
     }
 
     #[test]
-    fn what_cant_reach_the_canvas_makes_no_shapes_and_a_picture_stays_on_todays_path() {
+    fn what_cant_reach_the_canvas_makes_no_shapes() {
         let (m, level, view, _) = drawing();
         let zoomed = View { scale: view.scale * 64.0, ..view };
         let d = render::draw(&m, level, zoomed);

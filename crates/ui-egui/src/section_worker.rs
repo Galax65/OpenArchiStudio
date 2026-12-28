@@ -23,6 +23,8 @@ pub(super) struct Request {
 pub(super) struct Device {
     pub device: eframe::egui_wgpu::wgpu::Device,
     pub queue: eframe::egui_wgpu::wgpu::Queue,
+    /// Direct presentation in the window's dark/light theme, with transparent ground for the grid.
+    pub presentation: Option<(bool, bool)>,
 }
 
 impl Request {
@@ -34,7 +36,7 @@ impl Request {
             && self.fit_height == other.fit_height
             && self.ppp == other.ppp
             && self.tints == other.tints
-            && self.card.is_some() == other.card.is_some()
+            && self.card.as_ref().map(|d| d.presentation) == other.card.as_ref().map(|d| d.presentation)
     }
 }
 
@@ -43,6 +45,7 @@ pub(super) struct Frame {
     pub view: View,
     pub pixels: View,
     pub image: Option<Arc<Image>>,
+    pub native: Option<eframe::egui_wgpu::wgpu::Texture>,
     pub drawing: render::Drawing,
     pub picking: PickWork,
     pub rebuilt: bool,
@@ -80,6 +83,7 @@ pub(super) struct Renderer {
     /// failed, after which the processor draws them.
     gpu: Option<crate::gpu::Gpu>,
     card_failed: bool,
+    direct: Option<Arc<render::SectionCard>>,
     /// What the card draws a section's pan and zoom from, made beside the view after the processor's first picture of a state.
     card: Option<Making>,
 }
@@ -148,12 +152,15 @@ fn on_card(
     card: &render::SectionCard,
     m: &Model,
     (id, pixels): (Id, View),
+    direct: bool,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Option<Option<Image>> {
     if gpu.is_none() {
         *gpu = Some(crate::gpu::Gpu::from_device(device.device.clone(), device.queue.clone()).ok()?);
     }
     let drawer = gpu.as_mut()?;
+    drawer.swapped_ink = false;
+    drawer.see_through = false;
     let (cam, cut) = card.through(m, id, pixels)?;
     // A big mesh is drawn in parts, each call more of it, until the picture is the exact one.
     for _ in 0..100_000 {
@@ -161,7 +168,7 @@ fn on_card(
             return Some(None);
         }
         if drawer.draw_capped(&card.mesh, &cam, &[], render::PAPER, Some(cut), None).ok()? {
-            let back = drawer.read_back().ok()?;
+            let back = drawer.section_read(!direct).ok()?;
             return Some(Some(Image::from_card(back.width, back.height, back.rgba, &back.ids, &card.mesh, &card.faces)));
         }
     }
@@ -214,8 +221,11 @@ impl Renderer {
         }
         let side = |v: u32| ((f64::from(v) * request.ppp).round().max(1.0) as u32).min(MAX_SIDE);
         let pixels = View { scale: view.scale * request.ppp, width: side(view.width), height: side(view.height), ..view };
-        let rebuilt = !self.base.as_ref().is_some_and(|(id, old, p, ..)| *id == request.id && *old == view && *p == pixels);
+        let presentation = request.card.as_ref().and_then(|d| d.presentation).filter(|_| !render::needs_section_ink(m, request.id));
+        let rebuilt = !self.base.as_ref().is_some_and(|(id, old, p, ..)| *id == request.id && *old == view && *p == pixels)
+            || (self.direct.is_some() && presentation.is_none());
         if rebuilt {
+            self.direct = None;
             self.base = None;
             // The drawing over the picture beside the picture, which uses the render threads.
             let cast = openarchistudio_core::graphics::graphics_of(m, request.id).is_some_and(|g| g.sun.enabled());
@@ -231,14 +241,16 @@ impl Renderer {
                 let overlay = scope.spawn(|| render::SectionOverlay::new_cancellable(m, work, request.id, view, cancelled));
                 // On the card where it holds this state, else (or where it fails) on the processor, from the picture before.
                 let drawn = match (device, &card) {
-                    (Some(device), Some(card)) => match on_card((gpu, device), card, m, (request.id, pixels), cancelled) {
-                        // What the processor's picture before was made of stays, for an edit's.
-                        Some(picture) => Some(picture.map(|image| (image, kept.take()))),
-                        None => {
-                            (*card_failed, *gpu) = (true, None);
-                            None
+                    (Some(device), Some(card)) => {
+                        match on_card((gpu, device), card, m, (request.id, pixels), presentation.is_some(), cancelled) {
+                            // What the processor's picture before was made of stays, for an edit's.
+                            Some(picture) => Some(picture.map(|image| (image, kept.take()))),
+                            None => {
+                                (*card_failed, *gpu) = (true, None);
+                                None
+                            }
                         }
-                    },
+                    }
                     _ => None,
                 };
                 let picture = match drawn {
@@ -258,6 +270,9 @@ impl Renderer {
             if cancelled() {
                 return None;
             }
+            if picture.as_ref().is_some_and(|im| im.rgba.is_empty()) {
+                self.direct = card;
+            }
             // The card's scene of this state and section made beside the view, for the next pan or zoom to be drawn from.
             if device.is_some() && !self.card_failed && !self.card.as_ref().is_some_and(|c| c.is_of(m, request.id)) {
                 if let Some(old) = self.card.take() {
@@ -267,8 +282,33 @@ impl Renderer {
             }
             self.base = Some((request.id, view, pixels, overlay, picture));
         }
+        // Retint on the card. The overlay, box selection and precise face picks need
+        // the ID map only, which is unchanged on a hover. Textures are immutable
+        // once published so superseded jobs cannot change a frame on screen.
+        let native = if let (Some(card), Some((dark, grid))) = (&self.direct, presentation) {
+            let mut show = || {
+                let drawer = self.gpu.as_mut()?;
+                drawer.swapped_ink = dark;
+                drawer.see_through = grid;
+                let (cam, cut) = card.through(m, request.id, pixels)?;
+                drawer.draw_capped(&card.mesh, &cam, &request.tints, render::PAPER, Some(cut), None).ok()?.then_some(())?;
+                drawer.section_snapshot().ok()
+            };
+            let Some(texture) = show() else {
+                self.card_failed = true;
+                self.base = None;
+                self.direct = None;
+                self.gpu = None;
+                return self.render_while(request, cancelled);
+            };
+            Some(texture)
+        } else {
+            None
+        };
         let (_, _, _, overlay, picture) = self.base.as_mut()?;
-        if let Some(image) = picture {
+        if native.is_none()
+            && let Some(image) = picture
+        {
             Arc::make_mut(image).retint_section(&request.tints);
         }
         let drawing = overlay.draw_cancellable(m, picture.as_deref(), cancelled)?;
@@ -278,6 +318,7 @@ impl Renderer {
             view,
             pixels,
             image: picture.clone(),
+            native,
             drawing,
             picking: self.picking.clone(),
             rebuilt,
@@ -358,6 +399,22 @@ component {"object":"Desk","variant":"1400 x 700","at":[30000,3000],"angle":37,"
         assert!(renderer.card.as_ref().is_some_and(|c| c.made.is_some()), "the pan is drawn from the card's scene");
         assert!(renderer.kept.is_some(), "the processor's picture is kept for an edit");
         near(&panned);
+        let mut live = Request { view: Some(View { cx: view.cx + 100., ..view }), ..first.clone() };
+        live.card.as_mut().unwrap().presentation = Some((false, false));
+        let direct = renderer.render(live.clone(), &Cancel::default()).unwrap();
+        let ids = direct.image.as_ref().unwrap();
+        assert!(direct.native.is_some() && ids.rgba.is_empty());
+        let fresh = render::section_picture(&first.model, first.id, direct.pixels, &[]).unwrap();
+        assert!(ids.owners.iter().any(|id| *id != 0));
+        for y in (0..ids.height).step_by(19) {
+            for x in (0..ids.width).step_by(23) {
+                let (x, y) = (f64::from(x), f64::from(y));
+                assert_eq!(ids.pick(x, y), fresh.pick(x, y));
+            }
+        }
+        live.tints = vec![(100004, Rgb(37, 99, 235))];
+        let hover = renderer.render(live, &Cancel::default()).unwrap();
+        assert!(hover.native.is_some() && Arc::ptr_eq(ids, hover.image.as_ref().unwrap()));
         // An edit: the processor's picture, and the new state's card being made.
         let mut s = openarchistudio_core::engine::Session::new();
         s.model = Arc::clone(&first.model);

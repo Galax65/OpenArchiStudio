@@ -582,7 +582,7 @@ pub struct Orbit {
     unmarked: Option<Vec<u8>>,
     /// The picture of the view's background as a texture, by the picture's id, and its size in px: painted under the card's
     /// picture.
-    backdrop: Option<(String, egui::TextureHandle, [usize; 2])>,
+    backdrop: Option<(std::sync::Weak<Vec<u8>>, egui::TextureHandle, [usize; 2])>,
     marked: Option<Vec<PlaneMark>>,
     /// The processor's picture as a texture; and whether the card's is the one on screen.
     texture: Option<TextureHandle>,
@@ -1181,12 +1181,13 @@ impl Orbit {
     /// The picture background `b` names, as a texture, made once for each picture.
     fn backdrop_texture(&mut self, ctx: &egui::Context, model: &Model, b: &Background) -> Option<(egui::TextureHandle, [usize; 2])> {
         let id = b.picture()?;
+        let picture = model.images.get(id)?;
+        let data = Arc::downgrade(&picture.shared_file());
         if let Some((held, texture, size)) = &self.backdrop
-            && held == id
+            && held.ptr_eq(&data)
         {
             return Some((texture.clone(), *size));
         }
-        let picture = model.images.get(id)?;
         if !picture.ready() {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
             return None;
@@ -1194,7 +1195,7 @@ impl Orbit {
         let (w, h, rgb) = picture.pixels();
         let image = ColorImage::from_rgb([w, h], rgb);
         let texture = ctx.load_texture(format!("{}-backdrop", self.name), image, TextureOptions::LINEAR);
-        self.backdrop = Some((id.to_string(), texture.clone(), [w, h]));
+        self.backdrop = Some((data, texture.clone(), [w, h]));
         Some((texture, [w, h]))
     }
 
@@ -1257,9 +1258,6 @@ impl Orbit {
         let Some((before, scene)) = &self.scene else { return };
         if Arc::ptr_eq(before, model) || !openarchistudio_core::view3d::scene_kept_in(before, model, self.view) {
             return;
-        }
-        if self.compacting.as_ref().is_some_and(|m| Arc::ptr_eq(m, before)) {
-            self.compacting = Some(Arc::clone(model));
         }
         if let Some((done, _)) = &mut self.whole
             && Arc::ptr_eq(&done.model, before)
@@ -1373,6 +1371,20 @@ impl Orbit {
         lens: Option<f64>,
         card: bool,
     ) -> bool {
+        // Undo can return to the scene still on screen before the edit's worker finishes.
+        // Retire that request even when nothing else needs building. Redo restores the
+        // very same Arc, which must not be mistaken for work still in flight.
+        if self.requested.as_ref().is_some_and(|m| !Arc::ptr_eq(m, model))
+            || self.compacting.as_ref().is_some_and(|m| !Arc::ptr_eq(m, model))
+        {
+            self.requested = None;
+            self.compacting = None;
+            self.fitting = false;
+            self.loading_error = None;
+            if self.current(model) {
+                crate::view_worker::let_go(&mut self.worker, None);
+            }
+        }
         // A scene whose mesh the card has beside the one drawn, then what the worker made: of another model since, let go.
         let ours = |done: &SceneDone, view| Arc::ptr_eq(&done.model, model) && done.view == view;
         if self.whole.as_ref().is_some_and(|(done, ready)| *ready || !ours(done, self.view))
@@ -1384,10 +1396,12 @@ impl Orbit {
                 crate::view_worker::drop_later(done);
             }
         }
-        if let Some(done) = self.worker.as_ref().and_then(crate::view_worker::Latest::take)
-            && ours(&done, self.view)
-        {
-            self.install(done);
+        if let Some(done) = self.worker.as_ref().and_then(crate::view_worker::Latest::take) {
+            if ours(&done, self.view) {
+                self.install(done);
+            } else {
+                crate::view_worker::drop_later(done);
+            }
         }
         // The processor draws a whole scene, and so does a card with no mesh of the patch.
         if self.scene.as_ref().is_some_and(|(_, s)| s.under.is_some())
@@ -1545,7 +1559,7 @@ impl Orbit {
         if self.camera.is_some()
             && self.scene.is_some()
             && let (Some((_, Ok(drawn))), Some(Ok(mesh))) = (&self.mesh, &done.mesh)
-            && !Arc::ptr_eq(&base(drawn), &base(mesh))
+            && (!Arc::ptr_eq(&base(drawn), &base(mesh)) || crate::gpu::preload_patch(mesh))
         {
             crate::view_worker::let_go(&mut self.whole, Some((done, false)));
             return;
@@ -1870,7 +1884,7 @@ impl Orbit {
         {
             match gpu.prepare_upload(ctx, mesh_to_upload) {
                 // Nothing else on its way up is waited for any more.
-                Ok(true) if self.whole.is_none() => gpu.suspend_upload(),
+                Ok(true) if self.whole.is_none() => gpu.finish_upload(mesh_to_upload),
                 Ok(true) => {}
                 Ok(false) => return OnCard::Loading,
                 Err(e) => {
@@ -2285,6 +2299,7 @@ impl BimApp {
             if finish {
                 if now.is_some_and(|at| rect.contains(at))
                     && let Some((cmd, params)) = drag.commit()
+                    && (cmd != "move" || !self.start_move(&params))
                 {
                     self.run(cmd, params);
                     model = self.view_model();
@@ -2428,14 +2443,12 @@ impl BimApp {
         {
             gpu.forget_mesh();
         }
-        // The CPU renderer traces solar rays through clipped geometry. The
-        // card's screen-space ambient occlusion cannot see off-screen casters.
+        // The card casts from all resident surfaces, including off-screen casters.
         // Mixed shaded and wireframe layers share the CPU depth buffer.
         let cpu =
             active.or_else(|| model.default_3d()).and_then(|id| openarchistudio_core::graphics::graphics_of(&model, id)).is_some_and(|g| {
                 let g = g.resolved(&model);
-                g.sun.enabled()
-                    || model.project_layers.catalogue.combinations.get(&g.layer_combination).is_some_and(|c| !c.wireframe.is_empty())
+                model.project_layers.catalogue.combinations.get(&g.layer_combination).is_some_and(|c| !c.wireframe.is_empty())
             });
         let card_ready = !cpu && self.card.ready().is_some();
         if !o.prepare(ui.ctx(), &model, (w, h), lens, card_ready) {

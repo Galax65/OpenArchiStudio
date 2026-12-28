@@ -13491,7 +13491,6 @@ impl Model {
     /// wrong or two parts hold what the whole may hold once (a name, a view placed, the project's information): the check then
     /// goes through them one by one, so what it says is what it always said (`a_check_on_every_core_..` holds the two together).
     fn tally_on_every_core(&self, progress: Option<&crate::progress::Progress>) -> Option<Tally<'_>> {
-        use rayon::prelude::*;
         // A hosted library object can take as long as a cut solid to validate.
         // Doors and windows often have consecutive IDs: batching by ID count
         // alone can leave a whole building's openings on one worker.
@@ -13522,6 +13521,16 @@ impl Model {
                 true
             })
             .collect();
+        self.tally_batches(&batches, many_shapes, progress)
+    }
+
+    fn tally_batches<'a>(
+        &'a self,
+        batches: &[&[(Id, &'a Element)]],
+        many_shapes: bool,
+        progress: Option<&crate::progress::Progress>,
+    ) -> Option<Tally<'a>> {
+        use rayon::prelude::*;
         // The batches balance the expensive shapes. Counting individual elements here
         // would put the bar near 100% while most of those shapes are still pending.
         if let Some(p) = progress {
@@ -13754,12 +13763,39 @@ impl Model {
                 }
             }
         }
-        for &id in &affected {
-            let Some(e) = self.elements.get(id) else { continue };
-            if shared(e) {
+        // One moved wall can cut dozens of independent solids. Split those up even
+        // when this is a tiny fraction of the building. As in a full check, replay
+        // in ID order on any failure to report precisely the first error.
+        let expensive = |e: &Element| match e {
+            Element::Component(c) => !c.solid_cuts.is_empty(),
+            Element::Shell(s) => !s.solid_cuts.is_empty(),
+            Element::Morph(s) => !s.solid_cuts.is_empty(),
+            _ => false,
+        };
+        let elements = || affected.iter().filter_map(|&id| Some((id, self.elements.get(id)?)));
+        let parallel = affected.len() >= 4
+            && !ONE_BY_ONE.with(std::cell::Cell::get)
+            && elements().filter(|(_, e)| expensive(e)).nth(3).is_some()
+            && !elements().any(|(_, e)| shared(e));
+        let checked = parallel
+            .then(|| {
+                let all: Vec<_> = elements().collect();
+                let batches: Vec<_> = all.split_inclusive(|(_, e)| expensive(e)).collect();
+                self.tally_batches(&batches, true, None)
+            })
+            .flatten();
+        if let Some(parts) = checked {
+            // Only the unchanged levels' names have been collected so far.
+            if t.join(parts).is_none() {
                 return self.check_all(before);
             }
-            self.check_element(id, e, &mut t)?;
+        } else {
+            for (id, e) in elements() {
+                if shared(e) {
+                    return self.check_all(before);
+                }
+                self.check_element(id, e, &mut t)?;
+            }
         }
         self.check_shared(&t)?;
         self.check_ids_of(affected.iter().filter_map(|id| Some((*id, self.elements.get(*id)?))), self.library_in_step_since(before))?;

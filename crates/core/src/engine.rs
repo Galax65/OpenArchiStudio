@@ -519,7 +519,87 @@ pub struct IndexElsewhere {
     pub to: PathBuf,
 }
 
+/// A local move can run against an immutable snapshot. The worker has no access to
+/// the live session, its clipboard, file handlers, history or extensions.
+pub struct MoveJob {
+    before: Arc<Model>,
+    context: MadeIn,
+    layers: (Option<Id>, Option<u32>),
+    auto_group: bool,
+    revision: (usize, u64),
+}
+
+pub struct CheckedMove {
+    job: MoveJob,
+    after: Arc<Model>,
+    step: Option<Step>,
+}
+
+impl MoveJob {
+    pub fn run(self, params: &Value) -> Result<CheckedMove, String> {
+        let mut trial = Session::new();
+        trial.model = Arc::clone(&self.before);
+        trial.verified = Some(Arc::clone(&self.before));
+        trial.make_in(self.context.clone());
+        trial.layer_context = self.layers;
+        trial.auto_group = self.auto_group;
+        trial.execute("move", params)?;
+        let step = trial.undo.pop().map(|(step, _)| step);
+        Ok(CheckedMove { job: self, after: trial.model, step })
+    }
+}
+
 impl Session {
+    /// Shared editing, groups and restricted sessions keep their own command path.
+    pub fn move_job(&self) -> Option<MoveJob> {
+        (self.checked()
+            && self.read_only.is_none()
+            && !self.dry_run
+            && !self.no_files
+            && self.author.is_none()
+            && self.held.is_empty()
+            && self.project_held.is_none()
+            && self.group_edit.is_none()
+            && self.group_fix.is_none()
+            && self.central_root.is_none())
+        .then(|| MoveJob {
+            before: Arc::clone(&self.model),
+            context: self.made_in(),
+            layers: self.layer_context,
+            auto_group: self.auto_group,
+            revision: (self.resets, self.steps_made),
+        })
+    }
+
+    /// Install only a verified successor of the very revision that is still open.
+    pub fn accept_move(&mut self, checked: CheckedMove) -> Result<(), String> {
+        let CheckedMove { job, after, step } = checked;
+        if !Arc::ptr_eq(&self.model, &job.before)
+            || !self.move_job().is_some_and(|now| {
+                now.revision == job.revision && now.context == job.context && now.layers == job.layers && now.auto_group == job.auto_group
+            })
+        {
+            return Err("The project changed while moving. Please repeat the move.".into());
+        }
+        if let Some(step) = step {
+            self.verified = Some(Arc::clone(&after));
+            let before = std::mem::replace(&mut self.model, after);
+            self.record_edit(step, before);
+        }
+        Ok(())
+    }
+
+    fn record_edit(&mut self, step: Step, before: Arc<Model>) {
+        let step = self.stamped(step);
+        before.derived.forget();
+        self.undo.push((step, before));
+        if self.undo.len() > UNDO_LIMIT {
+            self.undo.remove(0);
+            self.dropped += 1;
+        }
+        self.redo.clear();
+    }
+
     pub fn new() -> Session {
         let model = Arc::new(Model::new("Project"));
         Session {
@@ -1124,14 +1204,8 @@ impl Session {
                     self.mark_saved();
                 }
                 if cmd.undoable && !Arc::ptr_eq(&before, &self.model) {
-                    let step = self.stamped(Step { checked: verified, ..Step::new(cmd.label, &before, &self.model) });
-                    before.derived.forget();
-                    self.undo.push((step, before));
-                    if self.undo.len() > UNDO_LIMIT {
-                        self.undo.remove(0);
-                        self.dropped += 1;
-                    }
-                    self.redo.clear();
+                    let step = Step { checked: verified, ..Step::new(cmd.label, &before, &self.model) };
+                    self.record_edit(step, before);
                 }
                 Ok(v)
             }
@@ -2487,6 +2561,31 @@ fn sync_oracle(m: &Model, before: &Model) -> Option<(Model, Model)> {
 #[cfg(test)]
 mod named_tests {
     use super::*;
+
+    #[test]
+    fn a_checked_move_has_one_undo_step_and_cannot_replace_a_newer_revision() {
+        let mut s = Session::new();
+        let wall = s.execute("wall", &json!({"points":[[0, 0], [4000, 0]]})).unwrap()["ids"][0].clone();
+        let params = json!({"ids":[wall],"by":[0,500]});
+        let before = Arc::clone(&s.model);
+        let depth = s.undo_len();
+        let job = s.move_job().unwrap();
+        let stale = s.move_job().unwrap();
+        let done = job.run(&params).unwrap();
+        assert!(Arc::ptr_eq(&before, &s.model));
+        s.accept_move(done).unwrap();
+        let after = Arc::clone(&s.model);
+        assert!(!Arc::ptr_eq(&before, &after) && s.checked());
+        assert_eq!(s.undo_len(), depth + 1);
+        s.execute("undo", &json!({})).unwrap();
+        assert!(Arc::ptr_eq(&before, &s.model));
+        assert!(s.accept_move(stale.run(&params).unwrap()).is_err());
+        s.execute("redo", &json!({})).unwrap();
+        assert!(Arc::ptr_eq(&after, &s.model));
+        assert!(s.move_job().unwrap().run(&json!({"ids":[wall], "by":"invalid"})).is_err());
+        s.read_only = Some("test");
+        assert!(s.move_job().is_none());
+    }
 
     #[test]
     fn a_target_or_key_stays_a_guid_for_classifications_commands_alone() {

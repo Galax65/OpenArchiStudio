@@ -30,6 +30,14 @@ type Shot = (Arc<Model>, Id, View, View);
 /// The drawing over a picture, with the picture's generation, the model, the view and its framing it was made for.
 type Drawn = (u64, Arc<Model>, Id, View, Arc<render::Drawing>);
 
+struct NativeSection(eframe::egui_wgpu::RenderState, egui::TextureId);
+
+impl Drop for NativeSection {
+    fn drop(&mut self) {
+        self.0.renderer.write().free_texture(&self.1);
+    }
+}
+
 /// The section or elevation on screen, between frames: its picture, and its texture.
 #[derive(Default)]
 pub struct Cut {
@@ -54,6 +62,7 @@ pub struct Cut {
     pub(crate) uploads: usize,
     image: Option<Arc<Image>>,
     texture: Option<TextureHandle>,
+    native: Option<NativeSection>,
     shown: Option<Shot>,
     grid_background: bool,
     pub(crate) tints: Vec<(Id, Rgb)>,
@@ -176,10 +185,18 @@ impl Cut {
         Ok(())
     }
 
-    fn poll(&mut self, ctx: &Context, model: &Arc<Model>, id: Id, ground: Color32, grid_background: bool) {
+    fn poll(
+        &mut self,
+        ctx: &Context,
+        model: &Arc<Model>,
+        id: Id,
+        ground: Color32,
+        grid_background: bool,
+        state: Option<&eframe::egui_wgpu::RenderState>,
+    ) {
         let Some(frame) = self.worker.as_ref().and_then(Latest::take) else { return };
         // The mailbox rejects superseded generations, and all display/pick data is installed together.
-        let Frame { mut request, view, pixels, image, drawing, picking, rebuilt, levels } = frame;
+        let Frame { mut request, view, pixels, image, drawing, picking, rebuilt, levels, native } = frame;
         if !Arc::ptr_eq(&request.model, model) || request.id != id {
             return;
         }
@@ -204,7 +221,23 @@ impl Cut {
         }
         #[cfg(not(test))]
         let _ = rebuilt;
-        self.upload(ctx, ground, grid_background);
+        if let Some((texture, state)) = native.zip(state) {
+            use eframe::egui_wgpu::wgpu;
+            let view = texture.create_view(&Default::default());
+            let mut renderer = state.renderer.write();
+            if let Some(native) = &self.native {
+                renderer.update_egui_texture_from_wgpu_texture(&state.device, &view, wgpu::FilterMode::Nearest, native.1);
+            } else {
+                let id = renderer.register_native_texture(&state.device, &view, wgpu::FilterMode::Nearest);
+                self.native = Some(NativeSection(state.clone(), id));
+            }
+            self.texture = None;
+            self.ground = ground;
+            self.grid_background = grid_background;
+        } else {
+            self.native = None;
+            self.upload(ctx, ground, grid_background);
+        }
     }
 
     /// The picture of section `id` through `pixels` with `tints` on the elements they name, into the texture, of `model`; and
@@ -263,6 +296,9 @@ impl Cut {
     }
 
     fn upload(&mut self, ctx: &Context, ground: Color32, grid_background: bool) {
+        if self.native.is_some() {
+            return;
+        }
         if let Some(image) = &self.image {
             // A hidden-line picture, so dark as the drawing over it is.
             let (rgba, _) = image.rgba.as_chunks::<4>();
@@ -302,7 +338,7 @@ impl BimApp {
         // Under a background grid or an underlay drawn behind, the picture's paper is clear.
         let grid_background = self.background_grid().shown() || crate::underlay::Layer::behind(&model, id);
         if self.cut.mode.0 {
-            self.cut.poll(ui.ctx(), &model, id, ground, grid_background);
+            self.cut.poll(ui.ctx(), &model, id, ground, grid_background, self.card.state.as_ref());
             if !self.canvas.has_view(id) {
                 if let Some((m, v, fit)) = self.cut.fitted.take().filter(|(m, v, _)| Arc::ptr_eq(m, &model) && *v == id) {
                     let _ = (m, v);
@@ -316,7 +352,7 @@ impl BimApp {
                         fit_height: (rect.height() - self.canvas.room).max(1.0) as u32,
                         ppp: f64::from(ui.ctx().pixels_per_point()),
                         tints: self.lit_selection().iter().map(|id| (*id, rgb(canvas_pal().accent))).collect(),
-                        card: self.card.section_device(),
+                        card: self.card.section_device(grid_background),
                     };
                     if let Err(error) = self.cut.request(ui.ctx(), request) {
                         self.status = Status { text: error, error: true };
@@ -577,7 +613,7 @@ impl BimApp {
                 fit_height: (rect.height() - self.canvas.room).max(1.0) as u32,
                 ppp,
                 tints,
-                card: self.card.section_device(),
+                card: self.card.section_device(grid_background),
             };
             if let Err(error) = self.cut.request(ui.ctx(), request) {
                 self.status = Status { text: error, error: true };
@@ -608,8 +644,9 @@ impl BimApp {
         let under = self.underlay_now(ui.ctx(), &model, id, view, hold);
         self.paint_underlay(ui.ctx(), &p, rect, view, under.as_ref(), false);
         let image_rect = Rect::from_min_size(place.origin, egui::vec2(source.width as f32, source.height as f32) * k);
-        if let Some(t) = self.cut.texture.as_ref().filter(|_| displaying) {
-            p.image(t.id(), image_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        let texture = self.cut.native.as_ref().map(|t| t.1).or_else(|| self.cut.texture.as_ref().map(TextureHandle::id));
+        if let Some(t) = texture.filter(|_| displaying) {
+            p.image(t, image_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
         self.cut.placed = displaying.then_some((place, image_rect));
         #[cfg(test)]

@@ -490,6 +490,8 @@ pub struct Mesh {
     pub display: super::DisplayOptions,
     /// World-space direction to the sun saved in this view.
     pub sunlight: [f32; 3],
+    /// Cast shadow strength and optional contour. A view with the sun off needs no depth pass.
+    pub solar: Option<(u8, bool)>,
     /// The triangles drawn of their own, in runs a view can leave out.
     pub groups: Vec<Group>,
     /// Each group's and each copy's middle, from the origin, and how far from it it reaches (a copy's shape as the card places
@@ -736,7 +738,16 @@ impl Mesh {
         let mapped = !lines && !scene.mappings.is_empty();
         let packed = |t: &super::Tri| {
             let Rgb(r, g, b) = colour(t);
-            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16
+            // The high byte travels in the unused normal components on upload.
+            // Include the policy in the instance key, even for textured faces.
+            let policy = if look.sun.enabled() {
+                let shadow = crate::object::visibility::Shadow::from_packed(t.vis);
+                let casts = t.clearness() == 0 && shadow.casts(t.alpha(look) > 0) && !look.wire(t.owner);
+                u32::from(!casts) << 24 | u32::from(!shadow.receive) << 25
+            } else {
+                0
+            };
+            u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16 | policy
         };
         let tex_of = |t: &super::Tri| if textured(t) { t.texture() } else { 0 };
         // The copies drawn from their shape: shown, opaque, and in every triangle coloured, textured, faced and curved as the
@@ -885,6 +896,7 @@ impl Mesh {
             texels: Vec::new(),
             display: look.display(),
             sunlight: look.sun.direction().map(|v| v as f32),
+            solar: (look.sun.enabled() && !wireframe).then_some((look.sun.strength, look.sun.contours)),
             groups: Vec::new(),
             cube: 0..0,
             cube_planes: 0,

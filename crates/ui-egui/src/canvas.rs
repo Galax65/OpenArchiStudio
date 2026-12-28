@@ -101,6 +101,8 @@ pub(crate) struct PlanCache {
     contents: Option<owners::Complete>,
     /// The pictures (a scan's) of the drawing shown, on the graphics card.
     pub(crate) pictures: Option<(Weak<Drawing>, Vec<TextureHandle>)>,
+    /// One texture per visible source level, shared by repeated placements and pans.
+    levels: std::collections::HashMap<usize, (Weak<Vec<u8>>, TextureHandle)>,
     /// Its triangles on the graphics card.
     pub(crate) retained: crate::retained::Retained,
     /// Who makes the next drawing while a view moves.
@@ -166,13 +168,7 @@ fn draw_edit(
     entire: bool,
     before: Option<(View, render::PlanKept)>,
 ) -> (Drawing, render::PlanKept) {
-    let draw = |v, kept| {
-        if entire {
-            render::draw_fitted_kept(model, level, v, ceiling, kept)
-        } else {
-            render::draw_near_kept(model, level, v, ceiling, kept)
-        }
-    };
+    let draw = |v, kept| render::draw_canvas_kept(model, level, v, ceiling, kept, entire);
     let Some((source, kept)) = before else { return draw(view, None) };
     let result = draw(source, Some(kept));
     if fits_drawing(&result.0, view) { result } else { draw(view, None) }
@@ -531,6 +527,8 @@ impl PlanCache {
     pub(crate) fn suspend(&mut self) {
         self.framing.stop();
         self.retained.stop_placing();
+        self.levels.clear();
+        self.pictures = None;
         self.motion = Default::default();
         self.work = PlanWork::default();
         self.kept = Kept(None);
@@ -540,11 +538,24 @@ impl PlanCache {
     /// The pictures drawing `d` holds, in order, loaded once for as long as it is the one shown.
     pub(crate) fn pictures(&mut self, ctx: &egui::Context, d: &Arc<Drawing>) -> Vec<TextureId> {
         if !matches!(&self.pictures, Some((shown, _)) if shown.ptr_eq(&Arc::downgrade(d))) {
+            let mut last = std::mem::take(&mut self.levels);
             let loaded = d
                 .prims
                 .iter()
                 .filter_map(|p| match p {
-                    Prim::Image { width, height, rgba, .. } => {
+                    Prim::Image { width, height, rgba, source, .. } => {
+                        if let Some(level) = source.as_ref().and_then(|s| s.canvas.as_ref()) {
+                            let key = Arc::as_ptr(&level.rgb) as usize;
+                            let handle = self.levels.entry(key).or_insert_with(|| {
+                                let weak = Arc::downgrade(&level.rgb);
+                                if let Some(old) = last.remove(&key).filter(|(held, _)| held.ptr_eq(&weak)) {
+                                    return old;
+                                }
+                                let pixels = ColorImage::from_rgb(level.size, &level.rgb);
+                                (weak, ctx.load_texture("placed picture", pixels, TextureOptions::LINEAR))
+                            });
+                            return Some(handle.1.clone());
+                        }
                         let pixels = ColorImage::from_rgba_unmultiplied([*width as usize, *height as usize], rgba);
                         Some(ctx.load_texture("plan picture", pixels, TextureOptions::NEAREST))
                     }
@@ -1388,6 +1399,9 @@ pub(crate) fn paint_with_pens(
     let mut out = |shape| put(shape, pen);
     let color = |c: Rgb| if at.paper { Color32::from_rgb(c.0, c.1, c.2) } else { color(c) };
     if owner.is_some() && owner == at.hide {
+        if matches!(prim, Prim::Image { .. }) {
+            pictures.next();
+        }
         return;
     }
     if outside(prim, at, thin, clip) {
@@ -1457,7 +1471,7 @@ pub(crate) fn paint_with_pens(
                 }
             }
         }
-        Prim::Image { at: corner, width, height, ink, angle, .. } => {
+        Prim::Image { at: corner, width, height, ink, angle, source, .. } => {
             if let Some(texture) = pictures.next() {
                 // On a dark canvas a plan's picture (a scan's) is dimmed, so the ink lightened over it still reads; a sheet's
                 // paper stays white, and so does a scan the view fills with a colour of its own, which is ink itself.
@@ -1470,10 +1484,18 @@ pub(crate) fn paint_with_pens(
                     let (dx, dy) = (x - middle.0, y - middle.1);
                     (middle.0 + dx * cos - dy * sin, middle.1 + dx * sin + dy * cos)
                 };
-                let local = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)];
-                let uv = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+                let [left, top, sx, sy] = source.as_ref().filter(|s| s.canvas.is_some()).map_or([0., 0., w, h], |s| s.rect);
+                // Clip before rotating about the primitive centre. Signed source
+                // extents encode mirrors, including a crop through a mirrored edge.
+                let (x0, x1) = (left.min(left + sx).max(0.), left.max(left + sx).min(w));
+                let (y0, y1) = (top.min(top + sy).max(0.), top.max(top + sy).min(h));
+                if x0 >= x1 || y0 >= y1 {
+                    return;
+                }
+                let local = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)];
                 let mut mesh = Mesh { texture_id: *texture, ..Default::default() };
-                for ((x, y), (u, v)) in local.iter().zip(uv) {
+                for (x, y) in local {
+                    let (u, v) = ((x - left) / sx, (y - top) / sy);
                     let (x, y) = turn((corner.0 + x, corner.1 + y));
                     mesh.vertices.push(egui::epaint::Vertex { pos: at.pos((x, y)), uv: pos2(u, v), color: tint });
                 }
@@ -3547,7 +3569,10 @@ impl BimApp {
                                 &[id] if matches!(model.elements.get(id), Some(Element::Elevation(_))) => {
                                     self.run("move", json!({"ids": [id], "by": point(by), "end": "mark"}))
                                 }
-                                _ => self.run("move", json!({"ids": self.selection, "by": point(by)})),
+                                _ => {
+                                    let params = json!({"ids": self.selection, "by": point(by)});
+                                    if self.start_move(&params) { None } else { self.run("move", params) }
+                                }
                             };
                         }
                     }
@@ -3762,7 +3787,18 @@ impl BimApp {
         // every sketch line is over the model.
         let kept = self.sketch.is_none()
             && pipeline.as_ref().is_some_and(|pipeline| {
-                self.canvas.drawing.retained.paint(ui.ctx(), pipeline, &p, place, rect.min, &d.drawing, &marked, painted_hover, self.thin)
+                self.canvas.drawing.retained.paint_layers(
+                    ui.ctx(),
+                    pipeline,
+                    &p,
+                    place,
+                    rect.min,
+                    &d.drawing,
+                    &marked,
+                    painted_hover,
+                    self.thin,
+                    &pictures,
+                )
             });
         if !kept {
             paint(&p, place, &d, &marked, painted_hover, self.thin, &pictures);
@@ -6138,6 +6174,10 @@ impl BimApp {
             return;
         }
         let params = json!({"ids": self.selection, "by": point(to - from)});
+        if !copy && self.start_move(&params) {
+            self.tool = Tool::Modify;
+            return;
+        }
         match self.run(if copy { "copy" } else { "move" }, params) {
             None => self.tool = again,
             Some(_) if copy && self.multiple => self.tool = again,

@@ -116,6 +116,24 @@ fn an_edit_keeps_the_scene_before_drawn_turned_and_picked_until_its_own_is_made(
 }
 
 #[test]
+fn redo_after_undo_while_the_edit_is_still_being_built_requests_its_scene_again() {
+    let mut h = view3d(0, None);
+    let first = held(&h).0;
+    h.state_mut().orbit.hold_build = true;
+    h.state_mut().run("wall", json!({"points": [[0, 9000], [3000, 9000]]})).unwrap();
+    h.run_steps(2);
+    let edit = Arc::clone(&h.state().session.model);
+    assert!(!of_the_model_now(&h));
+    h.state_mut().run("undo", json!({})).unwrap();
+    h.run_steps(2);
+    assert!(Arc::ptr_eq(&first, &held(&h).0) && of_the_model_now(&h));
+    h.state_mut().orbit.hold_build = false;
+    h.state_mut().run("redo", json!({})).unwrap();
+    h.run_steps(5);
+    assert!(Arc::ptr_eq(&edit, &held(&h).0) && of_the_model_now(&h));
+}
+
+#[test]
 fn an_element_an_edit_removed_is_neither_picked_nor_boxed_from_the_scene_before() {
     let mut h = view3d(0, None);
     let south = south(&h);

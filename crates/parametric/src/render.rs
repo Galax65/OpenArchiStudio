@@ -13,6 +13,15 @@ pub mod crop;
 pub struct PictureSource {
     pub data: std::sync::Arc<Vec<u8>>,
     pub rect: [f32; 4],
+    /// Only interactive plans use a shared mip instead of resampling RGBA on each pan.
+    /// Printing, exchange and persistent drawings always use their own raster.
+    pub canvas: Option<CanvasPixels>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct CanvasPixels {
+    pub size: [usize; 2],
+    pub rgb: std::sync::Arc<Vec<u8>>,
 }
 
 impl PictureSource {
@@ -300,10 +309,12 @@ impl Prim {
                     return Vec::new();
                 }
                 let row = (x1 - x0) as usize * 4;
-                let mut kept = Vec::with_capacity(row * (y1 - y0) as usize);
-                for y in y0..y1 {
-                    let from = (y as usize * width as usize + x0 as usize) * 4;
-                    kept.extend_from_slice(rgba.get(from..from + row).unwrap_or_default());
+                let mut kept = Vec::with_capacity(rgba.len().min(row * (y1 - y0) as usize));
+                if !rgba.is_empty() {
+                    for y in y0..y1 {
+                        let from = (y as usize * width as usize + x0 as usize) * 4;
+                        kept.extend_from_slice(rgba.get(from..from + row).unwrap_or_default());
+                    }
                 }
                 let source = source.map(|s| s.cropped(x0, y0));
                 vec![Prim::Image {

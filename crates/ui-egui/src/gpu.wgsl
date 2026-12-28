@@ -51,6 +51,8 @@ struct Globals {
     cut_lo: vec4<f32>,
     cut_hi: vec4<f32>,
     sunlight: vec4<f32>,
+    // Half the map width in mm, mm per texel, shadow strength and contours.
+    solar: vec4<f32>,
     // The work plane and its patch, drawn over the picture (pass 5).
     marks: array<Mark, 2>,
 }
@@ -117,6 +119,7 @@ struct Seg {
 @group(0) @binding(4) var<storage, read> texels: array<u32>;
 // Each copy's triangles' plane numbers, then the material slot and UV of each mapped corner.
 @group(0) @binding(5) var<storage, read> planes: array<u32>;
+@group(0) @binding(6) var solar_depth: texture_depth_2d;
 const MAPPED: u32 = 0x40000000u;
 
 @group(1) @binding(0) var scene_color: texture_2d<f32>;
@@ -224,6 +227,7 @@ struct SceneOut {
     @location(4) @interpolate(flat) face: vec3<f32>,
     @location(5) @interpolate(flat) tex: u32,
     @location(6) uv: vec2<f32>,
+    @location(7) @interpolate(flat) no_shadow: f32,
 }
 
 // A surface's corner: where it is from the mesh's origin, its normal and its face's, and the rest as a vertex holds them.
@@ -240,6 +244,7 @@ fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32
     o.ids = ids;
     o.world = position;
     o.face = normalize(face);
+    o.no_shadow = 0.0;
     o.tex = tex;
     o.uv = vec2<f32>(0.0);
     if (tex & MAPPED) != 0u {
@@ -252,7 +257,9 @@ fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32
 
 @vertex
 fn vs_scene(v: SceneIn) -> SceneOut {
-    return scene_out(v.position, v.normal.xyz, v.face.xyz, v.look, vec2<u32>(v.plane, v.owner), tex_of(v.look));
+    var out = scene_out(v.position, v.normal.xyz, v.face.xyz, v.look, vec2<u32>(v.plane, v.owner), tex_of(v.look));
+    out.no_shadow = v.face.w;
+    return out;
 }
 
 // A copy of a shape: where its shape's origin is from the mesh's origin, where its axes go (square to each other: turned, and a
@@ -282,7 +289,9 @@ fn normal_of(n: vec3<f32>, c: InstanceIn) -> vec3<f32> {
 fn placed(v: SceneIn, c: InstanceIn, k: u32, owner: u32) -> SceneOut {
     let plane = planes[c.planes + k / 3u];
     let position = moved(v.position, c) + c.at;
-    return scene_out(position, normal_of(v.normal.xyz, c), normal_of(v.face.xyz, c), v.look, vec2<u32>(plane, owner), tex_of(v.look));
+    var out = scene_out(position, normal_of(v.normal.xyz, c), normal_of(v.face.xyz, c), v.look, vec2<u32>(plane, owner), tex_of(v.look));
+    out.no_shadow = v.face.w;
+    return out;
 }
 
 @vertex
@@ -294,6 +303,69 @@ fn vs_instanced(v: SceneIn, c: InstanceIn, @builtin(vertex_index) k: u32) -> Sce
 @vertex
 fn vs_instanced_clear(v: SceneIn, c: InstanceIn, @builtin(vertex_index) k: u32) -> SceneOut {
     return placed(v, c, k, c.clear_owner);
+}
+
+// A projection fixed to the model. At the zenith choose a horizontal reference
+// axis that cannot be parallel to the light.
+fn sun_clip(world: vec3<f32>) -> vec4<f32> {
+    let sun = g.sunlight.xyz;
+    let axis = select(vec3<f32>(0,0,1), vec3<f32>(0,1,0), abs(sun.z) > 0.99);
+    let right = normalize(cross(axis, sun));
+    let up = cross(sun, right);
+    let d = world / g.solar.x;
+    return vec4<f32>(dot(d, right), dot(d, up), 0.5 + 0.5 * dot(d, sun), 1.0);
+}
+
+struct CastOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+}
+
+fn cast_vertex(p: vec3<f32>, owner: u32, skip: f32) -> CastOut {
+    if skip > 0.5 || left_out(owner) {
+        return CastOut(vec4<f32>(2,2,2,1), p);
+    }
+    return CastOut(sun_clip(p), p);
+}
+
+@vertex
+fn vs_cast(v: SceneIn) -> CastOut {
+    return cast_vertex(v.position, v.owner, v.normal.w);
+}
+
+@vertex
+fn vs_cast_copy(v: SceneIn, c: InstanceIn) -> CastOut {
+    return cast_vertex(moved(v.position, c) + c.at, c.owner, v.normal.w);
+}
+
+@fragment
+fn fs_cast(in: CastOut) {
+    if g.cut_lo.w > 0.5 && cut_away(in.world) { discard; }
+}
+
+// BIMCraft 235662744: normal offset for grazing angles, and nine comparisons
+// weighted by subtexel position. The local view controls the final strength.
+fn solar_mask(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let facing = dot(normal, g.sunlight.xyz);
+    let n = select(-normal, normal, facing > 0.0);
+    let bias = 0.4 + 1.9 * sqrt(max(1.0 - facing * facing, 0.0));
+    let pos = sun_clip(world + n * (bias * g.solar.y));
+    let size = vec2<i32>(textureDimensions(solar_depth));
+    let xy = (vec2<f32>(0.5) + pos.xy * vec2<f32>(0.5, -0.5)) * vec2<f32>(size);
+    let z = pos.z + 0.25 * g.solar.y / g.solar.x;
+    let uv = fract(xy);
+    let wx = vec3<f32>(1.0 - uv.x, 1.0, uv.x);
+    let wy = vec3<f32>(1.0 - uv.y, 1.0, uv.y);
+    var shade = 0.0;
+    for (var j = 0; j < 3; j++) {
+        for (var i = 0; i < 3; i++) {
+            let p = vec2<i32>(floor(xy)) + vec2<i32>(i - 1, j - 1);
+            if all(p >= vec2<i32>(0)) && all(p < size) && textureLoad(solar_depth, p, 0) > z {
+                shade += wx[i] * wy[j];
+            }
+        }
+    }
+    return clamp(shade * 0.25, 0.0, 1.0);
 }
 
 struct SceneTargets {
@@ -317,6 +389,9 @@ fn shaded(in: SceneOut, front: bool) -> vec3<f32> {
 fn scene_targets(in: SceneOut, front: bool) -> SceneTargets {
     var out: SceneTargets;
     out.color = vec4<f32>(shaded(in, front) / 255.0, 1.0);
+    if g.solar.z > 0.0 && in.no_shadow < 0.5 {
+        out.color.a = 1.0 - solar_mask(in.world, in.face);
+    }
     out.ids = in.ids;
     return out;
 }
@@ -615,6 +690,20 @@ fn fs_post(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         }
         if g.display.z > 0.5 && !on_dot {
             rgb = floor(rgb * ambient(x, y, textureLoad(scene_depth, vec2<i32>(x, y), 0)) + vec3<f32>(0.5));
+        }
+        if g.solar.z > 0.0 && !on_dot {
+            let at = vec2<i32>(x, y);
+            let shade = 1.0 - textureLoad(scene_color, at, 0).a;
+            rgb = floor(rgb * (1.0 - g.solar.z * shade) + vec3<f32>(0.5));
+            if g.solar.w > 0.5 && shade > 0.5 {
+                for (var i = 0; i < 4; i++) {
+                    let delta = array<vec2<i32>, 4>(vec2<i32>(1,0), vec2<i32>(-1,0), vec2<i32>(0,1), vec2<i32>(0,-1))[i];
+                    let q = at + delta;
+                    if all(q >= vec2<i32>(0)) && all(q < size) && textureLoad(scene_color, q, 0).a >= 0.5 {
+                        rgb = vec3<f32>(48.0);
+                    }
+                }
+            }
         }
         if owners[here.y - 1u].tint.w > 0.5 {
             rgb = floor((rgb + owners[here.y - 1u].tint.xyz) / 2.0);

@@ -285,7 +285,12 @@ impl BimApp {
                                 if by.iter().all(|v| v.abs() <= TOL) {
                                     return;
                                 }
-                                let made = self.run(if copy { "copy" } else { "move" }, json!({"ids": self.selection, "by": by}));
+                                let params = json!({"ids": self.selection, "by": by});
+                                if !copy && self.start_move(&params) {
+                                    self.tool = Tool::Modify;
+                                    return;
+                                }
+                                let made = self.run(if copy { "copy" } else { "move" }, params);
                                 match made {
                                     Some(_) if copy && self.multiple => {}
                                     Some(made) => {

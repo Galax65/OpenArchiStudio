@@ -4798,7 +4798,7 @@ pub struct Image {
     /// was made at a scale (a half picture while the camera moves).
     pub view_width: u32,
     pub view_height: u32,
-    /// Row by row: red, green, blue and alpha.
+    /// Row by row: red, green, blue and alpha. Empty for a GPU section's picking-only companion.
     pub rgba: Vec<u8>,
     /// Each pixel's triangle (`u32::MAX` for none), how near the camera the opaque surface there is (none in a wireframe),
     /// and each triangle's element.
@@ -4834,7 +4834,8 @@ impl Image {
     /// pixels `rgba`, `width` by `height`, and at each pixel the plane and the element the card's ids give (each one more than
     /// its number in the scene's planes and the mesh's owners; 0 for none). It picks, selects, tints and is covered as the
     /// processor's picture is: each pixel's element and the face of it there, by its plane, and its ink as the edges a tint
-    /// takes whole. It has no depths.
+    /// takes whole. It has no depths. An empty colour buffer requests picking only:
+    /// the desktop keeps that section's actual image on the graphics card.
     pub fn from_card(width: u32, height: u32, rgba: Vec<u8>, ids: &[[u32; 2]], mesh: &gpu::Mesh, faces: &CardFaces) -> Image {
         let n = (width as usize).saturating_mul(height as usize);
         let face_of = &faces.0;
@@ -4842,25 +4843,31 @@ impl Image {
         let mut slots: HashMap<[u32; 2], u32> = HashMap::new();
         let (mut owners, mut faces): (Vec<Id>, Vec<&'static str>) = (Vec::new(), Vec::new());
         let mut hit = vec![u32::MAX; n];
-        for (k, [plane, owner]) in ids.iter().take(n).enumerate() {
+        let mut last = ([0, 0], u32::MAX);
+        for (k, &[plane, owner]) in ids.iter().take(n).enumerate() {
+            if [plane, owner] == last.0 {
+                hit[k] = last.1;
+                continue;
+            }
             let Some(id) = owner.checked_sub(1).and_then(|o| mesh.owners.get(o as usize)).map(|o| o.id) else { continue };
-            let slot = *slots.entry([*plane, *owner]).or_insert_with(|| {
+            let slot = *slots.entry([plane, owner]).or_insert_with(|| {
                 owners.push(id);
-                faces.push(face_of.get(&(id, *plane)).copied().unwrap_or(""));
+                faces.push(face_of.get(&(id, plane)).copied().unwrap_or(""));
                 u32::try_from(owners.len() - 1).unwrap_or(u32::MAX)
             });
-            if let Some(h) = hit.get_mut(k) {
-                *h = slot;
-            }
+            last = ([plane, owner], slot);
+            hit[k] = slot;
         }
         let mut rgba = rgba;
-        rgba.resize(n * 4, 255);
-        // A hidden-line picture's ink is its edges.
-        let edges = rgba.as_chunks::<4>().0.iter().map(|px| Rgb(px[0], px[1], px[2]) != crate::render::PAPER).collect();
+        let section_paint = (!rgba.is_empty()).then(|| {
+            rgba.resize(n * 4, 255);
+            let edges = rgba.as_chunks::<4>().0.iter().map(|px| Rgb(px[0], px[1], px[2]) != crate::render::PAPER).collect();
+            Arc::new(SectionPaint { base: rgba.clone(), edges })
+        });
         Image {
             width,
             height,
-            section_paint: Some(Arc::new(SectionPaint { base: rgba.clone(), edges })),
+            section_paint,
             rgba,
             hit: Arc::new(hit),
             depth: Arc::new(Vec::new()),
