@@ -17,7 +17,7 @@ use openarchistudio_core::sheet::{self, DENSITY};
 use serde_json::json;
 
 use crate::browser::{BrowserDrag, DragPlace};
-use crate::canvas::contours::{Board, Shows};
+use crate::canvas::contours::{Board, NODE, Shows};
 use crate::canvas::{Place, SNAP, STICK, click_modifiers, paint};
 use crate::lang::tf;
 use crate::style::pal;
@@ -469,12 +469,22 @@ impl BimApp {
         let Some(d) = papers.request(ui, rect, &model, id, || screen.capture(&self.selection, mouse.map(drawn))) else { return };
         let pick = |q: Pos2| d.pick_all_kept(drawn(q), STICK / at.k).first().copied();
         let hovered = mouse.and_then(pick);
+        // What is selected by the corners and the middle of its frame: a click there takes it, and the next one puts it down.
+        let nodes: Vec<(Id, Pos2)> = if modify && !writing_here {
+            let on_screen = |q: P2| rect.min + vec2(view.px(q).0, view.px(q).1);
+            let taken = self.selection.iter().take(32).flat_map(|&it| taken_by(&model, id, &d, it).into_iter().map(move |q| (it, q)));
+            taken.map(|(it, q)| (it, on_screen(q))).collect()
+        } else {
+            Vec::new()
+        };
+        self.canvas.note_grips(nodes.iter().map(|(_, q)| *q));
         let board = Board { key: id, rect, shows: Shows::Drawing { view, step: 0.5 } };
+        let by_node = |q: Pos2| nodes.iter().find(|(_, at)| at.distance(q) <= NODE as f32).map(|(id, _)| *id);
         // A view dragged moves by the paper between where it was pressed and where it's let go.
         if response.drag_started_by(PointerButton::Primary)
             && modify
             && let Some(o) = ui.input(|i| i.pointer.press_origin())
-            && let Some(vp) = pick(o).filter(|v| {
+            && let Some(vp) = by_node(o).or_else(|| pick(o)).filter(|v| {
                 matches!(
                     model.elements.get(v),
                     Some(Element::Viewport(_) | Element::Image(_) | Element::Text(_) | Element::Annotation(_) | Element::Table(_))
@@ -556,10 +566,15 @@ impl BimApp {
         let ready = modify && !self.passive && self.paper.drag.is_none();
         let reshaping = self.contour_controls(ui, &response, &board, &[], hovered, ready);
         self.paint_contour(&p, &board);
+        for (_, q) in &nodes {
+            let hot = mouse.is_some_and(|m| m.distance(*q) <= NODE as f32);
+            let ink = if hot { pal().accent } else { Color32::BLACK };
+            p.circle(*q, if hot { 5. } else { 3.5 }, ink, Stroke::new(1., Color32::WHITE));
+        }
         // Where a dragged view would go: its turned frame, moved.
         if let Some(by) = by {
             for vp in &self.selection {
-                if let Some(corners) = sheet::corners(&model, *vp) {
+                if let Some(corners) = frame(&model, *vp) {
                     let pts: Vec<Pos2> = corners
                         .iter()
                         .map(|q| {
@@ -796,6 +811,33 @@ impl BimApp {
         if let Some((centre, angle)) = apply {
             self.turn(centre, angle);
         }
+    }
+}
+
+/// The corners of element `id`'s frame on its paper, in turn: a view's, a text's or an image's.
+fn frame(m: &Model, id: Id) -> Option<[P2; 4]> {
+    match m.elements.get(id)? {
+        Element::Viewport(_) => sheet::corners(m, id),
+        Element::Text(n) => Some(openarchistudio_core::render::note_box(m, n)),
+        Element::Image(im) => im.bounds(m).map(|[lo, hi]| [lo, P2(hi.0, lo.1), hi, P2(lo.0, hi.1)]),
+        _ => None,
+    }
+}
+
+/// The points of the paper that element `id` of `sheet` is moved by, as drawn in `d`: its frame's corners and its middle, a text's
+/// box's nine, else where it stands.
+fn taken_by(m: &Model, sheet: Id, d: &Drawing, id: Id) -> Vec<P2> {
+    let held = || frame(m, id).map(|[a, b, c, d]| vec![a, b, c, d, (a + c) * 0.5]).unwrap_or_default();
+    // The drawing's own px are the paper's, its top left corner their start.
+    let height = f64::from(d.view.height) / DENSITY;
+    let paper = |(x, y): (f32, f32)| P2(f64::from(x) / DENSITY, height - f64::from(y) / DENSITY);
+    match m.elements.get(id) {
+        Some(Element::Viewport(v)) if m.same(v.sheet, sheet) => held(),
+        Some(Element::Text(_)) => d.text_points_of(id).into_iter().flatten().map(paper).collect(),
+        Some(Element::Image(im)) if m.same(im.level, sheet) => held(),
+        Some(Element::Annotation(a)) if m.same(a.view, sheet) => vec![a.at],
+        Some(Element::Table(t)) if m.same(t.view, sheet) => vec![t.at],
+        _ => Vec::new(),
     }
 }
 

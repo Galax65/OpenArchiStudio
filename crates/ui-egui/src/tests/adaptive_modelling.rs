@@ -159,6 +159,39 @@ fn a_gizmo_arrow_dragged_moves_the_point_along_its_axis_and_undo_puts_it_back() 
 }
 
 #[test]
+fn the_point_selected_is_taken_by_a_click_and_put_down_by_the_next() {
+    let mut h = modelling();
+    tool(&mut h, "Point");
+    click_model(&mut h, [500., 500., 0.], Modifiers::NONE);
+    tool(&mut h, "Modify");
+    let at = |h: &Harness<BimApp>| {
+        let d = definition(h);
+        let id = d.nodes[0].id.clone();
+        d.evaluate(&Default::default(), &d.preview).origin(&id).unwrap()
+    };
+    let before = at(&h);
+    let from = h.state().active_object().unwrap().modeller.screen(before);
+    window_click(&mut h, from);
+    h.hover_at(from + vec2(60., 0.));
+    h.run_steps(3);
+    assert!(h.state().canvas.holding(), "it follows the pointer with no button held");
+    window_click(&mut h, from + vec2(120., 0.));
+    assert!(!h.state().canvas.holding());
+    let after = at(&h);
+    assert!((after[0] - before[0]).hypot(after[1] - before[1]) > 50., "moved over its plane: {before:?} -> {after:?}");
+    // Escape puts it back where it was taken.
+    let from = h.state().active_object().unwrap().modeller.screen(after);
+    window_click(&mut h, from);
+    h.hover_at(from + vec2(0., 90.));
+    h.run_steps(3);
+    let escape = |pressed| Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    deliver(&mut h, vec![escape(true), escape(false)]);
+    h.run();
+    let back = at(&h);
+    assert!((0..3).all(|i| (back[i] - after[i]).abs() < 1e-6), "{after:?} -> {back:?}");
+}
+
+#[test]
 fn a_point_clicked_on_a_line_is_hosted_on_it() {
     let mut h = modelling();
     tool(&mut h, "Line");

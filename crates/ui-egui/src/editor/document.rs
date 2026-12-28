@@ -1788,6 +1788,7 @@ impl BimApp {
                         ed.modeller.house = self.house_colours;
                         adaptive_view::show(ui, d, planes, &mut ed.modeller, &values, tile.size(), &hidden);
                     });
+                    self.canvas.note_grips(ed.modeller.takable.drain(..));
                     if let Some(e) = draw_ui.ctx().data_mut(|w| w.remove_temp::<String>(UiId::new("adaptive-view-problem"))) {
                         self.status = Status { text: e, error: true };
                     }

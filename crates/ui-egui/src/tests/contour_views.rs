@@ -249,6 +249,31 @@ fn in_3d_a_corner_behind_another_element_has_no_panel() {
 }
 
 #[test]
+fn a_sheets_view_is_taken_by_a_click_on_its_corner_and_put_down_by_the_next() {
+    let mut h = app(
+        "wall {\"points\": [[0,0],[4200,0]]}\nsheet {\"name\": \"Plans\", \"title_block\": \"none\"}\nplace {\"sheet\": \"A101\", \"view\": \"Level 1\", \"at\": [150,140], \"scale\": 100}",
+    );
+    let (sheet, id) = (ids(&h, "sheet")[0], ids(&h, "viewport")[0]);
+    h.state_mut().open_sheet(Sheet::Paper(sheet));
+    h.run();
+    h.state_mut().selection = vec![id];
+    h.run();
+    let place = |h: &Harness<BimApp>| match h.state().session.model.elements.get(id) {
+        Some(Element::Viewport(v)) => v.at,
+        _ => panic!("a viewport"),
+    };
+    let was = place(&h);
+    let corner = openarchistudio_core::sheet::corners(&h.state().session.model, id).unwrap()[0];
+    let (from, to) = (on_board(&h, [corner.0, corner.1, 0.0]), on_board(&h, [corner.0 + 30.0, corner.1 - 20.0, 0.0]));
+    window_click(&mut h, from);
+    h.hover_at(to);
+    h.run_steps(3);
+    assert_eq!(place(&h), was, "nothing moves until the second click");
+    window_click(&mut h, to);
+    near(place(&h), was + P2(30.0, -20.0), 1.0);
+}
+
+#[test]
 fn a_line_drawn_in_a_3d_document_is_where_it_was_clicked() {
     let mut h = app("wall {\"points\": [[0,0],[6000,0]]}");
     let document = h.state_mut().run("document_3d", json!({"name": "Look"})).expect("a document")["id"].as_u64().unwrap();

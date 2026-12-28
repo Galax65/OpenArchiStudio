@@ -968,7 +968,8 @@ impl Canvas {
             // A press and its release in one frame leave egui no origin: where the pointer pressed is.
             self.press = ui.input(|i| i.pointer.press_origin().or_else(|| i.pointer.interact_pos())).map(|at| (at, now));
         }
-        self.lifted = if released { self.press.take().map(|(at, began)| (at, now - began <= QUICK)) } else { None };
+        let quick = |began: f64| now - began <= QUICK && !self.held.put_down;
+        self.lifted = if released { self.press.take().map(|(at, began)| (at, quick(began))) } else { None };
     }
 
     /// A floating view was made the active one this frame by the hand over it: what it did there is the view's.

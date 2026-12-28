@@ -100,6 +100,8 @@ pub(crate) struct Modeller {
     pub(crate) show_work_plane: bool,
     /// The view house's colours, the window's (House Colors).
     pub(crate) house: crate::view_house::Colours,
+    /// Where the selected point and its arrows are on the screen: a click takes one in hand (`canvas/held.rs`).
+    pub(crate) takable: Vec<Pos2>,
 }
 
 impl Modeller {
@@ -125,6 +127,7 @@ impl Default for Modeller {
             tool: Draw::Modify,
             selection: Vec::new(),
             under: Vec::new(),
+            takable: Vec::new(),
             cycle: None,
             drag: None,
             nav: Orbit::named("adaptive-view"),
@@ -430,6 +433,16 @@ pub(crate) fn show(
         _ => None,
     };
     let arrows = |cam: &Camera, o: P3| (0..3).map(|k| to_screen(cam, gizmo_end(o, k, ARROW / cam.scale.max(1e-9)))).collect::<Vec<_>>();
+    m.takable.clear();
+    if m.tool == Draw::Modify
+        && !m.picking_plane
+        && let Some((_, o)) = &gizmo
+    {
+        let base = to_screen(&cam, *o);
+        // An arrow is taken anywhere along it.
+        let along = arrows(&cam, *o).into_iter().flat_map(|end| (3..=10).map(move |k| base + (end - base) * (k as f32 / 10.0)));
+        m.takable.extend(std::iter::once(base).chain(along).filter(|q| q.is_finite()));
+    }
     if response.drag_started()
         && let Some(origin) = ui.input(|i| i.pointer.press_origin())
     {
@@ -466,7 +479,8 @@ pub(crate) fn show(
     }
     // Shift and the middle button, or a drag the tool doesn't take, orbit; the middle button pans.
     cam = m.nav.navigate(ui, &response, &input, cam, m.drag.is_some(), false, false, None).cam;
-    if response.dragged()
+    // Let go, it is where the pointer let it go: Escape brings that back to where it was taken.
+    if (response.dragged() || response.drag_stopped())
         && let (Some(drag), Some(now)) = (m.drag.clone(), latest)
     {
         match drag {

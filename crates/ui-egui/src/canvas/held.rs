@@ -11,6 +11,8 @@ pub(crate) struct Held {
     /// Where the grips that a press takes are on the screen, as the last frame had them.
     grips: RefCell<Vec<Pos2>>,
     hand: Hand,
+    /// Whether this frame's release puts down what a click took, however soon after it.
+    pub(super) put_down: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -49,6 +51,8 @@ impl Canvas {
     /// A window's events, without those between the click that takes a grip and the click that puts it down. Escape and the
     /// secondary button put it back where it was.
     pub(crate) fn keep_in_hand(&mut self, events: &mut Vec<Event>) {
+        self.held.put_down = false;
+        let mut put_down = false;
         let grips = self.held.grips.borrow();
         if grips.is_empty() && matches!(self.held.hand, Hand::Free) {
             return;
@@ -73,14 +77,16 @@ impl Canvas {
                     hand = Hand::Free;
                 }
                 (Hand::Holding(_), Event::PointerButton { button: PointerButton::Primary, pressed: true, .. }) => continue,
-                (Hand::Holding(_), Event::PointerButton { button: PointerButton::Primary, pressed: false, .. }) => hand = Hand::Free,
+                (Hand::Holding(_), Event::PointerButton { button: PointerButton::Primary, pressed: false, .. }) => {
+                    (hand, put_down) = (Hand::Free, true);
+                }
                 (
                     Hand::Holding(from),
                     Event::Key { key: Key::Escape, pressed: true, .. } | Event::PointerButton { button: PointerButton::Secondary, .. },
                 ) => {
                     // Let go where it was taken, it changes nothing.
                     out.extend([Event::PointerMoved(from), release(from)]);
-                    hand = Hand::Free;
+                    (hand, put_down) = (Hand::Free, true);
                     continue;
                 }
                 _ => {}
@@ -88,7 +94,7 @@ impl Canvas {
             out.push(event);
         }
         drop(grips);
-        self.held.hand = hand;
+        (self.held.hand, self.held.put_down) = (hand, put_down);
         *events = out;
     }
 }
