@@ -2483,6 +2483,13 @@ pub struct SectionBox {
     pub on: bool,
 }
 
+impl SectionBox {
+    /// Leave 300 mm of room for the grips on each side.
+    pub fn around((min, max): ([f64; 3], [f64; 3])) -> Self {
+        Self { min: min.map(|v| v - 300.), max: max.map(|v| v + 300.), on: true }
+    }
+}
+
 fn yes() -> bool {
     true
 }
@@ -7793,7 +7800,7 @@ impl Model {
                     None => known_members::<Picture>(raw.get(), budget),
                 };
                 if let Some(other) = pending.filter(|s| pair_sections(size, s.len(), budget)) {
-                    let (pictures, library) = rayon::join(read, || known_members::<ObjectDefinition>(other, budget));
+                    let (pictures, library) = rayon::join(read, || known_objects(other, budget));
                     (images, objects) = (pictures?, library?);
                     budget.check()?;
                     // Even a rejected map has had its fast attempt. Retry
@@ -7807,7 +7814,7 @@ impl Model {
                 }
             } else if key == "objects" {
                 if let Some(text) = pending {
-                    objects = known_members::<ObjectDefinition>(text, budget)?;
+                    objects = known_objects(text, budget)?;
                 }
                 if objects.is_some() {
                     continue;
@@ -9013,12 +9020,13 @@ impl Model {
         let (Element::Door(o) | Element::Window(o)) = e else { return None };
         let (pieces, marks) = if let Some(name) = &o.object {
             let f = self.objects.get(name)?;
-            let values = self.derived.opening_values(&self.objects, o, self.opening_depth_at(self.wall(o.host)?, o.offset)).ok()?;
+            let depth = self.opening_depth_at(self.wall(o.host)?, o.offset);
+            let values = self.derived.opening_values(&self.objects, o, depth).ok()?;
             let marks = match view {
-                OpeningView::All => f.marks_tagged(&values),
+                OpeningView::All => self.insert_symbols(o, depth, || f.marks_tagged(&values)).map(Arc::unwrap_or_clone),
                 OpeningView::Marks(d) | OpeningView::Plan { detail: d, .. } => f.marks_in(&values, d),
             };
-            let mut pieces = f.pieces(&values).ok()?;
+            let pieces = self.opening_body(o, depth, || f.pieces(&values)).ok()?;
             if let OpeningView::Plan { detail, symbolic } = view {
                 // opening_pieces requires valid marks at every detail, but a broken hidden
                 // symbol must not suppress valid marks at this detail (e.g. in a preview).
@@ -9028,12 +9036,10 @@ impl Model {
                         || f.symbols.iter().any(|s| !s.visibility.unwrap_or(crate::object::visibility::SYMBOL_DEFAULT).at(detail));
                     if filtered { f.marks_tagged(&values).is_ok() } else { marks.is_ok() }
                 };
-                if symbol_only || !all_valid() {
-                    pieces.clear();
-                }
+                let pieces = if symbol_only || !all_valid() { Vec::new() } else { Arc::unwrap_or_clone(pieces) };
                 (pieces, marks.unwrap_or_default())
             } else {
-                (pieces, marks.ok()?)
+                (Arc::unwrap_or_clone(pieces), marks.ok()?)
             }
         } else {
             let t = self.opening_type(e)?;
@@ -9077,14 +9083,15 @@ impl Model {
         }
         let Some(w) = self.wall(o.host) else { return Vec::new() };
         let depth = self.opening_depth_at(w, o.offset);
-        let Ok(voids) = self.derived.opening_values(&self.objects, o, depth).and_then(|v| f.host_voids(&v)) else {
+        let Ok(voids) = self.insert_voids(o, depth, || self.derived.opening_values(&self.objects, o, depth).and_then(|v| f.host_voids(&v)))
+        else {
             return Vec::new();
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
         let flip = |p: [f64; 3]| [fx * p[0] + 0.0, fy * p[1] + 0.0, p[2]];
         let mirrored = fx * fy < 0.0;
         voids
-            .into_iter()
+            .iter()
             .map(|v| {
                 v.iter().map(|[a, b, c]| if mirrored { [flip(*a), flip(*c), flip(*b)] } else { [flip(*a), flip(*b), flip(*c)] }).collect()
             })
@@ -13496,6 +13503,7 @@ impl Model {
         // alone can leave a whole building's openings on one worker.
         let weight = |e: &Element| match e {
             Element::Door(o) | Element::Window(o) if o.object.is_some() => 4,
+            Element::Wall(w) if !w.contacts.is_empty() || !w.solid_cuts.is_empty() => 2,
             Element::Component(c) if c.solid_cuts.is_empty() => 1,
             Element::Component(_) => 4,
             Element::Shell(sh) if !sh.solid_cuts.is_empty() => 4,
@@ -13541,6 +13549,7 @@ impl Model {
         let check = || {
             batches
                 .par_iter()
+                .with_max_len(1)
                 .map(|chunk| {
                     let mut t = Tally { shapes: shapes.clone(), opening_shapes: opening_shapes.clone(), ..Tally::default() };
                     for &(id, e) in *chunk {
@@ -13791,6 +13800,18 @@ impl Model {
             }
         } else {
             for (id, e) in elements() {
+                // Before is a checked snapshot. A move of the same variant
+                // cannot change the local definition. Still check placement,
+                // dependencies and actual cuts in check_element below.
+                if let Element::Component(c) = e
+                    && let Some(Element::Component(was)) = before.elements.get(id)
+                    && self.objects.same_allocation(&before.objects)
+                    && (&c.object, &c.type_name, &c.params) == (&was.object, &was.type_name, &was.params)
+                    && let Some(f) = self.objects.get(&c.object)
+                    && let Ok(values) = serde_json::to_string(&Self::object_overrides(f, &c.params))
+                {
+                    t.shapes.check((&c.object, &c.type_name, values), || Ok(()))?;
+                }
                 if shared(e) {
                     return self.check_all(before);
                 }
@@ -14351,7 +14372,11 @@ impl Model {
                     let defaults = o.params.keys().all(|k| !values.contains_key(k));
                     let key = (name, o.type_name.as_str(), wall.to_bits());
                     opening_shapes
-                        .opening(key, defaults, || f.pieces(&values).and_then(|_| f.marks(&values)).map(|_| ()))
+                        .opening(key, defaults, || {
+                            self.opening_body(o, wall, || f.pieces(&values))?;
+                            self.insert_symbols(o, wall, || f.marks_tagged(&values))?;
+                            Ok(())
+                        })
                         .map_err(|e| format!("{who}: {e}"))?;
                     size(&format!("{who} width"), t.width)?;
                     size(&format!("{who} height"), t.height)?;
@@ -15230,7 +15255,14 @@ impl Model {
                 // Only the unplaced definition is checked here. Each placement, its
                 // adaptive points and the actual subtraction are checked above.
                 let build = || {
-                    self.component_values(c).and_then(|v| f.pieces(&v).and(f.marks(&v)).and(crate::object::symbol_offset(&v))).map(|_| ())
+                    let v = self.component_values(c)?;
+                    let body = f.pieces(&v)?;
+                    self.kept_marks(c, None, || f.marks_tagged(&v))?;
+                    crate::object::symbol_offset(&v)?;
+                    if !c.mirrored && c.adaptive.is_none() {
+                        self.derived.shape(self, &self.uncut_shape_key(c), || Ok(Arc::new(body)))?;
+                    }
+                    Ok::<_, String>(())
                 };
                 let built = match serde_json::to_string(&Self::object_overrides(f, &c.params)) {
                     Ok(values) => shapes.check((&c.object, &c.type_name, values), build),
@@ -16691,6 +16723,60 @@ fn pair_sections(images: usize, objects: usize, budget: &crate::memory::Budget) 
     images.min(objects) >= 256 << 10
         && rayon::current_num_threads() > 1
         && budget.left().is_none_or(|left| bytes.saturating_mul(crate::memory::PROJECT) <= left)
+}
+
+/// Large embedded libraries dominate the read. Borrow a bounded batch of
+/// definitions and decode their independent trees together. Keep the metered
+/// reader and the ordinary diagnostic path for duplicates and unknown fields.
+fn known_objects(text: &str, budget: &crate::memory::Budget) -> Result<Option<BTreeMap<String, ObjectDefinition>>, String> {
+    use rayon::prelude::*;
+    use serde_json::value::RawValue;
+    const BATCH: usize = 24 << 20;
+    if text.len() < 1 << 20 || !pair_sections(text.len().min(BATCH), text.len().min(BATCH), budget) {
+        return known_members(text, budget);
+    }
+    struct Objects<'a>(&'a crate::memory::Budget);
+    impl<'de> serde::de::Visitor<'de> for Objects<'_> {
+        type Value = BTreeMap<String, ObjectDefinition>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("object definitions")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            use serde::de::Error;
+            let mut out = BTreeMap::new();
+            loop {
+                self.0.check().map_err(A::Error::custom)?;
+                let mut batch = Vec::new();
+                let mut size = 0;
+                while batch.len() < 256 && size < BATCH {
+                    let Some((key, raw)) = map.next_entry::<String, &RawValue>()? else { break };
+                    size += raw.get().len();
+                    batch.push((key, raw));
+                }
+                if batch.is_empty() {
+                    break;
+                }
+                let read = batch
+                    .into_par_iter()
+                    .map(|(key, raw)| {
+                        let value = crate::memory::json(raw.get(), self.0).ok()?;
+                        Some((key, crate::lenient::complete::<ObjectDefinition>(value)?))
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| A::Error::custom("read the library with diagnostics"))?;
+                for (key, value) in read {
+                    if out.insert(key, value).is_some() {
+                        return Err(A::Error::custom("repeated object"));
+                    }
+                }
+            }
+            Ok(out)
+        }
+    }
+    let mut de = serde_json::Deserializer::from_str(text);
+    let result = serde::Deserializer::deserialize_map(&mut de, Objects(budget)).ok();
+    budget.check()?;
+    Ok(result.filter(|_| de.end().is_ok()))
 }
 
 /// Large project maps can briefly cost more as intermediate JSON values

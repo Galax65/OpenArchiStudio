@@ -23,6 +23,24 @@ fn flying(h: &Harness<BimApp>) -> bool {
 }
 
 #[test]
+fn flight_help_expires_without_landing_or_clearing_another_message() {
+    let mut h = app(BOX);
+    press(&mut h, "Default 3D View");
+    key(&mut h, Key::E);
+    let earlier = std::time::Instant::now() - std::time::Duration::from_secs(6);
+    h.state_mut().fly_notice = Some((true, earlier));
+    h.run();
+    assert!(flying(&h));
+    assert!(h.state().status.text.is_empty());
+    assert!(h.query_by_label_contains("Esc leaves fly mode").is_none());
+    key(&mut h, Key::Escape);
+    h.state_mut().status.text = "Another note".to_string();
+    h.state_mut().fly_notice = Some((false, earlier));
+    h.run();
+    assert_eq!(h.state().status.text, "Another note");
+}
+
+#[test]
 fn e_flies_the_3d_view_in_perspective_and_esc_lands_it() {
     let mut h = app(BOX);
     press(&mut h, "Default 3D View");

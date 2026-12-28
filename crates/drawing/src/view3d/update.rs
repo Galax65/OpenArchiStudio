@@ -14,7 +14,7 @@ use super::Tri;
 use super::bounds;
 use super::corner_normals;
 use super::layered;
-use super::made_again;
+use super::made_again_of;
 use super::pattern_frames;
 use super::plane_number;
 use super::prepare_triangles;
@@ -68,7 +68,33 @@ impl Scene {
         if self.table.next > u32::MAX as usize / 4 {
             return Made::Whole;
         }
-        made_again(self, before, after, cancelled)
+        let crate::ids::Changed::Ids(changed) = after.changed_since(before) else { return Made::Whole };
+        // A freestanding instance cannot join a wall or change another
+        // solid just by being nearby. Check both snapshots: a removed
+        // reference, a trim or a hidden operator still needs propagation.
+        let independent = |m: &Model, id| {
+            let Some(Element::Component(c)) = m.elements.get(id) else { return false };
+            if c.host.is_some() || c.adaptive.is_some() || c.panel.is_some() || !c.solid_cuts.is_empty() || m.solid_target(id) {
+                return false;
+            }
+            let g = m.guid(id);
+            m.lookup().referrers(&g).next().is_none() && !m.solid_operations.values().flatten().any(|op| op.operator == g)
+        };
+        if !changed.is_empty()
+            && changed.len() <= 32
+            && changed.iter().all(|&id| before.guid(id) == after.guid(id) && independent(before, id) && independent(after, id))
+        {
+            if cancelled() {
+                return Made::Cancelled;
+            }
+            let elements: Vec<_> = changed.iter().filter_map(|&id| Some((id, after.elements.get(id)?))).collect();
+            let mut made = element_tris(after, &elements, &after.wall_index());
+            for id in changed {
+                made.entry(id).or_default();
+            }
+            return Made::Some(made);
+        }
+        made_again_of(self, before, after, &changed, cancelled)
     }
 
     /// This scene with `made`'s elements' triangles in place of theirs, and every element of `after` that isn't any more taken

@@ -379,6 +379,25 @@ fn random_edits_of_the_other_kinds_bring_the_scene_up_to_date_as_made_whole() {
 }
 
 #[test]
+fn moving_a_freestanding_chair_rebuilds_only_that_chair() {
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[8000,0],[8000,6000],[0,6000]], "closed": true}
+           floor {}
+           component {"object": "Chair", "at": [1300, 400]}
+           component {"object": "Chair", "at": [1900, 400]}"#,
+    )
+    .unwrap();
+    let before = Arc::clone(&s.model);
+    let scene = Scene::new(&before);
+    let chair = of(&s, "component")[0];
+    s.execute("move", &json!({"ids":[chair],"by":[100,0]})).unwrap();
+    let MadeAgain::Some(made) = scene.made_again(&before, &s.model, &|| false) else { panic!("whole scene") };
+    assert_eq!(made.keys().copied().collect::<Vec<_>>(), [chair]);
+    same(&scene.update(&before, &s.model), &Scene::new(&s.model), "chair moved");
+}
+
+#[test]
 fn an_edit_makes_again_what_it_touched_not_the_model() {
     let model = openarchistudio_core::sample::tower::small_tower(2).unwrap();
     let mut s = Session::new();

@@ -654,10 +654,6 @@ pub(super) fn known_names(names: &[&str]) -> String {
     if names.is_empty() { String::new() } else { format!(" (there are: {})", names.join(", ")) }
 }
 
-/// View `view`'s graphics, set.
-/// How far a section box fitted round the model stands off it, mm.
-pub(super) const SECTION_BOX_ROOM: f64 = 300.0;
-
 pub(super) fn section_box(s: &mut Session, p: &Value) -> R {
     let c = "section_box";
     let m = &s.model;
@@ -700,8 +696,8 @@ pub(super) fn section_box(s: &mut Session, p: &Value) -> R {
             let (flo, fhi) = m
                 .model_box()
                 .ok_or_else(|| bad(c, "there's nothing in the project to fit a section box round: give its `min` and `max`"))?;
-            let room = |v: [f64; 3], k: f64| v.map(|x| x + k * SECTION_BOX_ROOM);
-            (lo.unwrap_or(room(flo, -1.0)), hi.unwrap_or(room(fhi, 1.0)))
+            let fitted = SectionBox::around((flo, fhi));
+            (lo.unwrap_or(fitted.min), hi.unwrap_or(fitted.max))
         }
     };
     let b = SectionBox { min, max, on };

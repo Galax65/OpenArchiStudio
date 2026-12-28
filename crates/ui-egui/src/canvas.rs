@@ -179,8 +179,10 @@ fn plan_job(job: PlanJob, cancel: &crate::view_worker::Cancel) -> Option<PlanDon
         return None;
     }
     let PlanJob { model, before, entire, level, view, ceiling, pipeline, look, selected, hovered } = job;
+    let mut phase = crate::bench::phases();
     let attached = attached(&model);
     let (drawing, kept) = draw_edit(&model, level, view, ceiling, entire, before);
+    phase("draw plan");
     let look = look.shifted(resize_offset(drawing.view, view));
     let view = drawing.view;
     let drawing = Arc::new(drawing);
@@ -195,6 +197,7 @@ fn plan_job(job: PlanJob, cancel: &crate::view_worker::Cancel) -> Option<PlanDon
         return None;
     }
     let owners = entire.then(|| Owners::from_complete(&drawing));
+    phase("retain plan");
     Some(PlanDone { model: Arc::downgrade(&model), level, view, ceiling, attached, drawing, kept, owners, made })
 }
 
@@ -2927,6 +2930,29 @@ impl BimApp {
         // Oriented to true north, the plan turns on screen.
         self.canvas.turn(key, render::view_angle(&model, key));
         let threaded = !cfg!(test) && model.elements.len() >= 1_000;
+        if !self.passive && self.orbit.requested.as_ref().is_some_and(|m| !Arc::ptr_eq(m, &self.session.model)) {
+            self.orbit.suspend();
+        }
+        // Use the ordinary cancellable scene worker while the first plan is
+        // being laid out. No second cache or GPU allocation for a plan-only user.
+        if std::mem::take(&mut self.prepare_default_3d)
+            && threaded
+            && !self.passive
+            && self.card.wanted
+            && self.card.available()
+            && Arc::ptr_eq(&model, &self.session.model)
+            && let Some(free) = openarchistudio_core::memory::free()
+            && free > (3u64 << 30).saturating_add(openarchistudio_core::view3d::estimate(&model).saturating_mul(2))
+        {
+            let view = model.default_3d();
+            let lens = view.and_then(|id| match model.elements.get(id) {
+                Some(openarchistudio_core::model::Element::View3D(v)) => v.lens(),
+                _ => None,
+            });
+            let pixels = |v: f32| (v * ui.ctx().pixels_per_point()).round().max(1.) as u32;
+            self.orbit.show_view(&model, view);
+            self.orbit.prepare(ui.ctx(), &model, (pixels(rect.width()), pixels(rect.height())), lens, true);
+        }
         if threaded && !self.canvas.has_view(key) {
             let size = self.canvas.fit_size(rect);
             match self.canvas.drawing.framing.request(ui.ctx(), &model, key, up, size) {

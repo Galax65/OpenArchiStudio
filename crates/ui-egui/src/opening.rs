@@ -79,7 +79,11 @@ impl BimApp {
     /// Starts reading the project at `path` on a thread of its own. Whether it started: the project is replaced later, by
     /// [`poll_opening`](Self::poll_opening), and only if the file comes through.
     pub(crate) fn open_in_background(&mut self, path: &Path, template: bool) -> bool {
-        self.read_in_background(path, Then::Open { template })
+        let started = self.read_in_background(path, Then::Open { template });
+        if started {
+            self.card.warm();
+        }
+        started
     }
 
     /// Starts reading the file at `path` on a thread of its own, for `then`. Whether it started: what it is for is done later,
@@ -115,6 +119,7 @@ impl BimApp {
         };
         let spawned = std::thread::Builder::new().name("open".into()).spawn(move || {
             let mut s = Session::new();
+            let mut phase = crate::bench::phases();
             s.dwg = dwg;
             s.library_reader = library_reader;
             s.project_reader = project_reader;
@@ -125,6 +130,7 @@ impl BimApp {
             let read = s
                 .execute("open", &json!({"path": to.to_string_lossy(), "as_template": template}))
                 .map(|reply| (Arc::clone(&s.model), s.path.clone(), reply));
+            phase("open project");
             drop(s);
             let _ = send.send(read);
         });
@@ -180,6 +186,7 @@ impl BimApp {
                 }
                 self.status = Status::default();
                 self.opened(&path, &reply);
+                self.prepare_default_3d = matches!(self.sheet, crate::Sheet::Plan(_));
                 if openarchistudio_core::files::is_pln(&path) {
                     self.open_3d(None);
                     self.status.text = tf("Opened {} as a new project. Save as .arch to keep it.", &[&file]);

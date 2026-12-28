@@ -19,7 +19,7 @@ use crate::style::pal;
 use crate::{BimApp, Sheet, Status};
 
 /// How far the view turns for a point the mouse moves, degrees.
-const LOOK_DEGREES: f64 = 0.15;
+pub(crate) const LOOK_DEGREES: f64 = 0.15;
 /// The longest a frame flies for, seconds: the first frame after a pause flies no further than a 50 ms one.
 const MAX_STEP: f64 = 0.05;
 /// How much faster Shift flies.
@@ -145,7 +145,7 @@ impl BimApp {
     pub(crate) fn toggle_fly(&mut self) {
         if self.orbit.fly.is_some() {
             self.land();
-            self.status = Status { text: t("Fly mode off").into(), error: false };
+            self.announce_flight(false);
             return;
         }
         if self.sheet != Sheet::View3D || self.vector_document().is_some() {
@@ -159,10 +159,27 @@ impl BimApp {
                 return;
             }
         }
-        let bounds = self.orbit.scene.as_ref().and_then(|(_, s)| s.bounds());
+        let bounds = self.orbit.extent().or_else(|| self.orbit.scene.as_ref().and_then(|(_, s)| s.bounds()));
         self.orbit.fly = Some(Fly::over(bounds));
         // The banner over the view says how; the status bar only that it flies.
-        self.status = Status { text: t("Fly mode on").into(), error: false };
+        self.announce_flight(true);
+    }
+
+    fn announce_flight(&mut self, flying: bool) {
+        self.status = Status { text: if flying { t("Fly mode on") } else { t("Fly mode off") }.into(), error: false };
+        self.fly_notice = Some((flying, std::time::Instant::now()));
+    }
+
+    pub(crate) fn flight_hint(&mut self, ctx: &Context, wheel: f32) -> bool {
+        if wheel != 0. {
+            self.fly_notice = Some((true, std::time::Instant::now()));
+        }
+        let Some((true, start)) = self.fly_notice else { return false };
+        let left = std::time::Duration::from_secs(5).saturating_sub(start.elapsed());
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
+        }
+        !left.is_zero()
     }
 
     /// Each frame, before the keys: Esc ends fly mode, as leaving the 3D view or the window does, or a dialog opening (it
@@ -170,14 +187,27 @@ impl BimApp {
     /// it flies, and lets it go after.
     pub(crate) fn fly_frame(&mut self, ctx: &Context) {
         if self.orbit.fly.is_some() {
-            let focused = ctx.input(|i| i.focused);
+            let focused = self.bench.is_some() || ctx.input(|i| i.focused);
             let escape = !ctx.egui_wants_keyboard_input() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
             if escape || self.sheet != Sheet::View3D || !focused || self.active_object().is_some() || self.keys_taken(ctx) {
                 self.land();
-                self.status = Status { text: t("Fly mode off").into(), error: false };
+                self.announce_flight(false);
             }
         }
-        let hold = self.orbit.fly.is_some();
+        if let Some((on, start)) = self.fly_notice {
+            let left = std::time::Duration::from_secs(2).saturating_sub(start.elapsed());
+            if left.is_zero() {
+                if !self.status.error && self.status.text == if on { t("Fly mode on") } else { t("Fly mode off") } {
+                    self.status = Status::default();
+                }
+                if !on || start.elapsed().as_secs() >= 5 {
+                    self.fly_notice = None;
+                }
+            } else {
+                ctx.request_repaint_after(left);
+            }
+        }
+        let hold = self.orbit.fly.is_some() && self.bench.is_none();
         if hold != self.orbit.fly_held {
             self.orbit.fly_held = hold;
             if hold {

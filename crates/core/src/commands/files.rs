@@ -377,7 +377,16 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     // A formula saying a name its object lacks, which this OpenArchiStudio refuses a command making: the file opens, saying so.
     let mut warnings: Vec<String> = repairs;
     warnings.extend(image_warnings);
-    warnings.extend(s.model.objects.iter().flat_map(|(n, f)| f.unknown_names().into_iter().map(move |w| format!("object `{n}`: {w}"))));
+    let definitions: Vec<_> = s.model.objects.iter().collect();
+    let names = |&(n, f): &(&String, &crate::object::ObjectDefinition)| {
+        f.unknown_names().into_iter().map(|w| format!("object `{n}`: {w}")).collect::<Vec<_>>()
+    };
+    if let Some(pool) = (definitions.len() >= 16).then(crate::view3d::render_pool).flatten() {
+        use rayon::prelude::*;
+        warnings.extend(pool.install(|| definitions.par_iter().map(names).collect::<Vec<_>>()).into_iter().flatten());
+    } else {
+        warnings.extend(definitions.iter().flat_map(names));
+    }
     if !warnings.is_empty() {
         reply["warnings"] = json!(warnings);
     }

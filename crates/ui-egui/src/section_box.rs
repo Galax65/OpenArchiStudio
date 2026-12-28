@@ -51,6 +51,29 @@ impl BimApp {
         if let Some(v) = self.active_3d() {
             params["view"] = json!(v);
         }
+        self.set_section_box(params);
+    }
+
+    fn set_section_box(&mut self, mut params: serde_json::Value) {
+        // The current scene already has the extent of all solids, even
+        // those hidden by the view. A stale/isolated scene cannot supply it.
+        let m = &self.session.model;
+        if self.section_box().is_none()
+            && params.get("min").is_none()
+            && params.get("max").is_none()
+            && self.orbit.scene.as_ref().is_some_and(|(of, _)| std::sync::Arc::ptr_eq(of, m))
+            && let Some((mut lo, mut hi)) = self.orbit.extent()
+        {
+            for (a, b) in m.rare("pointcloud").iter().filter_map(|&id| m.cloud_box(id)) {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(a[k]);
+                    hi[k] = hi[k].max(b[k]);
+                }
+            }
+            let fitted = SectionBox::around((lo, hi));
+            params["min"] = json!(fitted.min);
+            params["max"] = json!(fitted.max);
+        }
         self.run("section_box", params);
     }
 
@@ -106,7 +129,7 @@ impl BimApp {
             if let Some(v) = active {
                 p["view"] = json!(v);
             }
-            self.run("section_box", p);
+            self.set_section_box(p);
         }
     }
 

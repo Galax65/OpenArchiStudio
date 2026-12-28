@@ -3473,7 +3473,7 @@ impl ObjectDefinition {
         wall: f64,
         seeds: &BTreeMap<String, Val>,
     ) -> Result<BTreeMap<String, Val>, String> {
-        self.values_indexed(type_name, instance, wall, seeds, &self.parameters_by_name())
+        self.values_indexed(type_name, instance, wall, seeds, &self.parameters_by_name(), &mut HashMap::new())
     }
 
     /// Keep the first match even for an object still being checked for duplicate names.
@@ -3485,13 +3485,14 @@ impl ObjectDefinition {
         parameters
     }
 
-    fn values_indexed(
-        &self,
+    fn values_indexed<'a>(
+        &'a self,
         type_name: &str,
         instance: &BTreeMap<String, Value>,
         wall: f64,
         seeds: &BTreeMap<String, Val>,
         parameters: &HashMap<&str, &Parameter>,
+        read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<BTreeMap<String, Val>, String> {
         let set = self.types.get(type_name).ok_or_else(|| {
             let names: Vec<&str> = self.types.keys().map(String::as_str).collect();
@@ -3507,7 +3508,7 @@ impl ObjectDefinition {
             self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
         }
         let folds = fold::Budget::new();
-        self.work_out_locals(&mut done, &folds)?;
+        self.work_out_locals(&mut done, &folds, read)?;
         // A reporting parameter a dimension measures is what it measures, and the formulas that read it are worked out again
         // over it; no label reads one (`check_dimensions`), so the dimensions come out the same.
         let reported = self.reported(&done);
@@ -3517,7 +3518,7 @@ impl ObjectDefinition {
             for p in &self.parameters {
                 self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
             }
-            self.work_out_locals(&mut done, &folds)?;
+            self.work_out_locals(&mut done, &folds, read)?;
         }
         if !done.contains_key(OPENING_AREA) {
             let area = self.host_void_area(&done).or_else(|| {
@@ -3538,8 +3539,12 @@ impl ObjectDefinition {
     /// inputs don't take may divide by nothing: only a formula that reads it then fails.
     /// A fold is an explicit computation. Errors in an executed step or
     /// its resource limits must reach the edit, even if a later arm hides it.
-    fn work_out_locals(&self, done: &mut BTreeMap<String, Val>, folds: &fold::Budget) -> Result<(), String> {
-        let mut read = HashMap::new();
+    fn work_out_locals<'a>(
+        &'a self,
+        done: &mut BTreeMap<String, Val>,
+        folds: &fold::Budget,
+        read: &mut HashMap<&'a str, Result<Node, String>>,
+    ) -> Result<(), String> {
         for local in &self.locals {
             if let Expr::Formula(f) = &local.formula
                 && fold::called(f)
@@ -3552,21 +3557,21 @@ impl ObjectDefinition {
                 continue;
             }
             let value = match local.kind {
-                LocalKind::Number => number(&local.formula, done, &mut read).and_then(|height| {
+                LocalKind::Number => number(&local.formula, done, read).and_then(|height| {
                     let Some(m) = &local.measure else { return Ok(Val::Number(height)) };
                     let Some(Val::Text(text)) = done.get(&m.input) else { return Err("missing measured text".into()) };
                     let t = crate::text::TextType {
                         font: m.font.clone(),
                         size: height,
-                        bold: number(&m.bold, done, &mut read)? != 0.,
-                        italic: number(&m.italic, done, &mut read)? != 0.,
+                        bold: number(&m.bold, done, read)? != 0.,
+                        italic: number(&m.italic, done, read)? != 0.,
                         ..Default::default()
                     };
                     let width = crate::text::note_layout(&t, text, false, &[]).width;
                     if height > 0. && width.is_finite() { Ok(Val::Number(width)) } else { Err("invalid text measurement".into()) }
                 }),
                 LocalKind::Material | LocalKind::LineStyle | LocalKind::FillPattern => {
-                    choices::entry(&local.formula, done, &mut read).map(Val::Text)
+                    choices::entry(&local.formula, done, read).map(Val::Text)
                 }
             };
             if let Ok(value) = value {
@@ -4158,7 +4163,7 @@ impl ObjectDefinition {
         let mut first = (0, 0);
         for (index, t) in self.types.keys().enumerate() {
             let pieces = self
-                .values_indexed(t, &BTreeMap::new(), DEFAULT_WALL, &BTreeMap::new(), &parameters)
+                .values_indexed(t, &BTreeMap::new(), DEFAULT_WALL, &BTreeMap::new(), &parameters, &mut read)
                 .and_then(|v| {
                     let marks = self.marks_metered(&v, None, &mut meter)?.len();
                     self.snap_points(&v)?;

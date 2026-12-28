@@ -720,6 +720,8 @@ pub struct BimApp {
     /// The selected elements, in the order they were picked.
     pub selection: Vec<Id>,
     pub status: Status,
+    fly_notice: Option<(bool, std::time::Instant)>,
+    prepare_default_3d: bool,
     /// The interface's language: English unless told otherwise (the app asks the environment).
     pub lang: Lang,
     /// Where a font with Chinese glyphs comes from, when the window is put in Chinese.
@@ -2056,6 +2058,8 @@ impl BimApp {
             tool: Tool::Modify,
             selection: Vec::new(),
             status: Status::default(),
+            fly_notice: None,
+            prepare_default_3d: false,
             views: vec![first],
             front: first,
             floating: Vec::new(),
@@ -5103,10 +5107,15 @@ impl BimApp {
     /// Open a 3D view in the 3D tab: the default `{3D}` (none), or a camera view by id. Its camera stands the view where
     /// it looks from the next time it is drawn.
     pub(crate) fn open_3d(&mut self, id: Option<Id>) {
+        // Returning to the existing default tab is not a request to refit
+        // the model. In particular keep the mesh eligible for an edit patch.
+        let resume = id.is_none() && self.active_3d.is_none() && self.sheet != Sheet::View3D && self.views.contains(&Sheet::View3D);
         self.active_3d = id;
-        self.paper.orbit_of = None;
-        self.orbit.camera = None;
-        self.orbit.built = None;
+        if !resume {
+            self.paper.orbit_of = None;
+            self.orbit.camera = None;
+            self.orbit.built = None;
+        }
         self.open_sheet(Sheet::View3D);
     }
 

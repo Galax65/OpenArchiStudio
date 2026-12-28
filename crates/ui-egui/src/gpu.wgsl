@@ -146,10 +146,21 @@ fn texel(s: Skin, x: i32, y: i32) -> vec3<f32> {
 // A face as high up as this is a ground's: its texture lies in plan, as the processor's `basis` has it.
 const PAVED: f32 = 0.5;
 
-fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>) -> vec3<f32> {
-    let s = skins[id & ~MAPPED];
+fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>, inverse_distance: f32) -> vec3<f32> {
+    var s = skins[id & ~MAPPED];
     if s.level.y == 0u || s.level.z == 0u {
         return vec3<f32>(128.0);
+    }
+    // Fragment position.w is 1 / distance to the eye along the view axis.
+    // Match level_for and the tightly packed, floor-halved texture chain.
+    if s.level.w > 0u {
+        let px = max(s.spare.x * g.lens.x * inverse_distance, 1e-12);
+        let level = min(s.level.w, u32(max(0.0, floor(0.5 - log2(px)))));
+        for (var k = 0u; k < level; k++) {
+            s.level.x += s.level.y * s.level.z;
+            s.level.y = max(1u, s.level.y / 2u);
+            s.level.z = max(1u, s.level.z / 2u);
+        }
     }
     if (id & MAPPED) != 0u {
         return tile_color(s, uv.x, uv.y);
@@ -258,7 +269,12 @@ fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32
 @vertex
 fn vs_scene(v: SceneIn) -> SceneOut {
     var out = scene_out(v.position, v.normal.xyz, v.face.xyz, v.look, vec2<u32>(v.plane, v.owner), tex_of(v.look));
-    out.no_shadow = v.face.w;
+    out.no_shadow = abs(v.face.w);
+    // Break ties with flush end caps in reverse Z without changing the model,
+    // texture coordinates or the camera's near plane. Keep hardware early Z.
+    if v.face.w < 0.0 && g.lens.x > 0.0 && out.clip.w > 0.0 {
+        out.clip.z += g.lens.w * min(0.00002, 0.12 / out.clip.w);
+    }
     return out;
 }
 
@@ -381,7 +397,7 @@ fn shaded(in: SceneOut, front: bool) -> vec3<f32> {
         if in.ids.y != 0u {
             frame = owners[in.ids.y - 1u].frame;
         }
-        c = skin_color(in.tex, in.world, in.face, frame, in.uv);
+        c = skin_color(in.tex, in.world, in.face, frame, in.uv, in.clip.w);
     }
     return floor(c * select(in.light.y, in.light.x, front) + vec3<f32>(0.5));
 }

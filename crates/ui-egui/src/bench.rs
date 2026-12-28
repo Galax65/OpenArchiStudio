@@ -21,12 +21,16 @@
 //! text Timber                  text entered into the focused field
 //! click                        the primary button pressed and let go where the pointer is
 //! idle 2                       two seconds of frames with nothing asked
+//! rest 8                       leave repaint scheduling to the application for eight seconds
 //! view 100018                  open a specific saved view, sheet or schedule by project id
 //! select wall                  every element of a category selected (`select 100003 100004` those ids)
 //! action Zoom to Fit           an action of Keyboard Shortcuts done, by its name or its id (`action ui.view.zoom_fit`)
 //! click 640 520                a primary click at that point of the window, in points (`rclick` the secondary button)
 //! hover 700 500                the pointer moved there, nothing pressed
 //! screenshot /tmp/plan.png     the window as it shows now
+//! fly_from 0 0 1600 0 9000 1600   enter flight at eye XYZ looking at target XYZ (mm)
+//! fly 90 3000 0 0 45 0         frames, total forward/right/up mm and yaw/pitch degrees, at a fixed simulation step
+//! land                         leave flight and restore picking
 //! quit
 //! ```
 //!
@@ -47,6 +51,18 @@ use crate::BimApp;
 
 /// How many frames in a row nothing may be in the making for a wait to end.
 const SETTLED_FRAMES: u32 = 5;
+
+/// Phase timings for worker jobs, separate from the window and GPU frame times.
+pub(crate) fn phases() -> impl FnMut(&str) {
+    let enabled = std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1");
+    let mut start = Instant::now();
+    move |phase| {
+        if enabled {
+            eprintln!("profile: {phase} {:.2} ms", start.elapsed().as_secs_f64() * 1000.);
+            start = Instant::now();
+        }
+    }
+}
 
 /// One step of a scenario.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +96,17 @@ pub enum Step {
     /// The first section (or elevation, with `true`) in id order.
     ViewSection(bool),
     Orbit(u32),
+    FlyFrom {
+        eye: [f64; 3],
+        target: [f64; 3],
+    },
+    Fly {
+        frames: u32,
+        travel: [f64; 3],
+        yaw: f64,
+        pitch: f64,
+    },
+    Land,
     /// The pointer moved by `dx`, `dy` over `frames` frames, no button held.
     Hover {
         dx: f32,
@@ -93,6 +120,7 @@ pub enum Step {
     /// The primary button pressed and let go where the pointer is.
     Click,
     Idle(Duration),
+    Rest(Duration),
     /// Every element of a category, or these ids.
     Select(String),
     /// An action of Keyboard Shortcuts, by its id.
@@ -139,6 +167,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "wait" if rest.is_empty() => Step::Wait(Duration::from_secs(3600)),
             "wait" => Step::Wait(seconds(numbers(1)?[0])?),
             "idle" => Step::Idle(seconds(numbers(1)?[0])?),
+            "rest" => Step::Rest(seconds(numbers(1)?[0])?),
             "zoom" => {
                 let (way, n) = rest.split_once(char::is_whitespace).map_or((rest, "1"), |(w, n)| (w, n.trim()));
                 let inward = match way {
@@ -165,6 +194,17 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 Step::Pan { dx: v[0] as f32, dy: v[1] as f32, frames: count(v[2])? }
             }
             "orbit" => Step::Orbit(count(numbers(1)?[0])?),
+            "fly_from" => {
+                let v = numbers(6)?;
+                let (eye, target) = ([v[0], v[1], v[2]], [v[3], v[4], v[5]]);
+                if eye == target { return Err(bad("eye and target must differ")); }
+                Step::FlyFrom { eye, target }
+            }
+            "fly" => {
+                let v = numbers(6)?;
+                Step::Fly { frames: count(v[0])?, travel: [v[1], v[2], v[3]], yaw: v[4], pitch: v[5] }
+            }
+            "land" if rest.is_empty() => Step::Land,
             "view" if rest == "3d" => Step::View3d,
             "view" if rest == "plan" => Step::ViewPlan,
             "view" if rest == "section" => Step::ViewSection(false),
@@ -205,7 +245,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             }
             _ => {
                 return Err(bad(
-                    "not a step: open, wait, zoom, pan, drag, drag_ui, view, orbit, hover, key, text, action, click, rclick, select, idle, screenshot, command or quit",
+                    "not a step: open, wait, zoom, pan, drag, drag_ui, view, orbit, fly_from, fly, land, hover, key, text, action, click, rclick, select, idle, rest, screenshot, command or quit",
                 ));
             }
         });
@@ -240,6 +280,7 @@ struct Done {
 
 /// A scenario being run on a window.
 pub struct Bench {
+    pub(crate) flight: Option<(crate::fly::Keys, egui::Vec2)>,
     gpu: Vec<crate::gpu::timing::Sample>,
     steps: Vec<Step>,
     at: usize,
@@ -279,6 +320,7 @@ impl Bench {
             began: now,
             frames: Vec::new(),
             progress: 0,
+            flight: None,
             settled: 0,
             plan_drawings: 0,
             last_plan: std::sync::Weak::new(),
@@ -331,6 +373,7 @@ impl Bench {
 
     /// Runs the step under way for this frame, on the window, before its pass.
     pub(crate) fn step(&mut self, app: &mut BimApp, ctx: &Context, cpu: f32) {
+        self.flight = None;
         if let Some(gpu) = &mut app.card.gpu {
             gpu.profile_step(self.at, &mut self.gpu);
         }
@@ -357,7 +400,15 @@ impl Bench {
             self.last_plan = std::sync::Arc::downgrade(&plan);
             self.plan_drawings += 1;
         }
-        // Every frame is drawn while a scenario runs, as if the user kept moving.
+        // Unlike idle (continuous frame cost), rest measures unsolicited
+        // frames. Only wake once at the deadline to advance the scenario.
+        if let Some(Step::Rest(duration)) = self.steps.get(self.at)
+            && let Some(left) = duration.checked_sub(now - self.began)
+            && !left.is_zero()
+        {
+            ctx.request_repaint_after(left);
+            return;
+        }
         ctx.request_repaint();
         let centre = ctx.content_rect().center() + vec2(0.0, 40.0);
         let pointer = *self.pointer.get_or_insert(centre);
@@ -429,6 +480,43 @@ impl Bench {
                 self.drag(pointer, vec2(dx, dy) / frames as f32, frames, PointerButton::Middle, Modifiers::NONE)
             }
             Step::Orbit(frames) => self.drag(pointer, vec2(6.0, 0.0), frames, PointerButton::Middle, Modifiers::SHIFT),
+            Step::FlyFrom { eye, target } => {
+                if app.orbit.fly.is_none() {
+                    app.toggle_fly();
+                }
+                if let (Some(cam), Some(_)) = (app.orbit.camera, app.orbit.fly) {
+                    app.orbit.camera =
+                        Some(openarchistudio_core::view3d::Camera::at(eye, target, cam.lens.unwrap_or(35.), cam.width, cam.height));
+                    self.events.push(Event::PointerMoved(pointer));
+                    self.finish(None);
+                } else {
+                    self.finish(Some("flight needs a ready 3D view".into()));
+                }
+            }
+            Step::Fly { frames, travel, yaw, pitch } => {
+                let Some(fly) = app.orbit.fly else {
+                    self.finish(Some("enter flight with fly_from first".into()));
+                    return;
+                };
+                if self.progress < frames {
+                    let n = f64::from(frames);
+                    let [ahead, aside, rise] = travel.map(|d| d * 60. / (fly.speed * n));
+                    let degrees = n * crate::fly::LOOK_DEGREES;
+                    self.flight = Some((
+                        crate::fly::Keys { ahead, aside, rise, boost: false },
+                        vec2((-yaw / degrees) as f32, (pitch / degrees) as f32),
+                    ));
+                    self.progress += 1;
+                } else {
+                    self.finish(None);
+                }
+            }
+            Step::Land => {
+                if app.orbit.fly.is_some() {
+                    app.toggle_fly();
+                }
+                self.finish(None);
+            }
             Step::View3d => {
                 app.open_3d(None);
                 self.finish(None);
@@ -505,7 +593,7 @@ impl Bench {
                     self.finish(None);
                 }
             }
-            Step::Idle(d) => {
+            Step::Idle(d) | Step::Rest(d) => {
                 if elapsed >= d {
                     self.finish(None);
                 }
@@ -728,6 +816,21 @@ fn line(step: &str, seconds: f64, frames: &[Frame], note: Option<&str>) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flight_has_a_fixed_path_and_rejects_an_undefined_heading() {
+        assert_eq!(
+            parse("fly_from -500 0 1700 1000 0 1700\nfly 60 1500 -30 20 -90 15\nland").unwrap(),
+            [
+                Step::FlyFrom { eye: [-500., 0., 1700.], target: [1000., 0., 1700.] },
+                Step::Fly { frames: 60, travel: [1500., -30., 20.], yaw: -90., pitch: 15. },
+                Step::Land,
+            ]
+        );
+        for invalid in ["fly 0 1 2 3 4 5", "fly_from 0 0 0 0 0 0", "fly 1 1 0 0 NaN 0"] {
+            assert!(parse(invalid).is_err());
+        }
+    }
 
     #[test]
     fn a_scenario_reads_its_steps_and_says_which_line_is_not_one() {

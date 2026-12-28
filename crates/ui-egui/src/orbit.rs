@@ -186,10 +186,26 @@ fn ready_picks(scene: &Arc<Scene>) {
 }
 
 fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<SceneDone> {
+    let mut phase = crate::bench::phases();
     let look = Look::of_3d_view(&job.model, job.view);
     // An edit on the card: a patch over the scene and mesh kept, which costs what it touched.
     if let Some((scene, mesh)) = patch_scene(&job, &look, cancel)? {
-        ready_picks(&scene);
+        phase("3D patch");
+        if let Some(under) = &scene.under
+            && std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1")
+        {
+            eprintln!(
+                "profile: patch checked {} replaced {} spans {} triangles {} base {}",
+                under.reached.len(),
+                under.gone.len(),
+                scene.spans.len(),
+                scene.tris.len(),
+                under.scene.tris.len()
+            );
+        }
+        if !scene.picks_ready() {
+            ready_picks(&scene);
+        }
         return Some(SceneDone { heavy: None, model: job.model, view: job.view, scene: Ok(scene), fitted: None, mesh: Some(Ok(mesh)) });
     }
     // A scene made afresh is of every element: what it needs is said where it is more than the machine has free, and one
@@ -207,32 +223,54 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
         (None, Some((model, scene))) => Arc::new(scene.update_for_look_cancellable(&model, &job.model, &look, &|| cancel.cancelled())?),
         (None, None) => Arc::new(Scene::for_look_cancellable(&job.model, &look, &|| cancel.cancelled())?),
     };
+    phase("3D scene");
     if cancel.cancelled() {
         return None;
     }
-    let fitted =
-        job.fit.then(|| scene.fit_from(Camera { lens: job.lens, ..scene.fit_in(AZIMUTH, ELEVATION, job.width, job.height, &look) }, &look));
-    if cancel.cancelled() {
-        return None;
-    }
-    let mesh = if job.card {
-        match Mesh::new_cancellable(&scene, &look, &|| cancel.cancelled()) {
-            Ok(Some(mesh)) => Some(Ok(Arc::new(mesh))),
-            Ok(None) => return None,
-            Err(error) => Some(Err(error)),
-        }
-    } else {
-        None
+    // fit_from already computes the parallel fit before applying the lens.
+    let fit = || {
+        job.fit.then(|| {
+            scene.fit_from(
+                Camera {
+                    azimuth: AZIMUTH,
+                    elevation: ELEVATION,
+                    scale: 1.,
+                    target: [0.; 3],
+                    width: job.width,
+                    height: job.height,
+                    lens: job.lens,
+                },
+                &look,
+            )
+        })
     };
-    if let Some(Ok(mesh)) = &mesh
-        && !mesh.prepare_picking_cancellable(&|| cancel.cancelled())
-    {
-        return None;
-    }
+    let prepare = || {
+        let mut phase = crate::bench::phases();
+        let mesh = if job.card {
+            match Mesh::new_cancellable(&scene, &look, &|| cancel.cancelled()) {
+                Ok(Some(mesh)) => Some(Ok(Arc::new(mesh))),
+                Ok(None) => return None,
+                Err(error) => Some(Err(error)),
+            }
+        } else {
+            None
+        };
+        phase("3D mesh");
+        if let Some(Ok(mesh)) = &mesh
+            && !mesh.prepare_picking_cancellable(&|| cancel.cancelled())
+        {
+            return None;
+        }
+        phase("3D picking");
+        Some(mesh)
+    };
+    let (fitted, mesh) = if job.fit && job.card { rayon::join(fit, prepare) } else { (fit(), prepare()) };
+    let mesh = mesh?;
     if cancel.cancelled() {
         return None;
     }
     ready_picks(&scene);
+    phase("fit, mesh and picking");
     Some(SceneDone { heavy, model: job.model, view: job.view, scene: Ok(scene), fitted, mesh })
 }
 
@@ -1265,7 +1303,7 @@ impl Orbit {
     pub(crate) fn suspend(&mut self) {
         self.pending_tab = None;
         self.cancel_placement_drag();
-        self.worker = None;
+        crate::view_worker::let_go(&mut self.worker, None);
         self.requested = None;
         self.compacting = None;
         crate::view_worker::let_go(&mut self.whole, None);
@@ -1317,6 +1355,15 @@ impl Orbit {
         // The scene before an edit is drawn, with its caps, until the model's own comes.
         if !self.current(model) {
             return before;
+        }
+        // The default box surrounds the entire scene. It clips no triangles,
+        // so defer cap geometry until a face actually reaches the model.
+        if let Some((lo, hi)) = self.extent()
+            && (0..3).all(|k| cut.0[k] < lo[k] && cut.1[k] > hi[k])
+        {
+            self.caps_requested = None;
+            crate::view_worker::let_go(&mut self.cap_worker, None);
+            return None;
         }
         if !self.caps_requested.as_ref().is_some_and(|(m, c)| Arc::ptr_eq(m, model) && *c == cut) {
             let under = self.scene.as_ref().and_then(|(_, s)| s.under.as_ref());
@@ -2292,8 +2339,19 @@ impl BimApp {
         let flying = self.orbit.fly.is_some() && !self.passive;
         let fly_keys = if flying && !self.keys_taken(ui.ctx()) { crate::fly::Keys::held(ui.ctx()) } else { crate::fly::Keys::default() };
         let fly_look = if flying { crate::fly::look(ui.ctx()) } else { egui::Vec2::ZERO };
+        // A replay travels the same path even across a slow frame. Never grab the user's mouse.
+        let (fly_keys, fly_look, fly_dt) = match &self.bench {
+            Some(bench) => {
+                let (keys, look) = bench.flight.unwrap_or_default();
+                (keys, look, 1. / 60.)
+            }
+            None => (fly_keys, fly_look, input.frame),
+        };
         let fly_wheel = if flying { input.wheel } else { 0.0 };
-        let input = if flying { Input { wheel: 0.0, pinch: 1.0, ..input } } else { input };
+        let show_hint = flying && self.flight_hint(ui.ctx(), fly_wheel);
+        // The captured pointer drives the eye. Picking at its frozen position can start
+        // a snap search over the entire foreground on every single flight frame.
+        let input = if flying { Input { hover: None, latest: None, wheel: 0.0, pinch: 1.0, ..input } } else { input };
         let Input { ppp, size: (w, h), hover, wheel, pinch, shift, latest, asked, .. } = input;
         let px = |p: Pos2| input.px(p);
         let mut model = self.view_model();
@@ -2505,8 +2563,8 @@ impl BimApp {
                         });
                 });
         }
-        if let Some(fly) = o.fly.filter(|_| flying) {
-            crate::fly::banner(ui.ctx(), rect, &crate::fly::speed_text(model.units, fly.speed));
+        if let Some(fly) = o.fly.filter(|_| show_hint) {
+            crate::fly::banner(ui.ctx(), rect, &crate::fly::speed_text(model.units, fly.wheeled(fly_wheel).speed));
         }
         // A prepared view has both; without them there's nothing to draw this frame.
         let (Some((_, scene)), Some(camera)) = (o.scene.as_ref(), o.camera) else { return };
@@ -2529,7 +2587,7 @@ impl BimApp {
         }
         if let Some(fly) = o.fly.as_mut().filter(|_| flying) {
             *fly = fly.wheeled(fly_wheel);
-            cam = crate::fly::step(cam, *fly, fly_keys, fly_look, input.frame);
+            cam = crate::fly::step(cam, *fly, fly_keys, fly_look, fly_dt);
             if fly_keys.moving() {
                 ui.ctx().request_repaint();
             }

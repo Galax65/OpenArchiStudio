@@ -32,7 +32,7 @@ const IDS: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Uint;
 const CLEAR_IDS: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// A vertex (see [`Vertex`]) as the card takes it: its position as three floats, its two normals as four 16-bit signed fractions
-/// each (the fourth 0), and three words: its colour or its texture ([`look`]), its owner and its plane. 40 bytes, not the 52
+/// each (the fourth holds flags), and three words: its colour or its texture ([`look`]), its owner and its plane. 40 bytes, not the 52
 /// of floats.
 const STRIDE: u64 = 40;
 /// The bit of a vertex's look that says the rest is its texture, not its colour.
@@ -66,6 +66,7 @@ const DOT: u64 = 20;
 /// no wgpu device, as in every test), the card once it's made, and why the last picture was drawn on the processor, if it was.
 pub struct Card {
     pub wanted: bool,
+    preparing: Option<std::thread::JoinHandle<Result<Gpu, String>>>,
     pub state: Option<RenderState>,
     pub gpu: Option<Gpu>,
     pub note: Option<String>,
@@ -78,7 +79,7 @@ pub struct Card {
 /// Wanted from the start: a window with a card draws on it unless the user says otherwise.
 impl Default for Card {
     fn default() -> Card {
-        Card { wanted: true, state: None, gpu: None, note: None, failed: false, canvas: None }
+        Card { wanted: true, preparing: None, state: None, gpu: None, note: None, failed: false, canvas: None }
     }
 }
 
@@ -117,6 +118,19 @@ impl Card {
         self.gpu.as_ref().map(|g| g.adapter().to_string()).or_else(|| self.state.as_ref().map(|s| s.adapter.get_info().name))
     }
 
+    /// A cold driver can take a second compiling the pipelines. Overlap it
+    /// with a large project read, once per device. No frame polling needed.
+    pub(crate) fn warm(&mut self) {
+        if self.wanted
+            && !self.failed
+            && self.gpu.is_none()
+            && self.preparing.is_none()
+            && let Some(state) = self.state.clone()
+        {
+            self.preparing = std::thread::Builder::new().name("openarchistudio-shaders".into()).spawn(move || Gpu::new(&state)).ok();
+        }
+    }
+
     /// The card, if it's wanted and there is one: made the first time (making it compiles its shaders, which a start with it
     /// off doesn't wait for). One that can't be made is said why in `note`, and not tried again.
     pub fn ready(&mut self) -> Option<&mut Gpu> {
@@ -125,7 +139,11 @@ impl Card {
             && !self.failed
             && let Some(state) = &self.state
         {
-            match Gpu::new(state) {
+            let made = match self.preparing.take() {
+                Some(job) => job.join().unwrap_or_else(|_| Err("stopped the shader compiler".into())),
+                None => Gpu::new(state),
+            };
+            match made {
                 Ok(gpu) => self.gpu = Some(gpu),
                 Err(e) => (self.failed, self.note) = (true, Some(format!("the card failed: {e}"))),
             }
@@ -560,8 +578,11 @@ fn pack_vertices(part: &[Vertex], cancelled: &(dyn Fn() -> bool + Sync)) -> Opti
         for (slot, Vertex { position, normal, face, color, owner, plane, tex }) in out.chunks_exact_mut(stride).zip(vertices) {
             one.clear();
             put(&mut one, position);
+            let wall = color & (1 << 26) != 0;
             put_unit(&mut one, normal, color & (1 << 24) != 0);
-            put_unit(&mut one, face, color & (1 << 25) != 0);
+            // The sign marks a wall side, the magnitude still encodes shadow reception.
+            let shadow = if color & (1 << 25) != 0 { 1. } else { 0. };
+            put_normal(&mut one, face, if wall { -0.25 - shadow * 0.75 } else { shadow });
             put_words(&mut one, &[look(*color, *tex), *owner, *plane]);
             slot.copy_from_slice(&one);
         }
@@ -1183,10 +1204,14 @@ fn vertices_packed_on_many_threads_are_the_bytes_packed_one_after_another() {
         // Compute the fourth snorm channels and the texture word independently.
         for (xyz, bit) in [(normal, 24), (face, 25)] {
             put_unit(&mut one, xyz, false);
-            if color & (1u32 << bit) != 0 {
-                let fourth = one.len() - 2;
-                one[fourth..].copy_from_slice(&32767i16.to_ne_bytes());
-            }
+            let fourth = one.len() - 2;
+            let flag: i16 = match (bit == 25 && color & (1 << 26) != 0, color & (1u32 << bit) != 0) {
+                (true, true) => -32767,
+                (true, false) => -8192,
+                (false, true) => 32767,
+                (false, false) => 0,
+            };
+            one[fourth..].copy_from_slice(&flag.to_ne_bytes());
         }
         let appearance = if *tex == 0 { color & 0x00ff_ffff } else { TEXTURED | tex };
         put_words(&mut one, &[appearance, *owner, *plane]);
@@ -1209,8 +1234,12 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 
 /// A unit vector as four 16-bit signed fractions, the last 0.
 fn put_unit(into: &mut Words, v: &[f32; 3], flag: bool) {
+    put_normal(into, v, if flag { 1. } else { 0. });
+}
+
+fn put_normal(into: &mut Words, v: &[f32; 3], flag: f32) {
     let q = |x: f32| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-    into.extend([q(v[0]), q(v[1]), q(v[2]), if flag { i16::MAX } else { 0 }].iter().flat_map(|q| q.to_ne_bytes()));
+    into.extend([q(v[0]), q(v[1]), q(v[2]), q(flag)].iter().flat_map(|q| q.to_ne_bytes()));
 }
 
 fn rgb(c: Rgb) -> [f32; 3] {
@@ -2235,7 +2264,7 @@ impl Gpu {
             if !up.retint(queue, &tinted) {
                 let mut owners = Words::with_capacity((shown.owners_from as usize + shown.owners.len()) * OWNER as usize);
                 for (o, gone) in shown.every_owner() {
-                    let (e, t) = (rgb(o.edge), tinted.get(&o.id));
+                    let (e, t) = (rgb(o.edge), tinted.get(&o.select));
                     let c = t.map_or([0.0; 3], |c| rgb(*c));
                     let shows = if gone { -1.0 } else { 1.0 - f32::from(o.transparency) / 100.0 };
                     put(
@@ -2264,9 +2293,10 @@ impl Gpu {
             }
             up.tints = Some(tints.to_vec());
         }
-        // Rotation leaves the zoom (and hence every mip level) unchanged.
+        // A perspective camera picks mips per pixel, independent of target distance.
         let update_skins = |mesh: &Mesh, up: &mut Uploaded| {
-            if up.lookup_scale == Some(cam.scale) {
+            let scale = if cam.lens.is_some() { 0. } else { cam.scale };
+            if up.lookup_scale == Some(scale) {
                 return;
             }
             let lookups = mesh.lookups(cam);
@@ -2274,7 +2304,7 @@ impl Gpu {
                 write(&up.skins, bytemuck::cast_slice(&lookups));
                 up.lookups = lookups;
             }
-            up.lookup_scale = Some(cam.scale);
+            up.lookup_scale = Some(scale);
         };
         update_skins(mesh, up);
         if let Some(Over { mesh, up, .. }) = &mut up.over {
@@ -3176,7 +3206,7 @@ impl Gpu {
         if !words.is_empty() {
             queue.write_buffer(&texels, 0, &words);
         }
-        let mut tint_slots: Vec<_> = mesh.owners.iter().enumerate().map(|(i, o)| (o.id, mesh.owners_from + i as u32)).collect();
+        let mut tint_slots: Vec<_> = mesh.owners.iter().enumerate().map(|(i, o)| (o.select, mesh.owners_from + i as u32)).collect();
         tint_slots.sort_unstable();
         Ok(Uploaded {
             mesh: Arc::clone(mesh),

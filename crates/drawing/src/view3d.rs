@@ -712,7 +712,7 @@ impl PlaneTable {
             return number;
         }
         // A mesh's own face next: two faces in one plane are two.
-        if let Some(f) = t.face.filter(|_| !automatic) {
+        if let Some(f) = t.face.filter(|f| !automatic && *f != REVEAL_FACE) {
             if let Some(&number) = base.and_then(|b| b.faces.get(&(t.owner, f))) {
                 return number;
             }
@@ -845,6 +845,21 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     if total <= 0.0 {
         return vec![(s, None)];
     }
+    // At a return, a layer's exposed end and a painted face can cover the
+    // same plane. Group them by the named surface, never just by RGB.
+    let wall = m.wall(s.owner()).is_some();
+    let surface = |l: &Layer| {
+        if !wall {
+            return skin(m, &l.material);
+        }
+        let name = m
+            .materials
+            .get(&l.material)
+            .and_then(|v| v.building.as_ref())
+            .map(|b| b.finish.as_str())
+            .filter(|name| !name.is_empty() && m.materials.contains_key(*name));
+        skin(m, name.unwrap_or(&l.material))
+    };
     let colour = |l: &Layer, or: Rgb| m.materials.get(&l.material).map_or(or, |x| Rgb(x.color[0], x.color[1], x.color[2]));
     // A framing member is in its own material, in the structure layer it stands in.
     if crate::object::visibility::framing(s.vis()) == Some(true) {
@@ -865,7 +880,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                 if r > 1e-9 {
                     let lift = rise - above - r;
                     let face = face.iter().map(|p| [p[0], p[1], p[2] + lift]).collect();
-                    let slab = Solid::Slab { owner, color: colour(l, color), tex: over(skin(m, &l.material), tex), face, rise: r };
+                    let slab = Solid::Slab { owner, color: colour(l, color), tex: over(surface(l), tex), face, rise: r };
                     out.push((slab, Some(k)));
                 }
                 above += r;
@@ -890,7 +905,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                     let prism = Solid::Prism {
                         owner,
                         color: colour(l, color),
-                        tex: over(skin(m, &l.material), tex),
+                        tex: over(surface(l), tex),
                         ring: ring.clone(),
                         bottom: at(k + 1),
                         top: at(k),
@@ -918,7 +933,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                     let (lo, hi) = (z.get(k + 1)?.max(bottom.z), z.get(k)?.min(top.z));
                     (hi - lo > 1e-6).then(|| {
                         let (bottom, top) = (Plane::flat(lo), Plane::flat(hi));
-                        let (color, tex) = (colour(l, color), over(skin(m, &l.material), tex));
+                        let (color, tex) = (colour(l, color), over(surface(l), tex));
                         (Solid::Prism { owner, color, tex, ring: ring.clone(), bottom, top, curve: None, part, vis }, Some(k))
                     })
                 })
@@ -941,7 +956,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                     let (lo, hi) = (b.max(rise * shares.get(k + 1)?), t.min(rise * shares.get(k)?));
                     (hi - lo > 1e-6).then(|| {
                         let (bottom, top) = (Plane { z: under.z + lo, g: under.g }, Plane { z: under.z + hi, g: under.g });
-                        let (color, tex) = (colour(l, color), over(skin(m, &l.material), tex));
+                        let (color, tex) = (colour(l, color), over(surface(l), tex));
                         (Solid::Prism { owner, color, tex, ring: ring.clone(), bottom, top, curve: None, part, vis }, Some(k))
                     })
                 })
@@ -957,7 +972,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
             // The one layer of a wall is all of it.
             let mut thick = layers.iter().enumerate().filter(|(_, l)| l.thickness > 1e-9);
             if let (Some((k, l)), None) = (thick.next(), thick.next()) {
-                let (color, tex) = (colour(l, color), over(skin(m, &l.material), tex));
+                let (color, tex) = (colour(l, color), over(surface(l), tex));
                 let layer = Solid::Mesh { owner, color, tex, tris, caps: 0, round: false, shared: false, cut, vis, part };
                 return vec![(if shared { shared_faces(m, layer) } else { layer }, Some(k))];
             }
@@ -998,7 +1013,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                     return vec![(Solid::Mesh { owner, color, tex, tris, caps, round, shared, cut, vis, part }, None)];
                 };
                 if !inside.is_empty() {
-                    let (color, tex) = (colour(l, color), over(skin(m, &l.material), tex));
+                    let (color, tex) = (colour(l, color), over(surface(l), tex));
                     let layer = Solid::Mesh { owner, color, tex, tris: inside, caps: 0, round: false, shared: false, cut, vis, part };
                     out.push((if shared { shared_faces(m, layer) } else { layer }, Some(k)));
                 }
@@ -1074,7 +1089,7 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                         let prism = Solid::Prism {
                             owner,
                             color: colour(l, color),
-                            tex: over(skin(m, &l.material), tex),
+                            tex: over(surface(l), tex),
                             ring: part,
                             bottom,
                             top,
@@ -1100,10 +1115,16 @@ fn painted(m: &Model, tris: &mut [Tri], faces: &[&'static str]) {
     if paints.is_empty() {
         return;
     }
+    // skin numbers follow the catalogue's order. Resolve a paint once
+    // instead of walking the catalogue for every triangle on the face.
+    let mut resolved = HashMap::new();
     for (t, face) in tris.iter_mut().zip(faces) {
         let Some(name) = paints.get(&t.owner).and_then(|p| p.get(*face)).and_then(|v| v.as_str()) else { continue };
-        if let Some(x) = m.materials.get(name) {
-            (t.color, t.tex) = (Rgb(x.color[0], x.color[1], x.color[2]), skin(m, name) | (t.tex & PART));
+        if let Some((color, tex)) = *resolved.entry(name).or_insert_with(|| {
+            let [r, g, b] = m.materials.get(name)?.color;
+            Some((Rgb(r, g, b), skin(m, name)))
+        }) {
+            (t.color, t.tex) = (color, tex | (t.tex & PART));
         }
     }
 }
@@ -1275,12 +1296,100 @@ fn outer_surfaces(m: &Model, id: Id, own: &mut Vec<Tri>) {
     local_surfaces(own);
 }
 
+/// A through opening leaves the wall as the owner of its material and
+/// visibility. A curved soffit also names the insert that cut it, so even an
+/// empty doorway (no object solids) can be selected on that surface.
+fn surface_owner(t: &Tri, look: &Look) -> Id {
+    match t.curve {
+        Some((insert, _)) if insert != t.owner && look.shows(insert) => insert,
+        _ => t.owner,
+    }
+}
+
+/// Allocated after local face numbering. Each plane of a finished reveal
+/// has its own geometric plane number, independent of the cutter's faces.
+const REVEAL_FACE: u32 = u32::MAX;
+
+fn opening_returns(m: &Model, id: Id, tris: &mut [Tri], faces: &[&str]) {
+    let Some(w) = m.wall(id) else { return };
+    let host = m.guid(id);
+    let axis = w.axis();
+    let finish = m.elements.get(id).and_then(|e| e.params()).and_then(|p| p.get(paint::KEY)).and_then(|p| {
+        let name = p.get("interior")?.as_str()?;
+        if p.get("exterior")?.as_str()? != name {
+            return None;
+        }
+        let [r, g, b] = m.materials.get(name)?.color;
+        Some((Rgb(r, g, b), skin(m, name)))
+    });
+    for insert in m.lookup().referrers(&host) {
+        let Some(e @ (Element::Window(o) | Element::Door(o))) = m.elements.get(insert) else { continue };
+        if o.host != host {
+            continue;
+        }
+        let Some(mut h) = walls::hole(m, w, e, o) else { continue };
+        let middle = (h.bottom + h.top) * 0.5;
+        if matches!(e, Element::Window(_)) && finish.is_some() {
+            // A stepped or splayed reveal can be wider than the frame on both sides.
+            for [x, y, z] in m.opening_voids(e).into_iter().flatten().flatten() {
+                let s = axis.project(P2(x, y)).0;
+                h.s0 = h.s0.min(s);
+                h.s1 = h.s1.max(s);
+                h.bottom = h.bottom.min(z);
+                h.top = h.top.max(z);
+            }
+        }
+        let r = (h.s1 - h.s0) * 0.5;
+        let centre = h.s0 + r;
+        let spring = h.top - r;
+        for (t, face) in tris.iter_mut().zip(faces) {
+            if !face.is_empty() || t.owner != id {
+                continue;
+            }
+            let points = t.p.map(|[x, y, z]| (axis.project(P2(x, y)).0, z));
+            if !points.iter().all(|&(s, z)| s >= h.s0 - TOL && s <= h.s1 + TOL && z >= h.bottom - TOL && z <= h.top + TOL) {
+                continue;
+            }
+            // Only the inside of the opening inherits a continuous finish.
+            // Exclude the end, top and base of the wall itself.
+            let normal = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
+            let along = axis.tangent(centre);
+            let facing = normal[0] * along.0 + normal[1] * along.1;
+            let (s, z) = points[0];
+            if facing * (centre - s) + normal[2] * (middle - z) <= 0. {
+                continue;
+            }
+            if let Some((color, tex)) = finish {
+                (t.color, t.tex) = (color, tex | (t.tex & PART));
+                if matches!(e, Element::Window(_)) {
+                    // A cutter can leave several mesh face numbers on a
+                    // single painted reveal. Group by its geometric plane.
+                    t.face = Some(REVEAL_FACE);
+                    t.curve = None;
+                }
+            }
+            // Boolean cuts can split a chord into many slivers. Join those
+            // facets across T-junctions only on the semicircle, leaving flat
+            // jambs, the spring line and corners of rectangular holes intact.
+            if r > TOL
+                && spring >= h.bottom - TOL
+                && normal[2] < -1e-4
+                && points.iter().all(|&(s, z)| z >= spring - TOL && ((s - centre).hypot(z - spring) - r).abs() <= (0.002 * r).max(TOL))
+            {
+                t.curve = Some((insert, 0));
+                t.face = None;
+            }
+        }
+    }
+}
+
 /// Apply the same topology and paint operations to complete and incremental scenes.
 /// Neighbours must only be invalidated if these final triangles differ.
 fn prepare_triangles(m: &Model, rules: &HashMap<Id, Rule>, id: Id, own: &mut Vec<Tri>) -> Vec<&'static str> {
     outer_surfaces(m, id, own);
     let faces: Vec<&'static str> = own.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
     painted(m, own, &faces);
+    opening_returns(m, id, own, &faces);
     faces
 }
 
@@ -1923,11 +2032,11 @@ impl Scene {
         let mut carried: Vec<Solid> = Vec::new();
         let mut waiting: Vec<Vec<Ready>> = Vec::new();
         let make = |solids: Vec<Solid>| -> Vec<Vec<Ready>> {
-            let runs = by_elements(solids, 128);
+            let runs = by_elements(solids, 48);
             match pool {
                 Some(pool) if runs.len() > 1 => {
                     use rayon::prelude::*;
-                    pool.install(|| runs.into_par_iter().map(|run| ready_all(m, run)).collect())
+                    pool.install(|| runs.into_par_iter().with_max_len(1).map(|run| ready_all(m, run)).collect())
                 }
                 _ => runs.into_iter().map(|run| ready_all(m, run)).collect(),
             }
@@ -3882,7 +3991,7 @@ impl Scene {
         // A textured triangle's colour at pixel `k`, where its surface lies `z` toward the camera: the texture at that point of
         // its plane, for a pixel's width of it. None for any other, or where the view colours it its own way, or in a section.
         let texturing = !flat && self.skins.iter().any(Option::is_some);
-        let foot = 1.0 / cam.scale;
+        let projector = cam.projector();
         let textured = |t: usize, k: usize, z: f32| -> Option<Rgb> {
             if !texturing {
                 return None;
@@ -3894,6 +4003,7 @@ impl Scene {
             }
             let (x, y) = ((k % w) as f64 + 0.5, (k / w) as f64 + 0.5);
             let at = cam.point_at((x, y), f64::from(z));
+            let foot = 1.0 / projector.px_per_mm(projector.ahead(at));
             if !self.mappings.is_empty()
                 && let Some(color) = self.mappings.at(t, &tri, at, sampler, foot)
             {
@@ -4072,7 +4182,7 @@ impl Scene {
                 }
             }
         }
-        let mut owners: Vec<Id> = self.tris.par_map_unplaced(|_, t| t.owner);
+        let mut owners: Vec<Id> = self.tris.par_map_unplaced(|_, t| surface_owner(&t, look));
         owners.extend(self.scans.iter().map(|s| s.owner));
         // Over it, each level's plane outlined where nothing nearer hides it (not in a section's picture,
         // which draws its own), picked as the level.

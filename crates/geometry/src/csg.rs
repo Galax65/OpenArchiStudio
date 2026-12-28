@@ -106,20 +106,28 @@ enum Side {
 
 /// `p` against the plane `n · x = w`.
 fn divide(n: P3, w: f64, p: Poly) -> Side {
-    let kinds: Vec<i8> =
-        p.v.iter()
-            .map(|c| {
-                let d = dot(n, *c) - w;
-                if d > EPS {
-                    1
-                } else if d < -EPS {
-                    -1
-                } else {
-                    0
-                }
-            })
-            .collect();
-    match (kinds.contains(&1), kinds.contains(&-1)) {
+    // Most polygons lie wholly on one side. Only a crossing needs individual
+    // corner signs, so keep the common path allocation-free.
+    let sign = |c: P3| {
+        let d = dot(n, c) - w;
+        if d > EPS {
+            1
+        } else if d < -EPS {
+            -1
+        } else {
+            0
+        }
+    };
+    let (mut ahead, mut behind) = (false, false);
+    for &v in &p.v {
+        let s = sign(v);
+        ahead |= s > 0;
+        behind |= s < 0;
+        if ahead && behind {
+            break;
+        }
+    }
+    match (ahead, behind) {
         (false, false) => {
             let same = dot(n, p.n) > 0.0;
             Side::On(p, same)
@@ -128,12 +136,8 @@ fn divide(n: P3, w: f64, p: Poly) -> Side {
         (false, true) => Side::Back(p),
         (true, true) => {
             let (mut front, mut back) = (Vec::new(), Vec::new());
-            let m = p.v.len();
-            for i in 0..m {
-                let (Some(&a), Some(&b), Some(&ka), Some(&kb)) = (p.v.get(i), p.v.get((i + 1) % m), kinds.get(i), kinds.get((i + 1) % m))
-                else {
-                    continue;
-                };
+            for (&a, &b) in p.v.iter().zip(p.v.iter().cycle().skip(1)) {
+                let (ka, kb) = (sign(a), sign(b));
                 if ka != -1 {
                     front.push(a);
                 }
@@ -186,13 +190,14 @@ impl Bsp {
             self.nodes.push(Bsp::node(first));
         }
         let mut stack = vec![(0, polys)];
-        while let Some((i, polys)) = stack.pop() {
-            let Some((n, w)) = self.nodes.get(i).map(|x| (x.n, x.w)) else { continue };
-            let (mut here, mut front, mut back) = (Vec::new(), Vec::new(), Vec::new());
-            for p in polys {
+        let mut spare = Vec::new();
+        while let Some((i, mut polys)) = stack.pop() {
+            let Some(node) = self.nodes.get_mut(i) else { continue };
+            let (mut front, mut back) = (Vec::new(), spare);
+            for p in polys.drain(..) {
                 meter.work(p.v.len())?;
-                match divide(n, w, p) {
-                    Side::On(p, _) => here.push(p),
+                match divide(node.n, node.w, p) {
+                    Side::On(p, _) => node.polys.push(p),
                     Side::Front(p) => front.push(p),
                     Side::Back(p) => back.push(p),
                     Side::Across(f, b) => {
@@ -202,9 +207,7 @@ impl Bsp {
                     }
                 }
             }
-            if let Some(node) = self.nodes.get_mut(i) {
-                node.polys.extend(here);
-            }
+            spare = polys;
             for (list, ahead) in [(front, true), (back, false)] {
                 let Some(first) = list.first() else { continue };
                 let known = self.nodes.get(i).and_then(|x| if ahead { x.front } else { x.back });
@@ -229,13 +232,14 @@ impl Bsp {
         }
         let mut kept = Vec::new();
         let mut stack = vec![(0, polys)];
-        while let Some((i, polys)) = stack.pop() {
+        let mut spare = Vec::new();
+        while let Some((i, mut polys)) = stack.pop() {
             if polys.is_empty() {
                 continue;
             }
             let Some(node) = self.nodes.get(i) else { continue };
-            let (mut front, mut back) = (Vec::new(), Vec::new());
-            for p in polys {
+            let (mut front, mut back) = (Vec::new(), spare);
+            for p in polys.drain(..) {
                 meter.work(p.v.len())?;
                 match divide(node.n, node.w, p) {
                     Side::On(p, true) | Side::Front(p) => front.push(p),
@@ -247,6 +251,7 @@ impl Bsp {
                     }
                 }
             }
+            spare = polys;
             match node.front {
                 Some(c) => stack.push((c, front)),
                 None => kept.extend(front),
@@ -303,12 +308,50 @@ fn beyond(p: &Poly, lo: P3, hi: P3) -> bool {
 /// across a railing cuts hundreds of bars.
 pub struct Cutter<'a> {
     tris: Cow<'a, [[P3; 3]]>,
+    extent: std::sync::OnceLock<(P3, P3)>,
     tree: Option<Bsp>,
+    groups: Vec<Group>,
+}
+
+// Keep consecutive faces together. Skipping distant groups must change
+// neither the order of the closing faces nor the work charged to a cut.
+struct Group {
+    lo: P3,
+    hi: P3,
+    cost: usize,
+}
+
+const GROUP: usize = 32;
+
+impl Group {
+    fn of(nodes: &[Node]) -> Self {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        let mut cost = nodes.len();
+        for node in nodes {
+            cost += node.polys.len();
+            for p in node.polys.iter().flat_map(|p| &p.v) {
+                for k in 0..3 {
+                    if !p[k].is_finite() {
+                        lo[k] = f64::NEG_INFINITY;
+                        hi[k] = f64::INFINITY;
+                    }
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+        }
+        Self { lo, hi, cost }
+    }
 }
 
 impl<'a> Cutter<'a> {
     pub fn new(tris: impl Into<Cow<'a, [[P3; 3]]>>) -> Self {
-        Self { tris: tris.into(), tree: None }
+        Self { tris: tris.into(), extent: std::sync::OnceLock::new(), tree: None, groups: Vec::new() }
+    }
+
+    fn extent(&self) -> (P3, P3) {
+        *self.extent.get_or_init(|| bounds(&self.tris))
     }
 
     /// Faces of this cutter, including before its first use.
@@ -321,13 +364,19 @@ impl<'a> Cutter<'a> {
         *self.tris == *tris
     }
 
-    fn tree(&mut self, meter: &mut Meter) -> Result<&Bsp, String> {
-        let tree = match self.tree.take() {
-            Some(tree) => tree,
-            None if self.tris.len() > MAX_TRIANGLES => return Err(TOO_MUCH.into()),
-            None => Bsp::of(&self.tris, meter)?,
-        };
-        Ok(self.tree.insert(tree))
+    fn tree(&mut self, meter: &mut Meter) -> Result<(&Bsp, &[Group]), String> {
+        if self.tris.len() > MAX_TRIANGLES {
+            return Err(TOO_MUCH.into());
+        }
+        if self.tree.is_none() {
+            self.tree = Some(Bsp::of(&self.tris, meter)?);
+        } else if let Some(tree) = &self.tree
+            && self.groups.is_empty()
+            && tree.nodes.len() >= 192
+        {
+            self.groups = tree.nodes.chunks(GROUP).map(Group::of).collect();
+        }
+        Ok((self.tree.as_ref().ok_or(TOO_MUCH)?, &self.groups))
     }
 
     /// Check operand sizes even for a cut that can be skipped entirely.
@@ -337,7 +386,8 @@ impl<'a> Cutter<'a> {
                 return Err(format!("{what} has {n} triangles; it can't have more than {MAX_TRIANGLES} to cut"));
             }
         }
-        Ok(!apart(solid, &self.tris))
+        let ((lo, hi), (a, b)) = (bounds(solid), self.extent());
+        Ok(!solid.is_empty() && !self.tris.is_empty() && !(0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS))
     }
 
     /// What is left of `solid`, as [`subtract`] says.
@@ -359,11 +409,11 @@ impl<'a> Cutter<'a> {
         if surface.len() > MAX_TRIANGLES {
             return Err(TOO_MUCH.into());
         }
-        let ((lo, hi), (a, b)) = (bounds(&surface), bounds(&self.tris));
+        let ((lo, hi), (a, b)) = (bounds(&surface), self.extent());
         if (0..3).any(|k| a[k] > hi[k] + EPS || b[k] < lo[k] - EPS) {
             return Ok(surface);
         }
-        let tree = self.tree(meter)?;
+        let (tree, _) = self.tree(meter)?;
         let mut outside = tree.clip(surface.iter().filter_map(Poly::of).collect(), meter)?;
         if both {
             outside.iter_mut().for_each(Poly::flip);
@@ -402,8 +452,8 @@ impl Difference {
 
     pub fn take(&mut self, void: &mut Cutter, meter: &mut Meter) -> Result<(), String> {
         let a = &mut self.outside;
-        let (lo, hi) = bounds(&void.tris);
-        let b = void.tree(meter)?;
+        let (lo, hi) = void.extent();
+        let (b, groups) = void.tree(meter)?;
         if self.detailed {
             // A cutter's infinite partition planes must not split distant
             // bars. Only a polygon overlapping its bounds can lose area.
@@ -421,17 +471,25 @@ impl Difference {
         // Of the cutter's own faces only those within the solid close it, and none beyond its box is.
         let (lo, hi) = self.within;
         let mut faces = Vec::new();
-        for node in &b.nodes {
-            meter.work(node.polys.len())?;
-            let mut near: Vec<_> = node.polys.iter().filter(|p| !beyond(p, lo, hi)).cloned().collect();
-            if near.is_empty() {
+        for (i, chunk) in b.nodes.chunks(GROUP).enumerate() {
+            if let Some(g) = groups.get(i)
+                && (0..3).any(|k| g.lo[k] > hi[k] + EPS || g.hi[k] < lo[k] - EPS)
+            {
+                meter.work(g.cost - 1)?;
                 continue;
             }
-            for _ in 0..2 {
-                near = a.clip(near, meter)?;
-                near.iter_mut().for_each(Poly::flip);
+            for node in chunk {
+                meter.work(node.polys.len())?;
+                let mut near: Vec<_> = node.polys.iter().filter(|p| !beyond(p, lo, hi)).cloned().collect();
+                if near.is_empty() {
+                    continue;
+                }
+                for _ in 0..2 {
+                    near = a.clip(near, meter)?;
+                    near.iter_mut().for_each(Poly::flip);
+                }
+                faces.extend(near);
             }
-            faces.extend(near);
         }
         a.build(faces, meter)
     }

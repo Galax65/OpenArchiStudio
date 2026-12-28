@@ -112,6 +112,8 @@ pub struct Tri {
     pub p: [P3; 3],
     /// Its element.
     id: Id,
+    /// What is selected here. The original owner still controls patch removal.
+    select: Id,
     /// Its place in the scene: of triangles as near, the first there is what a pick finds.
     pub key: u32,
     /// Its face, by its place in the scene's face names.
@@ -122,7 +124,7 @@ pub struct Tri {
 
 impl Tri {
     pub fn hit(&self) -> Hit {
-        Hit { id: self.id, face: super::FACE_NAMES.get(usize::from(self.face)).copied().unwrap_or("") }
+        Hit { id: self.select, face: super::FACE_NAMES.get(usize::from(self.face)).copied().unwrap_or("") }
     }
 }
 
@@ -383,6 +385,7 @@ pub struct Dot {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Owner {
     pub id: Id,
+    pub select: Id,
     pub edge: Rgb,
     pub transparency: u8,
     /// A separate transparent pane of the same element. Zero for ordinary surfaces.
@@ -925,13 +928,13 @@ impl Mesh {
         vertices.try_reserve_exact(drawn).map_err(room)?;
         mesh.tris.try_reserve_exact(drawn).map_err(room)?;
         // An element's parts may have edges of their own colours (a curtain wall's): one owner for each.
-        type OwnerKey = (Id, u8, u32, (u8, u8, u8));
+        type OwnerKey = (Id, Id, u8, u32, (u8, u8, u8));
         let mut owners: BTreeMap<OwnerKey, u32> = BTreeMap::new();
         // The last asked: the triangles of an element come together.
         let mut last: Option<(OwnerKey, u32)> = None;
         let frames = &scene.frames;
-        let mut owner_of = |mesh: &mut Mesh, id: Id, alpha: u8, pane: u32, edge: Rgb| {
-            let key = (id, alpha, pane, (edge.0, edge.1, edge.2));
+        let mut owner_of = |mesh: &mut Mesh, id: Id, select: Id, alpha: u8, pane: u32, edge: Rgb| {
+            let key = (id, select, alpha, pane, (edge.0, edge.1, edge.2));
             if let Some((was, n)) = last
                 && was == key
             {
@@ -940,20 +943,32 @@ impl Mesh {
             let n = *owners.entry(key).or_insert_with(|| {
                 let [ox, oy, turn] = frames.get(&id).copied().unwrap_or([0.0, 0.0, 0.0]);
                 let (sin, cos) = turn.to_radians().sin_cos();
-                mesh.owners.push(Owner { id, edge, pane, transparency: alpha, frame: [ox as f32, oy as f32, sin as f32, cos as f32] });
+                mesh.owners.push(Owner {
+                    id,
+                    select,
+                    edge,
+                    pane,
+                    transparency: alpha,
+                    frame: [ox as f32, oy as f32, sin as f32, cos as f32],
+                });
                 owners_from + mesh.owners.len() as u32
             });
             last = Some((key, n));
             n
         };
         // Each triangle's owner, as `owner_of` is asked: what it is asked is worked out on the render threads.
-        let edge_of = |&i: &u32| scene.tris.get(i as usize).map(|t| (t.owner, alpha_at(i as usize), t.pane(), t.edge(look, EDGE)));
+        let edge_of = |&i: &u32| {
+            scene
+                .tris
+                .get(i as usize)
+                .map(|t| (t.owner, super::surface_owner(&t, look), alpha_at(i as usize), t.pane(), t.edge(look, EDGE)))
+        };
         // The owners numbered in the order they are met, a copy's among them; and what is drawn of its own, with its owner.
         let mut own: Vec<(u32, u32)> = Vec::new();
         own.try_reserve_exact(drawn).map_err(room)?;
         // A run at a time, so what is asked of a big scene's triangles is never held for all of them at once.
         for run in shown.chunks(1 << 20) {
-            let asked: Vec<Option<(Id, u8, u32, Rgb)>> = match pool {
+            let asked: Vec<_> = match pool {
                 Some(pool) => pool.install(|| {
                     use rayon::prelude::*;
                     run.par_iter().map(edge_of).collect()
@@ -964,8 +979,8 @@ impl Mesh {
                 return Ok(None);
             }
             for (&i, ask) in run.iter().zip(asked) {
-                let Some((id, alpha, pane, edge)) = ask else { continue };
-                let owner = owner_of(&mut mesh, id, alpha, pane, edge);
+                let Some((id, select, alpha, pane, edge)) = ask else { continue };
+                let owner = owner_of(&mut mesh, id, select, alpha, pane, edge);
                 if !is_taken(i as usize) {
                     own.push((i, owner));
                 }
@@ -974,7 +989,10 @@ impl Mesh {
         let vertices_of = |&(i, owner): &(u32, u32)| {
             let i = i as usize;
             let t = &scene.tris.get(i).unwrap_or_default();
-            let color = packed(t);
+            // A joined wall's end can be flush with a named finish or
+            // meet the back of a reveal right along a triangulation edge.
+            let finish = matches!(scene.faces.get(i), Some("interior" | "exterior")) || t.face == Some(super::REVEAL_FACE);
+            let color = packed(t) | (u32::from(finish) << 26);
             let face = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
             let smooth = scene.smooth.get(i).and_then(Option::as_deref);
             let plane = display_planes.get(i).map_or(super::plane_number(i), |p| *p).saturating_add(1);
@@ -989,7 +1007,7 @@ impl Mesh {
             let i = i as usize;
             let t = &scene.tris.get(i).unwrap_or_default();
             let face = scene.faces.code(i);
-            Tri { p: t.p, id: t.owner, key: super::plane_number(i), face, clear: clear(i) }
+            Tri { p: t.p, id: t.owner, select: super::surface_owner(t, look), key: super::plane_number(i), face, clear: clear(i) }
         };
         match pool {
             Some(pool) => pool.install(|| {
@@ -1054,8 +1072,8 @@ impl Mesh {
             let first_instance = mesh.instances.len();
             for &&(first, place) in &copies {
                 let edge = scene.tris.get(first).map_or(EDGE, |t| t.edge(look, EDGE));
-                let owner = owner_of(&mut mesh, place.owner, 0, 0, edge);
-                let clear_owner = clear_alpha.map_or(0, |a| owner_of(&mut mesh, place.owner, a, 0, edge));
+                let owner = owner_of(&mut mesh, place.owner, place.owner, 0, 0, edge);
+                let clear_owner = clear_alpha.map_or(0, |a| owner_of(&mut mesh, place.owner, place.owner, a, 0, edge));
                 let planes = u32::try_from(mesh.instance_planes.len()).map_err(|_| too_many())?;
                 mesh.instance_planes.try_reserve(local.len()).map_err(room)?;
                 for i in order.iter().map(|k| first + k) {
@@ -1086,7 +1104,7 @@ impl Mesh {
                     return Ok(None);
                 }
                 let Some(t) = scene.tris.get(i).filter(|t| t.seen_in(look) && look.forms_show(t.vis, false)) else { continue };
-                let owner = owner_of(&mut mesh, t.owner, 0, 0, t.edge(look, EDGE));
+                let owner = owner_of(&mut mesh, t.owner, t.owner, 0, 0, t.edge(look, EDGE));
                 mesh.wires.push(Wire { ends, owner, face: face_at(i) });
             }
         }
@@ -1106,7 +1124,7 @@ impl Mesh {
             if alpha > 0 && clear_dots_from.is_none() {
                 clear_dots_from = Some(mesh.dots.len());
             }
-            let owner = owner_of(&mut mesh, scan.owner, alpha, 0, look.edge(scan.owner, EDGE));
+            let owner = owner_of(&mut mesh, scan.owner, scan.owner, alpha, 0, look.edge(scan.owner, EDGE));
             if alpha > 0 && !mesh.clear_owners.contains(&owner) {
                 mesh.clear_owners.push(owner);
             }
@@ -1249,17 +1267,31 @@ impl Mesh {
         if cancelled() { Ok(None) } else { Ok(Some(mesh)) }
     }
 
-    /// Each skin as a card reads it for pictures of `cam`: its size, turn and offset, then (as words) where in
-    /// [`texels`](Self::texels) the level a pixel looks up in starts, its width and its height, and a spare.
+    /// Parallel views use one mip across the picture. For perspective pass the
+    /// finest level, texel size and last level so the fragment can choose by depth.
     pub fn lookups(&self, cam: &Camera) -> Vec<[u32; 12]> {
         let foot = 1.0 / cam.scale.max(1e-9);
         self.skins
             .iter()
             .map(|s| {
-                let level = crate::texture::level_for(s.texel, foot, s.levels.len());
+                let level = if cam.lens.is_some() { 0 } else { crate::texture::level_for(s.texel, foot, s.levels.len()) };
+                let last = if cam.lens.is_some() { s.levels.len().saturating_sub(1) as u32 } else { 0 };
                 let (start, w, h) = s.levels.get(level).copied().unwrap_or_default();
                 let f = |v: f32| v.to_bits();
-                [f(s.size[0]), f(s.size[1]), f(s.turn[0]), f(s.turn[1]), f(s.offset[0]), f(s.offset[1]), 0, 0, start, w, h, 0]
+                [
+                    f(s.size[0]),
+                    f(s.size[1]),
+                    f(s.turn[0]),
+                    f(s.turn[1]),
+                    f(s.offset[0]),
+                    f(s.offset[1]),
+                    f(s.texel as f32),
+                    0,
+                    start,
+                    w,
+                    h,
+                    last,
+                ]
             })
             .collect()
     }
@@ -1857,17 +1889,33 @@ impl Mesh {
     }
 }
 
-/// Whether the pixel at `(x, y)` is further than `margin` outside a box's picture, which is inside the rectangle its corners
-/// make where all of it is in front of the eye.
+/// Cull a picking BVH node against the four planes through the cursor's
+/// pixel rectangle. Projecting the corners cannot reject nodes that cross
+/// the eye, and used to visit every triangle *behind* an interior camera.
 pub(super) fn outside(project: &super::Projector, (lo, hi): (P3, P3), (x, y): (f64, f64), margin: f64) -> bool {
-    let corners = (0..8).map(|k| [0, 1, 2].map(|a| if k >> a & 1 == 0 { lo[a] } else { hi[a] }));
-    if !corners.clone().all(|p| project.ahead(p) >= NEAR) {
-        return false;
+    let c = sub(mul(add(lo, hi), 0.5), project.target);
+    let half = mul(sub(hi, lo), 0.5);
+    let radius = |n: P3| dot(n.map(f64::abs), half);
+    let (u, v) = (x - project.middle.0, project.middle.1 - y);
+    if let Some((f, eye)) = project.eye {
+        let depth = eye - dot(c, project.back);
+        if depth + radius(project.back) < NEAR - 1e-6 {
+            return true;
+        }
+        let misses = |axis, at: f64| {
+            let a = mul(axis, f);
+            let offset = dot(c, a);
+            let (left, right) = (at - margin, at + margin);
+            // x*f >= left*depth and x*f <= right*depth for at least one
+            // point in the box. Bound the linear forms before dividing.
+            offset - left * depth < -radius(add(a, mul(project.back, left))) - 1e-5
+                || offset - right * depth > radius(add(a, mul(project.back, right))) + 1e-5
+        };
+        misses(project.right, u) || misses(project.up, v)
+    } else {
+        let misses = |axis, at: f64| (dot(c, axis) * project.scale - at).abs() > radius(axis) * project.scale.abs() + margin + 1e-7;
+        misses(project.right, u) || misses(project.up, v)
     }
-    let (lo, hi) = corners.map(|p| project.at(p)).fold((P2(f64::MAX, f64::MAX), P2(f64::MIN, f64::MIN)), |(lo, hi), (cx, cy, _)| {
-        (P2(lo.0.min(cx), lo.1.min(cy)), P2(hi.0.max(cx), hi.1.max(cy)))
-    });
-    x < lo.0 - margin || x > hi.0 + margin || y < lo.1 - margin || y > hi.1 + margin
 }
 
 /// How near the camera a line from `a` to `b` (each a pixel and its nearness) is where it covers the pixel whose centre is
@@ -2059,6 +2107,24 @@ impl Bvh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interior_picks_reject_behind_the_eye_but_keep_the_near_slice_and_cursor_margin() {
+        let camera = Camera::at([0.; 3], [0., 100000., 0.], 36., 1000, 800);
+        let project = camera.projector();
+        let misses = |lo, hi, r| outside(&project, (lo, hi), (500., 400.), r);
+        assert!(misses([-3., -100., -1.], [3., -5., 1.], 0.));
+        assert!(misses([5., -100., -1.], [10., 500., 1.], 1.));
+        assert!(!misses([-3., -100., -1.], [3., 10., 1.], 0.));
+        assert!(!misses([5., -100., -1.], [10., 500., 1.], 10.));
+        for a in [0., 47., 139., 270.] {
+            let cam = Camera { azimuth: a, elevation: -25., ..camera };
+            for p in [[0., 0., 0.], [150., 50., 500.], [-500., -100., 30.]] {
+                let (x, y, _) = cam.project(p);
+                assert!(!outside(&cam.projector(), (p, p), (x, y), 0.));
+            }
+        }
+    }
 
     #[test]
     fn shared_shape_vertices_check_every_word_even_when_the_sample_matches() {

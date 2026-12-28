@@ -5,7 +5,7 @@
 use super::{BTreeMap, Derived, HashMap};
 use crate::graphics::Detail;
 use crate::model::{Component, Model, Opening};
-use crate::object::{ObjectDefinition, Tagged, Val};
+use crate::object::{ObjectDefinition, Piece, Tagged, Val};
 use crate::shared::{Identity, Shared};
 use crate::view3d::P3;
 use std::hash::Hash;
@@ -14,6 +14,7 @@ use std::sync::Arc;
 type Objects = BTreeMap<String, ObjectDefinition>;
 type Inputs = BTreeMap<String, Val>;
 type Marks = Arc<Vec<Tagged>>;
+type Voids = Vec<Vec<[P3; 3]>>;
 const BUDGET: usize = 64 << 20;
 
 /// What is worked out of one state of the objects, by what it is of. Past [`BUDGET`] all of it is let go.
@@ -32,6 +33,11 @@ impl<K, V> Default for Kept<K, V> {
 pub(super) struct Values {
     objects: Option<Identity<Objects>>,
     inputs: Kept<String, Arc<Inputs>>,
+    // Unlike components the same door variant may have several wall depths.
+    // Keep successful evaluation only, before handing, offsets or placement.
+    inserts: Kept<(u64, String), Arc<Vec<Piece>>>,
+    voids: Kept<(u64, String), Arc<Voids>>,
+    insert_marks: Kept<(u64, String), Marks>,
     /// What the symbols of a variant draw at a detail level, in the object's axes ([`Model::kept_marks`]).
     marks: Kept<(Option<Detail>, String), Marks>,
     /// The box a variant's forms are within, in the object's axes ([`Model::component_box`]).
@@ -39,6 +45,43 @@ pub(super) struct Values {
 }
 
 impl Model {
+    pub(crate) fn opening_body(
+        &self,
+        o: &Opening,
+        depth: f64,
+        make: impl FnOnce() -> Result<Vec<Piece>, String>,
+    ) -> Result<Arc<Vec<Piece>>, String> {
+        let make = || make().map(Arc::new);
+        let Some(key) = self.insert_key(o, depth) else { return make() };
+        let weigh = |(_, text): &(_, String), p: &Arc<Vec<Piece>>| text.capacity() + crate::cut_bodies::bytes(p);
+        self.derived.kept(&self.objects, |v| &mut v.inserts, key, weigh, make)
+    }
+
+    pub(crate) fn insert_symbols(
+        &self,
+        o: &Opening,
+        depth: f64,
+        make: impl FnOnce() -> Result<Vec<Tagged>, String>,
+    ) -> Result<Marks, String> {
+        let make = || make().map(Arc::new);
+        let Some(key) = self.insert_key(o, depth) else { return make() };
+        let weigh = |(_, text): &(_, String), marks: &Marks| text.capacity() + crate::component_geometry::marks_weight(marks);
+        self.derived.kept(&self.objects, |v| &mut v.insert_marks, key, weigh, make)
+    }
+
+    pub(crate) fn insert_voids(&self, o: &Opening, depth: f64, make: impl FnOnce() -> Result<Voids, String>) -> Result<Arc<Voids>, String> {
+        let make = || make().map(Arc::new);
+        let Some(key) = self.insert_key(o, depth) else { return make() };
+        let weigh = |(_, text): &(_, String), cuts: &Arc<Voids>| {
+            text.capacity() + cuts.iter().map(|t| std::mem::size_of_val(t) + t.capacity() * size_of::<[P3; 3]>()).sum::<usize>()
+        };
+        self.derived.kept(&self.objects, |v| &mut v.voids, key, weigh, make)
+    }
+
+    fn insert_key(&self, o: &Opening, depth: f64) -> Option<(u64, String)> {
+        Some((depth.to_bits(), self.variant(o.object.as_deref()?, &o.type_name, &o.params)?))
+    }
+
     /// Resolved inputs shared by equal variants. Each placement still owns
     /// its transform, adaptive frames, paint and solid operations.
     pub fn component_values(&self, c: &Component) -> Result<Arc<BTreeMap<String, Val>>, String> {

@@ -94,6 +94,11 @@ impl Scene {
     ) -> Patched {
         let last = before;
         let (before, base) = self.settled(last);
+        // Undo may restore precisely the immutable snapshot under a patch.
+        // Its scene, mesh and picking hierarchy are still there.
+        if std::ptr::eq(before.as_ref(), after) {
+            return Patched::Same;
+        }
         let (was, now) = (look(before), look(after));
         if !base.fits_joins(&now) {
             return Patched::Whole;
