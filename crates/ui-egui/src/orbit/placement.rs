@@ -176,6 +176,17 @@ impl PlacementDrag {
         };
     }
 
+    pub(super) fn translation(&self) -> Option<(Id, [f32; 2])> {
+        let P2(x, y) = self.delta?;
+        if (x == 0. && y == 0.) || !matches!(self.picked, Picked::Free) || !Arc::ptr_eq(self.preview.as_ref().ok()?, &self.base) {
+            return None;
+        }
+        match self.base.elements.get(self.id)? {
+            Element::Component(c) if c.host.is_none() && c.panel.is_none() && c.adaptive.is_none() => Some((self.id, [x as f32, y as f32])),
+            _ => None,
+        }
+    }
+
     pub(super) fn outline(&self, painter: &egui::Painter, screen: impl Fn(P3) -> Pos2) {
         let Some(by) = self.delta else { return };
         let ink = if self.preview.is_err() { pal().error } else { pal().accent };

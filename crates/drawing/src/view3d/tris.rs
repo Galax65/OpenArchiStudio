@@ -8,6 +8,7 @@ use super::P3;
 use super::QuickMap;
 use super::Tri;
 use crate::component_geometry::ComponentInstance;
+use crate::model::Id;
 use crate::render::Rgb;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -290,6 +291,11 @@ impl Tris {
     /// Every triangle, in order.
     pub fn iter(&self) -> Iter<'_> {
         self.iter_from(0)
+    }
+
+    /// Material slots and owners without transforming repeated shapes.
+    pub(super) fn finishes(&self) -> impl Iterator<Item = (Id, u32)> + '_ {
+        self.iter_of(0, false).map(|t| (t.owner, t.texture()))
     }
 
     /// The triangles from `i` on.

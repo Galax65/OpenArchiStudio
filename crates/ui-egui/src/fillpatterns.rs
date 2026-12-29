@@ -131,7 +131,7 @@ impl FillPatternsDialog {
             })
             .collect();
         let gone = vec![false; patterns.len()];
-        let held = (m.fill_patterns.clone(), m.region_types.clone());
+        let held = ((*m.fill_patterns).clone(), m.region_types.clone());
         FillPatternsDialog {
             pictures: m.images.clone(),
             tab: 1,
@@ -176,7 +176,7 @@ impl FillPatternsDialog {
     fn read(&mut self, path: &Path) -> Result<(String, bool), String> {
         let mut scratch = Session::new();
         let m = scratch.model_mut();
-        m.fill_patterns =
+        *m.fill_patterns =
             self.live().map(|(_, r)| r.name.trim()).filter(|n| !n.is_empty()).map(|n| (n.to_string(), FillPattern::default())).collect();
         m.region_types.clear();
         for x in m.materials.values_mut() {
@@ -235,7 +235,7 @@ impl FillPatternsDialog {
     /// What stops the draft being applied: a project that changed since it was opened (an agent's command, say), whose
     /// patterns and types the draft would undo or delete unseen; or a name left blank or used twice.
     fn check(&self, m: &Model) -> Result<(), String> {
-        if self.held.0 != m.fill_patterns || self.held.1 != m.region_types {
+        if self.held.0 != *m.fill_patterns || self.held.1 != m.region_types {
             return Err(t("The project changed while this window was open: Cancel, and open it again.").to_string());
         }
         self.validate_names()

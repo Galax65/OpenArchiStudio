@@ -344,7 +344,7 @@ impl std::fmt::Debug for Picture {
 
 impl PartialEq for Picture {
     fn eq(&self, other: &Picture) -> bool {
-        self.name == other.name && self.png == other.png
+        self.name == other.name && (Arc::ptr_eq(&self.png, &other.png) || self.png == other.png)
     }
 }
 

@@ -159,7 +159,10 @@ struct SceneDone {
 fn patch_scene(job: &SceneJob, look: &Look, cancel: &crate::view_worker::Cancel) -> Option<Option<(Arc<Scene>, Arc<Mesh>)>> {
     let (Some((before, scene)), Some(mesh), None) = (&job.from, &job.over, &job.scene) else { return Some(None) };
     let cancelled = || cancel.cancelled();
-    let made = match scene.patched(before, &job.model, &|m| Look::of_3d_view(m, job.view), &cancelled) {
+    let mut phase = crate::bench::phases();
+    let patch = scene.patched(before, &job.model, &|m| Look::of_3d_view(m, job.view), &cancelled);
+    phase("changed geometry");
+    let made = match patch {
         Patched::Cancelled => return None,
         Patched::Whole => return Some(None),
         Patched::Same => {
@@ -172,6 +175,7 @@ fn patch_scene(job: &SceneJob, look: &Look, cancel: &crate::view_worker::Cancel)
             Err(_) => return Some(None),
         },
     };
+    phase("changed mesh");
     made.1.prepare_picking_cancellable(&cancelled).then_some(Some(made))
 }
 
@@ -221,7 +225,7 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
     let scene = match (job.scene.filter(|s| s.fits_joins(&look)), job.from) {
         (Some(scene), _) => scene,
         (None, Some((model, scene))) => Arc::new(scene.update_for_look_cancellable(&model, &job.model, &look, &|| cancel.cancelled())?),
-        (None, None) => Arc::new(Scene::for_look_cancellable(&job.model, &look, &|| cancel.cancelled())?),
+        (None, None) => Scene::project_cancellable(&job.model, &look, &|| cancel.cancelled())?,
     };
     phase("3D scene");
     if cancel.cancelled() {
@@ -692,6 +696,8 @@ pub struct Orbit {
     /// What the Aligned Dimension tool has picked in the 3D view so far: its references, before a click places its line.
     pub(crate) dim3: Vec<Ref3>,
     placement_drag: Option<PlacementDrag>,
+    /// Keep a released free copy in place until the patch replaces the old scene.
+    released: Option<(std::sync::Weak<Model>, Id, [f32; 2])>,
     move_points: Option<(Id, std::sync::Weak<Scene>, placement::Anchors)>,
     /// The door or window the Door or Window tool would place where the cursor is (`openings.rs`).
     opening: Option<openings::OpeningAim>,
@@ -798,6 +804,7 @@ impl Default for Orbit {
             glide_fit: false,
             dim3: Vec::new(),
             placement_drag: None,
+            released: None,
             move_points: None,
             opening: None,
             base3: None,
@@ -2036,6 +2043,7 @@ impl Orbit {
     ) -> Option<Status> {
         let Shown { model, scene, cam, tints, marks: plane_marks, dragged: reboxed, cut: boxed, caps: cap_picker, scale } = shot;
         let caps = cap_picker.as_deref().map(|picker| Arc::clone(picker.caps()));
+        let navigating = !scale.is_full() && tints.is_empty() && caps.is_none() && boxed.is_none();
         // The card draws the view's own size; only the processor's picture is made at `scale`.
         let scale = if mesh.is_some() && card.gpu.is_some() { PictureScale::Full } else { scale };
         let mut failed = None;
@@ -2043,6 +2051,21 @@ impl Orbit {
         let backdrop = crate::background::of(model, self.view);
         if let Some(gpu) = card.gpu.as_mut() {
             gpu.see_through = !backdrop.is_none();
+            if gpu.navigating != navigating {
+                gpu.navigating = navigating;
+                gpu.forget_progress();
+                self.shown = None;
+            }
+            let movement = self
+                .placement_drag
+                .as_ref()
+                .and_then(PlacementDrag::translation)
+                .or_else(|| self.released.as_ref().map(|(_, id, delta)| (*id, *delta)))
+                .filter(|_| caps.is_none() && mesh.is_some_and(|mesh| !mesh.wireframe));
+            if gpu.translation != movement {
+                gpu.translation = movement;
+                self.shown = None;
+            }
         }
         // The nodes of indexed scans streamed in as the camera moves: drawn with the mesh on the card, or by the processor.
         let on_card = mesh.filter(|_| card.gpu.is_some());
@@ -2379,10 +2402,13 @@ impl BimApp {
             if finish {
                 if now.is_some_and(|at| rect.contains(at))
                     && let Some((cmd, params)) = drag.commit()
-                    && (cmd != "move" || !self.start_move(&params))
                 {
-                    self.run(cmd, params);
-                    model = self.view_model();
+                    if cmd == "move" && self.start_move(&params) {
+                        self.orbit.released = drag.translation().map(|(id, delta)| (Arc::downgrade(&drag.base), id, delta));
+                    } else {
+                        self.run(cmd, params);
+                        model = self.view_model();
+                    }
                 }
             } else if drag.by_click || ui.input(|i| i.pointer.primary_down()) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -2577,6 +2603,11 @@ impl BimApp {
         let fresh = o.shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, &model));
         // The scene before an edit is drawn while the model's own is made: what the edit took away isn't picked in it.
         let ours = o.current(&model);
+        if o.released.as_ref().is_some_and(|(base, _, _)| {
+            (ours && self.moving.is_none()) || !o.scene.as_ref().is_some_and(|(owner, _)| base.ptr_eq(&Arc::downgrade(owner)))
+        }) {
+            o.released = None;
+        }
         let there = |id: Id| ours || model.elements.contains_key(id);
         let surface = |picker: &Option<Picker>, cam: &Camera, at: Pos2| {
             picker.as_ref()?.surface(fresh.then_some(scene), cam, px(at)).filter(|s| there(s.id))
@@ -3170,7 +3201,7 @@ impl BimApp {
             .chain(
                 hover_lit
                     .iter()
-                    .filter(|id| self.roof_edge_edit.is_none() && !lit_ids.contains(id))
+                    .filter(|id| !placement_captured && self.roof_edge_edit.is_none() && !lit_ids.contains(id))
                     .map(|id| (*id, rgb(canvas_pal().hover))),
             )
             .collect();

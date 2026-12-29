@@ -130,12 +130,19 @@ pub fn check(
         }
         asked.into_inner()
     };
+    remember(objects, materials);
+    Ok(())
+}
+
+/// Reuse the material queries of a successful check of these exact definitions.
+/// The caller restoring from disk must have authenticated the project and build.
+/// The normal lookup still verifies all external material references.
+pub fn remember(objects: &Shared<Objects>, materials: BTreeMap<String, bool>) {
     let mut kept = PASSED.lock().unwrap_or_else(PoisonError::into_inner);
     if kept.len() >= KEPT {
         kept.pop_front();
     }
     kept.push_back(Passed { objects: objects.identity(), materials });
-    Ok(())
 }
 
 #[cfg(test)]

@@ -221,9 +221,11 @@ pub(super) fn material(s: &mut Session, p: &Value) -> R {
 
 /// Take unused pictures and their PDF page data out of the project.
 pub(super) fn prune_images(m: &mut Model) {
-    let used = m.library_uses();
-    m.images.retain(|id, _| used.contains_key(&(LibKind::Picture, id.clone())));
-    m.pdfs.retain(|id, _| m.images.contains_key(id));
+    let used = m.used_pictures();
+    m.images.retain(|id, _| used.contains(id));
+    if m.pdfs.keys().any(|id| !m.images.contains_key(id)) {
+        m.pdfs.retain(|id, _| m.images.contains_key(id));
+    }
 }
 
 /// Two numbers, `[a, b]`, or one for both.

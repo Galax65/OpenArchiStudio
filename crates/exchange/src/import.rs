@@ -5605,7 +5605,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
     m.spatial_guids =
         crate::ifc::SpatialGuids { project: global_of("IFCPROJECT"), site: global_of("IFCSITE"), building: global_of("IFCBUILDING") };
     // The library's GUIDs too, the file makes: the same file reads the same every time.
-    m.library = crate::library::Library::default();
+    m.library = Default::default();
     m.forget_parts();
     m.sync_library_with(&mut |_, kind, name| {
         // A known system's parameters are its own, with the GUIDs its tables give them in every project.

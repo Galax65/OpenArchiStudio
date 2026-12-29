@@ -6002,7 +6002,7 @@ pub struct Model {
     /// The PDFs' pages its images place, drawn as lines and fills: by the id of the picture of each in `images`, which an
     /// older version, leaving this out of a file, shows instead.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pdfs: BTreeMap<String, crate::pdf_in::PdfDoc>,
+    pub pdfs: Shared<BTreeMap<String, crate::pdf_in::PdfDoc>>,
     /// Rights acquired by choosing files on this machine. Never accepted from a document.
     #[serde(skip)]
     pub image_permissions: crate::linked_images::Permissions,
@@ -6078,8 +6078,8 @@ pub struct Model {
     #[serde(default = "lines::default_styles")]
     pub line_styles: BTreeMap<String, LineStyle>,
     /// Its fill patterns, by name: objects of lines, drafting (mm on paper) or model (mm in the building); none, solid.
-    #[serde(default = "fills::default_patterns")]
-    pub fill_patterns: BTreeMap<String, FillPattern>,
+    #[serde(default = "default_fill_patterns")]
+    pub fill_patterns: Shared<BTreeMap<String, FillPattern>>,
     /// Its filled region types, by name: a foreground and a background pattern and their colours, masking or not.
     #[serde(default = "fills::default_region_types")]
     pub region_types: BTreeMap<String, FilledRegionType>,
@@ -6150,7 +6150,7 @@ pub struct Model {
     #[serde(default, skip_serializing_if = "crate::ifc::SpatialGuids::is_empty")]
     pub spatial_guids: crate::ifc::SpatialGuids,
     #[serde(default, skip_serializing_if = "crate::project_layers::Book::is_default")]
-    pub project_layers: crate::project_layers::Book,
+    pub project_layers: Shared<crate::project_layers::Book>,
     /// Ordered solid operations per target. Both ends are persistent element GUIDs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub solid_operations: Shared<BTreeMap<Guid, Vec<crate::solid_operations::Operation>>>,
@@ -6173,7 +6173,7 @@ pub struct Model {
     /// The ids and GUIDs of the library: its types, materials, pictures, objects, parameters, view filters and
     /// templates, phases, phase filters and design options.
     #[serde(default)]
-    pub library: crate::library::Library,
+    pub library: Shared<crate::library::Library>,
     /// What the links read, by their `path`: not in a file, which holds the path alone. A link with no entry here is
     /// not loaded, and draws nothing.
     #[serde(skip)]
@@ -6201,6 +6201,10 @@ impl Default for StorySettings {
 impl StorySettings {
     pub const COUNT: std::ops::RangeInclusive<usize> = 1..=100;
     pub const HEIGHT: std::ops::RangeInclusive<u32> = 100..=100000;
+}
+
+fn default_fill_patterns() -> Shared<BTreeMap<String, FillPattern>> {
+    fills::default_patterns().into()
 }
 
 impl Model {
@@ -6759,7 +6763,7 @@ impl Model {
             types: Types::default().into(),
             materials: BTreeMap::new().into(),
             images: BTreeMap::new(),
-            pdfs: BTreeMap::new(),
+            pdfs: Default::default(),
             image_permissions: Default::default(),
             clouds: BTreeMap::new(),
             cads: BTreeMap::new(),
@@ -6783,7 +6787,7 @@ impl Model {
             object_styles: BTreeMap::new(),
             line_patterns: lines::patterns(language),
             line_styles: lines::styles(language),
-            fill_patterns: fills::patterns(language),
+            fill_patterns: fills::patterns(language).into(),
             region_types: fills::region_types(language),
             text_types: crate::text::types(language),
             dimension_types: crate::dims::types(),
@@ -6815,7 +6819,7 @@ impl Model {
             demand_factors: BTreeMap::new(),
             coordinates: crate::coordinates::Coordinates::named(language.word(crate::coordinates::INTERNAL)),
             elements: Elements::new(),
-            library: crate::library::Library::default(),
+            library: Default::default(),
             loaded: BTreeMap::new(),
             derived: Default::default(),
             code_cache: Default::default(),
@@ -7170,7 +7174,7 @@ impl Model {
     /// Copy materials, fills and pictures into a scratch project, replacing entries of the same name. An
     /// object looks as it would in `base`. Keep the starter library for references in another language (#609).
     pub fn preview_library(&mut self, base: &Model) {
-        self.fill_patterns.extend(base.fill_patterns.clone());
+        self.fill_patterns.extend((*base.fill_patterns).clone());
         self.materials.extend(base.materials.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.images.extend(base.images.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
@@ -7696,7 +7700,7 @@ impl Model {
 
     /// Read the model before validation and repair. Worksharing checkpoints use these values directly.
     pub fn read_parts(text: &str, budget: &crate::memory::Budget) -> Result<Option<(Model, Vec<String>)>, String> {
-        Self::read_sections(text, None, budget)
+        Self::read_sections(text, None, budget, false)
     }
 
     /// A binary image index cannot be retried as a map of inline pictures.
@@ -7705,10 +7709,22 @@ impl Model {
         files: Option<crate::project_file::PictureFiles>,
         budget: &crate::memory::Budget,
     ) -> Result<(Model, Vec<String>), String> {
+        Self::read_snapshot(text, files, budget, false)
+    }
+
+    /// The caller can confirm that this exact input was read with no
+    /// unknown members. This saves an intermediate JSON tree per object.
+    /// Always perform normal type checks, repair and model validation.
+    pub fn read_snapshot(
+        text: &str,
+        files: Option<crate::project_file::PictureFiles>,
+        budget: &crate::memory::Budget,
+        complete: bool,
+    ) -> Result<(Model, Vec<String>), String> {
         if files.is_none() {
             return Self::read_within(text, budget);
         }
-        let parts = Self::read_sections(text, files, budget)?.ok_or("invalid project with binary pictures")?;
+        let parts = Self::read_sections(text, files, budget, complete)?.ok_or("invalid project with binary pictures")?;
         Self::after_read(parts, budget)
     }
 
@@ -7716,6 +7732,7 @@ impl Model {
         text: &str,
         mut files: Option<crate::project_file::PictureFiles>,
         budget: &crate::memory::Budget,
+        complete: bool,
     ) -> Result<Option<(Model, Vec<String>)>, String> {
         use crate::lenient;
         use rayon::prelude::*;
@@ -7800,7 +7817,7 @@ impl Model {
                     None => known_members::<Picture>(raw.get(), budget),
                 };
                 if let Some(other) = pending.filter(|s| pair_sections(size, s.len(), budget)) {
-                    let (pictures, library) = rayon::join(read, || known_objects(other, budget));
+                    let (pictures, library) = rayon::join(read, || known_objects(other, budget, complete));
                     (images, objects) = (pictures?, library?);
                     budget.check()?;
                     // Even a rejected map has had its fast attempt. Retry
@@ -7814,7 +7831,7 @@ impl Model {
                 }
             } else if key == "objects" {
                 if let Some(text) = pending {
-                    objects = known_objects(text, budget)?;
+                    objects = known_objects(text, budget, complete)?;
                 }
                 if objects.is_some() {
                     continue;
@@ -13207,15 +13224,7 @@ impl Model {
             if n.trim().is_empty() {
                 return Err("a material needs a name".into());
             }
-            if x.transparency > 100 {
-                return Err(format!("material `{n}`: transparency is a percent, 0 to 100, not {}", x.transparency));
-            }
-            if x.texture_reference.as_ref().is_some_and(|r| !r.valid()) {
-                return Err(format!("material `{n}`: invalid image reference"));
-            }
-            if let Some(t) = &x.texture {
-                t.check(&self.images).map_err(|e| format!("material `{n}`: texture: {e}"))?;
-            }
+            self.check_finish(n, x)?;
             for (what, f) in [("cut", &x.cut_image), ("surface", &x.surface_image)] {
                 if let Some(f) = f {
                     f.check_fill(&self.images).map_err(|e| format!("material `{n}`: {what} image fill: {e}"))?;
@@ -13642,6 +13651,56 @@ impl Model {
         Ok(())
     }
 
+    fn check_finish(&self, n: &str, x: &Material) -> Result<(), String> {
+        if x.transparency > 100 {
+            return Err(format!("material `{n}`: transparency is a percent, 0 to 100, not {}", x.transparency));
+        }
+        if x.texture_reference.as_ref().is_some_and(|r| !r.valid()) {
+            return Err(format!("material `{n}`: invalid image reference"));
+        }
+        if let Some(t) = &x.texture {
+            t.check(&self.images).map_err(|e| format!("material `{n}`: texture: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The one-based surface slots whose appearance changed. None if
+    /// another setting changed, including a rename or a change of slot.
+    /// Elements are checked separately against the journal.
+    pub fn finish_changes(&self, before: &Model) -> Option<BTreeSet<u32>> {
+        if self.materials.len() != before.materials.len() || self.materials.same_allocation(&before.materials) {
+            return None;
+        }
+        let mut settings = self.clone();
+        settings.materials = before.materials.clone();
+        if self.images != before.images && self.released_pictures_only(before) {
+            settings.images = before.images.clone();
+            settings.library = before.library.clone();
+        }
+        if !settings.same_settings(before) {
+            return None;
+        }
+        let mut slots = BTreeSet::new();
+        for (i, ((name, now), (old, was))) in self.materials.iter().zip(before.materials.iter()).enumerate() {
+            if name != old {
+                return None;
+            }
+            if now == was {
+                continue;
+            }
+            let mut changed = was.clone();
+            changed.color = now.color;
+            changed.texture.clone_from(&now.texture);
+            changed.transparency = now.transparency;
+            changed.texture_reference.clone_from(&now.texture_reference);
+            if &changed != now {
+                return None;
+            }
+            slots.insert(i as u32 + 1);
+        }
+        Some(slots)
+    }
+
     /// [`Model::check`] of this model, which a command made of `before`, a model that passed it: the elements the command
     /// added, changed or removed are checked again, with the walls they might join, what points at any of those (and what
     /// points at that, on), and the other openings in the walls their openings are in. The rest are as they were. The same
@@ -13649,7 +13708,20 @@ impl Model {
     /// name every element of a kind keeps apart, a setting or a type) or isn't known. A view, a sheet or a viewport is
     /// checked with the whole drawing set.
     pub fn check_changed(&self, before: &Model) -> Result<(), String> {
-        let Changed::Ids(changed) = self.changed_since(before) else { return self.check_all(before) };
+        let Changed::Ids(changed) = self.changed_since(before) else {
+            // Appearance cannot invalidate an element or a reference.
+            if let Some(slots) = self.finish_changes(before)
+                && matches!(self.elements.changed_since(&before.elements), Changed::Ids(ids) if ids.is_empty())
+            {
+                for (i, (name, material)) in self.materials.iter().enumerate() {
+                    if slots.contains(&(i as u32 + 1)) {
+                        self.check_finish(name, material)?;
+                    }
+                }
+                return Ok(());
+            }
+            return self.check_all(before);
+        };
         crate::solid_operations::check_graph(self)?;
         // Circuits are held to each other, their boards and their devices, so all of them are checked, as `check` does before
         // the elements.
@@ -16728,14 +16800,14 @@ fn pair_sections(images: usize, objects: usize, budget: &crate::memory::Budget) 
 /// Large embedded libraries dominate the read. Borrow a bounded batch of
 /// definitions and decode their independent trees together. Keep the metered
 /// reader and the ordinary diagnostic path for duplicates and unknown fields.
-fn known_objects(text: &str, budget: &crate::memory::Budget) -> Result<Option<BTreeMap<String, ObjectDefinition>>, String> {
+fn known_objects(text: &str, budget: &crate::memory::Budget, complete: bool) -> Result<Option<BTreeMap<String, ObjectDefinition>>, String> {
     use rayon::prelude::*;
     use serde_json::value::RawValue;
     const BATCH: usize = 24 << 20;
     if text.len() < 1 << 20 || !pair_sections(text.len().min(BATCH), text.len().min(BATCH), budget) {
         return known_members(text, budget);
     }
-    struct Objects<'a>(&'a crate::memory::Budget);
+    struct Objects<'a>(&'a crate::memory::Budget, bool);
     impl<'de> serde::de::Visitor<'de> for Objects<'_> {
         type Value = BTreeMap<String, ObjectDefinition>;
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -16759,6 +16831,11 @@ fn known_objects(text: &str, budget: &crate::memory::Budget) -> Result<Option<BT
                 let read = batch
                     .into_par_iter()
                     .map(|(key, raw)| {
+                        if self.1
+                            && let Ok(object) = serde_json::from_str::<ObjectDefinition>(raw.get())
+                        {
+                            return Some((key, object));
+                        }
                         let value = crate::memory::json(raw.get(), self.0).ok()?;
                         Some((key, crate::lenient::complete::<ObjectDefinition>(value)?))
                     })
@@ -16774,7 +16851,7 @@ fn known_objects(text: &str, budget: &crate::memory::Budget) -> Result<Option<BT
         }
     }
     let mut de = serde_json::Deserializer::from_str(text);
-    let result = serde::Deserializer::deserialize_map(&mut de, Objects(budget)).ok();
+    let result = serde::Deserializer::deserialize_map(&mut de, Objects(budget, complete)).ok();
     budget.check()?;
     Ok(result.filter(|_| de.end().is_ok()))
 }

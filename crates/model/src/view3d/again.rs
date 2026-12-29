@@ -149,7 +149,17 @@ pub fn made_again_of<K: Kept>(
         if !grown.is_empty() {
             pending.extend(empty.iter().copied());
         }
-        pending.retain(|id| !made.contains_key(id));
+        // A placed object gets its geometry through its own definition,
+        // host and explicit references. Nearby edits alone cannot alter
+        // a free copy. References are followed separately in both directions
+        // above, including the operator of a subtraction that moved away.
+        pending.retain(|id| {
+            !made.contains_key(id)
+                && !matches!(after.elements.get(*id),
+                Some(Element::Component(c)) if c.host.is_none() && c.panel.is_none()
+                    && c.adaptive.is_none() && c.solid_cuts.is_empty()
+                    && !after.solid_target(*id) && !before.solid_target(*id))
+        });
     }
     Made::Whole
 }

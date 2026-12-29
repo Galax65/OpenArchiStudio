@@ -40,6 +40,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 
 pub mod background;
+pub mod cache;
 
 pub mod document;
 
@@ -1242,6 +1243,21 @@ struct Making {
 }
 
 impl Making {
+    fn empty(m: &Model) -> Self {
+        Self {
+            tris: Default::default(),
+            planes: Vec::new(),
+            smooth: Vec::new(),
+            faces: Faces::default(),
+            shared: Default::default(),
+            placements: Vec::new(),
+            spans: Vec::new(),
+            skins: vec![None; m.materials.len() + 1],
+            table: PlaneTable::default(),
+            keys: HashMap::new(),
+            shapes: Vec::new(),
+        }
+    }
     /// Its lists held at their lengths, the scene made: grown an element at a time, a list keeps up to as much again spare.
     fn shrink_to_fit(&mut self) {
         self.tris.shrink_to_fit();
@@ -2011,19 +2027,7 @@ impl Scene {
         if cancelled() {
             return None;
         }
-        let mut made = Making {
-            tris: tris::Tris::default(),
-            planes: Vec::new(),
-            smooth: Vec::new(),
-            faces: Faces::default(),
-            shared: tris::Shared::default(),
-            placements: Vec::new(),
-            spans: Vec::new(),
-            skins: vec![None; m.materials.len() + 1],
-            table: PlaneTable::default(),
-            keys: HashMap::new(),
-            shapes: Vec::new(),
-        };
+        let mut made = Making::empty(m);
         // A batch at a time, its elements' triangles made, their faces named and painted, on every core; then put in their
         // order on this one, their planes numbered and each copy of a shape among them held once. The whole scene's triangles,
         // and its solids, are never all made at once.
@@ -2073,6 +2077,10 @@ impl Scene {
         if cancelled() {
             return None;
         }
+        Self::finish_scene(m, joins, made, cancelled)
+    }
+
+    fn finish_scene(m: &Model, joins: u32, made: Making, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
         let (masses, levels, scans) = whole_model(m, made.spans.iter().map(|s| s.bounds));
         let mappings = mapping::Maps::for_scene(m, &made.spans, &made.tris, &made.skins, cancelled)?;
         Some(Scene {

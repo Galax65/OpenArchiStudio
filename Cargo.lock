@@ -3215,6 +3215,7 @@ dependencies = [
  "openarchistudio-i18n",
  "openarchistudio-model",
  "rayon",
+ "ring",
  "serde",
  "serde_json",
  "tiny-skia",

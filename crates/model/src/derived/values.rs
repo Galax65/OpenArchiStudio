@@ -45,6 +45,25 @@ pub(super) struct Values {
 }
 
 impl Model {
+    /// Only resolved variant inputs, never a document or executable state.
+    pub fn resolved_inputs(&self) -> BTreeMap<String, Arc<BTreeMap<String, Val>>> {
+        self.derived
+            .values
+            .lock()
+            .ok()
+            .filter(|v| v.objects.as_ref().is_some_and(|id| id.is_of(&self.objects)))
+            .map(|v| v.inputs.entries.iter().map(|(k, v)| (k.clone(), Arc::clone(v))).collect())
+            .unwrap_or_default()
+    }
+
+    /// Seed the normal bounded memo table for exactly the same checked document.
+    /// A library change drops the entire table through its allocation identity.
+    pub fn seed_resolved_inputs(&self, inputs: BTreeMap<String, Arc<BTreeMap<String, Val>>>) {
+        for (k, v) in inputs {
+            let _ = self.derived.kept(&self.objects, |v| &mut v.inputs, k, input_weight, || Ok(v));
+        }
+    }
+
     pub(crate) fn opening_body(
         &self,
         o: &Opening,
@@ -142,14 +161,7 @@ impl Derived {
         // sorted overrides and compare keys, not just their hashes.
         let overrides = Model::object_overrides(object, params);
         let Ok(key) = serde_json::to_string(&(name, variant, wall.to_bits(), overrides)) else { return make() };
-        let weigh = |key: &String, made: &Arc<Inputs>| {
-            let of = |(k, v): (&String, &Val)| {
-                let text = if let Val::Text(s) = v { s.capacity() } else { 0 };
-                128 + k.capacity() + text
-            };
-            key.capacity() + made.iter().map(of).sum::<usize>()
-        };
-        self.kept(objects, |v| &mut v.inputs, key, weigh, make)
+        self.kept(objects, |v| &mut v.inputs, key, input_weight, make)
     }
 
     /// What `make` works out of `key` and `objects`: kept in `slot` of the values, or made now and kept there.
@@ -191,4 +203,15 @@ impl Derived {
         }
         Ok(made)
     }
+}
+
+fn input_weight(key: &String, made: &Arc<Inputs>) -> usize {
+    key.capacity()
+        + made
+            .iter()
+            .map(|(k, v)| {
+                let text = if let Val::Text(s) = v { s.capacity() } else { 0 };
+                128 + k.capacity() + text
+            })
+            .sum::<usize>()
 }

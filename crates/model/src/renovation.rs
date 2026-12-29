@@ -232,14 +232,15 @@ impl Model {
                 }
             }
             if !renamed.is_empty() {
+                let overrides = &mut self.project_layers.overrides;
                 for name in self
                     .elements
                     .values_mut()
                     .filter_map(graphics::graphics_mut)
                     .chain(self.view_templates.values_mut().map(|t| &mut t.graphics))
                     .filter_map(|g| g.phase_filter.as_mut())
-                    .chain(self.project_layers.overrides.drawing_filters.values_mut())
-                    .chain(self.project_layers.overrides.element_filters.values_mut())
+                    .chain(overrides.drawing_filters.values_mut())
+                    .chain(overrides.element_filters.values_mut())
                 {
                     if let Some(next) = renamed.get(name) {
                         *name = next.clone()

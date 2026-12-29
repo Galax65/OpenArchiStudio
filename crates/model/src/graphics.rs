@@ -1355,7 +1355,7 @@ static LINKED: std::sync::LazyLock<Override> = std::sync::LazyLock::new(|| Overr
 /// What [`Look::with`] reads of the model besides its elements, and what it was given: a look kept with the model is of these.
 #[derive(Clone)]
 pub(crate) struct LookOf {
-    project_layers: crate::project_layers::Book,
+    project_layers: crate::shared::Shared<crate::project_layers::Book>,
     own: Graphics,
     phases: Vec<String>,
     phase_filters: BTreeMap<String, crate::phasing::PhaseFilter>,

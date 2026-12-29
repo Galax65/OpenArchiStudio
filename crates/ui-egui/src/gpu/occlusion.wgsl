@@ -1,4 +1,4 @@
-// The first eight fields of the surface pass's Globals, from the very same buffer.
+// The first twelve fields of the surface pass's Globals, from the very same buffer.
 struct Camera {
     right: vec4<f32>,
     up: vec4<f32>,
@@ -8,6 +8,10 @@ struct Camera {
     ground: vec4<f32>,
     size: vec4<f32>,
     lens: vec4<f32>,
+    display: vec4<f32>,
+    low: vec4<f32>,
+    high: vec4<f32>,
+    sunlight: vec4<f32>,
 }
 
 struct Batch {
@@ -51,7 +55,7 @@ fn read3(i: u32) -> vec3<f32> {
 
 // Project the local box, including nonuniform scales and
 // reflections. Pad all axes for rounding both in placement and in projection.
-fn visible(batch: Batch, i: u32) -> bool {
+fn visible(batch: Batch, i: u32, distant: ptr<function,bool>) -> bool {
     let at = read3(i);
     let x = read3(i + 3u);
     let y = read3(i + 6u);
@@ -85,6 +89,7 @@ fn visible(batch: Batch, i: u32) -> bool {
     let lo = (low + 1.) * .5 * size - 1.;
     let hi = (high + 1.) * .5 * size + 1.;
     if any(hi < vec2<f32>(0.)) || any(lo >= size) { return false; }
+    *distant = batch.middle.w > 0. && all(hi-lo <= vec2<f32>(camera.sunlight.w));
     near += 1e-5;
     if !(near >= 0. && near < 1.) { return true; }
     let a = vec2<u32>(clamp(lo, vec2<f32>(0.), size - 1.)) / 8u;
@@ -103,13 +108,18 @@ fn visible(batch: Batch, i: u32) -> bool {
 // A workgroup covers up to 32 copies of the same shape. A prefix popcount
 // preserves input order, including coplanar owners and transparency ties.
 var<workgroup> mask: atomic<u32>;
+var<workgroup> close: atomic<u32>;
 @compute @workgroup_size(32)
 fn compact(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
     let batch = batches[group.x];
     let span = batch.copies;
     let input_offset = (span.x + lane) * 15u;
     let bit = 1u << lane;
-    if lane < span.y && visible(batch, input_offset) { atomicOr(&mask, bit); }
+    var distant = false;
+    if lane < span.y && visible(batch, input_offset, &distant) {
+        atomicOr(&mask, bit);
+        if !distant { atomicOr(&close, bit); }
+    }
     workgroupBarrier();
     let live = atomicLoad(&mask);
     if (live & bit) != 0u {
@@ -119,6 +129,12 @@ fn compact(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_in
     if lane == 0u {
         let v = batch.corners;
         let count = countOneBits(live);
+        if count > 0u && atomicLoad(&close) == 0u {
+            let corners = u32(batch.middle.w);
+            commands[span.z] = vec4<u32>(corners, count, v.w, span.x);
+            atomicAdd(&triangles, (corners / 3u) * count);
+            return;
+        }
         if v.x < v.y { commands[span.z] = vec4<u32>(v.y-v.x, count, v.x, span.x); }
         if v.y < v.z { commands[span.w] = vec4<u32>(v.z-v.y, count, v.y, span.x); }
         atomicAdd(&triangles, ((v.z-v.x) / 3u) * count);

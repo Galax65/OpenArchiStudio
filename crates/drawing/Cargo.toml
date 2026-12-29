@@ -20,6 +20,8 @@ openarchistudio-model.workspace = true
 krilla = { workspace = true }
 openarchistudio-i18n = { workspace = true }
 rayon = { workspace = true }
+# Authenticate the local derived-data store with the workspace's existing provider.
+ring.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 tiny-skia = { workspace = true }

@@ -47,6 +47,8 @@ pub struct Under {
     pub gone: Arc<BTreeSet<Id>>,
     /// The elements the edit was looked for in, those it left as they were among them: any other's solids are as they were.
     pub reached: Arc<BTreeSet<Id>>,
+    /// A slot can exist in the base and refer to different pixels now.
+    pub(super) finishes: BTreeSet<u32>,
 }
 
 /// What [`Scene::patched`] found.
@@ -104,12 +106,71 @@ impl Scene {
             return Patched::Whole;
         }
         let Some(otherwise) = was.differing(&now) else { return Patched::Whole };
-        let Changed::Ids(changed) = after.changed_since(before) else { return Patched::Whole };
-        let mut made = match self.made_since(last, after, cancelled) {
+        // The indices used by existing triangles survive appearance-only
+        // edits. A change of catalogue, geometry settings or images still
+        // takes the full path. Keep the patch relative to the original base.
+        let (mut changed, finishes) = match after.changed_since(before) {
+            Changed::Ids(ids) => (ids, BTreeSet::new()),
+            Changed::All => {
+                let Some(slots) = after.finish_changes(before) else { return Patched::Whole };
+                let Changed::Ids(ids) = after.elements.changed_since(&before.elements) else { return Patched::Whole };
+                (ids, slots)
+            }
+        };
+        let mut updated;
+        let mut owners = BTreeSet::new();
+        let mut texture_only = false;
+        let previous = if last.materials != after.materials {
+            let Some(slots) = after.finish_changes(last) else { return Patched::Whole };
+            texture_only =
+                after.materials.values().zip(last.materials.values()).all(|(a, b)| a.color == b.color && a.transparency == b.transparency);
+            for scene in std::iter::once(self.as_ref()).chain(self.under.iter().map(|u| u.scene.as_ref())) {
+                for (i, (owner, slot)) in scene.tris.finishes().enumerate() {
+                    if i % 16384 == 0 && cancelled() {
+                        return Patched::Cancelled;
+                    }
+                    if slots.contains(&slot) {
+                        owners.insert(owner);
+                    }
+                }
+            }
+            if owners.len() * MOST > after.elements.len() {
+                return Patched::Whole;
+            }
+            updated = (**last).clone();
+            updated.materials = after.materials.clone();
+            updated.images = after.images.clone();
+            updated.library = after.library.clone();
+            &updated
+        } else {
+            last.as_ref()
+        };
+        let mut made = match self.made_since(previous, after, cancelled) {
             MadeAgain::Some(made) => made,
             MadeAgain::Whole => return Patched::Whole,
             MadeAgain::Cancelled => return Patched::Cancelled,
         };
+        if texture_only {
+            // Neither the material slot nor any triangle changed. The
+            // patch needs new samplers and UVs, not new solids.
+            for id in owners {
+                changed.insert(id);
+                if let Some((scene, span)) = self.run(id) {
+                    made.entry(id).or_insert_with(|| scene.tris.get(span.at.clone()).unwrap_or_default().into_owned());
+                }
+            }
+        } else if !owners.is_empty() {
+            let elements: Vec<_> = owners.iter().filter_map(|&id| Some((id, after.elements.get(id)?))).collect();
+            let mut index = after.wall_index();
+            if now.joins != 0 {
+                index = Arc::new((*index).clone().for_layers(now.joins));
+            }
+            let mut fresh = super::Kept::make(self.as_ref(), after, &elements, &index);
+            for id in owners {
+                changed.insert(id);
+                made.insert(id, fresh.remove(&id).unwrap_or_default());
+            }
+        }
         let mut reached: BTreeSet<Id> = made.keys().copied().collect();
         reached.extend(self.under.iter().flat_map(|u| u.reached.iter()));
         // Shown otherwise, though made as it was: as the scene has it.
@@ -124,6 +185,11 @@ impl Scene {
         ids.sort_unstable();
         let rules = rules_of(after, ids.iter().copied());
         let mut out = Making::over(base);
+        for slot in &finishes {
+            if let Some(skin) = out.skins.get_mut(*slot as usize) {
+                *skin = None;
+            }
+        }
         let mut gone = BTreeSet::new();
         for (n, &id) in ids.iter().enumerate() {
             if n % 1024 == 0 && cancelled() {
@@ -133,7 +199,11 @@ impl Scene {
             let faces: Vec<&'static str> = own.iter().map(|t| rules.get(&t.owner).map_or("", |r| r.face(&t.p))).collect();
             let span = base.span(id);
             // Made again only to see whether the edit reaches it, and as it was: the scene under it has it.
-            if !changed.contains(&id) && !otherwise.contains(&id) && base.holds(span, &own, &faces) {
+            if !changed.contains(&id)
+                && !otherwise.contains(&id)
+                && (finishes.is_empty() || !own.iter().any(|t| finishes.contains(&t.texture())))
+                && base.holds(span, &own, &faces)
+            {
                 continue;
             }
             if span.is_some() {
@@ -185,7 +255,13 @@ impl Scene {
             shape_keys: out.keys,
             spans: out.spans,
             table: out.table,
-            under: Some(Under { model: Arc::clone(before), scene: Arc::clone(base), gone: Arc::new(gone), reached: Arc::new(reached) }),
+            under: Some(Under {
+                model: Arc::clone(before),
+                scene: Arc::clone(base),
+                gone: Arc::new(gone),
+                reached: Arc::new(reached),
+                finishes,
+            }),
         }))
     }
 

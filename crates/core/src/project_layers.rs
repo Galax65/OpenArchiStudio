@@ -27,25 +27,34 @@ pub(crate) fn keep(s: &mut crate::engine::Session, before: &Model, first: Id, cm
             }
         }
     }
-    if !s.model.project_layers.members.is_empty() && s.model.project_layers.members.keys().any(|g| s.model.elements.id(*g).is_none()) {
-        let m = s.model_mut();
-        m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
-    }
-    if s.model.project_layers.display_order.keys().any(|g| s.model.elements.id(*g).is_none()) {
-        let m = s.model_mut();
-        m.project_layers.display_order.retain(|g, _| m.elements.id(*g).is_some());
-    }
-    if s.model.project_layers.overrides.element_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
-        let m = s.model_mut();
-        m.project_layers.overrides.element_filters.retain(|g, _| m.elements.id(*g).is_some());
-    }
-    if s.model.project_layers.overrides.drawing_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
-        let m = s.model_mut();
-        m.project_layers.overrides.drawing_filters.retain(|g, _| m.elements.id(*g).is_some());
-    }
-    if s.model.project_layers.overrides.assigned.keys().any(|g| s.model.elements.id(*g).is_none()) {
-        let m = s.model_mut();
-        m.project_layers.overrides.assigned.retain(|g, _| m.elements.id(*g).is_some());
+    // Only removal or reassignment of an old GUID can orphan a layer
+    // entry. A move generally touches one id, even in a very large project.
+    let prune = !s.model.project_layers.same_allocation(&before.project_layers)
+        || match s.model.elements.changed_since(&before.elements) {
+            Changed::All => true,
+            Changed::Ids(ids) => ids.iter().any(|&id| before.elements.guid(id).is_some_and(|g| s.model.elements.guid(id) != Some(g))),
+        };
+    if prune {
+        if !s.model.project_layers.members.is_empty() && s.model.project_layers.members.keys().any(|g| s.model.elements.id(*g).is_none()) {
+            let m = s.model_mut();
+            m.project_layers.members.retain(|g, _| m.elements.id(*g).is_some());
+        }
+        if s.model.project_layers.display_order.keys().any(|g| s.model.elements.id(*g).is_none()) {
+            let m = s.model_mut();
+            m.project_layers.display_order.retain(|g, _| m.elements.id(*g).is_some());
+        }
+        if s.model.project_layers.overrides.element_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
+            let m = s.model_mut();
+            m.project_layers.overrides.element_filters.retain(|g, _| m.elements.id(*g).is_some());
+        }
+        if s.model.project_layers.overrides.drawing_filters.keys().any(|g| s.model.elements.id(*g).is_none()) {
+            let m = s.model_mut();
+            m.project_layers.overrides.drawing_filters.retain(|g, _| m.elements.id(*g).is_some());
+        }
+        if s.model.project_layers.overrides.assigned.keys().any(|g| s.model.elements.id(*g).is_none()) {
+            let m = s.model_mut();
+            m.project_layers.overrides.assigned.retain(|g, _| m.elements.id(*g).is_some());
+        }
     }
     // Duplicating a view preserves the source annotations' layers, including hidden ones.
     if view.is_none() || first >= s.model.next_id || matches!(cmd, "layers" | "duplicate_view") {

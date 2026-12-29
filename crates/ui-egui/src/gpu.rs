@@ -18,6 +18,7 @@ use openarchistudio_core::view3d::{Camera, Caps, MAX_SIDE, PlaneMark};
 
 use crate::view_worker::{drop_later, let_go};
 
+mod distance;
 mod occlusion;
 #[cfg(test)]
 mod patch_tests;
@@ -199,6 +200,7 @@ struct Uploaded {
     /// The shapes' vertices, in one buffer; their copies, as many buffers as they take, each but the last holding
     /// [`Uploaded::instances_per`]; and the copies' planes.
     shape_vertices: Option<wgpu::Buffer>,
+    distant: Vec<std::ops::Range<u32>>,
     instances: Vec<wgpu::Buffer>,
     instances_per: u64,
     /// A wireframe's edges, those the card holds now, and how far a picture too big to hold at once is drawn.
@@ -221,6 +223,7 @@ struct Uploaded {
     texels: wgpu::Buffer,
     /// The tints the owners were written with (none yet), and the textures' lookups.
     tints: Option<Vec<(Id, Rgb)>>,
+    translation: Option<(Id, [f32; 2])>,
     /// An element may own several materials or faces, each with its own slot.
     tint_slots: Vec<(Id, u32)>,
     shadow: wgpu::TextureView,
@@ -240,6 +243,32 @@ struct Over {
 }
 
 impl Uploaded {
+    // The base and the current patch share the same owner buffer. A copy
+    // with glass can have several slots. Never rewrite its vertex buffers.
+    fn translate(&mut self, queue: &wgpu::Queue, next: Option<(Id, [f32; 2])>) {
+        if self.translation == next {
+            return;
+        }
+        let write = |id: Id, by: [f32; 2]| {
+            for up in std::iter::once(&*self).chain(self.over.iter().map(|o| o.up.as_ref())) {
+                let i = up.tint_slots.partition_point(|(owner, _)| *owner < id);
+                for &(_, slot) in up.tint_slots[i..].iter().take_while(|(owner, _)| *owner == id) {
+                    queue.write_buffer(&self.owners, u64::from(slot) * OWNER + 52, bytemuck::bytes_of(&by));
+                }
+            }
+        };
+        if let Some((id, _)) = self.translation
+            && next.is_none_or(|(new, _)| new != id)
+        {
+            write(id, [0.; 2]);
+        }
+        if let Some((id, by)) = next {
+            write(id, by);
+        }
+        self.translation = next;
+        self.progress = None;
+    }
+
     fn retint(&self, queue: &wgpu::Queue, next: &BTreeMap<Id, Rgb>) -> bool {
         let Some(old) = &self.tints else { return false };
         // A bulk selection is cheaper as a single write.
@@ -303,10 +332,14 @@ struct UploadDone {
 }
 
 fn build_upload(job: UploadJob, cancel: &crate::view_worker::Cancel) -> Option<UploadDone> {
+    let started = std::time::Instant::now();
     let guard = scopes(&job.device);
     let uploaded =
         Gpu::make_uploaded(&job.device, &job.queue, (job.vertex_bytes, job.share_corners), job.room, &job.mesh, &|| cancel.cancelled());
     let caught = caught(guard);
+    if std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1") {
+        eprintln!("profile: GPU upload {:.2} ms", started.elapsed().as_secs_f64() * 1000.);
+    }
     if cancel.cancelled() {
         return None;
     }
@@ -618,15 +651,15 @@ fn hold(
         return Err(Hold::Full);
     }
     let guard = scopes(device);
+    // Populate staging memory before submission instead of copying a
+    // large slice while holding the UI's presentation queue.
     let made = |bytes: &[u8], usage: wgpu::BufferUsages| {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        use wgpu::util::DeviceExt;
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("openarchistudio-3d-held"),
-            size: bytes.len() as u64,
+            contents: bytes,
             usage: usage | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&buffer, 0, bytes);
-        buffer
+        })
     };
     // A scan's points are read by the compute pass too, on a card that draws them so (`raster.rs`).
     let read = if kind == Kind::Dots { wgpu::BufferUsages::STORAGE } else { wgpu::BufferUsages::empty() };
@@ -810,6 +843,8 @@ pub struct Gpu {
     pub(crate) full_at: Option<u64>,
     /// Hidden line is drawn as a section is, paper and ink swapped on a dark canvas (`canvas::color`).
     pub(crate) swapped_ink: bool,
+    pub(crate) translation: Option<(Id, [f32; 2])>,
+    pub(crate) navigating: bool,
     /// The view has a background of its own (`view3d::background`): where nothing is drawn the picture is left clear, for the
     /// window to paint it under.
     pub(crate) see_through: bool,
@@ -1076,7 +1111,7 @@ fn surfaces(
     device: &wgpu::Device,
     seen: &Visible,
     stand_ins: &[Instance],
-    limit: u64,
+    (limit, moving): (u64, Option<&Camera>),
 ) -> Vec<(bool, Draw)> {
     let room_for = |up_slot: &mut Option<(wgpu::Buffer, u64)>, n: u64, label: &str| {
         if up_slot.as_ref().is_none_or(|(_, room)| *room < n) {
@@ -1138,7 +1173,12 @@ fn surfaces(
             if corners.is_empty() {
                 continue;
             }
-            let corners = corners.start as u32..corners.end as u32;
+            let corners = match moving.zip(up.distant.get(n)) {
+                Some((cam, small)) if !small.is_empty() && distance::small(mesh, cam, within(&seen.instances, shape.instances.clone())) => {
+                    small.clone()
+                }
+                _ => corners.start as u32..corners.end as u32,
+            };
             if gather {
                 if let Some(copies) = up.seen_shapes.get(n).filter(|c| !c.is_empty()) {
                     draws.push((clear, Draw::Copies { corners, from: From::Seen, copies: copies.start as usize..copies.end as usize }));
@@ -1680,6 +1720,8 @@ impl Gpu {
             card_bytes: u64::MAX,
             full_at: None,
             swapped_ink: false,
+            navigating: false,
+            translation: None,
             see_through: false,
             marks: Vec::new(),
             marking,
@@ -2165,7 +2207,7 @@ impl Gpu {
     }
 
     /// The targets hold another mesh's surfaces: the one drawn starts its picture again.
-    fn forget_progress(&mut self) {
+    pub(crate) fn forget_progress(&mut self) {
         if let Some(up) = &mut self.mesh {
             up.progress = None;
             up.wire_stream = None;
@@ -2290,9 +2332,11 @@ impl Gpu {
                     );
                 }
                 write(&up.owners, &owners);
+                up.translation = None;
             }
             up.tints = Some(tints.to_vec());
         }
+        up.translate(queue, self.translation);
         // A perspective camera picks mips per pixel, independent of target distance.
         let update_skins = |mesh: &Mesh, up: &mut Uploaded| {
             let scale = if cam.lens.is_some() { 0. } else { cam.scale };
@@ -2373,7 +2417,8 @@ impl Gpu {
         // The nearest depth in the picture, which eye-dome lighting in a parallel view finds on the card (`cs_near`).
         put(&mut globals, &[hi[0], hi[1], hi[2], 0.0]);
         let [x, y, z] = shown.sunlight;
-        put(&mut globals, &[x, y, z, 0.0]);
+        let moving = self.navigating && cut.is_none() && up.over.is_none() && self.translation.is_none();
+        put(&mut globals, &[x, y, z, if moving { distance::PIXELS } else { 0.0 }]);
         let (strength, contours) = shown.solar.unwrap_or_default();
         let radius = shown.radius.max(1.0) as f32 * 1.01;
         put(
@@ -2435,6 +2480,7 @@ impl Gpu {
         }
         let indirect = frame == Frame::Exact(0)
             && self.cull
+            && self.translation.is_none()
             && cut.is_none()
             && !mesh.wireframe
             && dots == 0
@@ -2465,7 +2511,7 @@ impl Gpu {
                 (own, true)
             }
             Frame::Exact(done) => {
-                let all = surfaces(mesh, up, queue, device, &seen, &[], limit);
+                let all = surfaces(mesh, up, queue, device, &seen, &[], (limit, (moving && fits).then_some(cam)));
                 let total: usize = all.iter().map(|(_, d)| d.cost()).sum();
                 // A budget's worth, or as much as the card holds at once, what it has drawn let go for what comes next: the
                 // picture is in the targets, whatever is held, so however little it holds it comes to the same one.
@@ -2512,12 +2558,12 @@ impl Gpu {
                 }
                 let near = mesh.nearest_first_held(cam, &seen, budget.saturating_sub(dots), &|r| up.vertices.holds(r));
                 up.progress = Some((*cam, cut, Stage::Moving));
-                (surfaces(mesh, up, queue, device, &near.seen, &near.stand_ins, limit), true)
+                (surfaces(mesh, up, queue, device, &near.seen, &near.stand_ins, (limit, None)), true)
             }
         };
         // The same frustum and section planes apply to the edit as to the base.
         let over_draws = match up.over.as_mut().filter(|_| first) {
-            Some(Over { mesh, up, .. }) => surfaces(mesh, up, queue, device, &visible(mesh), &[], limit),
+            Some(Over { mesh, up, .. }) => surfaces(mesh, up, queue, device, &visible(mesh), &[], (limit, None)),
             None => Vec::new(),
         };
         let node_draws: Vec<crate::stream::Key> = match (nodes_shown, first) {
@@ -3157,6 +3203,9 @@ impl Gpu {
         if cancelled() {
             return Err("3D upload was cancelled".into());
         }
+        // Stream large instance shapes in short transfers. A single
+        // staging copy of the entire library can monopolize the same
+        // queue the window needs in order to present progress frames.
         let vertex_buffer = |label: &str, bytes: &[u8], extra| {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -3164,12 +3213,28 @@ impl Gpu {
                 usage: extra | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            queue.write_buffer(&buffer, 0, bytes);
-            buffer
+            const CHUNK: usize = 4 << 20;
+            for (n, part) in bytes.chunks(CHUNK).enumerate() {
+                if cancelled() {
+                    return Err("3D upload was cancelled".to_string());
+                }
+                queue.write_buffer(&buffer, (n * CHUNK) as u64, part);
+                if bytes.len() > CHUNK {
+                    queue.submit([]);
+                }
+            }
+            Ok(buffer)
         };
         // The shapes, each vertex in its object's axes.
+        let mut distant = Vec::new();
         let shape_vertices = match (!mesh.shape_vertices.is_empty()).then(|| pack_vertices(&mesh.shape_vertices, cancelled)) {
-            Some(Some(bytes)) => Some(vertex_buffer("openarchistudio-3d-shapes", &bytes, wgpu::BufferUsages::empty())),
+            Some(Some(mut bytes)) => {
+                if !mesh.wireframe && mesh.instances.len() >= 128 && room.bytes >= 256 << 20 {
+                    distant =
+                        distance::append(mesh, &mut bytes, device.limits().max_buffer_size, cancelled).ok_or("3D upload was cancelled")?;
+                }
+                Some(vertex_buffer("openarchistudio-3d-shapes", &bytes, wgpu::BufferUsages::empty())?)
+            }
             Some(None) => return Err("3D upload was cancelled".into()),
             None => None,
         };
@@ -3191,7 +3256,7 @@ impl Gpu {
             } else {
                 wgpu::BufferUsages::empty()
             };
-            instances.push(vertex_buffer("openarchistudio-3d-instances", &bytes, storage));
+            instances.push(vertex_buffer("openarchistudio-3d-instances", &bytes, storage)?);
             queue.submit([]);
         }
         let planes = Gpu::storage(device, mesh.instance_planes.len() as u64 * 4);
@@ -3217,6 +3282,7 @@ impl Gpu {
             count: mesh.vertices.len() as u64,
             clear_from: mesh.clear_from.min(mesh.vertices.len()) as u64,
             shape_vertices,
+            distant,
             instances,
             instances_per,
             wires,
@@ -3229,6 +3295,7 @@ impl Gpu {
             progress: None,
             planes,
             tints: None,
+            translation: None,
             tint_slots,
             shadow: solar::map(device, mesh),
             shadow_cut: None,

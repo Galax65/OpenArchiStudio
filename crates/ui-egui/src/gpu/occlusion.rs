@@ -119,15 +119,19 @@ impl Culler {
         }
         let mut bytes = Vec::with_capacity(groups as usize * 64);
         let (mut solid, mut glass) = (0, counts[0]);
-        for (shape, &(lo, hi)) in mesh.shapes.iter().zip(&mesh.shape_boxes) {
+        for (index, (shape, &(lo, hi))) in mesh.shapes.iter().zip(&mesh.shape_boxes).enumerate() {
+            let distant = up.distant.get(index).cloned().unwrap_or_default();
             let middle: [f32; 3] = std::array::from_fn(|i| ((hi[i] + lo[i]) * 0.5) as f32);
             let half: [f32; 3] = std::array::from_fn(|i| ((hi[i] - lo[i]) * 0.5) as f32);
             let (a, b, c) = (shape.vertices.start as u32, shape.clear_from as u32, shape.vertices.end as u32);
             for start in shape.instances.clone().step_by(32) {
                 put(&mut bytes, &middle);
-                put_words(&mut bytes, &[0]);
+                put(&mut bytes, &[distant.len() as f32]);
                 put(&mut bytes, &half);
-                put_words(&mut bytes, &[0, start as u32, (shape.instances.end - start).min(32) as u32, solid, glass, a, b, c, 0]);
+                put_words(
+                    &mut bytes,
+                    &[0, start as u32, (shape.instances.end - start).min(32) as u32, solid, glass, a, b, c, distant.start],
+                );
                 solid += u32::from(a < b);
                 glass += u32::from(b < c);
             }

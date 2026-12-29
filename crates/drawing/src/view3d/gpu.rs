@@ -1171,7 +1171,12 @@ impl Mesh {
         };
         let used: Vec<u32> = used.iter().enumerate().filter(|(t, u)| **u && *t > 0).map(|(t, _)| t as u32).collect();
         // A patch looks its textures up in the mesh it lies over, where that has every one.
-        let there = over.is_some_and(|m| used.iter().all(|t| m.skins.get(*t as usize).is_some_and(|s| !s.levels.is_empty())));
+        let there = over.is_some_and(|m| {
+            used.iter().all(|t| {
+                !scene.under.as_ref().is_some_and(|u| u.finishes.contains(t))
+                    && m.skins.get(*t as usize).is_some_and(|s| !s.levels.is_empty())
+            })
+        });
         if there {
             mesh.skins.clear();
         }

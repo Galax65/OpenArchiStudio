@@ -183,6 +183,8 @@ fn a_patch_s_textures_are_those_of_the_mesh_made_whole() {
     drawn_as_whole(
         &mut s,
         &[
+            ("material", json!({"name":"Pattern","texture":{"kind":"brick","size":[300,200],"offset":[2,3],"angle":30}})),
+            ("material", json!({"name":"Pattern","color":[30,90,120],"transparency":25})),
             ("move", json!({"ids": [panel], "by": [500, 700]})),
             ("move", json!({"ids": [stand], "by": [0, 900]})),
             ("component", json!({"object": "Other", "at": [5500, 3000]})),

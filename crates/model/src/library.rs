@@ -500,6 +500,63 @@ impl<'de> Deserialize<'de> for Library {
 pub const PURGE_KINDS: [&str; 6] = ["type", "object", "material", "picture", "filter", "template"];
 
 impl Model {
+    /// Just the picture references visited by lib_refs_mut, without
+    /// cloning the model, walking object parameters or taking write access.
+    pub fn used_pictures(&self) -> std::collections::BTreeSet<String> {
+        let mut used = std::collections::BTreeSet::new();
+        let groups = self.detail_groups.values().chain(self.model_groups.values()).flat_map(|g| g.members.iter().map(|m| &m.element));
+        for e in self.elements.values().chain(groups) {
+            match e {
+                Element::Image(im) if !im.external_only => {
+                    used.insert(im.picture.clone());
+                }
+                Element::View3D(v) => {
+                    if let crate::view3d::background::Fill::Image { picture, .. } = &v.background.fill {
+                        used.insert(picture.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        for layout in self.browser.masters.values() {
+            used.extend(layout.settings.pictures.iter().map(|im| im.picture.clone()));
+        }
+        for p in self.fill_patterns.values() {
+            if let Some(crate::fills::Paint::Image { picture: Some(id), .. }) = &p.paint {
+                used.insert(id.clone());
+            }
+        }
+        for m in self.materials.values() {
+            used.extend(m.pictures().filter(|t| !t.image.is_empty()).map(|t| t.image.clone()));
+        }
+        for t in self.title_blocks.values() {
+            used.extend(t.logos.iter().map(|l| l.image.clone()));
+        }
+        for t in self.standards.values().filter_map(|s| s.title_block.as_ref()) {
+            used.extend(t.logos.iter().map(|l| l.image.clone()));
+        }
+        used
+    }
+
+    /// Replacing the last use of a texture can release its picture.
+    /// Require exactly the old library, less the orphaned pictures.
+    pub(crate) fn released_pictures_only(&self, before: &Model) -> bool {
+        if self.images.len() >= before.images.len() || self.images.iter().any(|(id, p)| before.images.get(id) != Some(p)) {
+            return false;
+        }
+        let used = self.used_pictures();
+        let mut library = (*before.library).clone();
+        for name in before.images.keys().filter(|n| !self.images.contains_key(*n)) {
+            if used.contains(name) {
+                return false;
+            }
+            if let Some(id) = library.id(&Kind::Picture, name) {
+                library.remove(id);
+            }
+        }
+        library == *self.library
+    }
+
     /// How many times something names each library entry: an element its type or object, a type's layer its material, a material
     /// its picture, a view its template and filters. An entry nothing names is unused.
     /// ponytail: counted on a copy of the model (the visitor takes `&mut`); a read-only visitor if purging a huge project is slow.
@@ -1915,7 +1972,7 @@ impl Model {
             }
         }
         m.rekey_params(&|n| lib.guid(&Kind::Parameter, n).map(|g| g.to_string()));
-        m.library = lib;
+        m.library = lib.into();
         for link in m.catalog_refs.values_mut() {
             for (id, entry) in link.entries.drain(..) {
                 m.library.insert(id, entry)?;
@@ -2177,6 +2234,9 @@ mod tests {
         let mut model = Model::new("Pictures");
         model.sync_library();
         assert!(!model.images.is_empty());
+        let all =
+            model.library_uses().into_keys().filter_map(|(kind, name)| (kind == crate::library::Kind::Picture).then_some(name)).collect();
+        assert_eq!(model.used_pictures(), all);
         let ordinary = model.to_archive_json().unwrap();
         let budget = crate::memory::Budget::none();
         let expected = Model::read_within(&ordinary, &budget).unwrap();

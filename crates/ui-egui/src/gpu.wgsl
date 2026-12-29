@@ -94,6 +94,9 @@ struct Owner {
     frame: vec4<f32>,
     // x: pane within a glazed door. Each pane has a separate owner slot.
     pane: f32,
+    // Two of the three padding words. Only live during an interactive move.
+    dx: f32,
+    dy: f32,
 }
 
 struct Skin {
@@ -244,7 +247,12 @@ struct SceneOut {
 // A surface's corner: where it is from the mesh's origin, its normal and its face's, and the rest as a vertex holds them.
 fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32, ids: vec2<u32>, tex: u32) -> SceneOut {
     var o: SceneOut;
-    o.clip = to_clip(position - g.aim.xyz);
+    var world = position;
+    if ids.y != 0u {
+        let owner = owners[ids.y - 1u];
+        world += vec3<f32>(owner.dx, owner.dy, 0.0);
+    }
+    o.clip = to_clip(world - g.aim.xyz);
     // One point for all three corners, out of the picture.
     if left_out(ids.y) {
         o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -253,7 +261,7 @@ fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32
     o.light = vec2<f32>(lit(n), lit(-n));
     o.base = vec3<f32>(f32(color & 255u), f32((color >> 8u) & 255u), f32((color >> 16u) & 255u));
     o.ids = ids;
-    o.world = position;
+    o.world = world;
     o.face = normalize(face);
     o.no_shadow = 0.0;
     o.tex = tex;
@@ -303,7 +311,8 @@ fn normal_of(n: vec3<f32>, c: InstanceIn) -> vec3<f32> {
 }
 
 fn placed(v: SceneIn, c: InstanceIn, k: u32, owner: u32) -> SceneOut {
-    let plane = planes[c.planes + k / 3u];
+    // Reduced triangles refer back to the original triangle of the shape.
+    let plane = planes[c.planes + select(k / 3u, v.plane - 1u, v.plane != 0u)];
     let position = moved(v.position, c) + c.at;
     var out = scene_out(position, normal_of(v.normal.xyz, c), normal_of(v.face.xyz, c), v.look, vec2<u32>(plane, owner), tex_of(v.look));
     out.no_shadow = v.face.w;

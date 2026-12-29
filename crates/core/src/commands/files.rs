@@ -296,6 +296,16 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
         p.check().map_err(|e| bad(c, e))?;
     }
     let bytes = std::fs::read(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
+    let derived = (!s.no_files && !template && s.central_root.is_none() && progress.is_some() && ext(&path) == "arch")
+        .then(|| crate::view3d::cache::Project::for_bytes(&bytes))
+        .flatten();
+    let mut start = std::time::Instant::now();
+    let mut timed = |step: &str| {
+        if std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1") {
+            eprintln!("profile: project {step} {:.2} ms", start.elapsed().as_secs_f64() * 1000.);
+            start = std::time::Instant::now();
+        }
+    };
     // A project in its container takes what its JSON does: held to the memory there is for that, or to the fixed size.
     let inflated = crate::project_file::is_zip(&bytes).then(|| crate::project_file::inflated_size(&bytes)).flatten();
     let budget = match inflated {
@@ -317,11 +327,13 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     }
     let (text, images) = crate::project_file::unpack_parts(bytes, most)
         .map_err(|e| bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())))?;
-    let (mut m, left_out) = Model::read_document(&text, images, &budget).map_err(|e| match budget.check() {
+    let inputs = derived.as_ref().and_then(|store| store.inputs());
+    let (mut m, left_out) = Model::read_snapshot(&text, images, &budget, inputs.is_some()).map_err(|e| match budget.check() {
         Ok(()) => bad(c, format!("{} is not an OpenArchiStudio project: {e}", path.display())),
         Err(_) => bad(c, format!("{}: {e}", path.display())),
     })?;
     drop(text);
+    timed("decode");
     m.adopt_materials();
     // A project parameter named as a phase or a design option is held under is from before they were: it keeps its values, renamed.
     let mut renamed = BTreeMap::new();
@@ -355,7 +367,11 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     // parts belong. Check their final positions before sharing the model.
     m.settle_hosts(None);
     m.settle_work_planes();
+    timed("resolve");
+    let derived = derived.filter(|_| left_out.is_empty() && renamed.is_empty() && repairs.is_empty());
+    let known = inputs.filter(|_| derived.is_some()).and_then(|memo| memo.apply(&m));
     m.check_with_progress(budget.progress()).map_err(|e| bad(c, format!("{}: {e}", path.display())))?;
+    timed("validation");
     let image_warnings = if s.no_files || s.central_root.is_some() {
         Vec::new()
     } else {
@@ -377,16 +393,28 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     // A formula saying a name its object lacks, which this OpenArchiStudio refuses a command making: the file opens, saying so.
     let mut warnings: Vec<String> = repairs;
     warnings.extend(image_warnings);
-    let definitions: Vec<_> = s.model.objects.iter().collect();
-    let names = |&(n, f): &(&String, &crate::object::ObjectDefinition)| {
-        f.unknown_names().into_iter().map(|w| format!("object `{n}`: {w}")).collect::<Vec<_>>()
-    };
-    if let Some(pool) = (definitions.len() >= 16).then(crate::view3d::render_pool).flatten() {
-        use rayon::prelude::*;
-        warnings.extend(pool.install(|| definitions.par_iter().map(names).collect::<Vec<_>>()).into_iter().flatten());
-    } else {
-        warnings.extend(definitions.iter().flat_map(names));
+    if let Some(store) = &derived {
+        store.bind(&s.model);
     }
+    if let Some(names) = known {
+        warnings.extend(names);
+    } else {
+        let first = warnings.len();
+        let definitions: Vec<_> = s.model.objects.iter().collect();
+        let names = |&(n, f): &(&String, &crate::object::ObjectDefinition)| {
+            f.unknown_names().into_iter().map(|w| format!("object `{n}`: {w}")).collect::<Vec<_>>()
+        };
+        if let Some(pool) = (definitions.len() >= 16).then(crate::view3d::render_pool).flatten() {
+            use rayon::prelude::*;
+            warnings.extend(pool.install(|| definitions.par_iter().map(names).collect::<Vec<_>>()).into_iter().flatten());
+        } else {
+            warnings.extend(definitions.iter().flat_map(names));
+        }
+        if let Some(store) = derived {
+            store.remember_inputs(&s.model, warnings[first..].to_vec());
+        }
+    }
+    timed("diagnostics");
     if !warnings.is_empty() {
         reply["warnings"] = json!(warnings);
     }
