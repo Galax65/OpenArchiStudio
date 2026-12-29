@@ -90,6 +90,12 @@ jobs:
           # The settings of ci/fast-build.toml, which the key doesn't read: another word for another build of the dependencies.
           key: fast
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+
+      - name: Software Vulkan driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./ci/windows-test-gpu.ps1
 
       - name: Format
         if: runner.os == 'Linux'
@@ -121,11 +127,6 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
-
-      - name: Software Vulkan driver
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./ci/windows-test-gpu.ps1
 
       - name: Test
         run: cargo test --workspace --no-fail-fast ${{ matrix.test_flags }} ${{ matrix.test_args }}

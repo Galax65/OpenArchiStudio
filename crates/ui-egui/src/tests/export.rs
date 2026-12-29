@@ -237,9 +237,14 @@ fn a_pdf_can_be_an_archive_with_cut_marks_and_the_dialog_says_so() {
 #[test]
 fn pdf_creator_and_producer_can_be_set_omitted_and_reset_in_the_dialog() {
     let mut h = app(SAMPLE);
+    h.set_size(vec2(1400.0, 1100.0));
+    h.run();
     h.key_press_modifiers(Modifiers::COMMAND, Key::P);
     h.run();
+    until(&mut h, |app| app.export_dialog.as_ref().is_some_and(|d| d.preview_ready()));
     press(&mut h, "PDF Settings…");
+    assert!(h.state().export_dialog.as_ref().unwrap().pdf_open);
+    h.run();
     h.get_by_role_and_label(Role::TextInput, "Creator");
     assert!(h.state().export_dialog.as_ref().unwrap().options.pdf.creator.is_none());
     h.get_by_role_and_label(Role::CheckBox, "Default Creator").click();

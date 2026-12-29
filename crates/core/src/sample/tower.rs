@@ -652,6 +652,9 @@ fn project_sheets(s: &mut Session, plate: Plate) -> Result<(), String> {
 fn stack(source: &Model, storeys: u32) -> Result<Model, String> {
     let source_levels: Vec<Guid> = source.levels().iter().map(|(id, _)| source.guid(*id)).collect();
     let mut m = source.clone();
+    // The storey template lives for the process. A new project must not
+    // keep its schedule rows or share its edit history with other towers.
+    m.derived = Default::default();
     m.elements.clear();
     for floor in 0..=storeys {
         m.insert(Element::Level(Level::new(format!("Level {}", floor + 1), (i64::from(floor) * STOREY) as f64)));

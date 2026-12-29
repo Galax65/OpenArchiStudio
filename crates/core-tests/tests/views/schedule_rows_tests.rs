@@ -99,10 +99,9 @@ fn random_edits_of_the_other_kinds_bring_the_schedules_up_to_date_as_made_whole(
 /// The lists that measure every element, one of each category's usual fields, sorted, grouped and summed, and filtered.
 #[test]
 fn random_edits_bring_the_inventories_and_grouped_schedules_up_to_date_as_made_whole() {
-    let model = openarchistudio_core::sample::tower::small_tower(1).unwrap();
     openarchistudio_test_support::at_once([edit as fn(&mut Session, &mut Dice) -> (String, Value), edit_more], |edit| {
         let mut s = Session::new();
-        s.reset(model.clone(), None);
+        s.reset(openarchistudio_core::sample::tower::small_tower(1).unwrap(), None);
         for cat in ["inventory", "finish", "buildingmaterial"] {
             let all: Vec<Value> = fields(&s.model, cat).iter().take(60).map(|(n, _)| json!({"name": n})).collect();
             add(&mut s, json!({"name": format!("{cat} whole"), "category": cat, "fields": all}));

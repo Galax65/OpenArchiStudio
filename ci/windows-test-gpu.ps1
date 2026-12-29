@@ -11,15 +11,31 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '13e1eac06ea
 }
 7z.exe e $archive "-o$dir" 'x64\vulkan_lvp.dll' 'x64\lvp_icd.x86_64.json' -y
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-# On images without a system Vulkan loader, Chrome ships an x64 loader.
-if (!(Test-Path -LiteralPath "$env:SystemRoot\System32\vulkan-1.dll")) {
-    $loader = Get-ChildItem "$env:ProgramFiles\Google\Chrome\Application\*\vulkan-1.dll" |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (!$loader) { throw 'No x64 Vulkan loader on this Windows runner' }
-    Copy-Item -LiteralPath $loader.FullName -Destination $dir
-    Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir
+# Use the official loader and its matching diagnostic tool. The runner
+# image need not have Vulkan or a specific browser installed.
+$runtime = Join-Path $dir 'vulkan-rt.zip'
+Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/1.4.370.0/windows/vulkan-runtime-components.zip' -OutFile $runtime -MaximumRetryCount 3
+if ((Get-FileHash -LiteralPath $runtime -Algorithm SHA256).Hash -ne 'c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f') {
+    throw 'Unexpected Vulkan runtime digest'
 }
+7z.exe e $runtime "-o$dir" '*\x64\vulkan-1.dll' '*\x64\vulkaninfo.exe' -y
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir
 $driver = (Resolve-Path -LiteralPath "$dir\lvp_icd.x86_64.json").Path
+$env:VK_DRIVER_FILES = $driver
+$env:VK_ICD_FILENAMES = $driver
+# An elevated process may ignore the manifest environment variables.
+# Register the same driver only on the disposable GitHub-hosted VM.
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\Khronos\Vulkan\Drivers')
+    try { $key.SetValue($driver, 0, [Microsoft.Win32.RegistryValueKind]::DWord) }
+    finally { $key.Close() }
+}
+$summary = & "$dir\vulkaninfo.exe" --summary
+$summary | Write-Output
+if ($LASTEXITCODE -or !($summary -match 'deviceName\s*=\s*llvmpipe')) {
+    throw 'Vulkan did not enumerate the Mesa software device'
+}
 Add-Content -LiteralPath $env:GITHUB_ENV -Value @(
     'WGPU_BACKEND=vulkan'
     "VK_DRIVER_FILES=$driver"
