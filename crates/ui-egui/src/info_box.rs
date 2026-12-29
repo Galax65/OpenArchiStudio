@@ -87,7 +87,7 @@ fn measurement(ui: &mut Ui, id: Id, field: &str, label: &str, value: f64, editab
     } else {
         ui.data_mut(|d| d.remove::<String>(key));
     }
-    if response.lost_focus() && buffer != now && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if editable && response.lost_focus() && buffer != now && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         return crate::properties::number(&buffer).filter(|v| v.is_finite());
     }
     None
@@ -449,11 +449,16 @@ impl BimApp {
                 if let Some(size) = model.opening_type(e) {
                     anchors(ui, &mut self.ac.opening_anchor, door);
                     let factor = self.ac.opening_anchor.factor();
+                    let mut editable = |name| {
+                        o.object
+                            .as_ref()
+                            .is_none_or(|key| model.objects.get(key).is_some_and(|f| self.editable_dimension(model, id, f, name)))
+                    };
                     let [w, h] = pair(
                         ui,
                         id,
                         Icon::Dimension,
-                        [("width", "Width", size.width, true), ("opening-height", "Height", size.height, true)],
+                        [("width", "Width", size.width, editable("Width")), ("opening-height", "Height", size.height, editable("Height"))],
                     );
                     if let Some(n) = w {
                         self.resize_in_box("Width", n, (size.width - n) * factor);
@@ -501,17 +506,17 @@ impl BimApp {
                 if let Some(f) = model.objects.get(&c.object)
                     && let Ok(v) = f.values(&c.type_name, &c.params)
                 {
-                    let size = |name: &'static str| {
+                    let [height, width, depth] = ["Height", "Width", "Depth"].map(|name| {
                         let p = crate::objects::dimension_parameter(f, model, name)?;
                         let openarchistudio_core::object::Val::Number(n) = v.get(&p.name)? else {
                             return None;
                         };
-                        let editable = c.host.is_none() && !p.reporting && p.formula.is_none();
+                        let editable = c.host.is_none() && self.editable_dimension(model, id, f, name);
                         Some((name, name, *n, editable))
-                    };
+                    });
                     let mut shown = false;
                     if c.host.is_none() {
-                        if let Some(height) = size("Height") {
+                        if let Some(height) = height {
                             let [h, z] = pair(ui, id, Icon::StairLevels, [height, ("offset", "Offset", c.offset, true)]);
                             if let Some(n) = h {
                                 self.resize_in_box("Height", n, 0.);
@@ -524,7 +529,7 @@ impl BimApp {
                             self.run("modify", json!({"id":id,"offset":n}));
                         }
                     }
-                    match (size("Width"), size("Depth")) {
+                    match (width, depth) {
                         (Some(width), Some(depth)) => {
                             let [w, d] = pair(ui, id, Icon::Dimension, [width, depth]);
                             if let Some(n) = w {

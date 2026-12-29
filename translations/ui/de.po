@@ -3761,6 +3761,7 @@ msgstr "Kamera: den Augpunkt anklicken, dann das Ziel: eine perspektivische 3D-A
 #: crates/ui-egui/src/mesh.rs
 #: crates/ui-egui/src/objects/author.rs
 #: crates/ui-egui/src/objects/import.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects/replace.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/objectstyles.rs
@@ -4217,6 +4218,7 @@ msgid "Changed. The code says {}"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairsettings.rs
 msgid "Changes affect all instances of this type"
 msgstr ""
@@ -11069,6 +11071,7 @@ msgstr ""
 msgid "Flip (Space): the walls' exterior sides go to the other side of their location lines"
 msgstr "Umdrehen (Leertaste): die Außenseiten der Wände wechseln auf die andere Seite ihrer Positionierungslinien"
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Flip Facing"
@@ -11395,6 +11398,7 @@ msgid "Forms require a reference plane or line in the object"
 msgstr ""
 
 #: crates/ui-egui/src/editor/types_dialog.rs
+#: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/object/dialogs/types.rs
@@ -11631,6 +11635,7 @@ msgstr ""
 msgid "From the start"
 msgstr ""
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 msgid "From wall base"
 msgstr ""
@@ -16010,6 +16015,8 @@ msgstr ""
 #: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/editor/modify.rs
+#: crates/ui-egui/src/objects/quick.rs
+#: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -16519,6 +16526,7 @@ msgstr "Montagehöhe"
 #: crates/ui-egui/src/clouds.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/underlay.rs
 msgid "Move"
@@ -17971,6 +17979,7 @@ msgstr ""
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/links.rs
 #: crates/ui-egui/src/mesh.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/objectstyles.rs
 #: crates/ui-egui/src/pen_sets.rs
@@ -18090,12 +18099,14 @@ msgstr ""
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/object/dialogs/category.rs
 msgid "Object Parameters"
 msgstr ""
 
 #: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/info_box.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Object Settings"
 msgstr ""
@@ -22853,6 +22864,7 @@ msgid "Restore Down"
 msgstr "Verkleinern"
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Restore inherited value"
 msgstr ""
 
@@ -23247,6 +23259,7 @@ msgstr ""
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/underlay.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -25306,6 +25319,7 @@ msgstr ""
 msgid "Sill locked: {}"
 msgstr ""
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Sill of selected window"
 msgstr ""
@@ -25345,6 +25359,7 @@ msgstr ""
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/linestyles/creator.rs
 #: crates/ui-egui/src/linestyles/markers.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/object/props/connector.rs
 #: crates/ui-rune/src/props/table.rs
@@ -28984,7 +28999,9 @@ msgstr ""
 msgid "This model's 3D view needs about {}, more than the {} of memory this machine has beside the open project, so it isn't drawn. Nothing is left out of a 3D view to make it fit."
 msgstr ""
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 msgid "This object"
 msgstr ""
 

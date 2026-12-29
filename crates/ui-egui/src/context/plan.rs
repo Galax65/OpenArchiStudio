@@ -76,6 +76,7 @@ fn command(ui: &mut Ui, action: Action, chosen: &mut Option<Action>) {
         OverrideGraphics => Some(Icon::Visibility),
         LayerSettings => Some(Icon::LayerStack),
         ComposeObject => Some(Icon::Component),
+        Placement(_) => Some(Icon::Dimension),
         _ => None,
     };
     let label = if action == ElementSettings { msg!("Object Settings") } else { action.label() };
@@ -147,6 +148,9 @@ fn contents(ui: &mut Ui, app: &BimApp, groups: &[Vec<Item>], chosen: &mut Option
     let items = groups.iter().flatten().filter(|item| item.enabled).map(|item| item.action);
     let has = |action| items.clone().any(|a| a == action);
     command(ui, ElementSettings, chosen);
+    for action in items.clone().filter(|a| matches!(a, Placement(_))) {
+        command(ui, action, chosen);
+    }
     if let [id] = app.selection.as_slice()
         && matches!(app.session.model.elements.get(*id), Some(Element::Component(c)) if c.adaptive.is_none() && c.host.is_none())
     {

@@ -1,26 +1,29 @@
 //! Drag a window on its host, or a wall's selected location line over its base plane.
 use super::*;
 use openarchistudio_core::engine::Session;
-use openarchistudio_core::model::Element;
+use openarchistudio_core::model::{Element, Opening};
 use openarchistudio_core::walls::{self};
+use std::time::{Duration, Instant};
 
-/// Project the opening rectangle in its host plane, including a pending drag displacement.
-fn window_ring(model: &Model, id: Id, by: P2, screen: impl Fn(P3) -> Pos2) -> Option<[Pos2; 4]> {
+/// Read the object's dimensions once from the immutable drag snapshot.
+fn corners(model: &Model, id: Id) -> Option<[P3; 4]> {
     let e @ (Element::Window(w) | Element::Door(w)) = model.elements.get(id)? else { return None };
     let size = model.opening_type(e)?;
     let (center, axis, z) = model.opening_frame(w)?;
-    let center = center + axis * by.0;
     let left = center - axis * (size.width / 2.0);
     let right = center + axis * (size.width / 2.0);
-    let bottom = z + by.1;
-    let top = bottom + size.height;
-    let ring = [(left, bottom), (right, bottom), (right, top), (left, top)].map(|(xy, z)| screen([xy.0, xy.1, z]));
+    let top = z + size.height;
+    Some([(left, z), (right, z), (right, top), (left, top)].map(|(xy, z)| [xy.0, xy.1, z]))
+}
+
+fn window_ring(points: Option<[P3; 4]>, by: P3, screen: impl Fn(P3) -> Pos2) -> Option<[Pos2; 4]> {
+    let ring = points?.map(|q| screen(std::array::from_fn(|i| q[i] + by[i])));
     ring.iter().all(|p| p.is_finite()).then_some(ring)
 }
 
 pub(super) fn selected_window(p: &egui::Painter, model: &Model, id: Id, screen: impl Fn(P3) -> Pos2, visible: impl Fn(Pos2) -> bool) {
     let Some(Element::Window(w)) = model.elements.get(id) else { return };
-    let Some(ring) = window_ring(model, id, P2(0.0, 0.0), screen) else { return };
+    let Some(ring) = window_ring(corners(model, id), [0.; 3], screen) else { return };
     let center = ring[0].lerp(ring[2], 0.5);
     // The picker accounts for intervening geometry, hidden elements and the section box.
     if !std::iter::once(center).chain(ring.map(|corner| corner.lerp(center, 0.12))).any(|at| p.clip_rect().contains(at) && visible(at)) {
@@ -44,9 +47,23 @@ pub(super) fn selected_window(p: &egui::Painter, model: &Model, id: Id, screen: 
 }
 
 enum Picked {
-    Window { offset: f64, sill: f64 },
+    Window { offset: f64, sill: f64, points: Option<[P3; 4]>, deferred: bool },
     Wall { joined_end: bool },
     Free,
+}
+
+impl Picked {
+    fn opening(base: &Model, id: Id, w: &Opening) -> Self {
+        Self::Window { offset: w.offset, sill: w.sill, points: corners(base, id), deferred: crate::heavy_move(base) || w.object.is_some() }
+    }
+}
+
+type Preview = Result<Arc<Model>, String>;
+
+fn trial(base: &Arc<Model>, command: &str, params: &serde_json::Value) -> Preview {
+    let mut trial = Session::new();
+    trial.model = Arc::clone(base);
+    trial.execute(command, params).map(|_| trial.model)
 }
 
 pub(super) struct PlacementDrag {
@@ -59,7 +76,11 @@ pub(super) struct PlacementDrag {
     shift: bool,
     // Idle frames share the same validated snapshot with the scene worker.
     delta: Option<P2>,
-    preview: Result<Arc<Model>, String>,
+    preview: Preview,
+    // Keep the last checked cut while the pointer moves. The ring and
+    // commit always use the current displacement, independently of this job.
+    due: Option<Instant>,
+    worker: Option<crate::view_worker::Latest<serde_json::Value, Preview>>,
 }
 
 impl PlacementDrag {
@@ -74,6 +95,8 @@ impl PlacementDrag {
             shift: false,
             delta: Some(P2(0.0, 0.0)),
             preview: Ok(Arc::clone(base)),
+            due: None,
+            worker: None,
         }
     }
 
@@ -85,7 +108,7 @@ impl PlacementDrag {
             return None;
         }
         cam.on(pixel, hit.at, [-axis.1, axis.0, 0.0])?;
-        Some(Self::new(base, hit.id, Picked::Window { offset: w.offset, sill: w.sill }, hit.at, axis))
+        Some(Self::new(base, hit.id, Picked::opening(base, hit.id, w), hit.at, axis))
     }
 
     pub(super) fn wall(base: &Arc<Model>, id: Id, grab: P3) -> Option<Self> {
@@ -106,7 +129,7 @@ impl PlacementDrag {
         let mut drag = match base.elements.get(id)? {
             Element::Window(w) | Element::Door(w) => {
                 let axis = (base.wall(w.host)?).axis().tangent(w.offset);
-                Self::new(base, id, Picked::Window { offset: w.offset, sill: w.sill }, grab, axis)
+                Self::new(base, id, Picked::opening(base, id, w), grab, axis)
             }
             Element::Wall(_) => Self::wall(base, id, grab)?,
             _ => Self::new(base, id, Picked::Free, grab, P2(0., 0.)),
@@ -150,7 +173,7 @@ impl PlacementDrag {
 
     fn command(&self, by: P2) -> (&'static str, serde_json::Value) {
         match self.picked {
-            Picked::Window { offset, sill } => ("modify", json!({"id": self.id, "offset": offset + by.0, "sill": sill + by.1})),
+            Picked::Window { offset, sill, .. } => ("modify", json!({"id": self.id, "offset": offset + by.0, "sill": sill + by.1})),
             Picked::Wall { .. } | Picked::Free => ("move", json!({"ids": [self.id], "by": [by.0, by.1]})),
         }
     }
@@ -162,6 +185,17 @@ impl PlacementDrag {
             return;
         }
         self.delta = delta;
+        if delta.is_some_and(|by| by != P2(0., 0.)) && matches!(self.picked, Picked::Window { deferred: true, .. }) {
+            // A library opening may evaluate a script and change its host's
+            // cut. Do neither for each mouse sample, even in a small project.
+            self.due = Some(Instant::now() + Duration::from_millis(90));
+            if self.preview.is_err() {
+                self.preview = Ok(Arc::clone(&self.base));
+            }
+            return;
+        }
+        self.due = None;
+        self.worker = None;
         self.preview = match delta {
             None => Err(t("The drag plane is edge-on to this view.").into()),
             Some(P2(0.0, 0.0)) => Ok(Arc::clone(&self.base)),
@@ -169,11 +203,51 @@ impl PlacementDrag {
             Some(_) if crate::heavy_move(&self.base) && !matches!(self.picked, Picked::Window { .. }) => Ok(Arc::clone(&self.base)),
             Some(by) => {
                 let (cmd, params) = self.command(by);
-                let mut trial = Session::new();
-                trial.model = Arc::clone(&self.base);
-                trial.execute(cmd, &params).map(|_| trial.model)
+                trial(&self.base, cmd, &params)
             }
         };
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.due.is_some() || self.worker.is_some()
+    }
+
+    pub(super) fn poll(&mut self, ctx: &egui::Context) {
+        if let Some(due) = self.due {
+            let wait = due.saturating_duration_since(Instant::now());
+            if !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+                return;
+            }
+            self.due = None;
+            let Some((cmd, params)) = self.commit() else { return };
+            let base = Arc::clone(&self.base);
+            let wake = ctx.clone();
+            let worker = self.worker.get_or_insert_with(|| {
+                crate::view_worker::Latest::new(
+                    move |params, cancel| (!cancel.cancelled()).then(|| trial(&base, cmd, &params)),
+                    move || wake.request_repaint(),
+                )
+            });
+            // Request first: any completion from an earlier stop is stale.
+            worker.request(params);
+        }
+        let Some(worker) = &self.worker else { return };
+        if let Some(error) = worker.start().err().or_else(|| worker.take_error()) {
+            self.preview = Err(error);
+        } else if let Some(preview) = worker.take() {
+            self.preview = preview;
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
+        self.worker = None;
+    }
+
+    pub(super) fn reject(&mut self, error: String) {
+        self.worker = None;
+        self.due = None;
+        self.preview = Err(error);
     }
 
     pub(super) fn translation(&self) -> Option<(Id, [f32; 2])> {
@@ -203,8 +277,8 @@ impl PlacementDrag {
         }
         match self.picked {
             Picked::Free => {}
-            Picked::Window { sill, .. } => {
-                if let Some(ring) = window_ring(&self.base, self.id, by, screen) {
+            Picked::Window { sill, points, .. } => {
+                if let Some(ring) = window_ring(points, delta, screen) {
                     let at = ring[2];
                     painter.add(egui::Shape::closed_line(ring.to_vec(), Stroke::new(2.0, ink)));
                     let height = self.base.with_unit(sill + by.1);

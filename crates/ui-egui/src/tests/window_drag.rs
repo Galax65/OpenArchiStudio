@@ -34,6 +34,7 @@ fn hosted_window_drag_moves_the_cut_and_commits_once() {
     let history: Vec<String> = h.state().session.history().into_iter().map(str::to_owned).collect();
     let camera = h.state().orbit.camera.unwrap();
     capture(&mut h, from, to);
+    assert!(h.state().orbit.shows(&base), "the preview of this project is on screen");
     let (trial, scene) = h.state().orbit.scene.as_ref().unwrap();
     let moved = opening(trial, id);
     assert!((moved.offset - 3600.0).abs() <= 1.0 && (moved.sill - 1250.0).abs() <= 1.0, "{moved:?}");
@@ -132,6 +133,84 @@ fn a_quick_shift_drag_places_the_window_at_its_original_sill() {
     let placed = opening(&h.state().session.model, id);
     assert!((placed.offset - 3200.0).abs() < 2.0, "{placed:?}");
     assert_eq!(placed.sill, 900.0);
+}
+
+fn with_library_window() -> Harness<'static, BimApp> {
+    let mut h = app(&WALL.replace("window {", r#"window {"object":"Fixed Window","variant":"1200 x 1500","#));
+    press(&mut h, "3D View");
+    let from = h.state().screen3([2000., 0., 1500.]);
+    click_at(&mut h, from);
+    assert_eq!(h.state().selection, ids(&h, "window"));
+    h
+}
+
+#[test]
+fn library_window_motion_keeps_the_scene_and_commits_the_release_position() {
+    let mut h = with_library_window();
+    let id = ids(&h, "window")[0];
+    let base = Arc::clone(&h.state().session.model);
+    let scene = Arc::clone(&h.state().orbit.scene.as_ref().unwrap().1);
+    let before = h.state().session.history().len();
+    let from = h.state().screen3([2000., 0., 1500.]);
+    let to = h.state().screen3([3400., 0., 1800.]);
+    deliver(&mut h, vec![button(from, true)]);
+    for x in [2400., 2600., 3000.] {
+        let at = h.state().screen3([x, 0., 1500.]);
+        deliver(&mut h, vec![Event::PointerMoved(at)]);
+        assert!(h.state().orbit.placement_drag_active());
+        assert!(Arc::ptr_eq(&scene, &h.state().orbit.scene.as_ref().unwrap().1));
+        assert!(Arc::ptr_eq(&base, &h.state().session.model));
+    }
+    deliver(&mut h, vec![button(to, false), Event::PointerMoved(from)]);
+    let moved = opening(&h.state().session.model, id);
+    assert!((moved.offset - 3400.).abs() < 2. && (moved.sill - 1200.).abs() < 2., "{moved:?}");
+    assert_eq!(h.state().session.history().len(), before + 1);
+}
+
+#[test]
+fn library_window_anchor_keeps_the_first_click_if_the_new_position_is_blocked() {
+    let mut h = with_library_window();
+    let id = ids(&h, "window")[0];
+    let base = Arc::clone(&h.state().session.model);
+    let grab = base.opening_placement(&opening(&base, id)).unwrap().origin;
+    let from = h.state().screen3(grab);
+    let blocked = h.state().screen3([grab[0] + 4200., grab[1], grab[2]]);
+    let to = h.state().screen3([grab[0] + 1300., grab[1], grab[2] + 250.]);
+    click_at(&mut h, from);
+    assert!(h.state().orbit.placement_drag_active());
+    click_at(&mut h, blocked);
+    assert!(h.state().orbit.placement_drag_active() && h.state().status.error);
+    assert!(Arc::ptr_eq(&base, &h.state().session.model));
+    click_at(&mut h, to);
+    assert!(!h.state().orbit.placement_drag_active());
+    let moved = opening(&h.state().session.model, id);
+    assert!((moved.offset - 3300.).abs() < 2. && (moved.sill - 1150.).abs() < 2., "{moved:?}");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(opening(&h.state().session.model, id), opening(&base, id));
+}
+
+#[test]
+fn menu_move_uses_the_isolated_view_for_preview_and_the_project_for_commit() {
+    let mut h = with_library_window();
+    let id = ids(&h, "window")[0];
+    let base = Arc::clone(&h.state().session.model);
+    h.state_mut().temp_isolate(false);
+    h.state_mut().selection = vec![id];
+    h.run();
+    let visible = h.state_mut().view_model();
+    assert!(!Arc::ptr_eq(&base, &visible));
+    let grab = visible.opening_placement(&opening(&visible, id)).unwrap().origin;
+    let to = h.state().screen3([grab[0] + 800., grab[1], grab[2] + 150.]);
+    h.state_mut().placement_action(crate::objects::QuickAction::Move);
+    deliver(&mut h, vec![Event::PointerMoved(to)]);
+    assert!(h.state().orbit.placement_drag_active());
+    assert!(Arc::ptr_eq(&base, &h.state().session.model));
+    click_at(&mut h, to);
+    assert!(!h.state().orbit.placement_drag_active());
+    let moved = opening(&h.state().session.model, id);
+    assert!((moved.offset - 2800.).abs() < 2. && (moved.sill - 1050.).abs() < 2., "{moved:?}");
+    assert!(h.state().temporary().is_some());
 }
 
 #[test]

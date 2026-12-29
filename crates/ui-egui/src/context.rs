@@ -126,6 +126,7 @@ pub(crate) enum Action {
     /// Esc: the tool's points, else the tool, else the selection.
     Cancel,
     ElementSettings,
+    Placement(crate::objects::QuickAction),
     CreateSimilar,
     LayerSettings,
     SetLayer(u32),
@@ -214,6 +215,7 @@ impl Action {
         match self {
             Action::Cancel => "Cancel",
             Action::ElementSettings => msg!("Element Settings"),
+            Action::Placement(action) => action.label(),
             Action::CreateSimilar => msg!("Create Similar"),
             Action::LayerSettings => msg!("Layer Settings…"),
             Action::SetLayer(_) => msg!("Layer assignment"),
@@ -392,7 +394,10 @@ pub(crate) fn menu(response: &Response, groups: &[Vec<Item>], levels: &Levels, c
                     });
                     continue;
                 }
-                let mut button = Button::new(label);
+                let mut button = match item.action {
+                    Action::Placement(crate::objects::QuickAction::Turn(degrees)) => Button::new(format!("{label} {degrees}°")),
+                    _ => Button::new(label),
+                };
                 let live = crate::shortcuts::hint_for_label(match item.action {
                     Action::CreateGroup => "Create Group",
                     Action::Ungroup => "Ungroup",
@@ -613,6 +618,17 @@ impl BimApp {
             }
             Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => {}
         }
+        let actions = self.placement_actions();
+        if !actions.is_empty() {
+            // The general plan tools take points on a drawing plane. In a 3D
+            // view offer only transforms that operate on this placement.
+            for group in &mut groups {
+                group.retain(|i| i.action != Action::ElementSettings && !(self.sheet == Sheet::View3D && i.action == Action::Position));
+            }
+            let mut quick: Vec<_> = actions.into_iter().map(|a| Item::new(Action::Placement(a), true)).collect();
+            quick.push(Item::new(Action::ElementSettings, true));
+            groups.insert(0, quick);
+        }
         groups
     }
 
@@ -621,6 +637,7 @@ impl BimApp {
         match action {
             Action::Cancel => self.escape(),
             Action::ElementSettings => self.open_element_settings(),
+            Action::Placement(action) => self.placement_action(action),
             Action::CreateSimilar => self.create_similar(),
             Action::LayerSettings => self.layer_settings(),
             Action::SetLayer(layer) => {

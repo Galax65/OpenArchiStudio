@@ -974,7 +974,7 @@ impl BimApp {
                         {
                             d.search.clear();
                             d.folder = None;
-                            pick_entry(d, name, ty);
+                            pick_entry(d, &self.session.model, name, ty);
                         }
                     }
                     if panel.brought(&result) {

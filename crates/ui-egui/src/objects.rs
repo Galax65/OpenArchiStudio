@@ -5,15 +5,37 @@ mod author;
 pub(crate) mod controls;
 mod import;
 mod openings;
+mod quick;
 mod replace;
 use openarchistudio_core::model::Component;
+use openarchistudio_core::object::grips::dimension_source;
 use openarchistudio_core::object::{Category, Control, InputRole, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece};
 use openarchistudio_core::project_layers::{PlanSymbol, Representation, Stories};
 pub(crate) use openings::folder_row;
+pub(crate) use quick::QuickAction;
+
+/// Inputs a placement can change without rewriting its definition. A variant
+/// supplies inherited defaults alongside the author's instance-only inputs.
+pub(crate) fn editable_input(p: &ObjectParameter) -> bool {
+    !p.reporting && p.formula.is_none() && p.kind != Kind::ObjectVariant
+}
+
+fn local_inputs(f: &ObjectDefinition, params: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    f.parameters.iter().filter(|p| editable_input(p)).filter_map(|p| Some((p.name.clone(), params.get(&p.name)?.clone()))).collect()
+}
 
 /// Read and edit the same dimension, even when the author chose a different name.
 /// Only unassigned parameters can supply a dimension by its project or English name.
 pub(crate) fn dimension_parameter<'a>(f: &'a ObjectDefinition, model: &Model, field: &str) -> Option<&'a ObjectParameter> {
+    nominal_dimension(f, model, field).map(|p| dimension_source(f, p))
+}
+
+pub(crate) fn nominal_dimension<'a>(f: &'a ObjectDefinition, model: &Model, field: &str) -> Option<&'a ObjectParameter> {
+    // The host cuts its wall from these two exact parameters, even when an
+    // auxiliary dimension elsewhere in the part has a matching role.
+    if f.category.hosted() && matches!(field, "Width" | "Height") {
+        return f.parameters.iter().find(|p| p.name == field && p.kind == Kind::Length);
+    }
     let role = match field {
         "Width" => InputRole::Width,
         "Depth" => InputRole::Depth,
@@ -30,6 +52,22 @@ pub(crate) fn dimension_parameter<'a>(f: &'a ObjectDefinition, model: &Model, fi
         }
     }
     fallback
+}
+
+/// Keep authored captions when present. Otherwise follow the dimension's
+/// role, including parts whose author interchanged the names Width and Depth.
+pub(crate) fn dimension_aliases(f: &ObjectDefinition, m: &Model) -> BTreeMap<String, &'static str> {
+    let mut aliases = BTreeMap::new();
+    let names = ["Width", "Height", "Depth"];
+    for field in names {
+        if let Some(p) = nominal_dimension(f, m, field) {
+            let source = dimension_source(f, p);
+            if source.name != p.name || names.iter().any(|name| p.name == *name || p.name == m.language.word(name)) {
+                aliases.entry(source.name.clone()).or_insert(field);
+            }
+        }
+    }
+    aliases
 }
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -71,6 +109,7 @@ impl Library {
 
 pub(crate) struct Dialog {
     category: &'static str,
+    quick_size: bool,
     ids: Vec<Id>,
     layer: Option<u32>,
     object: String,
@@ -264,10 +303,11 @@ impl BimApp {
             appearance.surface = view.and_then(|v| over(v).projection.fill);
         }
         let edits = match self.selection.first().and_then(|id| m.elements.get(*id)) {
-            Some(e) => m.objects.get(&object).zip(e.params()).map(|(f, p)| f.local_values(p)).unwrap_or_default(),
+            Some(e) => m.objects.get(&object).zip(e.params()).map(|(f, p)| local_inputs(f, p)).unwrap_or_default(),
             None => state.inputs(category, &object, &ty).cloned().unwrap_or_default(),
         };
         self.ac.objects.dialog = Some(Dialog {
+            quick_size: false,
             ids: self.selection.clone(),
             layer: self.selection.first().map(|id| m.project_layer(*id)).or_else(|| self.tool_layer()),
             category,
@@ -338,8 +378,11 @@ impl BimApp {
         } else {
             m.objects
                 .get(&d.object)
-                .and_then(|f| dimension_parameter(f, m, field))
-                .filter(|p| !p.reporting && p.formula.is_none())
+                .and_then(|f| {
+                    let p = dimension_parameter(f, m, field)?;
+                    let states = f.input_states(&d.variant, &d.edits);
+                    (editable_input(p) && states.get(&p.name).is_none_or(|s| s.listed() && !s.locked)).then_some(p)
+                })
                 .map(|p| p.name.clone())
         };
         if let Some(key) = key {
@@ -372,12 +415,34 @@ impl BimApp {
         }
         if system.is_none() {
             let current = d.ids.first().and_then(|id| self.session.model.elements.get(*id));
-            let changed = current.is_some_and(|e| {
-                e.object_ref() != Some((d.object.as_str(), d.variant.as_str()))
-                    || (!d.shared && e.params().map(|p| f.local_values(p)).unwrap_or_default() != d.edits)
-            });
-            if changed || d.save_as.is_some() || (d.shared && !d.edits.is_empty()) {
-                let mut edit = json!({"object":d.object, "variant":d.variant, "values":d.edits, "shared":d.shared,"reset":!d.shared});
+            let replace = current.is_some_and(|e| e.object_ref() != Some((d.object.as_str(), d.variant.as_str())));
+            let mut values = d.edits.clone();
+            let mut individual = BTreeMap::new();
+            if !d.shared {
+                // Send only changed fields on an existing placement. An absent
+                // draft entry removes a local value, including instance-only ones.
+                let old = current.filter(|e| e.object_ref().is_some_and(|(key, _)| key == d.object)).and_then(Element::params);
+                for p in f.parameters.iter().filter(|p| editable_input(p)) {
+                    if p.instance || (!replace && d.save_as.is_none()) {
+                        let before = old.and_then(|map| map.get(&p.name));
+                        if before == d.edits.get(&p.name) {
+                            values.remove(&p.name);
+                        } else if before.is_some() && !d.edits.contains_key(&p.name) {
+                            values.insert(p.name.clone(), Value::Null);
+                        }
+                    }
+                    // A saved variant must never acquire instance-only data.
+                    if p.instance
+                        && d.save_as.is_some()
+                        && let Some(v) = values.remove(&p.name)
+                    {
+                        individual.insert(p.name.clone(), v);
+                    }
+                }
+            }
+            if replace || d.save_as.is_some() || ((current.is_some() || d.shared) && !values.is_empty()) {
+                let mut edit =
+                    json!({"object":d.object, "variant":d.variant, "values":values, "shared":d.shared,"reset":d.save_as.is_some()});
                 if let Some(id) = d.ids.first() {
                     edit["id"] = json!(id);
                 }
@@ -386,6 +451,11 @@ impl BimApp {
                     edit["save_as"] = json!(ty);
                 }
                 changes.push(("object_edit", edit));
+                if let Some(id) = d.ids.first()
+                    && !individual.is_empty()
+                {
+                    changes.push(("object_edit", json!({"id":id, "values":individual})));
+                }
             }
         } else if !d.edits.is_empty() {
             let mut values = original.clone();
@@ -473,7 +543,7 @@ impl BimApp {
                 if let Some(z) = d.sill.filter(|s| *s != o.sill) {
                     params["sill"] = json!(z);
                 }
-                if o.flip_hand != d.hand && d.category == "door" {
+                if o.flip_hand != d.hand {
                     params["flip_hand"] = json!(d.hand);
                 }
                 if o.flip_facing != d.facing {
@@ -498,14 +568,19 @@ impl BimApp {
                 self.exec_batch(t("Object Settings"), &changes)?;
             }
         } else {
+            let defaults = if d.save_as.is_some() {
+                f.parameters.iter().filter(|p| p.instance).filter_map(|p| Some((p.name.clone(), d.edits.get(&p.name)?.clone()))).collect()
+            } else {
+                d.edits.clone()
+            };
             if !changes.is_empty() {
                 self.exec_batch(t("Object Settings"), &changes)?;
             }
-            if system.is_none() && !d.shared && d.save_as.is_none() && !d.edits.is_empty() {
+            if system.is_none() && !d.shared && !defaults.is_empty() {
                 self.ac
                     .objects
                     .inputs
-                    .insert(d.category, PlacementInputs { object: d.object.clone(), variant: ty.clone(), values: d.edits.clone() });
+                    .insert(d.category, PlacementInputs { object: d.object.clone(), variant: ty.clone(), values: defaults });
             } else {
                 self.ac.objects.inputs.remove(d.category);
             }
@@ -544,6 +619,10 @@ impl BimApp {
             return;
         }
         let Some(mut d) = self.ac.objects.dialog.take() else { return };
+        if d.quick_size {
+            self.quick_size_window(ctx, d);
+            return;
+        }
         let m = Arc::clone(&self.session.model);
         let (mut ok, mut cancel, mut valid) = (false, false, false);
         let title = format!(
@@ -617,12 +696,12 @@ impl BimApp {
                                 }
                             });
                             if old != d.variant {
-                                d.reset_type();
+                                d.reset_type(&m);
                             }
                         });
                         let instance = d.ids.first().and_then(|id| m.elements.get(*id));
                         let wall = match instance {
-                            Some(Element::Door(o) | Element::Window(o)) => m.wall(o.host).map(|w| m.thickness(w)),
+                            Some(Element::Door(o) | Element::Window(o)) => m.wall(o.host).map(|w| m.opening_depth_at(w, o.offset)),
                             _ => None,
                         }
                         .unwrap_or(openarchistudio_core::object::DEFAULT_WALL);
@@ -633,7 +712,7 @@ impl BimApp {
                             .unwrap_or_default();
                         // The staged draft includes local inputs. An old override must
                         // never hide a reset, another variant or a new shared value.
-                        for p in f.variant_inputs() {
+                        for p in f.parameters.iter().filter(|p| editable_input(p) && (!p.instance || !d.shared)) {
                             params.remove(&p.name);
                         }
                         let mut geometry_error = None;
@@ -716,7 +795,7 @@ impl BimApp {
                                                         _ => 0.,
                                                     },
                                                 mirror: if d.category == "component" { d.mirror } else { d.facing },
-                                                hand: d.category == "door" && d.hand,
+                                                hand: d.hand,
                                                 appearance: d.appearance,
                                             };
                                             let pick =
@@ -769,6 +848,8 @@ impl BimApp {
                                             let flips = m.door_flips((!d.object.is_empty()).then_some(d.object.as_str()), &d.variant);
                                             if d.category == "door" && flips.hand {
                                                 ui.checkbox(&mut d.hand, t(msg!("Swap hinges")));
+                                            } else if d.category == "window" {
+                                                ui.checkbox(&mut d.hand, t("Mirror"));
                                             }
                                             if d.category == "window" || flips.facing {
                                                 ui.checkbox(&mut d.facing, t(msg!("Reverse facing")));
@@ -834,7 +915,9 @@ impl BimApp {
                             && let Some(set) = f.types.get(&d.variant)
                         {
                             let value = |name: &str| {
-                                let field = f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name))?;
+                                let field = dimension_parameter(f, &m, name)
+                                    .or_else(|| f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name)))
+                                    .filter(|p| editable_input(p))?;
                                 d.edits.get(&field.name).or_else(|| set.get(&field.name)).unwrap_or(&field.value).as_f64()
                             };
                             if !d.shared
@@ -913,8 +996,19 @@ impl Dialog {
         if self.object.is_empty() { self.system.as_ref().map(|(_, f)| Arc::clone(f)) } else { None }
     }
 
-    fn reset_type(&mut self) {
+    fn reset_type(&mut self, model: &Model) {
         self.edits.clear();
+        if let Some(e) = self.ids.first().and_then(|id| model.elements.get(*id))
+            && e.object_ref().is_some_and(|(key, _)| key == self.object)
+            && let Some(f) = model.objects.get(&self.object)
+            && let Some(params) = e.params()
+        {
+            for p in f.parameters.iter().filter(|p| p.instance && editable_input(p)) {
+                if let Some(value) = params.get(&p.name) {
+                    self.edits.insert(p.name.clone(), value.clone());
+                }
+            }
+        }
         self.transoms.clear();
         self.page = "";
         self.input_page = None;
@@ -951,7 +1045,14 @@ impl Dialog {
                 }
             }
             if ui.add_enabled(!self.edits.is_empty(), egui::Button::new(t(msg!("Reset parameters")))).clicked() {
-                self.edits.clear();
+                if !self.shared
+                    && let Some(f) = model.objects.get(&self.object)
+                {
+                    let states = f.input_states(&self.variant, &self.edits);
+                    self.edits.retain(|name, _| states.get(name).is_some_and(|s| s.locked || !s.listed()));
+                } else {
+                    self.edits.clear();
+                }
                 self.transoms.clear();
                 self.error = None;
             }
@@ -1102,13 +1203,13 @@ fn object_names(ui: &mut Ui, d: &mut Dialog, f: &ObjectDefinition) {
     });
     ui.weak(t(msg!("The name applies to every instance in this project.")));
 }
-fn pick_entry(d: &mut Dialog, name: &str, ty: &str) {
+fn pick_entry(d: &mut Dialog, m: &Model, name: &str, ty: &str) {
     if name == d.object {
         return;
     }
     d.object = name.to_owned();
     d.variant = ty.to_owned();
-    d.reset_type();
+    d.reset_type(m);
     d.orbit = 0.;
     if d.ids.is_empty() {
         d.offset = None;
@@ -1139,7 +1240,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
     {
         d.variant = name.clone();
         d.object.clear();
-        d.reset_type();
+        d.reset_type(m);
     }
     let objects = m.objects.iter().filter(|(_, f)| {
         !f.types.is_empty()
@@ -1317,7 +1418,7 @@ fn browser(ui: &mut Ui, m: &Model, d: &mut Dialog, recent: &[String], favorites_
                                 p.galley(text.center() - galley.size() * 0.5, galley, ink);
                             }
                             if r.clicked() {
-                                pick_entry(d, name, first);
+                                pick_entry(d, m, name, first);
                             }
                             ok |= r.double_clicked();
                             r.on_hover_ui(|ui| {
@@ -1405,14 +1506,14 @@ fn door_count(ui: &mut Ui, m: &Model, d: &mut Dialog, f: &ObjectDefinition) {
     set.retain(|key, _| target.parameters.iter().any(|p| &p.name == key && !p.instance && !p.reporting && p.formula.is_none()));
     d.object = name.to_owned();
     d.variant = ty.clone();
-    d.reset_type();
-    d.edits = set;
+    d.reset_type(m);
+    d.edits.extend(set);
 }
 
 fn opening_controls(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog) {
     if d.category == "component"
         || d.object.is_empty()
-        || f.parameters.iter().any(|p| p.input.as_ref().is_some_and(|i| !i.controls.is_empty()))
+        || f.parameters.iter().any(|p| p.group.is_some() || p.input.as_ref().is_some_and(|i| !i.controls.is_empty()))
     {
         d.page = "";
         return;
@@ -1421,9 +1522,8 @@ fn opening_controls(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog
         .into_iter()
         .filter(|&p| {
             f.parameters.iter().any(|a| {
-                !a.instance
-                    && !a.reporting
-                    && a.formula.is_none()
+                editable_input(a)
+                    && (!a.instance || !d.shared)
                     && !matches!(a.name.as_str(), "Width" | "Height" | "Sill Height")
                     && field_page(m, &a.name, a.kind) == p
             })
@@ -1513,7 +1613,8 @@ fn opening_position(ui: &mut Ui, f: &ObjectDefinition, d: &mut Dialog, station: 
 fn opening_measurements(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialog) {
     let Some(set) = f.types.get(&d.variant) else { return };
     let length = |name: &str| {
-        let p = f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name))?;
+        let p =
+            dimension_parameter(f, m, name).or_else(|| f.parameters.iter().find(|p| p.name == name || p.name == m.language.word(name)))?;
         d.edits.get(&p.name).or_else(|| set.get(&p.name)).unwrap_or(&p.value).as_f64()
     };
     let (Some(w), Some(h), Some(b)) = (length("Width"), length("Height"), length("Frame Width")) else { return };
@@ -1635,28 +1736,75 @@ fn source_parameters(ui: &mut Ui, m: &Model, d: &mut Dialog) {
     });
 }
 
+fn primary_dimensions<'a>(m: &Model, f: &'a ObjectDefinition, fields: &[&'a ObjectParameter]) -> Vec<&'a str> {
+    let names = if f.category.hosted() { ["Width", "Height", "Sill Height"] } else { ["Width", "Depth", "Height"] };
+    let mut keys = Vec::new();
+    for name in names {
+        let p = if name == "Sill Height" {
+            fields.iter().copied().find(|p| p.kind == Kind::Length && (p.name == name || p.name == m.language.word(name)))
+        } else {
+            dimension_parameter(f, m, name).filter(|p| fields.iter().any(|q| q.name == p.name))
+        };
+        if let Some(p) = p
+            && !keys.contains(&p.name.as_str())
+        {
+            keys.push(p.name.as_str());
+        }
+    }
+    if !f.category.hosted() && keys.is_empty() && !names.iter().any(|name| dimension_parameter(f, m, name).is_some()) {
+        keys.extend(fields.iter().filter(|p| p.kind == Kind::Length).take(3).map(|p| p.name.as_str()));
+    }
+    keys
+}
+
+fn calculated_dimensions(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialog, primary: &[&str]) {
+    let mut values = None;
+    for name in ["Width", "Height", "Depth"] {
+        if name == "Depth" && f.category.hosted() {
+            continue;
+        }
+        let Some(p) = nominal_dimension(f, m, name) else { continue };
+        if editable_input(p) || primary.contains(&dimension_source(f, p).name.as_str()) {
+            continue;
+        }
+        let computed = values.get_or_insert_with(|| {
+            let wall = d.ids.first().and_then(|id| m.elements.get(*id)).and_then(|e| match e {
+                Element::Window(o) | Element::Door(o) => m.wall(o.host).map(|w| m.opening_depth_at(w, o.offset)),
+                _ => None,
+            });
+            f.values_in(&d.variant, &d.edits, wall.unwrap_or(openarchistudio_core::object::DEFAULT_WALL)).unwrap_or_default()
+        });
+        if let Some(openarchistudio_core::object::Val::Number(mm)) = computed.get(&p.name) {
+            ui.horizontal(|ui| {
+                ui.add_sized([108., 21.], egui::Label::new(t(name)).truncate());
+                let value = ui.weak(m.length(*mm));
+                if let Some(formula) = &p.formula {
+                    value.on_hover_text(format!("{} · {formula}", t("Formula")));
+                }
+            });
+        }
+    }
+}
+
 fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, dimensions: bool) {
     let Some(set) = f.types.get(&d.variant) else { return };
     let system = d.object.is_empty();
     let states = f.input_states(&d.variant, &d.edits);
-    let fields = f.parameters.iter().filter(|p| {
-        !p.instance
-            && !p.reporting
-            && p.formula.is_none()
-            && p.kind != Kind::ObjectVariant
-            && (!system || set.contains_key(&p.name))
-            && states.get(&p.name).is_none_or(|state| state.listed())
-    });
-    let primary = fields
-        .clone()
+    let fields: Vec<_> = f
+        .parameters
+        .iter()
         .filter(|p| {
-            p.kind == Kind::Length
-                && (!f.category.hosted()
-                    || ["Width", "Height", "Sill Height"].iter().any(|name| p.name == *name || p.name == m.language.word(name)))
+            editable_input(p)
+                && (!p.instance || (!d.shared && !system))
+                && (!system || set.contains_key(&p.name))
+                && states.get(&p.name).is_none_or(|state| state.listed())
         })
-        .take(3)
-        .map(|p| p.name.as_str())
-        .collect::<Vec<_>>();
+        .collect();
+    let primary = primary_dimensions(m, f, &fields);
+    if dimensions {
+        calculated_dimensions(ui, m, f, d, &primary);
+    }
+    let aliases = dimension_aliases(f, m);
     let value = |name: &str, edits: &BTreeMap<String, Value>| {
         edits
             .get(name)
@@ -1665,7 +1813,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
             .cloned()
             .unwrap_or_default()
     };
-    let mut visible = fields.filter(|p| primary.contains(&p.name.as_str()) == dimensions).collect::<Vec<_>>();
+    let mut visible = fields.into_iter().filter(|p| primary.contains(&p.name.as_str()) == dimensions).collect::<Vec<_>>();
     if !dimensions {
         let mut pages = Vec::new();
         for p in &visible {
@@ -1692,8 +1840,10 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
     if panel.is_some() {
         visible.retain(|p| control(&p.name).is_some());
     }
-    if !dimensions {
-        visible.sort_by_key(|p| Control::position(control(&p.name)));
+    if dimensions {
+        visible.sort_by_key(|p| primary.iter().position(|key| *key == p.name));
+    } else {
+        visible.sort_by_key(|p| (Control::position(control(&p.name)), p.group.as_ref()));
     }
     if !dimensions && matches!(d.page, TRIM_OUT | TRIM_IN) {
         let order = if d.page == TRIM_OUT {
@@ -1706,7 +1856,8 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
     let mut previous = None;
     for p in visible {
         let key = &p.name;
-        if !d.ids.is_empty()
+        if !p.instance
+            && !d.ids.is_empty()
             && f.category.hosted()
             && matches!(key.as_str(), "Reveal" | "BackReveal")
             && f.parameters.iter().any(|p| p.name == "FrameFace")
@@ -1743,7 +1894,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
         let mut v = value(key, &d.edits);
         let old = v.clone();
         if !dimensions {
-            let heading = control(key).map(|c| c.heading());
+            let heading = control(key).map(Control::heading).or_else(|| p.group.as_ref().map(|g| t(g.label()).to_owned()));
             if previous != heading {
                 if let Some(text) = &heading {
                     ui.strong(text.as_str());
@@ -1760,61 +1911,68 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
             ui.horizontal(|ui| {
                 let overridden = !d.shared && d.edits.contains_key(key);
                 if dimensions && f.category.hosted() {
-                    controls::dimension(ui, !is("Width"), is("Sill Height"), key);
+                    controls::dimension(ui, dimension_parameter(f, m, "Width").is_none_or(|p| p.name != *key), is("Sill Height"), key);
                 }
-                ui.add_sized(
-                    [
-                        (if dimensions {
-                            if f.category.hosted() { 79. } else { 108. }
-                        } else if matches!(d.page, TRIM_OUT | TRIM_IN) {
-                            170.
-                        } else {
-                            194.
-                        }) - if overridden { 25. } else { 0. },
-                        21.,
-                    ],
-                    egui::Label::new(
-                        if let Some(label) = control(key)
-                            .and_then(Control::label)
-                            .or_else(|| p.input.as_ref().and_then(|i| i.title(crate::lang::get().code())))
-                        {
-                            label
-                        } else if f.category.hosted() && f.parameters.iter().any(|q| q.name == "FrameFace") && !dimensions {
-                            match key.as_str() {
-                                "Frame" => t("Frame Width"),
-                                "Depth" => t("Frame Depth"),
-                                "Leaf" => t("Leaf Thickness"),
-                                "TransomHeight" => t("Top Transom Height"),
-                                "Rail" => t("Mullion Width"),
-                                "Reveal" => t(msg!("Reveal from outside")),
-                                "BackReveal" => t(msg!("Reveal from inside")),
-                                "Rebate" => t(msg!("Rebate width")),
-                                "Glass" => t(msg!("Glass thickness")),
-                                _ if key.starts_with("RatioLeaf") => t(msg!("Cumulative leaf ratio")),
-                                _ => t(key),
-                            }
-                        } else if key == "Sill Height" && d.sill.is_none() {
-                            t(msg!("Sill level"))
-                        } else if key == "Sill Height" && d.sill.is_some() {
-                            t("Default Sill Height")
-                        } else if is("Outer Equal Sides") || is("Inner Equal Sides") {
-                            t(msg!("Equal side widths"))
-                        } else if is("Outer Side Width") || is("Inner Side Width") {
-                            t(if coupled { msg!("Side width") } else { msg!("Left width") })
-                        } else if is("Outer Right Width") || is("Inner Right Width") {
-                            t(msg!("Right width"))
-                        } else {
-                            t(key)
-                        },
+                let name = ui
+                    .add_sized(
+                        [
+                            (if dimensions {
+                                if f.category.hosted() { 79. } else { 108. }
+                            } else if matches!(d.page, TRIM_OUT | TRIM_IN) {
+                                170.
+                            } else {
+                                194.
+                            }) - if overridden { 25. } else { 0. },
+                            21.,
+                        ],
+                        egui::Label::new(
+                            if let Some(label) = control(key)
+                                .and_then(Control::label)
+                                .or_else(|| p.input.as_ref().and_then(|i| i.title(crate::lang::get().code())))
+                                .filter(|label| *label != key)
+                            {
+                                label
+                            } else if let Some(name) = aliases.get(key) {
+                                t(name)
+                            } else if f.category.hosted() && f.parameters.iter().any(|q| q.name == "FrameFace") && !dimensions {
+                                match key.as_str() {
+                                    "Frame" => t("Frame Width"),
+                                    "Depth" => t("Frame Depth"),
+                                    "Leaf" => t("Leaf Thickness"),
+                                    "TransomHeight" => t("Top Transom Height"),
+                                    "Rail" => t("Mullion Width"),
+                                    "Reveal" => t(msg!("Reveal from outside")),
+                                    "BackReveal" => t(msg!("Reveal from inside")),
+                                    "Rebate" => t(msg!("Rebate width")),
+                                    "Glass" => t(msg!("Glass thickness")),
+                                    _ if key.starts_with("RatioLeaf") => t(msg!("Cumulative leaf ratio")),
+                                    _ => t(key),
+                                }
+                            } else if key == "Sill Height" && d.sill.is_none() {
+                                t(msg!("Sill level"))
+                            } else if key == "Sill Height" && d.sill.is_some() {
+                                t("Default Sill Height")
+                            } else if is("Outer Equal Sides") || is("Inner Equal Sides") {
+                                t(msg!("Equal side widths"))
+                            } else if is("Outer Side Width") || is("Inner Side Width") {
+                                t(if coupled { msg!("Side width") } else { msg!("Left width") })
+                            } else if is("Outer Right Width") || is("Inner Right Width") {
+                                t(msg!("Right width"))
+                            } else {
+                                t(key)
+                            },
+                        )
+                        .truncate(),
                     )
-                    .truncate(),
-                )
-                .on_hover_ui(|ui| {
-                    if let Some(help) = control(key).and_then(Control::help) {
-                        ui.label(help);
-                    }
-                    ui.label(key.as_str());
-                });
+                    .on_hover_ui(|ui| {
+                        if let Some(help) = control(key).and_then(Control::help) {
+                            ui.label(help);
+                        }
+                        ui.label(key.as_str());
+                        if !system {
+                            ui.weak(t(if p.instance { msg!("This object") } else { msg!("Linked variant") }));
+                        }
+                    });
                 if overridden {
                     let base = set.get(key).unwrap_or(&p.value);
                     let value = base.as_str().map_or_else(|| base.to_string(), str::to_owned);
@@ -1876,7 +2034,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                         if let Some(input) = &p.input {
                             drag = drag.range(input.min.unwrap_or(f64::NEG_INFINITY)..=input.max.unwrap_or(f64::INFINITY));
                         }
-                        if ui.add_sized([100., 21.], drag).changed() {
+                        if ui.add_sized([100., 21.], drag).labelled_by(name.id).changed() {
                             v = if p.kind == Kind::Integer { json!(x.round() as i64) } else { json!(x) };
                         }
                     }

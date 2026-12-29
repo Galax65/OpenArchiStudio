@@ -319,7 +319,7 @@ impl BimApp {
                         d.folder = None;
                         d.thumbnails.clear();
                         d.impact = None;
-                        pick_entry(d, draft.name.trim(), &draft.variant);
+                        pick_entry(d, &self.session.model, draft.name.trim(), &draft.variant);
                     } else {
                         self.status = Status { text: format!("{} · {}", t(msg!("Created object")), draft.name.trim()), error: false };
                     }

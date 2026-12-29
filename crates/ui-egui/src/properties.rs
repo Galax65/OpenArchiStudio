@@ -2859,7 +2859,11 @@ impl BimApp {
                 ui.label(&filter);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add_enabled(self.type_subject().is_some(), Button::new(t("Edit Type"))).clicked() {
+                if ui
+                    .add_enabled(self.type_subject().is_some(), Button::new(t("Edit Type")))
+                    .on_hover_text(t(msg!("Changes affect all instances of this type")))
+                    .clicked()
+                {
                     self.edit_type();
                 }
                 // Of several categories, the filter is a drop-down of them, as Revit's is: one picked is what the palette shows
@@ -3663,6 +3667,10 @@ impl BimApp {
         // The selected components' object, and their instance parameters' values: those of the parameter group a row's group
         // is listed in that group, so the palette shows each group once.
         let component = self.one_object(model, ids);
+        if component.as_ref().is_some_and(|(object, values)| object.allows_overrides() && !values.listed.is_empty()) {
+            let scope = if ids.len() == 1 { t(msg!("This object")).to_owned() } else { ids.len().to_string() };
+            ui.weak(format!("{} · {scope}", t(msg!("Object Parameters"))));
+        }
         let entries = Entries::of(model);
         let mut component_change = None;
         self.headed = groups.clone();
@@ -3676,7 +3684,7 @@ impl BimApp {
             }
             grid(ui, ("properties", id, group), |ui| {
                 for &(_, key, label, kind) in rows.iter().filter(|r| r.0 == group) {
-                    if !work_plane_row(label, based) {
+                    if !work_plane_row(label, based) || component.as_ref().is_some_and(|(_, values)| values.replaces.contains(key)) {
                         continue;
                     }
                     let val = &v[key];
@@ -4173,7 +4181,7 @@ impl BimApp {
                 }
                 if let Some((object, values)) = component.as_ref() {
                     let own = |p: &&openarchistudio_core::object::Parameter| {
-                        p.instance
+                        values.listed.contains(&p.name)
                             && !values.access.controls.contains_key(&p.name)
                             && matches!(p.group(), Under::Group(x) if x.label() == group)
                     };
@@ -4742,9 +4750,7 @@ impl BimApp {
         // A title block's parameter for sheets is its sheet's, and one of the project's information the project's: each is set
         // there, and isn't listed here.
         let access = &values.access;
-        let listed = |p: &&openarchistudio_core::object::Parameter| {
-            p.instance && !values.bound.contains(&p.name) && !access.hidden.contains(&p.name)
-        };
+        let listed = |p: &&openarchistudio_core::object::Parameter| values.listed.contains(&p.name);
         // The parameter groups, then the object's own headings; a parameter group the element's own fields headed already holds its
         // parameters (`parameters`).
         let sections = openarchistudio_core::object::Control::sections(f.parameters.iter().filter(listed), |p| {
@@ -4778,12 +4784,10 @@ impl BimApp {
             if !open {
                 continue;
             }
-            Frame::new().inner_margin(Margin { left: 8, right: 0, top: 2, bottom: 6 }).show(ui, |ui| {
-                Grid::new(("component", id, group)).num_columns(2).min_col_width(124.0).show(ui, |ui| {
-                    if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries) {
-                        change = Some(c);
-                    }
-                });
+            grid(ui, ("component", id, group), |ui| {
+                if let Some(c) = self.component_rows(ui, id, &values, &params, &fmt, &entries) {
+                    change = Some(c);
+                }
             });
         }
         self.apply_component_change(ids, change);
@@ -4816,13 +4820,21 @@ impl BimApp {
         let access = &values.access;
         let mut change = None;
         for p in params {
-            if access.hidden.contains(&p.name) {
-                continue;
-            }
             let val = values.shared.get(&p.name).cloned().unwrap_or(Value::Null);
             let control = access.controls.get(&p.name);
             let title = control.and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
-            let name = ui.label(title);
+            let title = if title == p.name { values.aliases.get(&p.name).map_or(title, |name| t(name)) } else { title };
+            let name = if values.overridden.contains(&p.name) && !access.locked.contains(&p.name) {
+                ui.horizontal(|ui| {
+                    if ui.small_button("↶").on_hover_text(t(msg!("Restore inherited value"))).clicked() {
+                        change = Some((p.name.clone(), Ok(Value::Null)));
+                    }
+                    ui.label(title)
+                })
+                .inner
+            } else {
+                ui.label(title)
+            };
             if let Some(help) = control.and_then(|c| c.help()) {
                 name.clone().on_hover_ui(|ui| {
                     ui.label(help);
@@ -4843,7 +4855,10 @@ impl BimApp {
             match p.kind {
                 // What a formula works out, or a reporting parameter reads: shown, not typed.
                 _ if p.formula.is_some() || p.reporting || access.locked.contains(&p.name) => {
-                    ui.label(RichText::new(shown(kind, &val, fmt)).color(pal().muted));
+                    let value = ui.label(RichText::new(shown(kind, &val, fmt)).color(pal().muted));
+                    if let Some(formula) = &p.formula {
+                        value.on_hover_text(format!("{} · {formula}", t("Formula")));
+                    }
                 }
                 _ if p.input.as_ref().is_some_and(|input| !input.choices.is_empty()) => {
                     let plain = |v: &Value| if p.kind.text() { v.as_str().unwrap_or_default().to_owned() } else { shown(kind, v, fmt) };
@@ -4862,7 +4877,7 @@ impl BimApp {
                     }
                 }
                 Holds::YesNo => {
-                    let mut on = val.as_f64().is_some_and(|x| x != 0.0);
+                    let mut on = val.as_bool().unwrap_or_else(|| val.as_f64().is_some_and(|x| x != 0.0));
                     let r = ui.checkbox(&mut on, "");
                     r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, title));
                     if r.labelled_by(name.id).changed() {
@@ -4890,7 +4905,20 @@ impl BimApp {
     fn apply_component_change(&mut self, ids: &[Id], change: Option<(String, Result<Value, String>)>) {
         match change {
             Some((key, Ok(val))) => {
-                self.run("modify", json!({"ids": ids, "params": {key: val}}));
+                if let [id] = ids
+                    && self
+                        .session
+                        .model
+                        .elements
+                        .get(*id)
+                        .and_then(Element::object_ref)
+                        .and_then(|(name, _)| self.session.model.objects.get(name))
+                        .is_some_and(|f| f.allows_overrides())
+                {
+                    self.run("object_edit", json!({"id": id, "values": {key: val}}));
+                } else {
+                    self.run("modify", json!({"ids": ids, "params": {key: val}}));
+                }
             }
             Some((key, Err(e))) => self.status = Status { text: format!("{key}: {e}"), error: true },
             None => {}

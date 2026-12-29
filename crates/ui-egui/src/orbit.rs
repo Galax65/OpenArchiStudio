@@ -1177,8 +1177,18 @@ impl Orbit {
         self.drag.is_some()
     }
 
-    /// Whether the picture on screen is of `model`, and not of the scene before an edit, drawn while its own is made.
+    /// Whether the picture and scene have caught up with this model, including
+    /// the checked placement preview when the model is the base of a drag.
     pub(crate) fn shows(&self, model: &Arc<Model>) -> bool {
+        let model = match &self.placement_drag {
+            Some(drag) if Arc::ptr_eq(&drag.base, model) => {
+                if drag.pending() {
+                    return false;
+                }
+                drag.model().unwrap_or(model)
+            }
+            _ => model,
+        };
         self.shown.as_ref().is_some_and(|s| Arc::ptr_eq(&s.0, model)) && self.current(model)
     }
 
@@ -1226,6 +1236,7 @@ impl Orbit {
     pub(crate) fn busy(&self) -> bool {
         use crate::view_worker::Latest;
         self.fitting()
+            || self.placement_drag.as_ref().is_some_and(PlacementDrag::pending)
             || self.worker.as_ref().is_some_and(Latest::busy)
             || self.whole.is_some()
             || self.fit_worker.as_ref().is_some_and(Latest::busy)
@@ -1259,6 +1270,20 @@ impl Orbit {
 
     pub(crate) fn cancel_placement_drag(&mut self) {
         self.placement_drag = None;
+    }
+
+    /// Begin the same two-click operation as a 3D grip, from the placement's
+    /// insertion point. A hosted opening stays on the wall's local plane.
+    pub(crate) fn move_placement(&mut self, model: &Arc<Model>, id: Id) {
+        let grab = match model.elements.get(id) {
+            Some(Element::Door(o) | Element::Window(o)) => {
+                let Some(frame) = model.opening_placement(o) else { return };
+                frame.origin
+            }
+            Some(Element::Component(c)) => [c.at.0, c.at.1, model.elevation(c.level) + c.offset],
+            _ => return,
+        };
+        self.placement_drag = PlacementDrag::from_anchor(model, id, grab);
     }
 
     /// Show 3D view `view` of `model` (none: the default `{3D}`). Another view looks as its own graphics say, so the mesh, the
@@ -2394,16 +2419,33 @@ impl BimApp {
         {
             // Between two clicks the pointer can leave the viewport. Keep the last
             // preview in that case, and place at the actual second click.
-            let now = if drag.by_click { response.interact_pointer_pos().filter(|_| response.clicked()).or(hover) } else { latest };
+            let placing = if drag.by_click { response.clicked() } else { ui.input(|i| i.pointer.primary_released()) };
+            let now = if placing {
+                // Later pointer motion can be batched with the release.
+                ui.input(|i| {
+                    i.events.iter().rev().find_map(|e| match e {
+                        egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => Some(*pos),
+                        _ => None,
+                    })
+                })
+                .or(response.interact_pointer_pos())
+                .or(latest)
+            } else if drag.by_click {
+                hover
+            } else {
+                latest
+            };
             if let (Some(camera), Some(at)) = (self.orbit.camera, now) {
                 drag.update(&camera, px(at), click_modifiers(ui).shift);
+            }
+            if !placing {
+                drag.poll(ui.ctx());
             }
             self.status = match drag.model() {
                 Err(reason) => Status { text: reason.clone(), error: true },
                 Ok(_) => Status::default(),
             };
-            let finish =
-                if drag.by_click { response.clicked() && drag.model().is_ok() } else { ui.input(|i| i.pointer.primary_released()) };
+            let finish = placing && (!drag.by_click || drag.model().is_ok());
             if finish {
                 if now.is_some_and(|at| rect.contains(at))
                     && let Some((cmd, params)) = drag.commit()
@@ -2411,8 +2453,14 @@ impl BimApp {
                     if cmd == "move" && self.start_move(&params) {
                         self.orbit.released = drag.translation().map(|(id, delta)| (Arc::downgrade(&drag.base), id, delta));
                     } else {
-                        self.run(cmd, params);
+                        let failed = self.run(cmd, params).is_none();
                         model = self.view_model();
+                        // The second click may arrive before its trial. A refused
+                        // position keeps the first click, just like a checked one.
+                        if failed && drag.by_click && drag.pending() && self.status.error && Arc::ptr_eq(&model, &drag.base) {
+                            drag.reject(self.status.text.clone());
+                            self.orbit.placement_drag = Some(drag);
+                        }
                     }
                 }
             } else if drag.by_click || ui.input(|i| i.pointer.primary_down()) {
@@ -2423,6 +2471,10 @@ impl BimApp {
                 self.orbit.placement_drag = Some(drag);
             }
         }
+        // A captured placement already read the pointer on its own plane.
+        // Don't search for unrelated selection targets (faces, edges and
+        // nearby vertices) behind its outline on every mouse move.
+        let hover = hover.filter(|_| !placement_captured);
         // A selected morph's parts, and an edit of one that follows the pointer (`orbit/morphs.rs`).
         let shaping_morph = !placement_captured && self.shape_morph(ui, &response, rect, hover);
         if shaping_morph {
@@ -3044,7 +3096,7 @@ impl BimApp {
         let mut finished_parts = false;
         // Tab's chain of the lines under the pointer: their axes projected as the picture shows them.
         let chaining = cycling && self.sketch.is_none() && !advancing;
-        let (chain_under, chain_lines) = if chaining && (tabbed || self.canvas.chain_active) {
+        let (chain_under, chain_lines) = if chaining && hover.is_some() && (tabbed || self.canvas.chain_active) {
             let drawn: BTreeSet<Id> = scene.ids().collect();
             let lines = crate::chain::lines3d(&model, &drawn);
             let under = hover

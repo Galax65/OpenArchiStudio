@@ -73,21 +73,24 @@ impl BimApp {
             return self.facing_point(base, &cam, at, (origin, normal), square);
         }
         let scene = o.scene.as_ref().map(|(_, s)| s.as_ref());
-        let under = o.picker.as_ref().and_then(|p| p.surface(scene, &cam, at));
+        // Move and Copy keep the first point's plane. A second hit test
+        // against the scene is needed only if projection on that plane fails.
+        let under = std::cell::LazyCell::new(|| o.picker.as_ref().and_then(|p| p.surface(scene, &cam, at)));
         // Level, away from a side: the height of the surface under the cursor.
         if self.tool == Tool::Level {
-            return under.map(|u| EditPoint { at: u.at.map(|v| v.round() + 0.0), plane: None, snap: None });
+            return (*under).map(|u| EditPoint { at: u.at.map(|v| v.round() + 0.0), plane: None, snap: None });
         }
         let first = self.edit_first();
         let held = first.and_then(|f| o.plane.filter(|(q, _)| *q == f)).map(|(_, p)| p);
         // On a face that isn't level (a wall's side), the point of it at its own height, on the plane level with it.
         let upright = || {
-            let u = under?;
+            let u = (*under)?;
             let ground = openarchistudio_core::workplane::cursor_plane(base, &cam, at, None)?;
             let z = u.at[2];
             Some((u.at, CursorPlane { on: u.id, offset: ground.offset + z - ground.z, z, ..ground }))
         };
-        let (q, plane) = aim(base, &cam, at, held, None, under).or_else(upright)?;
+        let face = if held.is_some() { None } else { *under };
+        let (q, plane) = aim(base, &cam, at, held, None, face).or_else(upright)?;
         let from: Vec<P2> = first.into_iter().collect();
         let f = snap3d(base, &cam, at, o.ppp, q, plane, &from, square, &self.snaps_now());
         let snap = (!matches!(f.kind, Kind::Free)).then(|| f.kind.name());

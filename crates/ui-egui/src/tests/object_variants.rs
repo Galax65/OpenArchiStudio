@@ -279,6 +279,147 @@ object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[4300,
 }
 
 #[test]
+fn plan_grips_infer_only_a_live_centred_opening_width_and_restore_local_sizes_on_undo() {
+    let mut h = wide(
+        r#"object {"name":"Strip pane","library_id":"local.strip-pane","category":"window","types":{"Base":{}},"parameters":[{"name":"ClearSpan","value":960,"instance":true,"input":{"id":"span","min":500,"max":1800,"locked":"Fixed"}},{"name":"Fixed","kind":"yesno","instance":true,"value":false},{"name":"Width","formula":"ClearSpan"},{"name":"Height","value":1200}],"forms":[{"plane":"xz","profile":[["-(Width) / 2",0],["Width / 2",0],["Width / 2","Height"],["-(Width) / 2","Height"]],"from":-30,"to":30}]}
+object {"name":"Store door","library_id":"local.store-door","category":"door","types":{"Base":{}},"parameters":[{"name":"Width","value":850},{"name":"Height","value":2100}],"forms":[{"plane":"xz","profile":[["-(Width) / 2",0],["Width / 2",0],["Width / 2","Height"],["-(Width) / 2","Height"]],"from":-35,"to":35}]}
+object {"name":"Fixed pane","library_id":"local.fixed-pane","category":"window","types":{"Base":{}},"parameters":[{"name":"Width","formula":"900"},{"name":"Height","formula":"1200"},{"name":"Trim","value":45,"input":{"id":"trim","role":"width"}}],"forms":[{"plane":"xz","profile":[[-450,0],[450,0],[450,1200],[-450,1200]],"from":0,"to":"Trim"}]}
+wall {"points":[[0,0],[12000,0]],"height":3500}
+object_place {"object":"local.strip-pane","at":[1500,0],"values":{"ClearSpan":1200}}
+object_place {"object":"local.strip-pane","at":[4500,0],"values":{"Fixed":true}}
+object_place {"object":"local.fixed-pane","at":[7500,0]}
+object_place {"object":"local.store-door","at":[10500,0],"values":{"Width":950}}"#,
+    );
+    let windows = ids(&h, "window");
+    let door = ids(&h, "door")[0];
+    let model = Arc::clone(&h.state().session.model);
+    for &id in &windows[1..] {
+        let (key, _) = model.elements.get(id).unwrap().object_ref().unwrap();
+        assert!(model.object_plan_grips(id).is_empty());
+        assert!(!h.state_mut().editable_dimension(&model, id, &model.objects[key], "Width"));
+    }
+    for (id, input, value) in [(windows[0], "span", 1200.), (door, "Width", 950.)] {
+        h.state_mut().selection = vec![id];
+        h.run();
+        let before = h.state().session.model.to_json().unwrap();
+        let handles = h.state().session.model.object_plan_grips(id);
+        assert_eq!(handles.len(), 2);
+        let right = &handles[1];
+        assert_eq!(right.input, input);
+        assert_eq!(right.value, value);
+        if id == windows[0] {
+            assert_eq!(right.preview(P2(900., 0.)).0, 1800.);
+        }
+        drag(&mut h, right.at, right.at + right.outward * 100.);
+        let m = &h.state().session.model;
+        let e = m.elements.get(id).unwrap();
+        assert_eq!(m.opening_type(e).unwrap().width, value + 200.);
+        let (back, skipped) = openarchistudio_core::model::Model::read(&m.to_archive_json().unwrap()).unwrap();
+        assert!(skipped.is_empty());
+        let new = back.object_plan_grips(id);
+        assert_eq!(new[0].value, value + 200.);
+        assert_eq!(new[0].at + new[1].at, handles[0].at + handles[1].at);
+        h.state_mut().session.execute("undo", &json!({})).unwrap();
+        assert_eq!(h.state().session.model.to_json().unwrap(), before);
+    }
+}
+
+#[test]
+fn placement_size_in_3d_follows_furniture_roles_and_preserves_a_fixed_height() {
+    let mut h = wide(
+        r#"object {"name":"Hall bench","library_id":"local.bench","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","value":450,"instance":true,"input":{"id":"reach","role":"depth"}},{"name":"Depth","value":1100,"input":{"id":"span","role":"width"}},{"name":"Height","formula":"500"}],"forms":[{"profile":[[0,0],["Depth",0],["Depth","Width"],[0,"Width"]],"to":"Height"}]}
+object_place {"object":"local.bench","at":[0,0],"values":{"Depth":1300,"Width":480}}
+object_place {"object":"local.bench","at":[3000,0]}"#,
+    );
+    shortcut(&mut h, "3D");
+    let benches = ids(&h, "component");
+    let id = benches[0];
+    h.state_mut().selection = vec![id];
+    h.run();
+    let before = h.state().session.model.to_json().unwrap();
+    assert!(h.state().session.model.object_plan_grips(id).is_empty(), "the library gives no origin for a plan grip");
+    h.state_mut().placement_action(crate::objects::QuickAction::Size);
+    h.run();
+    assert!(h.query_by_role_and_label(Role::SpinButton, "Height").is_none());
+    type_role(&mut h, Role::SpinButton, "Width", "1450");
+    type_role(&mut h, Role::SpinButton, "Depth", "520");
+    press(&mut h, "OK");
+    let m = &h.state().session.model;
+    for (key, span, reach) in [(id, 1450., 520.), (benches[1], 1100., 450.)] {
+        let v = element_json(m, key);
+        assert_eq!(v["values"]["Depth"].as_f64(), Some(span));
+        assert_eq!(v["values"]["Width"].as_f64(), Some(reach));
+        assert_eq!(v["values"]["Height"].as_f64(), Some(500.));
+    }
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(h.state().session.model.to_json().unwrap(), before);
+}
+
+#[test]
+fn placement_size_menu_keeps_the_wall_and_neighbour_on_plan_and_in_3d() {
+    let mut h = wide(
+        r#"wall {"points":[[0,0],[7200,0]],"height":3600}
+object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[2400,0]}
+object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[4800,0]}"#,
+    );
+    let windows = ids(&h, "window");
+    let id = windows[0];
+    for in_3d in [false, true] {
+        if in_3d {
+            shortcut(&mut h, "3D");
+        }
+        h.state_mut().selection = vec![id];
+        h.run();
+        let before = h.state().session.model.to_json().unwrap();
+        let at = if in_3d { h.state().screen3([2400., 0., 1600.]) } else { h.state().screen(P2(2400., 0.)) };
+        assert_eq!(offered(&mut h, at, &["Size"]), ["Size"]);
+        choose_item(&mut h, "Size");
+        type_role(&mut h, Role::SpinButton, "Width", "1600");
+        type_role(&mut h, Role::SpinButton, "Height", "1800");
+        press(&mut h, "OK");
+        let m = &h.state().session.model;
+        let a = m.elements.get(id).unwrap();
+        let b = m.elements.get(windows[1]).unwrap();
+        let (Some(size), Some(other)) = (m.opening_type(a), m.opening_type(b)) else { panic!() };
+        assert_eq!((size.width, size.height, other.width, other.height), (1600., 1800., 1500., 1700.));
+        assert_eq!(a.object_ref(), b.object_ref());
+        assert!(matches!((a, b), (Element::Window(a), Element::Window(b)) if a.host == b.host && a.offset == 2400.));
+        h.state_mut().session.execute("undo", &json!({})).unwrap();
+        assert_eq!(h.state().session.model.to_json().unwrap(), before);
+    }
+}
+
+#[test]
+fn placement_actions_in_3d_follow_the_opening_axes_and_start_a_hosted_move() {
+    use crate::objects::QuickAction::*;
+    let mut h = wide(
+        r#"wall {"points":[[0,0],[7500,0]],"height":3700}
+object_place {"object":"oas.single-door","at":[1400,0]}
+object_place {"object":"oas.fixed-window","at":[4700,0]}"#,
+    );
+    shortcut(&mut h, "3D");
+    for id in [ids(&h, "door")[0], ids(&h, "window")[0]] {
+        h.state_mut().selection = vec![id];
+        h.run();
+        let opening = |h: &Harness<BimApp>| match h.state().session.model.elements.get(id).unwrap() {
+            Element::Window(o) | Element::Door(o) => (o.host, o.offset, o.sill, o.flip_hand, o.flip_facing),
+            _ => panic!(),
+        };
+        let (host, at, z, hand, facing) = opening(&h);
+        assert_eq!(h.state().placement_actions(), [Move, Size, Mirror, Reverse, Turn(180)]);
+        for (action, x, y) in [(Mirror, !hand, facing), (Reverse, hand, !facing), (Turn(180), !hand, !facing)] {
+            h.state_mut().placement_action(action);
+            assert_eq!(opening(&h), (host, at, z, x, y));
+            h.state_mut().session.execute("undo", &json!({})).unwrap();
+            assert_eq!(opening(&h), (host, at, z, hand, facing));
+        }
+        h.state_mut().placement_action(Move);
+        assert!(h.state().orbit.placement_drag_active());
+        h.state_mut().orbit.cancel_placement_drag();
+    }
+}
+
+#[test]
 fn dimensions_follow_input_roles_when_an_author_changes_the_names() {
     let mut h = wide(
         r#"object {"name":"Span worktop","library_id":"local.worktop","types":{"Base":{}},"parameters":[{"name":"Width","kind":"length","value":30,"input":{"id":"gauge","role":"thickness"}},{"name":"Span","kind":"length","value":900,"input":{"id":"span","role":"width"}},{"name":"Reach","kind":"length","value":500,"instance":true,"input":{"id":"reach","role":"depth"}}],"forms":[{"profile":[[0,0],["Span",0],["Span","Reach"],[0,"Reach"]],"to":"Width"}]}

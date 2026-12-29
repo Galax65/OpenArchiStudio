@@ -31,11 +31,28 @@ impl Selected {
 
 pub(super) struct Inputs {
     pub(super) access: InputRows,
-    pub(super) bound: BTreeSet<String>,
+    pub(super) listed: BTreeSet<String>,
+    pub(super) overridden: BTreeSet<String>,
+    pub(super) replaces: BTreeSet<&'static str>,
+    pub(super) aliases: BTreeMap<String, &'static str>,
     pub(super) shared: BTreeMap<String, Value>,
 }
 
 impl BimApp {
+    /// The Info Box should never offer an edit that the object's own controls
+    /// hide or lock. Reuse the palette's rules for this selection snapshot.
+    pub(crate) fn editable_dimension(&mut self, model: &Model, id: Id, object: &ObjectDefinition, name: &str) -> bool {
+        let Some(p) = crate::objects::dimension_parameter(object, model, name) else { return false };
+        if !crate::objects::editable_input(p) {
+            return false;
+        }
+        if !p.input.as_ref().is_some_and(|i| i.locked.is_some() || i.hidden.is_some() || !i.controls.is_empty()) {
+            return true;
+        }
+        let inputs = self.common_inputs(model, &[id], object);
+        !inputs.access.hidden.contains(&p.name) && !inputs.access.locked.contains(&p.name)
+    }
+
     pub(super) fn common_inputs(&mut self, model: &Model, ids: &[Id], object: &ObjectDefinition) -> Arc<Inputs> {
         let keep = self.palette_fields.current(&self.session.model, model, ids);
         if keep && let Some(data) = &self.palette_fields.inputs {
@@ -44,20 +61,57 @@ impl BimApp {
         let access = model.input_rows(ids);
         let all = self.elements_json(model, ids);
         let mut shared = BTreeMap::new();
-        let mut bound = BTreeSet::new();
-        for p in object.parameters.iter().filter(|p| p.instance) {
+        let mut listed = BTreeSet::new();
+        let mut overridden = BTreeSet::new();
+        let placements: Vec<_> = ids.iter().filter_map(|&id| model.elements.get(id)).collect();
+        // Doors and windows already have measured dimensions in their element
+        // rows. Furniture needs these here, even when the size is calculated.
+        let calculated: BTreeSet<_> = ["Width", "Depth", "Height"]
+            .into_iter()
+            .filter(|_| !object.category.hosted())
+            .filter_map(|field| crate::objects::nominal_dimension(object, model, field))
+            .filter(|p| {
+                let source = openarchistudio_core::object::grips::dimension_source(object, p);
+                !crate::objects::editable_input(p) && (p.name == source.name || access.hidden.contains(&source.name))
+            })
+            .map(|p| p.name.as_str())
+            .collect();
+        let overrides = object.allows_overrides();
+        for p in object
+            .parameters
+            .iter()
+            .filter(|p| p.instance || calculated.contains(p.name.as_str()) || (overrides && crate::objects::editable_input(p)))
+        {
             let name = p.name.as_str();
+            if access.hidden.contains(name)
+                || placements.iter().any(|e| openarchistudio_core::object::title_block::read_from(model, e, name).is_some())
+            {
+                continue;
+            }
+            listed.insert(p.name.clone());
             let first = all.first().map_or(&Value::Null, |v| &v["values"][name]);
             if !first.is_null() && all.iter().skip(1).all(|v| &v["values"][name] == first) {
                 shared.insert(p.name.clone(), first.clone());
             }
-            if ids.iter().any(|id| {
-                model.elements.get(*id).is_some_and(|e| openarchistudio_core::object::title_block::read_from(model, e, name).is_some())
-            }) {
-                bound.insert(p.name.clone());
+            if crate::objects::editable_input(p) && placements.iter().any(|e| e.params().is_some_and(|v| v.contains_key(name))) {
+                overridden.insert(p.name.clone());
             }
         }
-        let data = Arc::new(Inputs { access, bound, shared });
+        // Keep the measured opening visible when there is no corresponding
+        // input, e.g. a system type or a hidden/formula-driven dimension.
+        let mut replaces = BTreeSet::new();
+        if object.category.hosted() {
+            for (key, field) in [("width", "Width"), ("height", "Height")] {
+                if crate::objects::dimension_parameter(object, model, field).is_some_and(|p| listed.contains(&p.name)) {
+                    replaces.insert(key);
+                }
+            }
+        }
+        if listed.contains(openarchistudio_core::object::OPENING_AREA) {
+            replaces.insert("values.Opening Area");
+        }
+        let aliases = crate::objects::dimension_aliases(object, model);
+        let data = Arc::new(Inputs { access, listed, overridden, replaces, aliases, shared });
         if keep {
             self.palette_fields.inputs = Some(Arc::clone(&data));
         }
@@ -123,6 +177,41 @@ component {"object":"Fixture","at":[2000,0],"values":{"Fixed":true}}
 parameter {"name":"Supplier","categories":["component"]}"#).unwrap();
         let ids = s.model.elements.iter().filter_map(|(id, e)| matches!(e, crate::Element::Component(_)).then_some(*id)).collect();
         (BimApp::new(s), ids)
+    }
+
+    #[test]
+    fn palette_and_settings_edit_one_placement_and_follow_only_direct_length_aliases() {
+        let mut s = Session::new();
+        s.script(r#"object {"name":"Console","library_id":"local.console","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","formula":"ClearSpan"},{"name":"ClearSpan","value":900,"group":"Frame"},{"name":"Height","formula":"Rise + 40"},{"name":"Rise","value":540,"instance":true},{"name":"Depth","value":380,"instance":true}],"forms":[{"profile":[[0,0],["Width",0],["Width","Depth"],[0,"Depth"]],"to":"Height"}]}
+object_place {"object":"local.console","at":[0,0]}
+object_place {"object":"local.console","at":[3000,0]}"#).unwrap();
+        let ids: Vec<_> = s.model.elements.iter().filter_map(|(id, e)| matches!(e, crate::Element::Component(_)).then_some(id)).collect();
+        let mut app = BimApp::new(s);
+        let id = ids[0];
+        app.selection = vec![id];
+        let original = Arc::clone(&app.session.model);
+        let (f, inputs) = app.one_object(&original, &[id]).unwrap();
+        assert!(inputs.listed.contains("ClearSpan") && inputs.listed.contains("Depth"));
+        assert_eq!(inputs.aliases.get("ClearSpan"), Some(&"Width"));
+        assert!(!inputs.listed.contains("Width") && inputs.listed.contains("Height"));
+        assert_eq!(inputs.shared["Height"].as_f64(), Some(580.));
+        assert!(app.editable_dimension(&original, id, f, "Width"));
+        assert!(!app.editable_dimension(&original, id, f, "Height"));
+        app.apply_component_change(&[id], Some(("Depth".to_string(), Ok(json!(420)))));
+        app.resize_in_box("Width", 1200., 0.);
+        let m = Arc::clone(&app.session.model);
+        let (_, one) = app.one_object(&m, &[id]).unwrap();
+        assert!(one.overridden.contains("Depth") && one.overridden.contains("ClearSpan"));
+        assert_eq!(one.shared["ClearSpan"].as_f64(), Some(1200.));
+        assert_eq!(one.shared["Depth"].as_f64(), Some(420.));
+        assert_eq!(m.elements.get(ids[1]).unwrap().params(), original.elements.get(ids[1]).unwrap().params());
+        let (_, both) = app.one_object(&m, &ids).unwrap();
+        assert!(!both.shared.contains_key("ClearSpan") && !both.shared.contains_key("Depth"));
+        app.apply_component_change(&[id], Some(("ClearSpan".to_string(), Ok(serde_json::Value::Null))));
+        let params = app.session.model.elements.get(id).unwrap().params().unwrap();
+        assert!(!params.contains_key("ClearSpan") && params.contains_key("Depth"));
+        app.session.execute("undo", &json!({})).unwrap();
+        assert_eq!(app.session.model.elements.get(id).unwrap().params(), m.elements.get(id).unwrap().params());
     }
 
     #[test]

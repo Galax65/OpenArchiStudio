@@ -3762,6 +3762,7 @@ msgstr "Укажите положение камеры и цель для соз
 #: crates/ui-egui/src/mesh.rs
 #: crates/ui-egui/src/objects/author.rs
 #: crates/ui-egui/src/objects/import.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects/replace.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/objectstyles.rs
@@ -4218,6 +4219,7 @@ msgid "Changed. The code says {}"
 msgstr "Изменено. По нормам: {}"
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairsettings.rs
 msgid "Changes affect all instances of this type"
 msgstr "Изменения затронут все экземпляры типа"
@@ -11070,6 +11072,7 @@ msgstr "Пробел меняет направление подъёма лест
 msgid "Flip (Space): the walls' exterior sides go to the other side of their location lines"
 msgstr "Пробел переносит наружные стороны стен на другую сторону линий привязки"
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Flip Facing"
@@ -11396,6 +11399,7 @@ msgid "Forms require a reference plane or line in the object"
 msgstr "Формам нужна опорная плоскость или линия объекта"
 
 #: crates/ui-egui/src/editor/types_dialog.rs
+#: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/object/dialogs/types.rs
@@ -11632,6 +11636,7 @@ msgstr "От конца"
 msgid "From the start"
 msgstr "От начала"
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 msgid "From wall base"
 msgstr "От низа стены"
@@ -16011,6 +16016,8 @@ msgstr "Минуты"
 #: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/editor/modify.rs
+#: crates/ui-egui/src/objects/quick.rs
+#: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -16520,6 +16527,7 @@ msgstr "Высота установки"
 #: crates/ui-egui/src/clouds.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/underlay.rs
 msgid "Move"
@@ -17972,6 +17980,7 @@ msgstr "Числом"
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/links.rs
 #: crates/ui-egui/src/mesh.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/objectstyles.rs
 #: crates/ui-egui/src/pen_sets.rs
@@ -18091,12 +18100,14 @@ msgstr "Параметр объекта"
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/edit_label.rs
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/object/dialogs/category.rs
 msgid "Object Parameters"
 msgstr "Параметры объекта"
 
 #: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/info_box.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Object Settings"
 msgstr "Параметры объекта"
@@ -22854,6 +22865,7 @@ msgid "Restore Down"
 msgstr "Восстановить"
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Restore inherited value"
 msgstr "Вернуть значение варианта"
 
@@ -23248,6 +23260,7 @@ msgstr "Поворот вокруг Z (°)"
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/underlay.rs
 #: crates/ui-rune/src/object/tools/edit.rs
@@ -25307,6 +25320,7 @@ msgstr "Подоконник"
 msgid "Sill locked: {}"
 msgstr "Высота подоконника зафиксирована: {}"
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Sill of selected window"
 msgstr "Подоконник этого окна"
@@ -25346,6 +25360,7 @@ msgstr "Площадка и климат"
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/linestyles/creator.rs
 #: crates/ui-egui/src/linestyles/markers.rs
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/object/props/connector.rs
 #: crates/ui-rune/src/props/table.rs
@@ -28985,7 +29000,9 @@ msgstr "Для 3D-вида требуется около {}, свободно {}
 msgid "This model's 3D view needs about {}, more than the {} of memory this machine has beside the open project, so it isn't drawn. Nothing is left out of a 3D view to make it fit."
 msgstr "Для 3D-вида требуется около {}, а после открытия проекта доступно {} памяти. Показать все элементы невозможно, поэтому вид не построен."
 
+#: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 msgid "This object"
 msgstr "Этот объект"
 
