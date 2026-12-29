@@ -5579,6 +5579,12 @@ pub(crate) struct Redraw<'a, 'b> {
     pub(crate) base: Option<&'b mut again::Old>,
 }
 
+// A floor can have a section pen even when its plan symbol has no
+// cover. Floors without a separate plan symbol share the element pen.
+fn floor_cover_pen(m: &Model, id: Id) -> Option<u8> {
+    m.plan_symbol(id).map_or_else(|| m.element_pen(id), |s| s.fill_pen)
+}
+
 /// [`draw_plan_among`] before it is finished; with `redraw`, of only the elements it says, and the passes of no one element whose
 /// elements may have changed.
 #[allow(clippy::too_many_arguments)]
@@ -5725,12 +5731,14 @@ pub(crate) fn plan_raw(
             // The holes the voids of what is on its faces cut it with, where they are just under its top (T16b).
             let cut_by = slab_holes(m, id, crate::hosting::FaceRole::Top);
             let mut cover = Vec::new();
+            let cover_pen = floor_cover_pen(m, id);
             let shafts = slab_pieces(m, m.floor_slabs(f), &cut_by, look.no_fill(id, false), |piece| {
                 let replaced = override_patterns(&mut *d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
-                if !replaced && m.element_pen(id).is_some() {
+                if !replaced && cover_pen.is_some() {
                     cover.push(piece);
                 } else if !replaced
                     && d.detail == Detail::Fine
+                    && m.plan_symbol(id).is_none()
                     && let Some(x) = material
                 {
                     material_surface(&mut *d, m, x, &piece, FAINT, (f.pattern_origin, f.pattern_angle));
@@ -5739,7 +5747,7 @@ pub(crate) fn plan_raw(
             // Paint all fragments with one nonzero winding fill. Separate
             // antialiased fills leave pale seams between adjacent triangles.
             if !cover.is_empty()
-                && let Some(pen) = m.element_pen(id)
+                && let Some(pen) = cover_pen
             {
                 let prev = std::mem::replace(&mut d.part, Part::IndexedPen(pen));
                 d.fill(&cover, PAPER);
@@ -6782,7 +6790,7 @@ pub(crate) fn plan_finish(
                 if let Some(k) = *ranks.entry(id).or_insert_with(|| {
                     let k = m.draw_key(id)?;
                     match m.elements.get(id)? {
-                        Element::Floor(f) if !up && f.slope == 0. && f.shape.is_empty() && m.element_pen(id).is_some() => {
+                        Element::Floor(f) if !up && f.slope == 0. && f.shape.is_empty() && floor_cover_pen(m, id).is_some() => {
                             let top = m.elevation(f.level) + f.offset;
                             // A solid crossing the plan cut has a section contour,
                             // like a column. A surface below it stays below masks.
@@ -11262,6 +11270,37 @@ fn paint(pm: &mut Pixmap, d: &Drawing, t: Transform, clip: Option<&tiny_skia::Ma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floor_plan_cover_is_independent_of_the_section_pen() {
+        let mut m = Model::new("Studio");
+        let level = m.levels()[0].0;
+        let floor: Floor = serde_json::from_value(serde_json::json!({
+            "type":m.types.floor.keys().next().unwrap(), "level":m.guid(level),
+            "boundary":[[0,0],[3200,0],[3200,2400],[0,2400]]
+        }))
+        .unwrap();
+        let id = m.insert(Element::Floor(floor));
+        let key = m.guid(id);
+        m.pen_sets.numbers.insert(key, 17);
+        let covers = |m: &Model| {
+            let d = plan(m, level, 320, 240);
+            d.owners
+                .iter()
+                .zip(&d.parts)
+                .filter_map(|(&owner, part)| match part {
+                    Part::IndexedPen(n) if owner == Some(id) => Some(*n),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(covers(&m), [17]);
+        m.project_layers.symbols.entry(key).or_default().fill_pen = None;
+        assert!(covers(&m).is_empty());
+        m.project_layers.symbols.entry(key).or_default().fill_pen = Some(6);
+        assert_eq!(covers(&m), [6]);
+        assert_eq!(m.element_pen(id), Some(17));
+    }
 
     #[test]
     fn plan_text_mixed_pens_preserve_positions_across_ink_changes() {

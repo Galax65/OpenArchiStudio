@@ -2277,7 +2277,7 @@ pub struct Schedule {
     /// Layer combination selecting the elements which cover finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact_layers: Option<u32>,
-    /// Ordered live sheets and the paper formatting of a layout index.
+    /// Paper formatting for a placed list. A layout index also carries the ordered sheets it lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet_index: Option<crate::schedule::SheetIndex>,
     /// The schedule of category `of` every project has (`schedule::VIEWS`), once it has been made the project's own:
@@ -3439,7 +3439,8 @@ pub struct Viewport {
     pub external_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawing: Option<std::sync::Arc<crate::sheet::StoredDrawing>>,
-    /// Convex clip in fractions of the frame, from its bottom left.
+    /// Simple polygon in fractions of the frame from its bottom left.
+    /// A 3D document needs a convex frame, a plan may also have recesses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub polygon: Vec<P2>,
     /// Bounds in the source view's coordinates, in mm. Each placement can show a different region.
@@ -15816,32 +15817,12 @@ impl Model {
                     return Err(format!("{who}: anchor must be between 0 and 8"));
                 }
                 if !v.polygon.is_empty() {
-                    let shape = &v.polygon;
-                    if !matches!(self.elements.get(v.view),Some(Element::View3D(view)) if view.document.is_some())
-                        || !(3..=128).contains(&shape.len())
-                        || shape.iter().any(|p| !(0.0..=1.0).contains(&p.0) || !(0.0..=1.0).contains(&p.1))
-                    {
-                        return Err(format!("{who}: invalid 3D document clip"));
-                    }
-                    let mut sign = 0.;
-                    for (&a, &b) in shape.iter().zip(shape.iter().cycle().skip(1)) {
-                        if a.dist(b) < 1e-8 {
-                            return Err(format!("{who}: empty polygon edge"));
-                        }
-                        for p in shape {
-                            let side = (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
-                            if side.abs() < 1e-10 {
-                                continue;
-                            }
-                            if sign * side < 0. {
-                                return Err(format!("{who}: the drawing frame must be convex"));
-                            }
-                            sign = side.signum();
-                        }
-                    }
-                    if sign == 0. {
-                        return Err(format!("{who}: empty drawing frame"));
-                    }
+                    let convex_only = match self.elements.get(v.view) {
+                        Some(Element::Level(_) | Element::PlanView(_)) => false,
+                        Some(Element::View3D(view)) if view.document.is_some() => true,
+                        _ => return Err(format!("{who}: a polygon frame needs a plan or 3D document")),
+                    };
+                    crate::render::FrameMask::validate(&v.polygon, convex_only).map_err(|why| format!("{who}: {why}"))?;
                 }
                 if let Some([a, b]) = v.crop {
                     point(&who, a)?;

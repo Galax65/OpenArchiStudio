@@ -671,7 +671,7 @@ pub fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
                 units: m.units,
                 display: &m.display,
                 decimals: m.decimals,
-                show_units: true,
+                show_units: sc.sheet_index.is_none(),
                 signs: m.signs.clone(),
                 rounding: m.rounding,
             },
@@ -697,7 +697,7 @@ pub fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
             schedule::heading_shown(
                 m.units,
                 &m.display,
-                true,
+                sc.sheet_index.is_none(),
                 &schedule::Column { heading: m.language.word(&c.heading).to_string(), kind: c.kind },
             )
         })
@@ -741,24 +741,29 @@ fn sheet_index(
     let t = table_of(m, id, sc);
     let k = DENSITY as f32;
     let row = index.row as f32 * k;
-    let [a, b] = index.widths.map(|w| w as f32 * k);
+    let title_row = index.title_row.unwrap_or(index.row);
+    let columns = index.widths.iter().map(|w| *w as f32 * k).collect::<Vec<_>>();
+    let table_width = columns.iter().sum::<f32>();
     // Use the paper crop before outward pixel rounding. Even a fraction of
     // a millimetre changes which row should start the next column.
     let width = ((hi.0 - lo.0) * DENSITY) as f32;
-    let across = ((width + 0.5) / (a + b)).floor().max(1.) as usize;
-    let per_column = (((hi.1 - lo.1) / index.row + 1e-8).floor() as usize).saturating_sub(2).max(1);
+    let across = ((width + 0.5) / table_width).floor().max(1.) as usize;
+    let per_column = (((hi.1 - lo.1 - title_row) / index.row + 1e-8).floor() as usize).saturating_sub(1).max(1);
+    let title_row = title_row as f32 * k;
     // A wider crop reveals unused paper. It must not move any existing
     // column. The template's gutter is 2 mm, limited by available space.
-    let gap = ((width - (a + b) * across as f32) / across.saturating_sub(1).max(1) as f32).clamp(0., 2. * k);
+    let gap = ((width - table_width * across as f32) / across.saturating_sub(1).max(1) as f32).clamp(0., 2. * k);
     let ink = crate::render::Rgb(0, 0, 0);
     let (cap, baseline) = index.metrics.as_ref().map_or((1., 0.5), |m| (m.cap, m.baseline));
-    let style = crate::text::TextType { font: index.font.clone(), size: index.size * cap, ..Default::default() };
-    let write = |d: &mut Drawing, text: &str, cx: f32, cy: f32, room: f32| {
-        let layout = crate::text::layout(&style, text, &[]);
+    let style = |size| crate::text::TextType { font: index.font.clone(), size: size * cap, ..Default::default() };
+    let body = style(index.size);
+    let title = style(index.title_size.unwrap_or(index.size));
+    let write = |d: &mut Drawing, style: &crate::text::TextType, text: &str, cx: f32, cy: f32, room: f32| {
+        let layout = crate::text::layout(style, text, &[]);
         let k = k.min((room - 2.).max(1.) / (layout.width as f32).max(0.01));
         // A cell can use the font's ascent and descent for centring. Keep
         // the interval between baselines when the heading spans lines.
-        let offset = index.size * baseline - layout.size - 0.5 * (layout.height - 1.3 * layout.size);
+        let offset = style.size / cap * baseline - layout.size - 0.5 * (layout.height - 1.3 * layout.size);
         let at = (cx - k * layout.width as f32 * 0.5, cy + k * offset as f32);
         render::lettering(d, &layout, render::NoteFrame { at, k, angle: 0. }, ink);
     };
@@ -766,21 +771,32 @@ fn sheet_index(
         d.notes.push(format!("{}: sheet index exceeds its drawing frame", sc.name));
     }
     for (i, chunk) in t.rows.chunks(per_column).take(across).enumerate() {
-        let left = x + i as f32 * (a + b + gap);
-        let rule = |d: &mut Drawing, r: usize| {
-            let top = y + r as f32 * row;
-            d.stroke(vec![(left, top), (left + a + b, top)], Pen::FINE, ink, None, false);
+        let left = x + i as f32 * (table_width + gap);
+        let rule = |d: &mut Drawing, top: f32| {
+            d.stroke(vec![(left, top), (left + table_width, top)], Pen::FINE, ink, None, false);
         };
-        rule(d, 0);
-        write(d, &index.title, left + (a + b) * 0.5, y + 0.5 * row, a + b);
-        rule(d, 1);
-        for (r, cells) in std::iter::once(&t.headings).chain(chunk.iter()).enumerate() {
-            let cy = y + (r as f32 + 1.5) * row;
-            if let [number, name] = cells.as_slice() {
-                write(d, number, left + 0.5 * a, cy, a);
-                write(d, name, left + a + 0.5 * b, cy, b);
+        rule(d, y);
+        write(d, &title, &index.title, left + table_width * 0.5, y + 0.5 * title_row, table_width);
+        let top = y + title_row;
+        rule(d, top);
+        if index.column_rules {
+            let bottom = top + (chunk.len() + 1) as f32 * row;
+            let mut start = left;
+            for (j, width) in columns.iter().enumerate() {
+                let from = if j == 0 { y } else { top };
+                d.stroke(vec![(start, from), (start, bottom)], Pen::FINE, ink, None, false);
+                start += width;
             }
-            rule(d, r + 2);
+            d.stroke(vec![(start, y), (start, bottom)], Pen::FINE, ink, None, false);
+        }
+        for (r, cells) in std::iter::once(&t.headings).chain(chunk.iter()).enumerate() {
+            let cy = top + (r as f32 + 0.5) * row;
+            let mut start = left;
+            for (text, &width) in cells.iter().zip(&columns) {
+                write(d, &body, text, start + 0.5 * width, cy, width);
+                start += width;
+            }
+            rule(d, top + (r + 1) as f32 * row);
         }
     }
 }
@@ -925,7 +941,7 @@ fn view_into(
         // Its title is its first row; it has no view title under it.
         Some(Element::Schedule(sc)) => {
             if let Some(index) = &sc.sheet_index
-                && sc.fields.len() == 2
+                && sc.fields.len() == index.widths.len()
                 && let Some(crop) = placement.and_then(|(_, v)| v.crop)
             {
                 // The raster extent is rounded to pixels. A vector schedule

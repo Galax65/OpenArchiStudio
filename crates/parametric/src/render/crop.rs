@@ -1,4 +1,4 @@
-//! A drawing cut to a rectangle of its pixels: an export of a region of a view. Lines are cut where they leave it, fills
+//! A drawing cut to a rectangle or a sheet frame. Lines are cut where they leave it, fills
 //! are clipped to it and pictures cut to its pixels, and the view moves with it, so a pixel of what is left is still where
 //! it was in the model.
 
@@ -6,64 +6,107 @@ use super::Prim;
 use super::Rgb;
 use super::View;
 
-/// A convex drawing frame expressed in fractions of the placed rectangle.
+use crate::geom::{self, P2};
+
+/// A drawing frame expressed in fractions of the placed rectangle.
 /// The frame follows the placement on resize and rotates with its border.
-pub struct FrameMask(Vec<(f32, f32)>);
+pub struct FrameMask {
+    outline: Vec<P2>,
+    /// Disjoint, counter-clockwise pieces, shared by every primitive in the placement.
+    pieces: Vec<Vec<P2>>,
+}
 
 impl FrameMask {
-    pub fn new(view: View, polygon: &[crate::geom::P2]) -> Self {
-        let mut points =
-            polygon.iter().map(|p| (view.width as f32 * p.0 as f32, view.height as f32 * (1. - p.1 as f32))).collect::<Vec<_>>();
-        let area: f32 = points.iter().zip(points.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - a.1 * b.0).sum();
-        if area < 0. {
-            points.reverse();
+    pub fn validate(polygon: &[P2], convex_only: bool) -> Result<(), &'static str> {
+        if !(3..=128).contains(&polygon.len()) || polygon.iter().any(|p| !(0.0..=1.0).contains(&p.0) || !(0.0..=1.0).contains(&p.1)) {
+            return Err("invalid drawing frame");
         }
-        Self(points)
+        let n = polygon.len();
+        for (i, (a, b)) in geom::ring_edges(polygon).enumerate() {
+            if a.dist(b) < 1e-8 {
+                return Err("empty polygon edge");
+            }
+            for (j, (p, q)) in geom::ring_edges(polygon).enumerate() {
+                if i == j || (i + 1) % n == j {
+                    continue;
+                }
+                // A corner on a non-incident edge also catches repeated vertices
+                // and edges that fold back on themselves without crossing.
+                if geom::dist_to_segment(p, a, b) < 1e-10 || ((j + 1) % n != i && geom::crossing(a, b, p, q).is_some()) {
+                    return Err("the drawing frame crosses itself");
+                }
+            }
+        }
+        let area = geom::area(polygon);
+        if area.abs() < 1e-10 {
+            return Err("empty drawing frame");
+        }
+        if !convex(polygon) {
+            if convex_only {
+                return Err("the drawing frame must be convex");
+            }
+            let covered = triangles(polygon).iter().map(|t| geom::area(&t.map(|i| polygon[i]))).sum::<f64>();
+            if (area.abs() - covered).abs() > 1e-10 {
+                return Err("incomplete drawing frame");
+            }
+        }
+        Ok(())
+    }
+
+    pub fn new(view: View, polygon: &[P2]) -> Self {
+        let outline = polygon.iter().map(|p| P2(f64::from(view.width) * p.0, f64::from(view.height) * (1. - p.1))).collect::<Vec<_>>();
+        let pieces = if convex(polygon) {
+            let mut ring = outline.clone();
+            if geom::area(&ring) < 0. {
+                ring.reverse();
+            }
+            vec![ring]
+        } else {
+            // The change from paper to screen reverses winding.
+            triangles(polygon).into_iter().map(|[a, b, c]| vec![outline[c], outline[b], outline[a]]).collect()
+        };
+        Self { outline, pieces }
     }
 
     pub fn border(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
-        self.0.iter().map(|p| (x + p.0, y + p.1)).collect()
-    }
-
-    fn sides(&self) -> impl Iterator<Item = impl Fn((f32, f32)) -> f32> + '_ {
-        self.0
-            .iter()
-            .zip(self.0.iter().cycle().skip(1))
-            .map(|(&a, &b)| move |p: (f32, f32)| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0))
+        self.outline.iter().map(|p| (x + p.0 as f32, y + p.1 as f32)).collect()
     }
 
     pub fn clip(&self, prim: Prim) -> Vec<Prim> {
-        let at = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1));
+        let point = |p: &(f32, f32)| P2(f64::from(p.0), f64::from(p.1));
+        let px = |p: P2| (p.0 as f32, p.1 as f32);
+        let inside = |pts: &[(f32, f32)]| {
+            self.pieces.iter().any(|part| geom::ring_edges(part).all(|(a, b)| pts.iter().all(|p| (b - a).cross(point(p) - a) >= 0.)))
+        };
         match prim {
             Prim::Text { fallback, .. } => fallback.into_iter().flat_map(|p| self.clip(p)).collect(),
             Prim::Fill { alpha, rings, color } => {
                 let mut out = Vec::new();
-                for mut ring in rings {
-                    for side in self.sides() {
-                        let Some(mut a) = ring.last().copied() else { break };
-
-                        let mut next = Vec::with_capacity(ring.len() + 1);
-                        for b in ring {
-                            let x = side(a);
-                            let y = side(b);
-                            if (x < 0.) != (y < 0.) {
-                                next.push(at(a, b, x / (x - y)));
-                            }
-                            if y >= 0. {
-                                next.push(b);
-                            }
-                            a = b;
-                        }
-                        ring = next;
-                    }
-                    if ring.len() >= 3 {
+                for ring in rings {
+                    if inside(&ring) {
                         out.push(ring);
+                        continue;
+                    }
+                    let pts = ring.iter().map(point).collect::<Vec<_>>();
+                    for part in &self.pieces {
+                        let mut cut = pts.clone();
+                        for (a, b) in geom::ring_edges(part) {
+                            cut = geom::clip(&cut, |p| (b - a).cross(p - a));
+                            if cut.len() < 3 {
+                                break;
+                            }
+                        }
+                        if cut.len() >= 3 {
+                            out.push(cut.into_iter().map(px).collect());
+                        }
                     }
                 }
+                // Keep all rings in one even-odd fill so holes and opacity
+                // are shared across the internal edges of the pieces.
                 if out.is_empty() { vec![] } else { vec![Prim::Fill { alpha, rings: out, color }] }
             }
             Prim::Line { mut pts, width, color, dash, closed } => {
-                if self.sides().all(|side| pts.iter().all(|&p| side(p) >= 0.)) {
+                if inside(&pts) {
                     return vec![Prim::Line { pts, width, color, dash, closed }];
                 }
                 if closed && let Some(&a) = pts.first() {
@@ -71,38 +114,110 @@ impl FrameMask {
                 }
                 let mut parts = Vec::new();
                 let mut station = 0.;
-                'edge: for pair in pts.windows(2) {
-                    let start = station;
-                    let length = (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1);
+                let mut spans = Vec::new();
+                for pair in pts.windows(2) {
+                    let (a, b) = (point(&pair[0]), point(&pair[1]));
+                    let length = a.dist(b);
+                    spans.clear();
+                    spans.extend(self.pieces.iter().filter_map(|part| segment_in(part, a, b)));
+                    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                    // A stroke on an internal diagonal belongs to both
+                    // triangles. Join intervals before computing the dashes.
+                    let mut spans = spans.iter().copied().peekable();
+                    while let Some((lo, mut hi)) = spans.next() {
+                        while let Some((_, end)) = spans.next_if(|(start, _)| *start <= hi + 1e-10) {
+                            hi = hi.max(end);
+                        }
+                        let line = vec![px(a + (b - a) * lo), px(a + (b - a) * hi)];
+                        parts.extend(phased(line, station + lo * length, (width, color), dash.as_deref()));
+                    }
                     station += length;
-                    let (mut lo, mut hi) = (0f32, 1f32);
-                    for side in self.sides() {
-                        let (x, y) = (side(pair[0]), side(pair[1]));
-                        if x < 0. && y < 0. {
-                            continue 'edge;
-                        }
-                        if x < 0. {
-                            lo = lo.max(x / (x - y));
-                        }
-                        if y < 0. {
-                            hi = hi.min(x / (x - y));
-                        }
-                    }
-                    if lo < hi {
-                        parts.extend(phased(
-                            vec![at(pair[0], pair[1], lo), at(pair[0], pair[1], hi)],
-                            f64::from(start + lo * length),
-                            (width, color),
-                            dash.as_deref(),
-                        ));
-                    }
                 }
                 parts
             }
-            // Only 3D documents (vector primitives) accept this clip.
-            Prim::Image { .. } => Vec::new(),
+            Prim::Image { at, width, height, mut rgba, ink, angle, mut source } => {
+                if width == 0 || height == 0 || u64::from(width) * u64::from(height) != (rgba.len() / 4) as u64 {
+                    return Vec::new();
+                }
+                if self.mask_image(point(&at), width, height, angle, &mut rgba) {
+                    // A vector exporter may substitute the original picture.
+                    // After cutting through it only the masked pixels are valid.
+                    source = None;
+                }
+                vec![Prim::Image { at, width, height, rgba, ink, angle, source }]
+            }
         }
     }
+
+    /// Intersect the frame with each row of pixel centres, in the unturned
+    /// image's coordinates. Outside pixels become transparent on the sheet.
+    fn mask_image(&self, at: P2, width: u32, height: u32, angle: f32, rgba: &mut [u8]) -> bool {
+        let (sin, cos) = super::snap_sin_cos(angle.sin_cos());
+        let (sin, cos) = (f64::from(sin), f64::from(cos));
+        let centre = P2(f64::from(width) / 2., f64::from(height) / 2.);
+        let frame = self
+            .outline
+            .iter()
+            .map(|p| {
+                let P2(x, y) = *p - at - centre;
+                centre + P2(x * cos + y * sin, y * cos - x * sin)
+            })
+            .collect::<Vec<_>>();
+        let mut cuts = Vec::new();
+        let mut changed = false;
+        for (i, row) in rgba.chunks_exact_mut(width as usize * 4).enumerate() {
+            let y = i as f64 + 0.5;
+            cuts.clear();
+            for (a, b) in geom::ring_edges(&frame) {
+                if (a.1 > y) != (b.1 > y) {
+                    let x = a.0 + (y - a.1) * (b.0 - a.0) / (b.1 - a.1);
+                    cuts.push((x - 0.5).ceil().clamp(0., f64::from(width)) as usize * 4);
+                }
+            }
+            cuts.sort_unstable();
+            let mut from = 0;
+            for &[left, right] in cuts.as_chunks::<2>().0 {
+                if left > from {
+                    row[from..left].fill(0);
+                    changed = true;
+                }
+                from = right;
+            }
+            if from < row.len() {
+                row[from..].fill(0);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+fn convex(polygon: &[P2]) -> bool {
+    let sign = geom::area(polygon).signum();
+    geom::ring_edges(polygon).all(|(a, b)| polygon.iter().all(|p| sign * (b - a).cross(*p - a) >= -1e-10))
+}
+
+fn triangles(polygon: &[P2]) -> Vec<[usize; 3]> {
+    // The geometry library merges neighbouring points within a micron
+    // in model coordinates. A frame's coordinates are fractions instead.
+    geom::triangulate(&polygon.iter().map(|p| *p * 1000.).collect::<Vec<_>>())
+}
+
+fn segment_in(part: &[P2], a: P2, b: P2) -> Option<(f64, f64)> {
+    let (mut lo, mut hi) = (0f64, 1f64);
+    for (p, q) in geom::ring_edges(part) {
+        let (x, y) = ((q - p).cross(a - p), (q - p).cross(b - p));
+        if x < 0. && y < 0. {
+            return None;
+        }
+        if x < 0. {
+            lo = lo.max(x / (x - y));
+        }
+        if y < 0. {
+            hi = hi.min(x / (x - y));
+        }
+    }
+    (lo < hi).then_some((lo, hi))
 }
 
 /// The part of segment `a`–`b` inside the box, as fractions along it (Liang–Barsky); none when none of it is.
@@ -301,6 +416,53 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn recessed_frame() -> [P2; 8] {
+        [P2(0., 0.), P2(1., 0.), P2(1., 1.), P2(0.75, 1.), P2(0.75, 0.25), P2(0.25, 0.25), P2(0.25, 1.), P2(0., 1.)]
+    }
+
+    #[test]
+    fn a_plan_frame_may_recess_but_never_cross_touch_or_double_back() {
+        let frame = recessed_frame();
+        assert!(FrameMask::validate(&frame, false).is_ok());
+        assert!(FrameMask::validate(&frame, true).is_err());
+        let mut reversed = frame;
+        reversed.reverse();
+        assert!(FrameMask::validate(&reversed, false).is_ok());
+        for bad in [
+            vec![P2(0., 0.), P2(1., 0.8), P2(1., 0.), P2(0., 1.)],
+            vec![P2(0., 0.), P2(1., 0.), P2(1., 1.), P2(0.5, 0.), P2(0., 1.)],
+            vec![P2(0., 0.), P2(1., 0.), P2(0.5, 0.), P2(0., 1.)],
+            vec![P2(0., 0.), P2(1., 0.), P2(1., 1.), P2(0., 0.)],
+            vec![P2(0., 0.), P2(1., 0.), P2(0., 1.01)],
+        ] {
+            assert!(FrameMask::validate(&bad, false).is_err());
+        }
+    }
+
+    #[test]
+    fn a_plan_frame_splits_strokes_and_masks_turned_pictures_at_pixel_centres() {
+        let mask = FrameMask::new(View { width: 8, height: 8, scale: 1., cx: 0., cy: 0., angle: 0. }, &recessed_frame());
+        let stroke = |y| Prim::Line { pts: vec![(-1., y), (9., y)], color: Rgb(0, 0, 0), width: 1., dash: None, closed: false };
+        assert_eq!(
+            mask.clip(stroke(3.)).iter().map(Prim::points).collect::<Vec<_>>(),
+            vec![vec![(0., 3.), (2., 3.)], vec![(6., 3.), (8., 3.)]]
+        );
+        assert_eq!(mask.clip(stroke(7.)).len(), 1);
+        let picture = Prim::Image {
+            at: (0., 0.),
+            width: 8,
+            height: 8,
+            rgba: vec![255; 8 * 8 * 4],
+            ink: false,
+            angle: std::f32::consts::FRAC_PI_2,
+            source: Some(Box::new(super::super::PictureSource { data: Default::default(), rect: [0., 0., 8., 8.], canvas: None })),
+        };
+        let result = mask.clip(picture);
+        assert_eq!(result.len(), 1);
+        assert!(matches!(&result[0], Prim::Image { rgba, source: None, .. }
+            if rgba.chunks_exact(4).enumerate().all(|(i, p)| (p[3] == 0) == ((2..6).contains(&(i / 8)) && i % 8 < 6))));
+    }
 
     #[test]
     fn a_closed_outline_crossing_the_edge_is_left_as_the_runs_inside() {

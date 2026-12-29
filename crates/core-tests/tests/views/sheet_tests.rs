@@ -204,6 +204,46 @@ fn a_viewport_angle_is_normalized() {
 }
 
 #[test]
+fn plan_frames_keep_independent_cuts_on_screen_and_in_the_pdf() {
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points":[[-1300,0],[1300,0]]}
+duplicate_view {"view":"Level 1","name":"Working plan"}
+sheet {"name":"Assembly","title_block":"none"}
+place {"sheet":"A101","view":"Working plan","crop":[[-1500,-1200],[1500,1200]],"polygon":[[0,0],[1,0],[1,1],[0.65,1],[0.65,0.2],[0.35,0.2],[0.35,1],[0,1]],"at":[110,130],"scale":25,"transparent":true,"hide_title":true}
+place {"sheet":"A101","view":"Working plan","crop":[[-1500,-1200],[1500,1200]],"polygon":[[0,1],[0.5,1],[1,0.1],[1,0],[0,0]],"at":[290,130],"scale":25,"transparent":true,"hide_title":true}"#,
+    )
+    .unwrap();
+    let m = std::sync::Arc::new(openarchistudio_core::model::Model::from_json(&s.model.to_json().unwrap()).unwrap());
+    let sheet = m.sheets()[0];
+    let (screen, _) = preview(&m, sheet, None).unwrap();
+    let pixmap = tiny_skia::Pixmap::decode_png(&png(&screen).unwrap()).unwrap();
+    // Inside the same wall in each placement. The first frame has a recess
+    // in the middle, the other cuts off the upper right corner.
+    let check = |width: u32, height: u32, pixels: &[u8]| {
+        for (x, ink) in [(70., true), (110., false), (150., true), (250., true), (290., true), (330., false)] {
+            let (px, py) = screen.view.px(P2(x, 130.));
+            let col = (px * width as f32 / screen.view.width as f32) as u32;
+            let row = (py * height as f32 / screen.view.height as f32) as u32;
+            let at = ((row * width + col) * 4) as usize;
+            assert_eq!(pixels[at] < 225, ink, "paper x = {x} mm, width = {width} px");
+        }
+    };
+    check(pixmap.width(), pixmap.height(), pixmap.data());
+    let print = draw(&m, sheet).unwrap();
+    let paper = P2(f64::from(print.view.width) / DENSITY, f64::from(print.view.height) / DENSITY);
+    let pdf = openarchistudio_core::pdf::pdf(&[(&print, paper)]);
+    let mut printed = false;
+    openarchistudio_core::pdf_in::thumbnails(pdf, 512, |_, w, h, rgba| {
+        check(w, h, &rgba);
+        printed = true;
+        false
+    })
+    .unwrap();
+    assert!(printed);
+}
+
+#[test]
 fn two_frames_share_the_plan_and_keep_their_own_paper_anchors() {
     let mut s = Session::new();
     s.script(r#"wall {"points":[[0,0],[8000,0],[8000,6000]]}

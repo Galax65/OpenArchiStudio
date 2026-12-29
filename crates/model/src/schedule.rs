@@ -169,7 +169,14 @@ pub struct SheetIndex {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<CellMetrics>,
     pub row: f64,
-    pub widths: [f64; 2],
+    /// The title may use a larger line and row than the column headings and values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_row: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub column_rules: bool,
+    pub widths: Vec<f64>,
     pub sheets: Vec<crate::ids::Guid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<crate::ids::Guid>,
@@ -532,6 +539,7 @@ const OWN: &[(&str, usize, &[Own])] = &[
             (msg!("Perimeter"), Kind::Length, From::Metres("perimeter_m")),
             COUNT,
             (msg!("Unbounded Height"), Kind::Length, From::Key("unbounded_height")),
+            TYPE,
             VOLUME,
             PHASE_CREATED,
             PHASE_DEMOLISHED,
@@ -1333,12 +1341,15 @@ pub fn holding(k: Kind) -> &'static str {
 /// totals of numbers; filtering and sorting by its fields, filters comparing what the field holds.
 pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
     if let Some(index) = &sc.sheet_index
-        && (sc.category() != "sheet"
+        && (!(sc.category() == "sheet" || (sc.category() == "room" && index.sheets.is_empty() && index.folder.is_none()))
             || index.title.chars().count() > MAX_TEXT
             || index.font.chars().count() > MAX_TEXT
             || !(0.1..=100.).contains(&index.size)
             || !(index.size..=500.).contains(&index.row)
+            || !(0.1..=100.).contains(&index.title_size.unwrap_or(index.size))
+            || !(index.title_size.unwrap_or(index.size)..=500.).contains(&index.title_row.unwrap_or(index.row))
             || index.metrics.as_ref().is_some_and(|m| !(0.9..=1.1).contains(&m.cap) || !(0.0..=1.5).contains(&m.baseline))
+            || !(1..=MAX_FIELDS).contains(&index.widths.len())
             || index.widths.iter().any(|w| !(1.0..=5000.).contains(w))
             || index.sheets.len() > 100_000)
     {
@@ -2165,7 +2176,7 @@ fn table_of(m: &Model, sc: &Schedule, made: &mut dyn FnMut(&rows::Maker) -> Vec<
     };
     let holds: BTreeMap<&str, Kind> = available.iter().map(|(n, k)| (n.as_str(), *k)).collect();
     let kinds: Vec<Kind> = columns.iter().map(|c| c.kind).collect();
-    let index = sc.sheet_index.as_ref().map(|i| i.order(m));
+    let index = sc.sheet_index.as_ref().filter(|_| cat == "sheet").map(|i| i.order(m));
     let rows = made(&rows::Maker {
         m,
         sc,
