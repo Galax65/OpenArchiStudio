@@ -423,6 +423,42 @@ fn count_offset(text: &str) -> Option<(&str, usize)> {
     Some((name.trim(), more.trim().parse::<u8>().ok()?.into()))
 }
 
+/// An independent row whose only persistent effects are its counter and
+/// the fixed number of earlier coordinate systems removed at the end.
+struct Row {
+    count: String,
+    extra: usize,
+    step: [String; 3],
+}
+
+impl Row {
+    fn read(b: &Builder, frame: &Frame, limit: &str, advance: &str, reset: &str) -> Option<Self> {
+        let (axis, pitch) = shift(advance)?;
+        let (op, pop) = reset.split_once(char::is_whitespace)?;
+        let (bound, added) = count_offset(limit)?;
+        let (name, removed) = count_offset(pop)?;
+        if !op.eq_ignore_ascii_case("del") || !expr::identifier(bound) || !name.eq_ignore_ascii_case(bound) {
+            return None;
+        }
+        let extra = removed.checked_sub(added)?;
+        let count = expr::expr(b, limit).ok()?;
+        if !cells::integral(b, &count) || number(&count).is_ok_and(|n| n < 0.) {
+            return None;
+        }
+        // Never fold a stateful pitch (e.g. GET) into a constant stride.
+        if !pitch.split('+').all(|s| expr::identifier(s.trim()) || number(s.trim()).is_ok()) {
+            return None;
+        }
+        let mut local = ["0"; 3];
+        let distance = mm(&expr::expr(b, pitch).ok()?);
+        local[axis] = &distance;
+        let mut axes = frame.clone();
+        axes.at = std::array::from_fn(|_| "0".into());
+        let step = axes.point(local[0], local[1], local[2]);
+        Some(Self { count, extra, step })
+    }
+}
+
 impl Context<'_> {
     /// One pass with `seeds` for what it finds in the variables; everything is as it was afterwards.
     fn pass(
@@ -513,6 +549,13 @@ impl Context<'_> {
         (var, limit, last): (&str, &str, &str),
         position: (u8, &mut usize),
     ) -> Result<bool> {
+        if scope.role == "3DSC"
+            && !scope.in_master
+            && (body.len() == 6 || (body.len() == 2 && cases::settled(&b.shared, &b.guard, &expr::combine(last, ">", "0")?) != Some(1.)))
+            && self.grid(b, scope, body, reset, (var, limit), (position.0, position.1))?
+        {
+            return Ok(true);
+        }
         let Some(((_, first), rest)) = body.split_first() else { return Ok(false) };
         let ((axis, distance), rest, index) = if let Some(step) = shift(first) {
             (step, rest, COUNTER.to_owned())
@@ -592,6 +635,107 @@ impl Context<'_> {
         }
         b.step()?;
         scope.offsets.truncate(scope.offsets.len() - 1 - extra);
+        Ok(true)
+    }
+
+    /// Two independent FOR loops can advance along different local axes.
+    /// Emit their Cartesian product with the inner index varying fastest.
+    /// Also handle a single row whose count can fall to zero.
+    fn grid(
+        &mut self,
+        b: &mut Builder,
+        scope: &mut flow::Scope<'_>,
+        body: &flow::Lines,
+        reset: &str,
+        (var, limit): (&str, &str),
+        position: (u8, &mut usize),
+    ) -> Result<bool> {
+        let Some(((_, advance), rest)) = body.split_last() else { return Ok(false) };
+        let frame = scope.offsets.last().ok_or("coordinate stack")?;
+        let Some(outer) = Row::read(b, frame, limit, advance, reset) else { return Ok(false) };
+        if outer.extra >= scope.offsets.len() || scope.offsets.len() >= 128 || !expr::identifier(var) {
+            return Ok(false);
+        }
+        let mut rows = Vec::new();
+        let mut seeds = BTreeMap::from([(var.to_owned(), "1".to_owned())]);
+        let primitive = match rest {
+            [_] => rest,
+            [(_, header), _, (_, step), (_, next), (_, pop)]
+                if header.split_whitespace().next().is_some_and(|op| op.eq_ignore_ascii_case("for")) =>
+            {
+                let inner = flow::Header::parse(header)?;
+                let name = &inner.variable;
+                if inner.start != "1"
+                    || inner.step != "1"
+                    || name == var
+                    || !expr::identifier(name)
+                    || roles::is_global(name)
+                    || !next
+                        .split_once(char::is_whitespace)
+                        .is_some_and(|(op, index)| op.eq_ignore_ascii_case("next") && index.trim().eq_ignore_ascii_case(name))
+                {
+                    return Ok(false);
+                }
+                let Some(row) = Row::read(b, frame, &inner.stop, step, pop) else { return Ok(false) };
+                if row.extra != 0 {
+                    return Ok(false);
+                }
+                seeds.insert(name.clone(), "1".into());
+                rows.push((name.clone(), row));
+                &rest[1..2]
+            }
+            _ => return Ok(false),
+        };
+        let reads_counter = |s: &str| words(s).any(|w| seeds.contains_key(&w.to_lowercase()));
+        let op = primitive[0].1.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+        if !matches!(op.as_str(), "block" | "prism" | "prism_" | "sprism_")
+            || reads_counter(limit)
+            || reads_counter(advance)
+            || rest.iter().enumerate().any(|(i, (_, line))| match i {
+                0 if rest.len() > 1 => line.split_once('=').is_none_or(|(_, right)| reads_counter(right)),
+                3 => false,
+                _ => reads_counter(line),
+            })
+        {
+            return Ok(false);
+        }
+        let Some(pass) = self.pass(b, scope, primitive, seeds.clone(), position)? else { return Ok(false) };
+        let [mut forms, symbols] = pass.drawn;
+        if pass.closed || !symbols.is_empty() || forms.len() != 1 || pass.changes.keys().any(|name| !seeds.contains_key(name)) {
+            return Ok(false);
+        }
+        let mut form = forms.remove(0);
+        if form.get("void").is_some() || form.get("repeat").is_some() {
+            return Ok(false);
+        }
+        let keep = |s| b.shared.keep(s);
+        let extra = outer.extra;
+        let runs = keep(expr::combine(&outer.count, ">", "0")?)?;
+        rows.push((var.to_owned(), outer));
+        let mut visible = form["visible"].as_str().map(str::to_owned);
+        let mut repeat = Vec::new();
+        for (name, row) in rows {
+            let test = keep(expr::combine(&row.count, ">", "0")?)?;
+            visible = flow::both(&b.shared, &visible, &Some(test.clone()))?;
+            let mut after = keep(format!("if({test},({})+(1),1)", row.count))?;
+            if name != var {
+                let was = b.vars.get(&name).map_or("0", String::as_str);
+                after = keep(format!("if({runs},{after},{was})"))?;
+            }
+            b.vars.insert(name, after);
+            let mut axis = vec![keep(format!("max(1,{})", row.count))?];
+            for step in row.step {
+                axis.push(keep(step)?);
+            }
+            repeat.push(axis);
+        }
+        form["visible"] = json!(visible);
+        form["repeat"] = json!(repeat);
+        let guard = b.guard.take();
+        let result = b.step().and_then(|()| b.push("forms", form));
+        b.guard = guard;
+        result?;
+        scope.offsets.truncate(scope.offsets.len() - extra);
         Ok(true)
     }
 

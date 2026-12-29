@@ -693,6 +693,52 @@ fn cut_value<'a>(names: &'a [(String, String)], text: &'a str) -> &'a str {
         .map_or(text, |(_, formula)| formula.as_str())
 }
 
+/// Separate a constant coefficient from the variable factors in a direction
+/// component. Compare all remaining factors literally, including both arms
+/// of any conditional. Never infer a slope from the current input values.
+fn factors<'a>(names: &'a [(String, String)], text: &'a str, terms: &mut Vec<&'a str>, left: &mut usize) -> Option<f64> {
+    *left = left.checked_sub(1)?;
+    let text = cut_value(names, text);
+    if let Some(value) = numeric(text) {
+        return Some(value);
+    }
+    if let Some(inner) = algebra::inner(text) {
+        return factors(names, inner, terms, left);
+    }
+    let value = match algebra::sides(text) {
+        Some(("0", "-", a)) => -factors(names, a, terms, left)?,
+        Some((a, "*", b)) => factors(names, a, terms, left)? * factors(names, b, terms, left)?,
+        Some((a, "/", b)) => factors(names, a, terms, left)? / numeric(cut_value(names, b))?,
+        _ => {
+            terms.push(text);
+            1.
+        }
+    };
+    (value.is_finite() && value != 0.).then_some(value)
+}
+
+/// The axis per unit Z for a prismatic cut. A zero component stays zero.
+/// A common scale can be removed only when Z has a proven sign (below).
+fn sweep_axis(shared: &Shared, way: &[String]) -> Option<[f64; 3]> {
+    let names = &shared.list.borrow();
+    let [x, y, z] = way else { return None };
+    let mut common = Vec::new();
+    let denominator = factors(names, z, &mut common, &mut 64)?;
+    if denominator == 0. || common.is_empty() {
+        return None;
+    }
+    let ratio = |v: &str| {
+        if numeric(v) == Some(0.) {
+            return Some(0.);
+        }
+        let mut own = Vec::new();
+        let coefficient = factors(names, v, &mut own, &mut 64)?;
+        (own == common).then_some(coefficient / denominator)
+    };
+    let axis = [ratio(x)?, ratio(y)?, 1.];
+    (axis[0].hypot(axis[1]).hypot(1.) < 1e9).then_some(axis)
+}
+
 /// Look only through conjunctions. Under a method which sets the transverse
 /// offset to zero, abs(x² + z²) > epsilon proves a lower bound for |z|
 /// only for those same two components, up to their signs.
@@ -1006,17 +1052,19 @@ impl Context<'_> {
             && b.shared.on
             && values.len() >= 7
             && values[1] == "1"
-            && values[3] == "0"
-            && values[4] == "0"
             && number(&values[5]).is_err()
-            && Self::vertical(b, &values[5]).is_none()
+            && (values[3] != "0" || values[4] != "0" || Self::vertical(b, &values[5]).is_none())
+            && let Some(axis) = sweep_axis(&b.shared, &values[3..6])
         {
             let z = &values[5];
-            for (bound, sign, direction) in [("<=(-0.000000001)", "<", "-1"), (">=(0.000000001)", ">", "1")] {
+            for (bound, sign, direction) in [("<=(-0.000000001)", "<", -1.), (">=(0.000000001)", ">", 1.)] {
                 if settled(&b.shared, &b.guard, &format!("({z}){bound}")) == Some(1.) {
-                    let local = b.shared.named(z.clone(), 0)?;
+                    let length = axis[0].hypot(axis[1]).hypot(1.);
+                    let local = b.shared.named(expr::combine(z, "*", &length.to_string())?, 0)?;
                     let guard = both(&b.shared, &b.guard, &Some(format!("({local}){sign}(0)")))?;
-                    values[5] = direction.into();
+                    for (to, component) in values[3..6].iter_mut().zip(axis) {
+                        *to = (component * direction).to_string();
+                    }
                     let outer = std::mem::replace(&mut b.guard, guard);
                     let shapes = self.cut_extents(b, frame, op, values, host);
                     b.guard = outer;

@@ -4,6 +4,7 @@ use expr::{expr, key};
 use faces::Faces;
 use queue::Buffer;
 mod counted;
+pub(super) use counted::Header;
 mod prune;
 
 pub(super) type Lines = [(usize, String)];

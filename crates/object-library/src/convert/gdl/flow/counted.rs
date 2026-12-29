@@ -3,7 +3,7 @@
 //! interpreter and the deferred scalar operation use the same header.
 use super::*;
 
-pub(super) struct Header {
+pub(in crate::convert::gdl) struct Header {
     pub variable: String,
     pub start: String,
     pub stop: String,

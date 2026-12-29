@@ -1142,6 +1142,54 @@ fn advancing_array_keeps_the_spacing_and_restores_the_parent_axes() {
 }
 
 #[test]
+fn advancing_array_repeats_independent_rows_in_local_axes() {
+    let grid = "rows = min(7, int(a*4))
+        cols = min(5, int(a*2))
+        gap = 0.02
+        addx 0.25
+        rotx 90
+        for col = 1 to cols + 1
+            for row = 1 to rows + 1
+                block 0.1, 0.05, 0.004
+                addy 0.05 + gap
+            next row
+            del rows + 1
+            addx 0.1 + gap
+        next col
+        del cols + 2
+        block 0.2,0.2,0.2";
+    let forms = model(grid);
+    assert_eq!(forms.len(), 2);
+    let copies = forms[0]["repeat"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    for (row, step) in copies.iter().zip([[0., 0., 70.], [120., 0., 0.]]) {
+        assert!(row[0].as_str().unwrap().contains("Width"));
+        for (expr, expected) in row.as_array().unwrap()[1..].iter().zip(step) {
+            assert!((number(expr.as_str().unwrap()).unwrap() - expected).abs() < 1e-8);
+        }
+    }
+    assert_eq!(forms[1], model("addx 0.25\nblock 0.2,0.2,0.2")[0]);
+    for (before, after) in [
+        ("rows + 1\n                block", "col + 1\n                block"),
+        ("0.05 + gap", "0.05 + col"),
+        ("0.004", "row"),
+        ("del rows + 1", "del rows + 2"),
+        ("next row", "next col"),
+    ] {
+        assert!(run_in("GSYM", "3DSC", &grid.replace(before, after)).is_err(), "{after}");
+    }
+}
+
+#[test]
+fn advancing_array_hides_an_empty_row_and_resumes_at_the_parent_origin() {
+    let forms = model("n=int(a*2)\nfor k=1 to n\nblock 0.02,0.05,0.1\naddz 0.1\nnext k\ndel n\nblock 1,1,1");
+    assert_eq!(forms.len(), 2);
+    assert!(forms[0]["visible"].as_str().unwrap().contains("Width"));
+    assert_eq!(forms[0]["repeat"][0][3], "100");
+    assert_eq!(forms[1], model("block 1,1,1")[0]);
+}
+
+#[test]
 fn advancing_array_names_the_moving_origin_before_checking_the_body() {
     let forms = model(
         "span = a-0.045-0.065-0.085
@@ -4441,6 +4489,26 @@ fn dynamic_cut_method_keeps_scaled_vertical_niches_live_and_checks_the_axis() {
     }
     for bad in [script.replace("max(1,", "max(0,"), script.replace("0,0,-gain", "1,0,-gain")] {
         assert!(draw(&bad).err().unwrap().ends_with("dynamic cutting direction"));
+    }
+}
+
+#[test]
+fn dynamic_cut_method_removes_only_a_proven_common_scale_from_an_oblique_sweep() {
+    let draw = |way: &str| {
+        let script = format!(
+            "pitch = max(0.5,a)
+            reach = max(1,2*a)
+            wallniche 4,1,18,{way},0.3, 0,0,7, 1,0,7, 1,2,7, 0,2,7"
+        );
+        run_in("DSYM", "3DSC", &script)
+    };
+    let mut scaled = draw("-(pitch*reach),pitch*reach,-(pitch/0.5*reach)").unwrap();
+    let direct = draw("-0.5,0.5,-1").unwrap();
+    assert_eq!(scaled.forms.len(), 1);
+    assert!(scaled.forms[0].as_object_mut().unwrap().remove("visible").is_some());
+    assert_eq!(scaled.forms, direct.forms);
+    for way in ["pitch,0,reach", "a,0,a", "pitch*reach,pitch,2*pitch*reach"] {
+        assert!(draw(way).err().unwrap().ends_with("dynamic cutting direction"), "{way}");
     }
 }
 
