@@ -26,6 +26,7 @@ mod railing;
 mod report_fields;
 mod resources;
 mod rof;
+mod roofs;
 mod schedules;
 mod selection_groups;
 mod shells;
@@ -35,6 +36,7 @@ mod stair_components;
 mod stored;
 mod views;
 mod wall_cuts;
+mod wall_data;
 mod wall_sections;
 
 use object_definitions::{ObjectDefinitions, Params};
@@ -49,6 +51,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use wall_data::wall_start;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -187,6 +190,7 @@ struct Project<'a> {
     line_types: HashMap<usize, String>,
     fill_names: HashMap<usize, String>,
     building_names: HashMap<usize, String>,
+    composites: wall_data::Composites,
     surfaces: HashMap<usize, String>,
     materials: HashMap<usize, usize>,
     /// The types made for what the file's elements are built of, by what tells them apart.
@@ -361,30 +365,6 @@ impl Compatibility {
 }
 
 // AC27 stores a variable UTF-16 user ID immediately before the wall axis.
-fn wall_start(v: Data<'_>) -> Result<usize> {
-    let len = v.int(122)?;
-    require(len <= 65536, "wall id length")?;
-    Ok(126 + 2 * len)
-}
-
-// A polygonal wall has an extra variable-length contour before the usual
-// section fields. Its two station indices are not the wall flip flag.
-fn wall_fields(v: Data<'_>, at: usize) -> Result<usize> {
-    if v.byte(at + 209)? != 1 {
-        return Ok(at);
-    }
-    let n = v.int(at + 249)?;
-    require(
-        (4..=100_000).contains(&n)
-            && v.short(at + 215)? == 31
-            && v.int(at + 253)? == 0
-            && v.int(at + 257)? == 1
-            && v.int(at + 210)? == 127 + 24 * n,
-        "unsupported wall contour",
-    )?;
-    Ok(at + 14 + v.int(at + 210)?)
-}
-
 fn wall_outline(v: Data<'_>, at: usize) -> Result<Vec<openarchistudio_core::geom::P2>> {
     use openarchistudio_core::geom::P2;
     let [x, y, a, b] = v.point(at)?;
@@ -454,22 +434,6 @@ fn hosting_axis(db: &Records, v: Data<'_>, at: usize) -> Result<HostingAxis> {
     let profile = ring.iter().map(|&q| P2((station(q) - min) / (max - min), tangent.cross(q - center))).collect();
     let offsets = positions.into_iter().map(|(id, q)| (id, station(q) - min)).collect();
     Ok(HostingAxis { ends, profile, thickness: round(depth), offsets })
-}
-
-fn wall_dimensions(_db: &Records, v: Data<'_>) -> Result<(f64, f64)> {
-    let i = wall_start(v)?;
-    let [t, other] = v.point(i + 77)?;
-    let height = v.mm(i + 153)?;
-    let fields = wall_fields(v, i)?;
-    require(matches!(v.short(fields + 225)?, 1 | 3) && v.int(fields + 215)? <= 65535, "wall structure")?;
-    if fields != i {
-        let ring = wall_outline(v, i)?;
-        require(openarchistudio_core::geom::area(&ring).abs() > 0. && t > 0. && height > 0., "degenerate polygonal wall")?;
-        return Ok((t, height));
-    }
-    require(matches!(v.int(i + 40)?, 1 | 3), "wall axis")?;
-    require(t > 0. && t == other && height > 0., "wall section")?;
-    Ok((t, height))
 }
 
 // Two AC27 slab layouts are in use. A texture transform can precede
@@ -688,6 +652,7 @@ impl<'a> Project<'a> {
             line_types: HashMap::new(),
             fill_names: HashMap::new(),
             building_names: HashMap::new(),
+            composites: wall_data::Composites::read(db),
             surfaces: HashMap::new(),
             materials: HashMap::new(),
             types: HashMap::new(),
@@ -905,18 +870,21 @@ impl<'a> Project<'a> {
         let mut finishes = Vec::new();
         let mut hosting = None;
         let mut wall_section = None;
+        let mut composite = None;
+        let mut reversed = false;
+        let mut roof_shape = None;
         let (base, dims) = match kind {
             "wall" => {
-                let at = wall_start(v)?;
+                let wall = wall_data::Section::read(v, Some((&self.levels, floor)), &self.composites)?;
+                let at = wall.at;
                 let [x, y, u, w] = v.point(at)?;
-                let (mut t, height) = wall_dimensions(db, v)?;
+                let mut t = wall.thickness;
                 require((x - u).hypot(y - w) > 0.001, "wall length")?;
-                let fields = wall_fields(v, at)?;
                 // The two ordering words after the layer and story fields
                 // survive a save to a newer file and a change of record order.
                 p["takeoff_order"] = json!([v.int(100)?, v.int(104)?]);
-                let reversed = fields == at && v.int(at + 40)? == 1;
-                if fields != at {
+                reversed = wall.reversed;
+                if wall.polygon {
                     // First and last exterior edges, inclusive. The chain
                     // can pass the last vertex and continue at the first.
                     let (first, last, n) = (v.int(at + 32)?, v.int(at + 36)?, v.int(at + 249)? - 1);
@@ -934,7 +902,7 @@ impl<'a> Project<'a> {
                     } else {
                         p["plan_profile"] = json!(wall_outline(v, at)?);
                     }
-                } else if v.short(fields + 225)? == 3 {
+                } else if wall.profile {
                     match wall_sections::read(db, v, &self.building_names) {
                         Ok(profile) => {
                             let (lo, hi) = profile.bounds();
@@ -945,13 +913,7 @@ impl<'a> Project<'a> {
                         Err(_) => self.report.partial(id, "profiled wall approximated by rectangular section"),
                     }
                 }
-                let reference = if v.short(47)? == 131 { 239 } else { 245 };
-                p["location"] = json!(match v.byte(fields + reference)? {
-                    0 => "exterior-finish",
-                    1 => "centre",
-                    2 => "interior-finish",
-                    _ => return Err("wall reference".into()),
-                });
+                p["location"] = json!(wall.location(v)?);
                 p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
                 if let Some(profile) = &wall_section {
                     let (lo, hi) = profile.bounds();
@@ -967,20 +929,36 @@ impl<'a> Project<'a> {
                     p["points"] = json!(axis.ends);
                     p["location"] = json!("centre");
                 }
-                p["height"] = json!(height);
+                p["height"] = json!(wall.height);
+                if let Some((upper, offset)) = wall.top {
+                    p["top_level"] = json!(native_guid(upper));
+                    p["top_offset"] = json!(offset);
+                }
                 p["base_offset"] = json!(v.mm(at + 161)?);
-                let base = self.base(v, fields + 215)?;
-                let mut surfaces = [self.materials[&base]; 3];
+                let base = wall.material;
+                let mut surfaces = [*self.materials.get(&base).ok_or("unknown building material")?; 3];
+                if let Some(c) = wall.composite {
+                    surfaces[0] = *self.materials.get(&c.skins[0].material).ok_or("missing exterior skin")?;
+                    surfaces[1] = *self.materials.get(&c.skins.last().unwrap().material).ok_or("missing interior skin")?;
+                    composite = Some(c);
+                }
                 for (n, i) in [56, 62, 68].into_iter().enumerate() {
                     if v.byte(at + i)? == 1 {
                         surfaces[n] = v.int(at + i + 2)?;
                     }
                 }
                 let [outside, inside, side] = surfaces;
-                if side != outside && side != inside {
+                if side != outside && side != inside && (composite.is_none() || v.byte(at + 68)? == 1) {
                     self.report.partial(id, "independent wall end finish");
                 }
-                if outside == inside && side == outside {
+                if composite.is_some() {
+                    // Keep the unpainted faces dependent on their editable skins.
+                    for (face, flag, value) in [("exterior", 56, outside), ("interior", 62, inside)] {
+                        if v.byte(at + flag)? == 1 {
+                            finishes.push((face, value));
+                        }
+                    }
+                } else if outside == inside && side == outside {
                     finishes.push(("all", outside));
                 } else {
                     finishes.extend([("exterior", outside), ("interior", inside)]);
@@ -1033,23 +1011,16 @@ impl<'a> Project<'a> {
                 (self.base(v, 189)?, vec![v.mm(141)?])
             }
             "roof" => {
-                let pts = (0..5).map(|i| v.point::<2>(462 + i * 16)).collect::<Result<Vec<_>>>()?;
-                require(pts[0] == pts[4], "roof contour")?;
-                let axis = [v.point::<2>(357)?, v.point(373)?];
-                // The eave is clipped by the end walls. Its reference line
-                // can extend beyond either corner of the actual footprint.
-                let origin = openarchistudio_core::geom::P2(axis[0][0], axis[0][1]);
-                let end = openarchistudio_core::geom::P2(axis[1][0], axis[1][1]);
-                require(origin.dist(end) > 0.001, "roof axis length")?;
-                let dir = (end - origin).unit();
-                let side = pts
-                    .windows(2)
-                    .position(|pair| pair.iter().all(|&[x, y]| dir.cross(openarchistudio_core::geom::P2(x, y) - origin).abs() < 0.01))
-                    .ok_or("roof axis")?;
-                self.report.partial(id, "pitched roof with vertical end cuts");
-                let gables: Vec<_> = (0..4).filter(|&j| j != side).collect();
-                p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":v.number(349)?,"gables":gables});
-                (self.base(v, 189)?, vec![v.mm(141)?])
+                let plane = roofs::read(v, &mut p, &mut finishes)?;
+                let base = self.base(v, plane.material_at)?;
+                roof_shape = plane.shape;
+                let detail = if roof_shape.is_some() {
+                    "roof pitch represented by editable vertex heights, plumb thickness and vertical end cuts"
+                } else {
+                    "pitched roof with vertical end cuts"
+                };
+                self.report.partial(id, detail);
+                (base, vec![plane.thickness])
             }
             "column" | "beam" => {
                 let col = kind == "column";
@@ -1104,9 +1075,10 @@ impl<'a> Project<'a> {
             None => self.finish(self.materials[&base])?.to_owned(),
         };
         // What it is built of and how thick, as nothing in the file names it.
-        let (what, title) = match &wall_section {
-            Some(profile) => (format!("{kind} {} {size} {base}", profile.name), format!("{} {size}", profile.name)),
-            None => (format!("{kind} {section}{size} {base}"), format!("{mat} {section}{size}")),
+        let (what, title) = match (&wall_section, composite) {
+            (Some(profile), _) => (format!("{kind} {} {size} {base}", profile.name), format!("{} {size}", profile.name)),
+            (_, Some(c)) => (format!("wall composite {}", c.index), c.name.clone()),
+            _ => (format!("{kind} {section}{size} {base}"), format!("{mat} {section}{size}")),
         };
         let name = self.type_name(kind, &what, &title);
         if !self.types.contains_key(&what) {
@@ -1117,7 +1089,20 @@ impl<'a> Project<'a> {
             if let Some(profile) = wall_section {
                 ty["wall_section"] = json!(profile);
             }
-            if dims.len() == 1 {
+            if let Some(c) = composite {
+                let mut layers = Vec::with_capacity(c.skins.len());
+                for skin in &c.skins {
+                    let name = match self.building_names.get(&skin.material) {
+                        Some(name) => name,
+                        None => self
+                            .surfaces
+                            .get(self.materials.get(&skin.material).ok_or("missing wall skin material")?)
+                            .ok_or("missing wall skin surface")?,
+                    };
+                    layers.push(json!({"function":skin.function,"material":name,"thickness":skin.thickness}));
+                }
+                ty["layers"] = json!(layers);
+            } else if dims.len() == 1 {
                 ty["layers"] = json!([{"function":"structure","material":mat,"thickness":dims[0]}]);
             } else {
                 ty["width"] = json!(dims[0]);
@@ -1137,11 +1122,14 @@ impl<'a> Project<'a> {
         }
         p["type"] = json!(name);
         let reply = construct(&mut self.session, kind, &p)?;
-        identify(&mut self.session, &reply, id)?;
+        if let Some(shape) = roof_shape {
+            roofs::identify_shaped(&mut self.session, &reply, id, shape)?;
+        } else {
+            identify(&mut self.session, &reply, id)?;
+        }
         if kind == "wall" {
             let at = wall_start(v)?;
             let [x, y, u, w] = v.point(at)?;
-            let reversed = wall_fields(v, at)? == at && v.int(at + 40)? == 1;
             self.walls.insert(
                 id,
                 Wall {

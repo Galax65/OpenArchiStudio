@@ -73,6 +73,7 @@ impl OpeningGroup {
 
 pub(super) struct HostIndex {
     storeys: Option<Storeys>,
+    composites: wall_data::Composites,
     materials: HashMap<usize, Option<usize>>,
     dimensions: HashMap<Id, Option<HostDimensions>>,
 }
@@ -80,6 +81,7 @@ pub(super) struct HostIndex {
 struct HostDimensions {
     depth: f64,
     height: f64,
+    material: usize,
     axis: Option<Box<HostingAxis>>,
 }
 
@@ -94,16 +96,22 @@ impl HostDimensions {
 
 // A polygonal wall's nominal thickness need not span the opening. Use the
 // same axis as the native wall, including its fallback for an unresolved axis.
-fn opening_dimensions(db: &Records, wall: Data<'_>) -> Result<HostDimensions> {
-    let (nominal, height) = wall_dimensions(db, wall)?;
-    let at = wall_start(wall)?;
-    if wall_fields(wall, at)? != at
-        && let Ok(axis) = hosting_axis(db, wall, at)
+fn opening_dimensions(
+    db: &Records,
+    wall: Data<'_>,
+    storeys: Option<&Storeys>,
+    composites: &wall_data::Composites,
+) -> Result<HostDimensions> {
+    let story = storeys.and_then(|s| Some((&s.levels, *s.databases.get(&db.link(wall, "database").ok()?)?)));
+    let section = wall_data::Section::read(wall, story, composites)?;
+    let (height, material) = (section.height, section.material);
+    if section.polygon
+        && let Ok(axis) = hosting_axis(db, wall, section.at)
     {
         let depth = axis.thickness;
-        return Ok(HostDimensions { depth, height, axis: Some(Box::new(axis)) });
+        return Ok(HostDimensions { depth, height, material, axis: Some(Box::new(axis)) });
     }
-    Ok(HostDimensions { depth: nominal, height, axis: None })
+    Ok(HostDimensions { depth: section.thickness, height, material, axis: None })
 }
 
 impl HostIndex {
@@ -121,7 +129,7 @@ impl HostIndex {
                 materials.entry(index).and_modify(|slot| *slot = None).or_insert(surface);
             }
         }
-        Ok(Self { storeys: Storeys::read(db).ok(), materials, dimensions: HashMap::new() })
+        Ok(Self { storeys: Storeys::read(db).ok(), composites: wall_data::Composites::read(db), materials, dimensions: HashMap::new() })
     }
 
     fn opening(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
@@ -156,16 +164,15 @@ impl HostIndex {
         let Ok(id) = db.link(owner, "wall") else { return data };
         let wall = db.get(id);
         // Computing the axis visits all hosted inserts. Share it across this wall.
-        let dimensions = self.dimensions.entry(id).or_insert_with(|| opening_dimensions(db, wall).ok());
+        let dimensions =
+            self.dimensions.entry(id).or_insert_with(|| opening_dimensions(db, wall, self.storeys.as_ref(), &self.composites).ok());
         if let Some(section) = dimensions
             && section.depth > 0.
         {
             data["wall_thickness_mm"] = json!(section.depth_at(insert));
             data["wall_height_mm"] = json!(section.height);
-            if let Ok(material) = wall_start(wall).and_then(|at| wall_fields(wall, at)).and_then(|at| wall.int(at + 215))
-                && let Some(surface) = self.materials.get(&material)
-            {
-                data["building_material"] = json!(material);
+            if let Some(surface) = self.materials.get(&section.material) {
+                data["building_material"] = json!(section.material);
                 if let Some(surface) = surface {
                     data["base_surface"] = json!(surface);
                 }

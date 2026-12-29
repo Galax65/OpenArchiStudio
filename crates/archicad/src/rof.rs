@@ -359,6 +359,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x3fbb701cc400ba49bcfd07204ae33d7a => "line-marker",
         0x6ee7b99d473f6a4182d9f63a9de807e7 => "line-type",
         0x228bdcb06dadf14b97335077b6588fc4 => "border",
+        0x29b6ecc7f33c9c4ca22211082672e04b => "composite",
         0x98652b46f057a541ae81739c8f487e04 => "wall-section",
         0x3151ab31ae818141a7147e4d3dd1a91d => "section-attribute",
         0x8245654faf33524eabfcc35d46765ec4 => "wall",
@@ -661,6 +662,99 @@ fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projectio
     assert_ne!(other.name, v.name);
     assert!(other.camera.is_none() && other.lens().is_none());
     assert!(other.document.is_none() && v.document.is_none());
+}
+
+#[test]
+fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
+    let mut db = Records::default();
+    let key = |n| Id::from_be_bytes([n; 16]);
+    let mut add = |n, kind, mut bytes: Vec<u8>, links: &[u8]| {
+        bytes.extend(links.iter().flat_map(|&id| key(id).to_be_bytes()));
+        db.groups.entry(kind).or_default().push(key(n));
+        db.objects.insert(key(n), (kind, bytes));
+    };
+    let text = |offset, value: &str| {
+        let mut bytes = vec![0; offset];
+        bytes.extend((value.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes
+    };
+    let number = |bytes: &mut [u8], at: usize, n: f64| bytes[at..at + 8].copy_from_slice(&n.to_le_bytes());
+    add(1, "database", text(49, "Ground"), &[]);
+    add(2, "story", text(64, "Ground"), &[1]);
+    add(3, "database", text(49, "Mezzanine"), &[]);
+    let mut upper = text(64, "Mezzanine");
+    upper[60] = 1;
+    add(4, "story", upper, &[3]);
+    let mut storeys = text(62, "Ground");
+    storeys.extend([0; 5]);
+    storeys.extend(3.2_f64.to_le_bytes());
+    storeys.extend(text(2, "Mezzanine"));
+    add(5, "storeys", storeys, &[]);
+
+    let mut composite = text(55, "Workshop envelope");
+    let at = composite.len();
+    composite.resize(at + 45 + 3 * 23, 0);
+    composite[at] = 1;
+    composite[at + 2] = 11;
+    composite[at + 6] = 4;
+    number(&mut composite, at + 35, 0.275);
+    composite[at + 43] = 3;
+    for (i, (material, function, thickness)) in [(21, 5, 0.025), (22, 6, 0.075), (23, 1, 0.175)].into_iter().enumerate() {
+        let pos = at + 45 + 23 * i;
+        composite[pos..pos + 8].copy_from_slice(&[5, 1, 17, 0, 0, 0, 1, 0]);
+        composite[pos + 8] = material;
+        composite[pos + 14] = function;
+        number(&mut composite, pos + 15, thickness);
+    }
+    add(6, "composite", composite, &[]);
+    let at = 126 + 22;
+    let mut wall = vec![0; at + 290];
+    let mut link = |pos: usize| {
+        wall[pos] = 1;
+        wall[pos + 4] = 6;
+        wall[pos + 6..pos + 22].copy_from_slice(&key(12).to_be_bytes());
+        wall[pos + 22] = 1;
+    };
+    link(116);
+    link(at + 240);
+    wall[114] = 1;
+    wall[142] = 1;
+    number(&mut wall, at + 16, 5.);
+    wall[at + 40] = 1;
+    number(&mut wall, at + 77, 0.275);
+    number(&mut wall, at + 85, 0.275);
+    number(&mut wall, at + 145, -0.05);
+    number(&mut wall, at + 161, 0.1);
+    wall[at + 209] = 2;
+    wall[at + 225] = 2;
+    wall[at + 229] = 11;
+    wall[at + 245 + 22] = 3;
+    add(7, "wall", wall, &[1]);
+    add(8, "door", vec![0; 320], &[7]);
+    add(9, "part", Vec::new(), &[]);
+    let progress = Progress::new();
+    let mut project = super::Project::new(&db, &progress).unwrap();
+    for i in [21, 22, 23] {
+        let name = format!("Skin {i}");
+        project.session.model_mut().materials.entry(name.clone()).or_default();
+        project.building_names.insert(i, name);
+        project.materials.insert(i, i);
+    }
+    project.element("wall", key(7), db.get(key(7)), 0).unwrap();
+    let model = &project.session.model;
+    let wall = model.wall(super::native_guid(key(7))).unwrap();
+    assert_eq!(wall.top_level, Some(super::native_guid(key(4))));
+    assert_eq!((wall.base_offset, wall.top_offset, wall.height), (100., -50., 3050.));
+    assert_eq!(wall.location.name(), "exterior-core");
+    let layers = &model.types.wall[&wall.type_name].layers;
+    assert_eq!(layers.iter().map(|l| l.thickness).collect::<Vec<_>>(), [25., 75., 175.]);
+    assert_eq!(layers[2].material, "Skin 23");
+    assert_eq!(openarchistudio_core::walls::faces(model, wall), (100., -175.));
+    let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
+    let context = hosts.placed(&db, key(8), key(9), "door");
+    assert_eq!(context["wall_thickness_mm"], 275.);
+    assert_eq!(context["wall_height_mm"], 3050.);
 }
 
 #[test]
