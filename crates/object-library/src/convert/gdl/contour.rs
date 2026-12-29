@@ -145,6 +145,50 @@ fn plan_text_curved_frame_keeps_dynamic_arc_ends_within_the_formula_limit() {
 }
 
 #[test]
+fn symmetric_arc_closes_on_its_moving_start_but_a_different_radius_still_projects() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let centre: Place = ["Axis".into(), "Level".into()];
+    let left = b.shared.named("(Axis)-(Span)".into(), 0).unwrap();
+    let start: Place = [left, "(Level)+(Rise)".into()];
+    let first: Place = ["(Axis)+(Span)".into(), "(Level)+(Rise)".into()];
+    let arc = |b: &mut Builder, ray: &Place| {
+        let mut path = Path { pivot: Some(centre.clone()), place: Some(start.clone()), began: Some(first.clone()), ..Default::default() };
+        let mut profile = vec![first.clone(), start.clone()];
+        path.curve(3000, ray, b, &Frame::default(), &mut profile, Some(1.)).unwrap();
+        path
+    };
+    let path = arc(&mut b, &first);
+    assert_eq!(path.place.as_ref(), Some(&first));
+    assert_eq!(path.returned(&b), Some(true));
+    assert!(!path.unsettled(&b));
+    assert!(path.turns.contains_key(&1));
+
+    // Sharing just the height does not put the given point on the circle.
+    let other: Place = ["(Axis)+(Other)".into(), first[1].clone()];
+    let path = arc(&mut b, &other);
+    assert_ne!(path.place.as_ref(), Some(&other));
+    assert_ne!(path.returned(&b), Some(true));
+}
+
+#[test]
+fn symmetric_arc_keeps_the_chord_of_a_variable_semicircle() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let left = b.shared.named("((0)-(Span))-(Margin)".into(), 0).unwrap();
+    let start: Place = [left, "0".into()];
+    let mut path =
+        Path { pivot: Some(["0".into(), "0".into()]), began: Some(start.clone()), place: Some(start.clone()), ..Default::default() };
+    let mut profile = vec![start];
+    path.curve(3000, &["(Margin)+(Span)".into(), "0".into()], &mut b, &Frame::default(), &mut profile, Some(1.)).unwrap();
+    assert_eq!(profile.len(), 3);
+    assert_eq!(path.turns[&0], -90.);
+    assert_eq!(path.turns[&1], -90.);
+    assert!(!path.unsettled(&b));
+    assert_ne!(path.returned(&b), Some(true));
+}
+
+#[test]
 fn tangent_step_keeps_both_variable_axes_without_expanding_their_squares() {
     let mut b = Builder::new();
     b.shared.on = true;
@@ -189,6 +233,29 @@ fn less(a: &Place, b: &Place) -> Place {
     std::array::from_fn(|i| add(&a[i], &scale(&b[i], -1.)))
 }
 
+/// Code 3000 gives a point on the final ray. Reflections about either
+/// centreline preserve the radius even when the centre and span both move.
+/// A diameter requires opposite offsets on both axes. Try the original
+/// expressions first, then expose at most one saved formula per coordinate.
+fn symmetric(shared: &Shared, start: &Place, end: &[String], centre: &Place, diameter: bool) -> bool {
+    let list = shared.list.borrow();
+    (0..2).all(|i| {
+        let matches = |[a, b, c]: [&str; 3]| {
+            if !diameter && (a == b || algebra::together(a, -1., b) == Some(0.)) {
+                return true;
+            }
+            let shift = scale(c, -1.);
+            algebra::together(&add(a, &shift), 1., &add(b, &shift)) == Some(0.)
+        };
+        let raw = [start[i].as_str(), end[i].as_str(), centre[i].as_str()];
+        if matches(raw) {
+            return true;
+        }
+        let expanded = raw.map(|s| Shared::lookup(&list, s).unwrap_or(s));
+        expanded != raw && matches(expanded)
+    })
+}
+
 fn left([x, y]: &Place) -> Place {
     [scale(y, -1.), x.clone()]
 }
@@ -228,6 +295,9 @@ impl Path {
         let (end, start) = self.place.as_ref().zip(self.began.as_ref()).filter(|_| self.followed)?;
         let mut same = true;
         for (a, c) in end.iter().zip(start) {
+            if a == c || Shared::lookup(&b.shared.list.borrow(), a) == Some(c.as_str()) {
+                continue;
+            }
             match algebra::together(a, -1., c) {
                 Some(apart) if apart.abs() > 1e-9 => return Some(false),
                 Some(_) => {}
@@ -239,12 +309,12 @@ impl Path {
     }
 
     /// Whether an arc about a centre goes to right across it, half way round.
-    fn half(&self, to: &[String]) -> Option<()> {
+    fn half(&self, to: &[String], shared: &Shared) -> Option<()> {
         let (start, centre) = self.place.as_ref().zip(self.pivot.as_ref())?;
-        let (from, ray) = (less(start, centre), less(&[to[0].clone(), to[1].clone()], centre));
-        if from.iter().zip(&ray).all(|(a, c)| algebra::together(a, 1., c).is_some_and(|apart| apart.abs() < 1e-12)) {
+        if symmetric(shared, start, to, centre, true) {
             return Some(());
         }
+        let (from, ray) = (less(start, centre), less(&[to[0].clone(), to[1].clone()], centre));
         let known = |place: Place| Some([number(&place[0]).ok()?, number(&place[1]).ok()?]);
         let (from, ray) = (unit(known(from)?).ok()?, unit(known(ray)?).ok()?);
         ((from[0] * ray[1] - from[1] * ray[0]).abs() < 1e-12 && from[0] * ray[0] + from[1] * ray[1] < 0.).then_some(())
@@ -340,6 +410,9 @@ impl Path {
             return Err("polygon subdivision limit".into());
         }
         let mut end = start.clone();
+        // A non-degenerate first arc with a fixed turn short of a full
+        // circle always needs a closing chord, regardless of its radius.
+        let needs_test = profile.len() > 1 || degrees.abs() == 360.;
         for i in 1..=steps {
             b.step()?;
             let (s, c) = (degrees * i as f64 / steps as f64).to_radians().sin_cos();
@@ -355,7 +428,7 @@ impl Path {
         }
         self.heading = Some(left(&less(&end, centre)).map(|v| scale(&v, degrees.signum())));
         (self.place, self.current, self.tangent, self.after_arc) = (Some(end), None, None, false);
-        self.followed = true;
+        self.followed = needs_test;
         Ok(())
     }
 
@@ -422,7 +495,8 @@ impl Path {
                     };
                     // Opposite offsets may differ by round-off after sums in metres.
                     on_circle = radius_squared(&start)
-                        .is_some_and(|r| r.is_finite() && r > 0. && radius_squared(&arg).is_some_and(|s| (s - r).abs() <= 1e-12 * r));
+                        .is_some_and(|r| r.is_finite() && r > 0. && radius_squared(&arg).is_some_and(|s| (s - r).abs() <= 1e-12 * r))
+                        || symmetric(&b.shared, &start, &arg, &centre, false);
                     if on_circle {
                         (ray, turn)
                     } else {
@@ -492,7 +566,7 @@ impl Path {
             3000 | 4000 => self.centre.is_none(),
             _ => false,
         };
-        if code == 3000 && self.half(p).is_some() {
+        if code == 3000 && self.half(p, &b.shared).is_some() {
             // Either way round is as near. Arched windows draw theirs from left to right, over the top.
             return self.follow(-180., b, frame, profile, direction);
         }

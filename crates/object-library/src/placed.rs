@@ -263,6 +263,8 @@ pub fn placed_parts(
 }
 
 /// What holds an input to some values only.
+// Formula bounds are part of the dependency graph even for ordinary inputs.
+// Only static bounds may be loosened for a different placed value.
 const LIMITS: [&str; 4] = ["choices", "choice_labels", "min", "max"];
 
 /// Let an input be anything where a placement has it at what its list or range leaves out: a project may be older than its library.

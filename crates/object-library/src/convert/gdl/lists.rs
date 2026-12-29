@@ -12,6 +12,9 @@ pub(in crate::convert) struct List {
     /// Each value, with the word it is shown by, if any.
     pub items: Vec<(f64, String)>,
     pub range: Option<[Option<f64>; 2]>,
+    /// Nominal dimensions are live. Expand metadata locals before the drawing's
+    /// separate numbering takes over.
+    pub expressions: [Option<String>; 2],
 }
 
 /// A list and where it holds. None where the input may be anything there, or it can't be told.
@@ -123,7 +126,7 @@ fn range_at(source: &str) -> Option<usize> {
 }
 
 /// The bounds of `[a, b)`, either end open or closed, and either without a number.
-fn bounds(b: &Builder, source: &str) -> Option<[Option<f64>; 2]> {
+fn bounds(b: &Builder, source: &str) -> Option<List> {
     let inner = source.trim_start().strip_prefix(['[', '('])?;
     let mut depth = 0_usize;
     let mut comma = None;
@@ -133,13 +136,66 @@ fn bounds(b: &Builder, source: &str) -> Option<[Option<f64>; 2]> {
             ')' | ']' if depth > 0 => depth -= 1,
             ')' | ']' => {
                 let (low, high) = (&inner[..comma?], &inner[comma? + 1..at]);
-                return Some([low, high].map(|end| number(&expr::expr(b, end).ok()?).ok()));
+                let mut fixed = [None; 2];
+                let mut list = List::default();
+                for (i, end) in [low, high].into_iter().enumerate() {
+                    if end.trim().is_empty() {
+                        continue;
+                    }
+                    let Ok(term) = expr::expr(b, end) else { continue };
+                    if let Ok(value) = number(&term) {
+                        fixed[i] = Some(value);
+                    } else {
+                        let mut expanded = String::new();
+                        if access::expand(&b.shared.list.borrow(), &term, usize::MAX, 0, &mut expanded).is_ok()
+                            && words(&expanded).any(|s| matches!(s, "Width" | "Height" | "Depth") || s.starts_with("Input_"))
+                            && words(&expanded).all(|s| {
+                                matches!(s, "Width" | "Height" | "Depth" | "min" | "max" | "abs" | "if") || s.starts_with("Input_")
+                            })
+                        {
+                            list.expressions[i] = Some(expanded);
+                        }
+                    }
+                }
+                list.range = Some(fixed);
+                return (fixed.iter().any(Option::is_some) || list.expressions.iter().any(Option::is_some)).then_some(list);
             }
             ',' if depth == 0 => comma = comma.or(Some(at)),
             _ => {}
         }
     }
     None
+}
+
+/// Keep a bound only if the translated object exposes all of its drivers
+/// and it admits the placement at the sizes the drawing actually supplies.
+pub(in crate::convert) fn dimension_bound(formula: &str, dimensions: &BTreeMap<String, f64>, field: &Value, low: bool) -> Option<String> {
+    let own = field["name"].as_str()?;
+    let now = field["value"].as_f64()?;
+    if field["kind"] != "length" {
+        return None;
+    }
+    // These are already native expressions, including conditional clamps
+    // inserted by the parameter script. Bind each whole identifier exactly.
+    let mut bound = formula.to_owned();
+    for size in ["Width", "Height", "Depth"] {
+        bound = bound.replace(&format!("({size} / 1000)"), size);
+    }
+    let mut at = String::new();
+    for piece in bound.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_') {
+        let word = piece.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        if word == own {
+            return None;
+        }
+        if matches!(word, "Width" | "Height" | "Depth") || word.starts_with("Input_") {
+            at.push_str(&dimensions.get(word)?.to_string());
+            at.push_str(&piece[word.len()..]);
+        } else {
+            at.push_str(piece);
+        }
+    }
+    let value = settled(&Shared::default(), &None, &at)? * 1000.;
+    (if low { now + 1e-6 >= value } else { now - 1e-6 <= value }).then(|| format!("({formula})*1000"))
 }
 
 /// The name a list is for, and what follows it: a text, or a variable that has one.
@@ -174,8 +230,7 @@ impl List {
         let (items, range) = range_at(rest).map_or((rest, None), |at| (&rest[..at], Some(&rest[at + 5..])));
         let items = arguments_up_to(items.trim_end().trim_end_matches(','), 1024)?;
         if let Some(range) = range {
-            let bounds = bounds(b, range).filter(|ends| items.is_empty() && ends.iter().any(Option::is_some));
-            return Ok(bounds.map(|ends| Self { items: Vec::new(), range: Some(ends) }));
+            return Ok(bounds(b, range).filter(|_| items.is_empty()));
         }
         let mut list = Self::default();
         let mut items = items.into_iter();
@@ -208,7 +263,12 @@ impl List {
         match (self.range, other.range) {
             (Some([a, b]), Some([c, d])) => {
                 self.range = Some([a.zip(c).map(|(a, c)| a.min(c)), b.zip(d).map(|(b, d)| b.max(d))]);
-                Some(self).filter(|list| list.range != Some([None, None]))
+                for (expr, other) in self.expressions.iter_mut().zip(other.expressions) {
+                    if *expr != other {
+                        *expr = None;
+                    }
+                }
+                Some(self).filter(|list| list.range != Some([None, None]) || list.expressions.iter().any(Option::is_some))
             }
             (None, None) => {
                 for (value, word) in &other.items {
@@ -274,12 +334,26 @@ pub(in crate::convert) fn told(
         return Default::default();
     }
     let mut issues = Vec::new();
+    let mut vars = b.vars.clone();
+    // An opening may calculate a reserved dimension from A or B. Reuse
+    // assignments verified against its table before collecting its bounds.
+    if dialog && b.opening && loaded.settled.borrow().as_ref().is_some_and(|s| s.iter().any(|name| name.starts_with("ac_"))) {
+        let mut ctx = Context::for_part(catalog, loaded, &mut issues, entry, scripts, b);
+        let mut settled = vars.clone();
+        if ctx.settle(b, entry, scripts, &mut settled) {
+            for (name, value) in settled.values {
+                if name.starts_with("ac_") && scripts.fields.get(&name).is_some_and(|(kind, _)| *kind == "length") {
+                    vars.insert(name, value);
+                }
+            }
+        }
+        b.vars.clone_from(&vars);
+    }
     let mut context = Context {
         lists: Some(Lists::default()),
         access: rules.then(access::Access::default),
         ..Context::for_part(catalog, loaded, &mut issues, entry, scripts, b)
     };
-    let vars = b.vars.clone();
     if rules || source.contains("values") {
         context.settings(b, entry, scripts, &vars);
     }

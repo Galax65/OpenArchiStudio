@@ -494,7 +494,7 @@ impl Inputs<'_> {
     }
 }
 
-fn expand(locals: &[(String, String)], formula: &str, before: usize, depth: usize, out: &mut String) -> Result<()> {
+pub(super) fn expand(locals: &[(String, String)], formula: &str, before: usize, depth: usize, out: &mut String) -> Result<()> {
     if depth > 24 {
         return Err("input condition nesting limit".into());
     }

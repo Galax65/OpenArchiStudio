@@ -423,6 +423,43 @@ pub(super) fn varying_inputs(
         let held = found.held.difference(&release).cloned().collect();
         let Ok(mut next) = run(held, left) else { break };
         left = left.saturating_sub(next.builder.steps);
+        // A stopped drawing has only read a prefix. Its unused fields may
+        // control the missing geometry. Restore the inputs of the failing
+        // expression first, then inspect dependencies in the complete views.
+        if next.attempt.stopped.contains(&true) && release.len() > 1 {
+            let blocked = BTreeSet::from_iter(next.builder.structural());
+            // A stopped cut can read both a bounded count and a second
+            // count whose range the parameter script has not reached yet.
+            // First hold just those for which no interval is known. A full
+            // replay still has to retain the drawings and all prior controls.
+            if let Some(limits) = &next.builder.shared.limits {
+                let without: BTreeSet<_> = release.intersection(&blocked).filter(|k| !limits.bounds.contains_key(*k)).cloned().collect();
+                if !without.is_empty() && without.len() < release.intersection(&blocked).count() && left >= found.builder.steps {
+                    let held = found.held.difference(&release).chain(&without).cloned().collect();
+                    let Ok(replay) = run(held, left) else { break };
+                    left = left.saturating_sub(replay.builder.steps);
+                    if !replay.attempt.stopped.contains(&true) {
+                        release.retain(|k| !without.contains(k));
+                        next = replay;
+                    }
+                }
+            }
+        }
+        if next.attempt.stopped.contains(&true) && release.len() > 1 {
+            let blocked = next.builder.structural();
+            let count = release.len();
+            release.retain(|name| !blocked.contains(name));
+            if release.is_empty() || release.len() == count || left < found.builder.steps {
+                continue;
+            }
+            let held = found.held.difference(&release).cloned().collect();
+            let Ok(replay) = run(held, left) else { break };
+            left = left.saturating_sub(replay.builder.steps);
+            next = replay;
+        }
+        if next.attempt.stopped.contains(&true) {
+            continue;
+        }
         // A group can include an unused companion (e.g. the setting of
         // a second leaf). Check the actual dependencies and replay with
         // all the unused companions fixed again before sharing a result.
@@ -3023,6 +3060,73 @@ mod tests {
             assert_eq!(recovered.contains("Input_count"), fault == 0);
             assert_eq!(found.held.contains("Input_count"), fault != 0);
         }
+    }
+
+    #[test]
+    fn branch_search_placed_varying_retries_the_unseen_tail_after_a_structural_stop() {
+        let changed = BTreeSet::from(["Input_pitch".to_owned(), "Input_span".to_owned(), "Input_spare".to_owned()]);
+        let run = |held: BTreeSet<String>, left: usize| {
+            let mut builder = Builder::new();
+            builder.limit = left;
+            builder.steps = 10;
+            for name in changed.difference(&held) {
+                builder.input(name, "length", json!(400))?;
+            }
+            let stopped = !held.contains("Input_pitch");
+            let span = if held.contains("Input_span") { json!(400) } else { json!("Input_span") };
+            if stopped {
+                builder.need("Input_pitch / 1000");
+                builder.data["forms"] = json!([{"to":"Input_pitch"}]);
+            } else {
+                builder.data["forms"] = json!([{"to":span}]);
+                builder.data["symbols"] = json!([{"line":[[0,0],[span,0]]}]);
+            }
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [stopped; 2] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let whole = run(BTreeSet::new(), 30).unwrap().builder;
+        for limit in [20, 30] {
+            let mut found = run(changed.clone(), limit).unwrap();
+            let recovered = varying_inputs(&run, &mut found, &whole, &changed);
+            assert_eq!(recovered.contains("Input_span"), limit == 30);
+            assert!(found.held.contains("Input_pitch") && found.held.contains("Input_spare"));
+        }
+    }
+
+    #[test]
+    fn branch_search_placed_varying_counts_separate_an_unbounded_axis() {
+        let changed = BTreeSet::from(["Input_rows".to_owned(), "Input_cols".to_owned()]);
+        let run = |held: BTreeSet<String>, left: usize| {
+            let mut builder = Builder::new();
+            builder.limit = left;
+            builder.steps = 10;
+            for name in changed.difference(&held) {
+                builder.input(name, "integer", json!(3))?;
+            }
+            let mut limits = crate::convert::InputLimits::default();
+            limits.bounds.insert("Input_rows".to_owned(), (1., f64::INFINITY));
+            builder.shared.use_limits(Some(limits.into()));
+            let stopped = !held.contains("Input_cols");
+            if stopped {
+                builder.need("(Input_cols)+(Input_rows)");
+            }
+            let rows = if held.contains("Input_rows") { json!(3) } else { json!("Input_rows") };
+            builder.data["forms"] = json!([{"to":rows}]);
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [stopped; 2] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let whole = run(BTreeSet::new(), 20).unwrap().builder;
+        let mut found = run(changed.clone(), 20).unwrap();
+        assert_eq!(varying_inputs(&run, &mut found, &whole, &changed), BTreeSet::from(["Input_rows".to_owned()]));
+        assert_eq!(found.held, BTreeSet::from(["Input_cols".to_owned()]));
     }
 
     #[test]

@@ -498,6 +498,22 @@ fn read(
                     builder.require_both = true;
                     builder.lettering.compact = compact;
                     builder.limit = builder.limit.min(steps);
+                    // Count settings can select a branch of a profile whose
+                    // direction depends on the opening's allowed dimensions.
+                    if rows && part.is_opening() {
+                        let mut probe = draft(&held)?;
+                        let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
+                        let mut settings = builder.data.clone();
+                        dress(&mut settings, &scripts, dimensions(part), &lists);
+                        let mut limits = InputLimits::read(&settings);
+                        // Trust only unconditional count minima, independent of
+                        // the current size and the active leaf of the dialog.
+                        limits.choices.clear();
+                        limits.bounds.retain(|name, _| name.starts_with("Input_") && !name.contains(' '));
+                        if !limits.bounds.is_empty() {
+                            builder.shared.use_limits(Some(std::rc::Rc::new(limits)));
+                        }
+                    }
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held })
                 };
@@ -838,6 +854,20 @@ const LIBRARY: &str = "und";
 /// Give the inputs the titles, the headings and the values the source has for them.
 #[cfg(feature = "archicad")]
 fn dress(def: &mut Value, scripts: &source::Scripts, sizes: [(&str, &str); 3], lists: &BTreeMap<String, gdl::lists::List>) {
+    let dimensions = def["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["formula"].is_null())
+        .filter_map(|p| {
+            let name = p["name"].as_str()?;
+            let value = p["value"].as_f64()?;
+            if matches!(name, "Width" | "Height" | "Depth") && p["kind"] == "length" {
+                return Some((name.to_owned(), value / 1000.));
+            }
+            (p["kind"] == "integer" && name.starts_with("Input_")).then(|| (name.to_owned(), value))
+        })
+        .collect();
     for input in def["parameters"].as_array_mut().into_iter().flatten().filter(|input| input["formula"].is_null()) {
         let Some(name) = input["name"].as_str() else { continue };
         let size = sizes.iter().find(|(_, own)| *own == name).map(|(own, _)| own.to_lowercase());
@@ -859,6 +889,13 @@ fn dress(def: &mut Value, scripts: &source::Scripts, sizes: [(&str, &str); 3], l
         }
         if let Some(list) = lists.get(&own) {
             limit(&mut about, list, input);
+            for (key, term) in ["min", "max"].into_iter().zip(&list.expressions) {
+                if about.get(key).is_none()
+                    && let Some(expr) = term.as_deref().and_then(|expr| gdl::lists::dimension_bound(expr, &dimensions, input, key == "min"))
+                {
+                    about[format!("{key}_expr")] = json!(expr);
+                }
+            }
         }
         if about.as_object().is_some_and(|about| about.len() > 1) {
             input["input"] = about;
@@ -921,6 +958,11 @@ impl InputLimits {
                 && let Some(values) = items.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()
             {
                 limits.choices.insert(name.to_owned(), values);
+            }
+            if field["kind"] == "integer"
+                && let Some(low) = input["min"].as_f64().filter(|x| x.is_finite())
+            {
+                limits.bounds.insert(name.to_owned(), (low, f64::INFINITY));
             }
             if field["kind"].as_str().unwrap_or("length") == "length" {
                 let low = input["min"].as_f64().unwrap_or(f64::NEG_INFINITY);

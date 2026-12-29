@@ -5508,6 +5508,35 @@ fn inputs(script: &str) -> BTreeMap<String, Value> {
 }
 
 #[test]
+fn placement_varying_measurement_keeps_the_range_of_a_dependent_length() {
+    let part = Part { signature: "GSYM".into(), placeable: true, sizes_mm: BTreeMap::from([("A".into(), 900.)]), ..Part::default() };
+    let entry = Entry { path: "Panel.gsm".into(), part: Some(part), ..Entry::default() };
+    let read = |bound: &str| {
+        let mut scripts = source::Scripts::default();
+        scripts.scalar("gap", "length", 250.).unwrap();
+        scripts.by_role.insert("3DSC".into(), "block a, gap, 1".into());
+        scripts.by_role.insert("VLSC".into(), format!("values 'gap' range [0.1, {bound}]"));
+        let made = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+        let definition = made.definition.unwrap();
+        definition["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Input_gap").unwrap()["input"].clone()
+    };
+    let input = read("a - 0.1");
+    assert_eq!(input["min"], 100.);
+    assert!(input["max_expr"].as_str().unwrap().contains("Width"));
+    assert!(input.get("max").is_none());
+    assert!(read("a / 10").get("max_expr").is_none());
+    assert!(read("gap + 0.2").get("max_expr").is_none());
+
+    let field = json!({"name":"Bar","kind":"length","value":250.});
+    let vars = BTreeMap::from([("Width".to_owned(), 0.9), ("Input_panes".to_owned(), 2.)]);
+    let clamp = "if(((Width / 1000))<(0.6),0.6,(Width / 1000))";
+    let high = format!("({clamp})-((Input_panes)*(0.1))");
+    assert!(lists::dimension_bound(&high, &vars, &field, false).is_some());
+    assert!(lists::dimension_bound(&high, &vars, &field, true).is_none());
+    assert!(lists::dimension_bound(&high, &BTreeMap::new(), &field, false).is_none());
+}
+
+#[test]
 fn inputs_have_the_titles_and_the_values_of_the_source() {
     let script = "dim sizes[], words[]
         sizes[1] = 0.1 : sizes[2] = 0.2 : words[1] = 'thin' : words[2] = 'thick'
