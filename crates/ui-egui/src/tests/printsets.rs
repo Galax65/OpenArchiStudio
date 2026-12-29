@@ -128,6 +128,7 @@ fn a_print_set_exports_as_one_pdf_from_the_export_dialog() {
     assert_eq!(h.state().export_dialog.as_ref().unwrap().options.page.margin, 5.0, "a 5 mm margin to start with");
     pick(&mut h, Role::RadioButton, "Print set");
     assert_eq!(h.state().export_dialog.as_ref().unwrap().of, crate::export::Of::Set("Issue".into()));
+    super::export::wait_for_pdf_preview(&mut h);
     assert!(h.query_by_label("2 views and sheets, in one file").is_some());
     // The document's settings are in their own window.
     assert!(h.query_by_label("Archive").is_none());

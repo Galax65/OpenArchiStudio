@@ -20,6 +20,15 @@ fn until(h: &mut Harness<BimApp>, done: impl Fn(&BimApp) -> bool) {
     panic!("it never came: {}", h.state().status.text);
 }
 
+pub(super) fn wait_for_pdf_preview(h: &mut Harness<BimApp>) {
+    // The preview source is chosen before the controls handle the click.
+    // Advance to the new source, then let its page dimensions settle before
+    // aiming at the PDF settings button immediately below the preview.
+    h.step();
+    until(h, |app| app.export_dialog.as_ref().is_some_and(|d| d.preview_ready()));
+    h.run();
+}
+
 fn answer(h: &mut Harness<BimApp>, path: &std::path::Path) {
     let tx = crate::dialog::BEGUN.with(|b| b.borrow_mut().pop()).expect("a file dialog was begun");
     tx.send(Some(vec![path.to_path_buf()])).unwrap();
@@ -241,7 +250,7 @@ fn pdf_creator_and_producer_can_be_set_omitted_and_reset_in_the_dialog() {
     h.run();
     h.key_press_modifiers(Modifiers::COMMAND, Key::P);
     h.run();
-    until(&mut h, |app| app.export_dialog.as_ref().is_some_and(|d| d.preview_ready()));
+    wait_for_pdf_preview(&mut h);
     press(&mut h, "PDF Settings…");
     assert!(h.state().export_dialog.as_ref().unwrap().pdf_open);
     h.run();
