@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::*;
 use crate::object::select::Picked;
-use crate::object::tools::{Hand, marks};
+use crate::object::tools::{Hand, marks, modify};
 
 /// Waits for the thread's answer to what was asked last, taken in.
 fn wait(app: &mut App) {

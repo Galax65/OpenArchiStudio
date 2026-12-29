@@ -201,7 +201,9 @@ fn a_drag_stays_on_the_points_sloping_plane_after_switching_placement_planes() {
     let mut id = String::new();
     assert!(app.adaptive_edit(|_, d, _| {
         let parent = d.add_point([-800., 0., 0.]);
-        let Operation::Point { host: Host::World { frame, .. }, .. } = &mut d.nodes[0].operation else { unreachable!() };
+        let Operation::Point { host: Host::World { frame, .. }, .. } = &mut d.nodes[0].operation else {
+            return Err("Expected a point on the world frame".into());
+        };
         *frame = Frame { origin: frame.origin, x: [1., 0., 0.], y: [0., 0.8, -0.6], z: [0., 0.6, 0.8] };
         let work = WorkPlane::Point { point: parent, plane: Plane::Xz };
         let r = d.evaluate(&Default::default(), &d.preview);

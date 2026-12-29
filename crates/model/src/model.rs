@@ -2077,7 +2077,7 @@ impl PlacedImage {
     pub fn height(&self, m: &Model) -> Option<f64> {
         if self.external_only {
             let [w, h] = self.source_size?;
-            return (w > 0.).then(|| self.width * h / w);
+            return if w > 0. { Some(self.width * h / w) } else { None };
         }
         let (w, h) = m.images.get(&self.picture)?.size();
         if let Some([pw, ph]) = m.pdfs.get(&self.picture).map(|d| d.drawing().size)
@@ -2086,7 +2086,7 @@ impl PlacedImage {
         {
             return Some(self.width * ph / pw);
         }
-        (w > 0).then(|| self.width * h as f64 / w as f64)
+        if w > 0 { Some(self.width * h as f64 / w as f64) } else { None }
     }
 
     /// Its corners, lower left and upper right, in plan.

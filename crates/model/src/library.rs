@@ -1972,7 +1972,7 @@ impl Model {
             }
         }
         m.rekey_params(&|n| lib.guid(&Kind::Parameter, n).map(|g| g.to_string()));
-        m.library = lib.into();
+        m.library = lib;
         for link in m.catalog_refs.values_mut() {
             for (id, entry) in link.entries.drain(..) {
                 m.library.insert(id, entry)?;

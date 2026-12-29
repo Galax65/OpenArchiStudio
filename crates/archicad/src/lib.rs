@@ -84,158 +84,6 @@ fn round(x: f64) -> f64 {
     (x * 1e5).round_ties_even() / 1e5
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dimension_sources_report_distinguishes_unresolved_fixed_and_shared_broken_witnesses() {
-        use openarchistudio_core::ids::Guid;
-        use openarchistudio_core::model::{DimKind, DimensionWitnessSource, Element};
-        let mut m = Model::new("Witness report");
-        let (source, record, slab) = (Guid::new(), Guid::new(), Guid::new());
-        let keys = [Guid::new(), Guid::new(), Guid::new(), Guid::new()];
-        let evidence = [
-            Some(DimensionWitnessSource::MissingElement { reference: record, recorded: None }),
-            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 17, reference: None }),
-            Some(DimensionWitnessSource::Independent),
-            None,
-        ];
-        let mut ids = Vec::new();
-        for i in 0..3 {
-            let points = [[i * 200, 0, 0], [(i + 1) * 200, 0, 0]];
-            let dimension = serde_json::from_value(json!({
-                "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
-                "refs":[{"at":points[0]}, {"at":points[1]}], "at":[0,200,0],
-                "chain":{
-                    "source":source, "witnesses":[keys[i],keys[i+1]], "origins":points,
-                    "detached":i < 2, "witness_sources":[evidence[i],evidence[i+1]]
-                }
-            }))
-            .unwrap();
-            ids.push(m.insert(Element::Dimension3D(dimension)));
-        }
-        let report = Compatibility::dimensions(&m);
-        assert_eq!(report["segments"], 3);
-        assert_eq!(report["detached_segments"], 2);
-        assert_eq!(
-            report["witnesses"],
-            json!({
-                "missing_source_element":1,"missing_slab_vertex":1,"fixed_point":1,"unresolved":1
-            })
-        );
-        let missing = &report["missing"];
-        assert_eq!(missing.as_object().unwrap().len(), 2);
-        assert_eq!(missing[keys[0].to_string()]["source"], json!({"document_element":record}));
-        assert_eq!(missing[keys[1].to_string()]["source"], json!({"element":slab,"vertex":17}));
-        // Two different IDs in the source records are not a confirmed match.
-        let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("missing dimension") };
-        d.chain.as_mut().unwrap().witness_sources[0] =
-            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 18, reference: None });
-        let report = Compatibility::dimensions(&m);
-        assert_eq!(report["witnesses"]["unresolved"], 2);
-        assert!(report["missing"].get(keys[1].to_string()).is_none());
-    }
-
-    #[test]
-    fn dimension_sources_reopen_the_complete_report_without_the_source_project() {
-        use openarchistudio_core::ids::Guid;
-        use openarchistudio_core::model::{DimKind, DimensionSourceOwner, DimensionWitnessSource, Element};
-        let mut m = Model::new("Detached sources");
-        let (chain, owner, floor, a, b) = (Guid::new(), Guid::new(), Guid::new(), Guid::new(), Guid::new());
-        let keys = [Guid::new(), Guid::new(), Guid::new()];
-        let sources = [
-            DimensionWitnessSource::MissingElement { reference: a, recorded: Some(DimensionSourceOwner::Object(owner)) },
-            DimensionWitnessSource::MissingVertex { element: floor, vertex: 42, reference: Some(b) },
-            DimensionWitnessSource::Independent,
-        ];
-        let mut ids = Vec::new();
-        for i in 0..2 {
-            let points = [[i * 200, 0, 0], [(i + 1) * 200, 0, 0]];
-            let d = serde_json::from_value(json!({
-                "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
-                "refs":[{"at":points[0]}, {"at":points[1]}], "at":[0,200,0],
-                "chain":{
-                    "source":chain, "witnesses":[keys[i],keys[i+1]], "origins":points,
-                    "detached":true, "witness_sources":[sources[i],sources[i+1]]
-                }
-            }))
-            .unwrap();
-            ids.push(m.insert(Element::Dimension3D(d)));
-        }
-        let report = Compatibility::dimensions(&m);
-        let (reopened, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
-        assert!(warnings.is_empty());
-        assert_eq!(report, Compatibility::dimensions(&reopened));
-        assert_eq!(report["detached_segments"], 2);
-        assert_eq!(report["witnesses"]["missing_slab_vertex"], 1);
-        assert_eq!(
-            report["missing"][keys[0].to_string()]["source"],
-            json!({
-                "document_element":a,"recorded_element":owner,"recorded_type":"object"
-            })
-        );
-        assert_eq!(
-            report["missing"][keys[1].to_string()]["source"],
-            json!({
-                "document_element":b,"element":floor,"vertex":42
-            })
-        );
-        for &id in &ids {
-            let element = reopened.elements.get(id).unwrap();
-            assert!(element.refs().iter().all(|g| ![a, b, owner, floor].contains(g)));
-            let Element::Dimension3D(d) = element else { panic!("no dimension") };
-            let data = d.chain.as_ref().unwrap();
-            assert!(data.detached);
-            assert_eq!(data.anchors, [None, None]);
-        }
-        // Even when the owner and vertex agree, two projections are not proof of one source.
-        let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("no dimension") };
-        d.chain.as_mut().unwrap().witness_sources[0] =
-            Some(DimensionWitnessSource::MissingVertex { element: floor, vertex: 42, reference: Some(Guid::new()) });
-        let inconsistent = Compatibility::dimensions(&m);
-        assert_eq!(inconsistent["witnesses"]["unresolved"], 1);
-        assert!(inconsistent["missing"].get(keys[1].to_string()).is_none());
-    }
-
-    #[test]
-    fn large_sparse_project_checks_the_directory_and_can_cancel() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        file.as_file().set_len((128 << 20) + 1).unwrap();
-        let progress = Progress::new();
-        let error = records(file.path(), &progress).err().unwrap();
-        assert!(error.contains("ROF FDB"), "{error}");
-        progress.cancel();
-        assert_eq!(records(file.path(), &progress).err().unwrap(), openarchistudio_core::progress::CANCELLED);
-    }
-
-    #[test]
-    fn a_thin_slab_retains_four_vertices_and_the_external_guid() {
-        let mut s = Session::new();
-        let source = 0x78563412bc9af0de9123456789abcdef;
-        let reply = construct(&mut s, "floor", &json!({"boundary":[[0,0],[600,0],[600,1],[0,1]],"offset":32})).unwrap();
-        identify(&mut s, &reply, source).unwrap();
-        let id = reply["id"].as_u64().unwrap();
-        assert_eq!(s.model.guid(id).to_string(), "12345678-9abc-def0-9123-456789abcdef");
-        let Some(openarchistudio_core::model::Element::Floor(f)) = s.model.elements.get(id) else { panic!("missing floor") };
-        assert_eq!((f.boundary.len(), f.offset), (4, 32.));
-        s.model.check().unwrap();
-    }
-
-    #[test]
-    fn the_host_rejects_an_overlapping_import_without_losing_the_first_opening() {
-        let mut s = Session::new();
-        let wall = s.execute("wall", &json!({"points":[[0,0],[4000,0]],"height":5200})).unwrap()["ids"][0].clone();
-        for (index, sill) in [0., 2600., 2500.].into_iter().enumerate() {
-            let reply = construct(&mut s, "door", &json!({"wall":wall,"offset":2000,"sill":sill})).unwrap();
-            let result = identify(&mut s, &reply, 0x78563412bc9af0de9123456789abcdef + index as u128);
-            assert_eq!(result.is_ok(), index != 2, "{result:?}");
-        }
-        assert_eq!(s.model.rare("door").len(), 2);
-        s.model.check().unwrap();
-    }
-}
-
 /// Match the physical eave loop to the bearing polygon by direction
 /// and signed distance. Its first vertex need not be the same.
 fn eave_loop(v: Data<'_>, pivots: &[[f64; 2]], offsets: &[f64]) -> Result<Vec<[f64; 2]>> {
@@ -1410,5 +1258,157 @@ impl<'a> Project<'a> {
             &json!({"level":native_guid(self.levels[&floor].source),"top_level":top,"sketch":sketch,"width":width,"railings":false}),
         )?;
         identify(&mut self.session, &reply, id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dimension_sources_report_distinguishes_unresolved_fixed_and_shared_broken_witnesses() {
+        use openarchistudio_core::ids::Guid;
+        use openarchistudio_core::model::{DimKind, DimensionWitnessSource, Element};
+        let mut m = Model::new("Witness report");
+        let (source, record, slab) = (Guid::new(), Guid::new(), Guid::new());
+        let keys = [Guid::new(), Guid::new(), Guid::new(), Guid::new()];
+        let evidence = [
+            Some(DimensionWitnessSource::MissingElement { reference: record, recorded: None }),
+            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 17, reference: None }),
+            Some(DimensionWitnessSource::Independent),
+            None,
+        ];
+        let mut ids = Vec::new();
+        for i in 0..3 {
+            let points = [[i * 200, 0, 0], [(i + 1) * 200, 0, 0]];
+            let dimension = serde_json::from_value(json!({
+                "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
+                "refs":[{"at":points[0]}, {"at":points[1]}], "at":[0,200,0],
+                "chain":{
+                    "source":source, "witnesses":[keys[i],keys[i+1]], "origins":points,
+                    "detached":i < 2, "witness_sources":[evidence[i],evidence[i+1]]
+                }
+            }))
+            .unwrap();
+            ids.push(m.insert(Element::Dimension3D(dimension)));
+        }
+        let report = Compatibility::dimensions(&m);
+        assert_eq!(report["segments"], 3);
+        assert_eq!(report["detached_segments"], 2);
+        assert_eq!(
+            report["witnesses"],
+            json!({
+                "missing_source_element":1,"missing_slab_vertex":1,"fixed_point":1,"unresolved":1
+            })
+        );
+        let missing = &report["missing"];
+        assert_eq!(missing.as_object().unwrap().len(), 2);
+        assert_eq!(missing[keys[0].to_string()]["source"], json!({"document_element":record}));
+        assert_eq!(missing[keys[1].to_string()]["source"], json!({"element":slab,"vertex":17}));
+        // Two different IDs in the source records are not a confirmed match.
+        let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("missing dimension") };
+        d.chain.as_mut().unwrap().witness_sources[0] =
+            Some(DimensionWitnessSource::MissingVertex { element: slab, vertex: 18, reference: None });
+        let report = Compatibility::dimensions(&m);
+        assert_eq!(report["witnesses"]["unresolved"], 2);
+        assert!(report["missing"].get(keys[1].to_string()).is_none());
+    }
+
+    #[test]
+    fn dimension_sources_reopen_the_complete_report_without_the_source_project() {
+        use openarchistudio_core::ids::Guid;
+        use openarchistudio_core::model::{DimKind, DimensionSourceOwner, DimensionWitnessSource, Element};
+        let mut m = Model::new("Detached sources");
+        let (chain, owner, floor, a, b) = (Guid::new(), Guid::new(), Guid::new(), Guid::new(), Guid::new());
+        let keys = [Guid::new(), Guid::new(), Guid::new()];
+        let sources = [
+            DimensionWitnessSource::MissingElement { reference: a, recorded: Some(DimensionSourceOwner::Object(owner)) },
+            DimensionWitnessSource::MissingVertex { element: floor, vertex: 42, reference: Some(b) },
+            DimensionWitnessSource::Independent,
+        ];
+        let mut ids = Vec::new();
+        for i in 0..2 {
+            let points = [[i * 200, 0, 0], [(i + 1) * 200, 0, 0]];
+            let d = serde_json::from_value(json!({
+                "view":m.guid(100000), "type":m.dimension_type_for_new(DimKind::Aligned),
+                "refs":[{"at":points[0]}, {"at":points[1]}], "at":[0,200,0],
+                "chain":{
+                    "source":chain, "witnesses":[keys[i],keys[i+1]], "origins":points,
+                    "detached":true, "witness_sources":[sources[i],sources[i+1]]
+                }
+            }))
+            .unwrap();
+            ids.push(m.insert(Element::Dimension3D(d)));
+        }
+        let report = Compatibility::dimensions(&m);
+        let (reopened, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(report, Compatibility::dimensions(&reopened));
+        assert_eq!(report["detached_segments"], 2);
+        assert_eq!(report["witnesses"]["missing_slab_vertex"], 1);
+        assert_eq!(
+            report["missing"][keys[0].to_string()]["source"],
+            json!({
+                "document_element":a,"recorded_element":owner,"recorded_type":"object"
+            })
+        );
+        assert_eq!(
+            report["missing"][keys[1].to_string()]["source"],
+            json!({
+                "document_element":b,"element":floor,"vertex":42
+            })
+        );
+        for &id in &ids {
+            let element = reopened.elements.get(id).unwrap();
+            assert!(element.refs().iter().all(|g| ![a, b, owner, floor].contains(g)));
+            let Element::Dimension3D(d) = element else { panic!("no dimension") };
+            let data = d.chain.as_ref().unwrap();
+            assert!(data.detached);
+            assert_eq!(data.anchors, [None, None]);
+        }
+        // Even when the owner and vertex agree, two projections are not proof of one source.
+        let Some(Element::Dimension3D(d)) = m.elements.get_mut(ids[1]) else { panic!("no dimension") };
+        d.chain.as_mut().unwrap().witness_sources[0] =
+            Some(DimensionWitnessSource::MissingVertex { element: floor, vertex: 42, reference: Some(Guid::new()) });
+        let inconsistent = Compatibility::dimensions(&m);
+        assert_eq!(inconsistent["witnesses"]["unresolved"], 1);
+        assert!(inconsistent["missing"].get(keys[1].to_string()).is_none());
+    }
+
+    #[test]
+    fn large_sparse_project_checks_the_directory_and_can_cancel() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len((128 << 20) + 1).unwrap();
+        let progress = Progress::new();
+        let error = records(file.path(), &progress).err().unwrap();
+        assert!(error.contains("ROF FDB"), "{error}");
+        progress.cancel();
+        assert_eq!(records(file.path(), &progress).err().unwrap(), openarchistudio_core::progress::CANCELLED);
+    }
+
+    #[test]
+    fn a_thin_slab_retains_four_vertices_and_the_external_guid() {
+        let mut s = Session::new();
+        let source = 0x78563412bc9af0de9123456789abcdef;
+        let reply = construct(&mut s, "floor", &json!({"boundary":[[0,0],[600,0],[600,1],[0,1]],"offset":32})).unwrap();
+        identify(&mut s, &reply, source).unwrap();
+        let id = reply["id"].as_u64().unwrap();
+        assert_eq!(s.model.guid(id).to_string(), "12345678-9abc-def0-9123-456789abcdef");
+        let Some(openarchistudio_core::model::Element::Floor(f)) = s.model.elements.get(id) else { panic!("missing floor") };
+        assert_eq!((f.boundary.len(), f.offset), (4, 32.));
+        s.model.check().unwrap();
+    }
+
+    #[test]
+    fn the_host_rejects_an_overlapping_import_without_losing_the_first_opening() {
+        let mut s = Session::new();
+        let wall = s.execute("wall", &json!({"points":[[0,0],[4000,0]],"height":5200})).unwrap()["ids"][0].clone();
+        for (index, sill) in [0., 2600., 2500.].into_iter().enumerate() {
+            let reply = construct(&mut s, "door", &json!({"wall":wall,"offset":2000,"sill":sill})).unwrap();
+            let result = identify(&mut s, &reply, 0x78563412bc9af0de9123456789abcdef + index as u128);
+            assert_eq!(result.is_ok(), index != 2, "{result:?}");
+        }
+        assert_eq!(s.model.rare("door").len(), 2);
+        s.model.check().unwrap();
     }
 }

@@ -1339,7 +1339,7 @@ fn de_boor(degree: usize, knots: &[f64], controls: &[(P2, f64)], u: f64) -> Opti
         }
     }
     let [x, y, w] = *d.get(degree)?;
-    (w.abs() > 1e-12).then(|| P2(x / w, y / w))
+    if w.abs() > 1e-12 { Some(P2(x / w, y / w)) } else { None }
 }
 
 /// The colour a multi-line text's formatting sets before its first word (`\C1;` an index, `\c255;` a true colour as

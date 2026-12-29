@@ -10,7 +10,7 @@ use openarchistudio_core::object::ConnectorKind;
 use crate::app::{App, CLICK};
 use crate::object::select::{How, Pt};
 use crate::object::tools::create::Part;
-use crate::object::tools::{Hand, Paste, Tool, modify};
+use crate::object::tools::{Hand, Paste, Tool};
 
 fn finite(p: Pt) -> bool {
     p.0.is_finite() && p.1.is_finite()

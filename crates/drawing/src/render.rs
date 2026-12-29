@@ -2641,11 +2641,7 @@ impl GeometryKey {
     }
     fn is_of(&self, m: &Model) -> bool {
         self.elements == m.elements.state()
-            && m.project_layers
-                .catalogue
-                .combinations
-                .get(&0)
-                .map_or_else(|| self.groups.is_empty(), |c| c.intersection_groups == self.groups)
+            && m.project_layers.catalogue.combinations.get(&0).map_or(self.groups.is_empty(), |c| c.intersection_groups == self.groups)
             && self.assignments.as_ref().is_none_or(|a| a == &m.project_layers.members)
             && self.types.is_of(&m.types)
             && self.materials.is_of(&m.materials)

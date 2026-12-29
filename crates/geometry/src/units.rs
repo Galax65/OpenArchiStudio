@@ -975,7 +975,7 @@ fn inches(s: &str) -> Option<f64> {
     let fraction = |f: &str| {
         let (a, b) = f.split_once('/')?;
         let (a, b) = (number(a)?, number(b)?);
-        (b != 0.0).then(|| a / b)
+        if b == 0.0 { None } else { Some(a / b) }
     };
     match s.split_whitespace().collect::<Vec<_>>().as_slice() {
         [whole, part] => Some(number(whole)? + fraction(part)?),
