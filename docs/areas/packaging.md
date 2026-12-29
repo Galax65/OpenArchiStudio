@@ -7,14 +7,14 @@ ZIP and runs the editor and CLI. Each run keeps its artifact. Only the current b
 [dev pre-release](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) and its SHA-256 file.
 Use that page as the permanent link. The versioned filenames change. Stable clients ignore pre-releases.
 
-Merge a pull request from this repository's `dev` into `main` to test and package the merged revision for all platforms.
-Only after all packages pass does Release create a stable tag and publish the installers. A direct push to `main`, an
-unmerged pull request and a manual Release run never publish. A manual run builds all packages as artifacts.
-Re-run failed jobs on the original merge to retry an interrupted build.
+After merging into `main`, push a tag such as `v0.1.0` on the release commit. Release checks that the tagged commit
+belongs to `main` and uses the exact tag version for the binaries and all platform packages. It checks the tag again
+before publishing. A branch merge alone never publishes a stable version. A manual run builds artifacts only.
+Re-run failed jobs on the original tag to retry an interrupted release.
 
-The numeric workspace version in `Cargo.toml` is the minimum release version. If a stable tag already reaches it, the
-next version increases the highest stable patch by one. Raise the minimum for a new minor or major series. Preview
-versions append `-dev.<run number>`. The runner updates the manifest and lockfile only in its checkout.
+The preview base is the highest stable `vMAJOR.MINOR.PATCH` tag reachable from `main`, or `0.1.0` before the first tag.
+The editor and CLI report a version such as `0.1.0-dev+g123456789abc`. The download uses a dot in place of the plus
+sign. The runner updates the manifest and lockfile only in its checkout.
 
 ## Platform packages
 

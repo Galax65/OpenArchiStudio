@@ -1,28 +1,42 @@
 #!/usr/bin/env bash
-# Keep the checkout's source version as the lower bound. Only the runner's
-# workspace and its path packages in Cargo.lock get the actual build version.
+# Set the version only in the runner's checkout. Keep the lockfile pinned.
 set -euo pipefail
 
 base=$(awk -F '"' '/^version = / {print $2}' Cargo.toml)
-stable='^[0-9]+\.[0-9]+\.[0-9]+$'
+part='(0|[1-9][0-9]*)'
+number="$part\\.$part\\.$part"
+stable="^$number$"
 [[ $base =~ $stable ]] || { echo "Expected a numeric workspace version" >&2; exit 1; }
 
 case "$1" in
   next)
-    latest=$(git ls-remote --tags --refs origin 'v*' |
-      sed -nE 's|^.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | sort -V | tail -1)
-    version=$base
-    if [[ -n $latest && $(printf '%s\n' "$latest" "$base" | sort -V | tail -1) == "$latest" ]]; then
-      version="${latest%.*}.$((${latest##*.} + 1))"
-    fi
-    if [[ $GITHUB_EVENT_NAME == push ]]; then
-      version="$version-dev.$GITHUB_RUN_NUMBER"
+    if [[ $GITHUB_REF == refs/tags/* ]]; then
+      version=${GITHUB_REF#refs/tags/v}
+      [[ $version =~ $stable ]] || { echo "Use a vMAJOR.MINOR.PATCH tag" >&2; exit 1; }
+      [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$(git rev-parse HEAD)" ]] || exit 1
+      git merge-base --is-ancestor HEAD origin/main || { echo "Tag is outside main" >&2; exit 1; }
+    else
+      # Main can have a release merge commit that isn't on dev yet.
+      # Only use stable tags reachable from main, never dev-latest or an RC.
+      tags=$(git tag --merged origin/main --sort=-version:refname --list 'v*')
+      version=0.1.0
+      while read -r tag; do
+        if [[ ${tag#v} =~ $stable ]]; then
+          version=${tag#v}
+          break
+        fi
+      done <<< "$tags"
+      if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/dev ]]; then
+        version="$version-dev+g$(git rev-parse --short=12 HEAD)"
+      fi
     fi
     echo "version=$version" >> "$GITHUB_OUTPUT"
+    echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
     ;;
   apply)
     version=$2
-    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ ]] || exit 1
+    build="^$number(-dev\\+g[0-9a-f]{12,40})?$"
+    [[ $version =~ $build ]] || exit 1
     for file in Cargo.toml Cargo.lock; do
       awk -v base="$base" -v version="$version" '
         { sub(/\r$/, "") }

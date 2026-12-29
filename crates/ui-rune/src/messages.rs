@@ -89,6 +89,7 @@ pub const ALL: &[&str] = &[
     openarchistudio_i18n::ui_msg!("Copy: click the point to copy from."),
     openarchistudio_i18n::ui_msg!("Copy: click the point to copy to (Shift or Constrain keeps it square)."),
     openarchistudio_i18n::ui_msg!("Copy: click where each copy goes (Multiple is on: one more copy each click). Esc stops."),
+    openarchistudio_i18n::ui_msg!("Could not access the system credential store. Unlock it and try again."),
     openarchistudio_i18n::ui_msg!("Create Circuit"),
     openarchistudio_i18n::ui_msg!("Create Print Set\u{2026}"),
     openarchistudio_i18n::ui_msg!("Curtain Wall"),
@@ -130,6 +131,7 @@ pub const ALL: &[&str] = &[
     openarchistudio_i18n::ui_msg!("End zone length"),
     openarchistudio_i18n::ui_msg!("End zone spacing"),
     openarchistudio_i18n::ui_msg!("Ends turned up"),
+    openarchistudio_i18n::ui_msg!("Enter a valid API key."),
     openarchistudio_i18n::ui_msg!("Expand All"),
     openarchistudio_i18n::ui_msg!("Exposure class"),
     openarchistudio_i18n::ui_msg!("File"),
@@ -179,10 +181,6 @@ pub const ALL: &[&str] = &[
     openarchistudio_i18n::ui_msg!(
         "Kept in settings.json encrypted with the passphrase alone (AES-256-GCM, PBKDF2 with 600,000 rounds): it is as safe as the passphrase is hard to guess, and it opens in any build. You type it once a session. If you forget it, the key can't be recovered: type the key again."
     ),
-    // Credential errors are produced in the shared assistant crate and shown in both windows.
-    openarchistudio_i18n::ui_msg!("Could not access the system credential store. Unlock it and try again."),
-    openarchistudio_i18n::ui_msg!("The saved key is missing. Enter it again or turn off Remember."),
-    openarchistudio_i18n::ui_msg!("Enter a valid API key."),
     openarchistudio_i18n::ui_msg!("Kind"),
     openarchistudio_i18n::ui_msg!("Landing Length"),
     openarchistudio_i18n::ui_msg!("Last Grid Flexible"),
@@ -363,6 +361,7 @@ pub const ALL: &[&str] = &[
     openarchistudio_i18n::ui_msg!("The plugin may no longer use files."),
     openarchistudio_i18n::ui_msg!("The plugin may now use files."),
     openarchistudio_i18n::ui_msg!("The saved API key is locked: unlock it in the Assistant settings."),
+    openarchistudio_i18n::ui_msg!("The saved key is missing. Enter it again or turn off Remember."),
     openarchistudio_i18n::ui_msg!("The view sees it end-on: offset it in a view that sees its trace."),
     openarchistudio_i18n::ui_msg!("Ties"),
     openarchistudio_i18n::ui_msg!("To (degrees)"),

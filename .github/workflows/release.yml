@@ -1,5 +1,5 @@
-# Each dev push builds the portable editor and CLI. Merging dev into main
-# tests and publishes all packages. Manual runs only produce artifacts.
+# Each dev push builds the portable editor and CLI. A vMAJOR.MINOR.PATCH tag
+# on main publishes all packages. Manual runs only produce artifacts.
 #   Windows  openarchistudio-<version>-windows-x64.msi
 #   Linux    openarchistudio-<version>-linux-<x86_64|aarch64>.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
 #            openarchistudio-<version>-linux-riscv64.{deb,rpm,tar.gz}
@@ -12,31 +12,28 @@ name: Release
 on:
   push:
     branches: [dev]
-  pull_request:
-    branches: [main]
-    types: [closed]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Serialize stable version allocation through publication. Each dev build
-# keeps its own artifact even if a newer push overtakes it.
+# Keep each preview artifact even if a newer push overtakes it.
 concurrency:
-  group: release-${{ github.event.pull_request.merged && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'stable' || github.run_id }}
+  group: release-${{ github.ref_type == 'tag' && github.ref || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   prepare:
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.merged && github.head_ref == 'dev' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+      preview: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: version
         run: bash ci/package-version.sh next
 
@@ -58,17 +55,17 @@ jobs:
       # As in ci.yml: the plugin tests load the guest SDK's sample module, which is not in the repository, and fail in CI
       # without it.
       - name: Sample plugin
-        if: github.event_name != 'push'
+        if: needs.prepare.outputs.preview != 'true'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
 
       - name: Test
-        if: github.event_name != 'push'
+        if: needs.prepare.outputs.preview != 'true'
         run: cargo test --workspace
 
       - uses: Swatinem/rust-cache@v2
-        if: github.event_name == 'push'
+        if: needs.prepare.outputs.preview == 'true'
         with:
           key: portable-msvc
           cache-on-failure: false
@@ -95,7 +92,7 @@ jobs:
           }
 
       - name: Installer
-        if: github.event_name != 'push'
+        if: needs.prepare.outputs.preview != 'true'
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
@@ -113,7 +110,7 @@ jobs:
       # Installs the MSI to a folder of the user's choosing, upgrades it with a rebuild (another product code, the same
       # upgrade code) and removes it: the folder has to survive the upgrade, as it must when an update runs the installer.
       - name: Install elsewhere
-        if: github.event_name != 'push'
+        if: needs.prepare.outputs.preview != 'true'
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
@@ -139,7 +136,7 @@ jobs:
 
   linux:
     needs: prepare
-    if: github.event_name != 'push'
+    if: needs.prepare.outputs.preview != 'true'
     name: Linux ${{ matrix.arch }}
     # The oldest Ubuntu runner, so the binaries need glibc 2.35 at most and run on the distros after it.
     runs-on: ${{ matrix.runner }}
@@ -293,7 +290,7 @@ jobs:
 
   linux-riscv64:
     needs: prepare
-    if: github.event_name != 'push'
+    if: needs.prepare.outputs.preview != 'true'
     name: Linux riscv64
     # Cross-built on Ubuntu 24.04, whose ports archive has the riscv64 libraries to build against: the
     # packages need glibc 2.39 or later. No AppImage: appimagetool has no riscv64 runtime.
@@ -356,9 +353,9 @@ jobs:
 
   macos:
     needs: prepare
-    if: github.event_name != 'push'
+    if: needs.prepare.outputs.preview != 'true'
     name: macOS universal
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Set package version
@@ -410,7 +407,7 @@ jobs:
 
   preview:
     name: Publish dev preview
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: needs.prepare.outputs.preview == 'true'
     needs: [prepare, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -432,7 +429,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           tag=dev-latest
-          zip="openarchistudio-$VERSION-windows-x64-portable.zip"
+          # GitHub normalizes special characters in asset names. Compute
+          # the checksum with the exact filename a user will download.
+          zip="openarchistudio-${VERSION/+/.}-windows-x64-portable.zip"
+          mv "openarchistudio-$VERSION-windows-x64-portable.zip" "$zip"
           test -s "$zip"
           sha256sum "$zip" > "$zip.sha256"
           head=$(gh api "$repo/git/ref/heads/dev" --jq .object.sha)
@@ -464,7 +464,7 @@ jobs:
     name: Release
     permissions:
       contents: write
-    if: github.event_name == 'pull_request' && github.event.pull_request.merged && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [prepare, windows, linux, flatpak, arch, linux-riscv64, macos]
     runs-on: ubuntu-latest
     steps:
@@ -480,6 +480,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
         run: |
-          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "OpenArchiStudio $VERSION" --generate-notes --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$COMMIT"
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "OpenArchiStudio $VERSION" --generate-notes
