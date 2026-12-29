@@ -31,6 +31,16 @@ struct Placement {
 }
 
 impl Placement {
+    fn nominal(&self, name: &str) -> Option<f64> {
+        let opening = self.opening.as_ref()?;
+        match name {
+            "Width" => opening.width_mm,
+            "Height" => opening.height_mm,
+            _ => None,
+        }
+        .filter(|mm| mm.is_finite() && *mm > 0.)
+    }
+
     /// What scripts that read `words` make of the wall, apart from the object's own `inputs`.
     fn wall(&self, scripts: &source::Scripts, words: &BTreeSet<String>, live: bool, inputs: &BTreeMap<String, String>) -> Vec<Option<f64>> {
         let Some(o) = &self.opening else { return Vec::new() };
@@ -339,6 +349,22 @@ fn versions(catalog: &Catalog, entry: &Entry, tables: &TablesById, stop: &std::s
     variants(catalog, entry, tables, stop, scripts, KEEP_TABLES)
 }
 
+/// A sampled difference only schedules a replay. All remaining tables still
+/// pass the normal comparisons, including those outside the sample.
+fn differences(first: &source::Scripts, other: &source::Scripts, varying: &mut BTreeSet<String>) {
+    for (name, &(kind, value)) in &first.fields {
+        if other.fields.get(name).is_some_and(|&(ty, x)| ty == kind && x != value) {
+            varying.insert(name.clone());
+        }
+    }
+}
+
+fn complete(result: &convert::Conversion) -> bool {
+    result.definition.is_some()
+        && result.features["plan"]["omitted"].is_null()
+        && ["plan", "model"].iter().all(|part| result.features[part]["interrupted"].is_null())
+}
+
 fn variants(
     catalog: &Catalog,
     entry: &Entry,
@@ -393,6 +419,7 @@ fn variants(
     let mut made: Vec<Placed> = Vec::new();
     let mut shapes = Vec::new();
     let mut like = None;
+    let mut recovered = BTreeSet::new();
     let mut sections = convert::Sections::for_variants(valid);
     while made.len() < MOST && !stopped() {
         // Same stable order as sorting all (table, wall) pairs by count.
@@ -412,12 +439,43 @@ fn variants(
                 host.sizes_mm.extend(size.filter(|mm| mm.is_finite() && *mm > 0.).map(|mm| (name.to_owned(), mm)));
             }
         }
-        let mut script = (*data).clone();
-        script.by_role.clone_from(&by_role);
-        script.native.clone_from(&native);
-        script.titles.clone_from(&titles);
-        let given = Some((script, like.as_ref()));
-        let (result, words, held) = convert::read_on_worker(catalog, &leader, given, &mut sections);
+        if made.is_empty() && valid > 1 {
+            for other in left.iter_mut().filter(|table| !table.walls.is_empty()).take(8) {
+                if stopped() {
+                    return Vec::new();
+                }
+                if let Some(script) = other.read(&part, &defaults, &mut room) {
+                    differences(&data, &script, &mut sections.varying);
+                }
+            }
+        }
+        let translate = |sections: &mut convert::Sections| {
+            let mut script = (*data).clone();
+            script.by_role.clone_from(&by_role);
+            script.native.clone_from(&native);
+            script.titles.clone_from(&titles);
+            convert::read_on_worker(catalog, &leader, Some((script, like.as_ref())), sections)
+        };
+        let mut translated = translate(&mut sections);
+        sections.varying.clear();
+        let gained = std::mem::take(&mut sections.recovered);
+        if !gained.is_empty() {
+            // A successful script can still lose an input while fitting its
+            // final plan, host or attributes. Accept only real numeric inputs
+            // with their original values, otherwise keep the ordinary pass.
+            let parameters = translated.0.definition.as_ref().and_then(|d| d["parameters"].as_array());
+            let usable = |name: &String| {
+                let p = parameters?.iter().find(|p| p["name"] == name.as_str() && p["formula"].is_null())?;
+                let value = first.nominal(name).map(Value::from).or_else(|| first.input(&data, name, p["kind"].as_str()?))?;
+                (value == p["value"]).then_some(())
+            };
+            if complete(&translated.0) && gained.iter().all(|name| usable(name).is_some()) {
+                recovered.extend(gained);
+            } else {
+                translated = translate(&mut sections);
+            }
+        }
+        let (result, words, held) = translated;
         let inputs: BTreeMap<String, String> = result
             .definition
             .iter()
@@ -426,10 +484,8 @@ fn variants(
             .filter_map(|p| Some((p["name"].as_str()?.to_owned(), p["kind"].as_str().unwrap_or("length").to_owned())))
             .collect();
         let given = |name: &str| {
-            sizes
-                .iter()
-                .find(|(_, own)| *own == name)
-                .map_or_else(|| inputs.contains_key(&format!("Input_{name}")), |(input, _)| inputs.contains_key(*input))
+            let live = |key: &str| inputs.contains_key(key) && !recovered.contains(key);
+            sizes.iter().find(|(_, own)| *own == name).map_or_else(|| live(&format!("Input_{name}")), |(input, _)| live(input))
         };
         // A displayed string may also have selected a macro or a branch. Keep those
         // placements distinct even though the label itself now reads an input.
@@ -455,8 +511,13 @@ fn variants(
         let pens: Vec<_> = data.pens.iter().filter(|name| words.contains(*name) && given(name)).collect();
         let mut placed = BTreeMap::new();
         let mut record = |own: &Placement, scripts: &source::Scripts| {
-            let values: BTreeMap<_, _> =
-                inputs.iter().filter_map(|(name, kind)| Some((name.clone(), own.input(scripts, name, kind)?))).collect();
+            let values: BTreeMap<_, _> = inputs
+                .iter()
+                .filter_map(|(name, kind)| {
+                    let size = own.nominal(name).filter(|_| recovered.contains(name)).map(Value::from);
+                    Some((name.clone(), size.or_else(|| own.input(scripts, name, kind))?))
+                })
+                .collect();
             placed.extend(own.ids.iter().map(|id| (*id, values.clone())));
         };
         record(&first, &data);
@@ -484,7 +545,9 @@ fn variants(
                 other
             };
             table.walls.retain(|own| {
-                if own.wall(&other, &words, live, &inputs) != wall {
+                if own.wall(&other, &words, live, &inputs) != wall
+                    || ["Width", "Height"].iter().any(|&name| recovered.contains(name) && own.nominal(name) != first.nominal(name))
+                {
                     return true;
                 }
                 record(own, &other);
@@ -498,12 +561,15 @@ fn variants(
             !table.walls.is_empty()
         });
         // Whether all of its scripts is in it, or a part of them only.
-        let whole = result.definition.is_some()
-            && result.features["plan"]["omitted"].is_null()
-            && ["plan", "model"].iter().all(|part| result.features[part]["interrupted"].is_null());
+        let whole = complete(&result);
         // The scripts may come another way to what is drawn already.
         let tiles = &result.features["surface_tiles"];
-        let shape = (whole, shape(result.definition.as_ref(), &placed, &held), tiles.clone());
+        // A recovered switch or count may select a different branch or list.
+        // Translate each distinct source value independently and share only
+        // when the complete graphs and their admitted domains agree.
+        let mut protected = held.clone();
+        protected.extend(recovered.iter().cloned());
+        let shape = (whole, shape(result.definition.as_ref(), &placed, &protected), tiles.clone());
         if whole {
             like = Some(held);
         }
@@ -654,6 +720,53 @@ mod tests {
                 assert!(parameters.iter().any(|p| p["name"] == "Input_reach" && p["value"].as_f64() == Some(expected)));
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 assert!(read(0).is_empty());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn placement_varying_measurement_reopens_both_views_and_preserves_its_domain() {
+        convert::worker()
+            .spawn(|| {
+                let entry = Entry {
+                    path: "Canopy.gsm".into(),
+                    part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+                    ..Entry::default()
+                };
+                let source = |mm| {
+                    let mut script = source::Scripts::default();
+                    script.scalar("reach", "length", mm).unwrap();
+                    script.scalar("spare", "length", 100.).unwrap();
+                    script.by_role.insert("3DSC".into(), "block reach,1,1".into());
+                    script.by_role.insert("2DSC".into(), "line2 0,0,reach,0".into());
+                    script.by_role.insert("VLSC".into(), "values 'reach' range [0.5, 2]".into());
+                    script
+                };
+                let mut sections = convert::Sections::for_variants(2);
+                let fixed = BTreeSet::from(["Input_reach".to_owned(), "Input_spare".to_owned()]);
+                let (a, b) = (source(800.), source(1400.));
+                differences(&a, &b, &mut sections.varying);
+                let read = |script, held: &BTreeSet<String>, sections: &mut convert::Sections| {
+                    convert::read_on_worker(&Catalog::default(), &entry, Some((script, Some(held))), sections)
+                };
+                let (first, _, held) = read(a, &fixed, &mut sections);
+                let recovered = std::mem::take(&mut sections.recovered);
+                assert_eq!(held, BTreeSet::from(["Input_spare".to_owned()]));
+                assert_eq!(recovered, BTreeSet::from(["Input_reach".to_owned()]));
+                let (second, _, _) = read(b, &held, &mut sections);
+                let placed = |mm| BTreeMap::from([(1, BTreeMap::from([("Input_reach".into(), json!(mm))]))]);
+                let a = shape(first.definition.as_ref(), &placed(800.), &recovered).unwrap();
+                let mut b = shape(second.definition.as_ref(), &placed(1400.), &recovered).unwrap();
+                assert_eq!(a, b);
+                for key in ["forms", "symbols"] {
+                    assert!(a[key].to_string().contains("Input_reach"));
+                }
+                assert_eq!(a["parameters"][0]["input"]["min"].as_f64(), Some(500.));
+                assert_eq!(a["parameters"][0]["input"]["max"].as_f64(), Some(2000.));
+                b["parameters"][0]["input"]["max"] = json!(1500.);
+                assert_ne!(shape(Some(&a), &placed(800.), &recovered), shape(Some(&b), &placed(1400.), &recovered));
             })
             .unwrap()
             .join()

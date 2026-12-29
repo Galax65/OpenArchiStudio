@@ -79,12 +79,18 @@ pub(super) struct Sections {
     previous: Option<gdl::Reviews>,
     #[cfg(feature = "archicad")]
     questions: Option<std::rc::Rc<std::cell::RefCell<gdl::Questions>>>,
+    /// Scalar fields that actually differ between tables of this revision.
+    #[cfg(feature = "archicad")]
+    pub(super) varying: BTreeSet<String>,
+    /// Recovered inputs requiring an independent translation at other values.
+    #[cfg(feature = "archicad")]
+    pub(super) recovered: BTreeSet<String>,
 }
 
 #[cfg(feature = "archicad")]
 impl Sections {
     pub(super) fn for_variants(count: usize) -> Self {
-        Self { previous: (count > 1).then(gdl::Reviews::default), questions: (count > 1).then(Default::default) }
+        Self { previous: (count > 1).then(gdl::Reviews::default), questions: (count > 1).then(Default::default), ..Self::default() }
     }
 }
 
@@ -249,8 +255,8 @@ fn read(
                     if builder.vars.contains_key(var) {
                         continue;
                     }
-                    // Global response fields are context, not editable object dimensions.
-                    if var.starts_with("ac_") || var.starts_with("glob_") {
+                    // The current dialog page and global response fields are context.
+                    if var.starts_with("ac_") || var.starts_with("glob_") || var == gdl::access::CURRENT_PAGE {
                         if !var.starts_with("glob_") {
                             builder.vars.insert(var.clone(), if kind == "length" { x / 1000. } else { x }.to_string());
                         }
@@ -374,7 +380,7 @@ fn read(
                 })
                 && let (Ok(mut next), Ok(mut probe)) = (draft(&selected.held), draft(&selected.held))
             {
-                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe);
+                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
                 let mut settings = next.data.clone();
                 dress(&mut settings, &scripts, dimensions(part), &lists);
                 next.shared.use_limits(Some(std::rc::Rc::new(InputLimits::read(&settings))));
@@ -444,6 +450,38 @@ fn read(
                         selected = candidate;
                     }
                 }
+            }
+            // Only the first placement of a revision has this evidence. Retry
+            // the complete views before optional texture passes. Never transfer
+            // a proof relying on the original placement's restricted domain.
+            if !_sections.varying.is_empty() && selected.builder.shared.limits.is_none() {
+                let mut differing = std::mem::take(&mut _sections.varying);
+                differing.retain(|name| loaded.words.borrow().contains(name));
+                let sizes = dimensions(part);
+                let changed = differing
+                    .into_iter()
+                    .map(|name| {
+                        sizes
+                            .iter()
+                            .find(|(raw, _)| raw.eq_ignore_ascii_case(&name))
+                            .map_or_else(|| format!("Input_{name}"), |(_, input)| (*input).to_owned())
+                    })
+                    .collect();
+                let compact = selected.builder.lettering.compact;
+                let size_trial = selected.builder.size_trial;
+                let intersections = selected.builder.defer_intersections;
+                let retry = |held: BTreeSet<String>, steps: usize| {
+                    let (mut builder, mut notes) = (draft(&held)?, Vec::new());
+                    builder.size_trial = size_trial;
+                    builder.defer_intersections = intersections;
+                    builder.deferred_projection = Some(false);
+                    builder.require_both = true;
+                    builder.lettering.compact = compact;
+                    builder.limit = builder.limit.min(steps);
+                    let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+                    Ok(search::Found { builder, attempt, notes, held })
+                };
+                _sections.recovered = search::varying_inputs(&retry, &mut selected, &whole, &changed);
             }
             // Extra axes must never compete with a shape for the size budget
             // or change which controls stay editable. Try once with exactly the
@@ -645,7 +683,7 @@ fn read(
             // Lists and access follow this placement. The next one must start
             // with the original branch selection, not the extra profile input.
             kept.extend(offset);
-            let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain);
+            let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain, true);
             let restored = access.apply(&plain, &mut def, dimensions(part), &mut issues);
             if let Some(usage) = &mut links {
                 let unused = usage["unlinked"].as_u64().unwrap_or(0).saturating_sub(restored.len() as u64);
@@ -990,7 +1028,7 @@ struct Variables {
     known: BTreeSet<String>,
     /// The part stands in a wall or a roof, which says more about its shape than its own parameters do.
     hosted: bool,
-    /// A placement's parameter script can distinguish an assigned element from the defaults.
+    /// Settings scripts can distinguish an assigned element from the defaults.
     #[cfg(feature = "archicad")]
     assigned: bool,
 }

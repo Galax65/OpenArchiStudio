@@ -391,6 +391,73 @@ fn host_cuts(b: &Builder) -> usize {
     b.data["forms"].as_array().into_iter().flatten().filter(|f| f["cuts"] == "host").count()
 }
 
+/// One pass per class of changed inputs, sharing a single script allowance
+/// across the revision. A different table is evidence to retry an input, not
+/// evidence that a frozen value can be replaced in the emitted coordinates.
+pub(super) fn varying_inputs(
+    run: &dyn Fn(BTreeSet<String>, usize) -> Result<Found>,
+    found: &mut Found,
+    whole: &Builder,
+    changed: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut recovered = BTreeSet::new();
+    if found.attempt.stopped.contains(&true) || !found.builder.has_geometry() || found.held.is_disjoint(changed) {
+        return recovered;
+    }
+    let mut groups = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+    for p in whole.data["parameters"].as_array().into_iter().flatten() {
+        let Some(key) = p["name"].as_str().filter(|key| found.held.contains(*key) && changed.contains(*key)) else { continue };
+        let rank = match p["kind"].as_str() {
+            Some("length") if MAIN_SIZES.contains(&key) => 0,
+            Some("length" | "number" | "angle") => 1,
+            Some("integer" | "yesno") => 2,
+            _ => continue,
+        };
+        groups[rank].insert(key.to_owned());
+    }
+    let mut left = found.builder.limit;
+    for release in groups.into_iter().filter(|group| !group.is_empty()) {
+        if left < found.builder.steps {
+            break;
+        }
+        let held = found.held.difference(&release).cloned().collect();
+        let Ok(next) = run(held, left) else { break };
+        left = left.saturating_sub(next.builder.steps);
+        let (a, b) = (&found.builder, &next.builder);
+        if next.attempt.depth != found.attempt.depth
+            || next.attempt.dialog != found.attempt.dialog
+            || next.attempt.stored != found.attempt.stored
+            || a.size_sources != b.size_sources
+            || next.notes.iter().any(|note| !found.notes.contains(note))
+            || !keeps_opening(found, &next)
+            || !keeps_plan(a, b)
+            || !b.used().is_superset(&release)
+            || !keeps_view_controls(a, b)
+        {
+            continue;
+        }
+        recovered.extend(release);
+        *found = next;
+    }
+    recovered
+}
+
+/// A control can survive in the model yet disappear from the plan or vice
+/// versa. Check the dependencies of each drawing through its own locals.
+fn keeps_view_controls(before: &Builder, after: &Builder) -> bool {
+    let controls = |b: &Builder, keys: &[&str]| {
+        let mut formulas = Vec::new();
+        for &key in keys {
+            super::texts(&b.data[key], &mut formulas);
+        }
+        let reads = b.shared.reads(formulas);
+        let mut inputs: BTreeSet<_> = b.inputs(|k| reads.contains(k)).into_iter().collect();
+        inputs.extend(b.named.keys().chain(b.lettering.inputs.keys()).filter(|k| reads.contains(*k)).cloned());
+        inputs
+    };
+    [&["forms"][..], &["symbols", "plan_forms"][..]].into_iter().all(|keys| controls(before, keys).is_subset(&controls(after, keys)))
+}
+
 /// A placed opening can need a moving row for its final dimensions but lose
 /// independent controls while the search is still selecting those dimensions.
 /// Only ask about counts here, never the library preview's meshes or wall cuts.
@@ -2889,6 +2956,60 @@ mod tests {
         };
         opening_counts(&run, &[], &[], None).unwrap();
         assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn branch_search_placed_varying_prioritises_sizes_and_keeps_each_views_controls() {
+        let changed = BTreeSet::from(["Width".to_owned(), "Input_count".to_owned()]);
+        let draw = |held: BTreeSet<String>| -> Result<Found> {
+            let mut builder = Builder::new();
+            builder.input("Depth", "length", json!(150))?;
+            let width = if held.contains("Width") {
+                json!(900)
+            } else {
+                builder.input("Width", "length", json!(900))?;
+                json!("Width")
+            };
+            let count = if held.contains("Input_count") {
+                json!(2)
+            } else {
+                builder.input("Input_count", "integer", json!(2))?;
+                json!("Input_count")
+            };
+            builder.steps = 10;
+            builder.data["forms"] = json!([{"to":width, "from":"Depth","count":count},{"cuts":"host","void":true,"to":"Depth"}]);
+            builder.data["symbols"] = json!([{"line":[[0,0],[width,"Depth"]]}]);
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let whole = draw(BTreeSet::new()).unwrap().builder;
+        for fault in 0..5 {
+            let mut found = draw(changed.clone()).unwrap();
+            let total = found.builder.limit;
+            let run = |held: BTreeSet<String>, left| {
+                assert!(!held.contains("Width"));
+                assert_eq!(left, if held.is_empty() { total - 10 } else { total });
+                let mut next = draw(held)?;
+                if next.held.is_empty() {
+                    match fault {
+                        1 => next.builder.data["symbols"][0]["line"][1][1] = json!(150),
+                        2 => next.builder.data["forms"][1] = json!({"to":"Depth"}),
+                        3 => next.attempt.stopped[1] = true,
+                        4 => next.builder.data["forms"][0]["to"] = json!(900),
+                        _ => {}
+                    }
+                }
+                Ok(next)
+            };
+            let recovered = varying_inputs(&run, &mut found, &whole, &changed);
+            assert!(recovered.contains("Width"));
+            assert_eq!(recovered.contains("Input_count"), fault == 0);
+            assert_eq!(found.held.contains("Input_count"), fault != 0);
+        }
     }
 
     #[test]
