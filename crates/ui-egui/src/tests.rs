@@ -623,6 +623,14 @@ fn type_role(h: &mut Harness<BimApp>, role: Role, label: &str, text: &str) {
     key(h, Key::Enter);
 }
 
+// Linked pictures intentionally reject symlinked parents, including /var on macOS.
+pub(crate) fn local_image_dir() -> tempfile::TempDir {
+    let root = std::env::temp_dir();
+    #[cfg(unix)]
+    let root = root.canonicalize().unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
 fn key(h: &mut Harness<BimApp>, k: Key) {
     h.key_press(k);
     h.run();

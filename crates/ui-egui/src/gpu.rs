@@ -5207,10 +5207,12 @@ floor {}"#,
             serde_json::json!({"silhouette": 0, "ambient_shadows": true}),
             serde_json::json!({"edges": false, "silhouette": 6, "ambient_shadows": true}),
         ] {
+            eprintln!("checking parallel view, options {options}");
             s.execute("graphic_display_options", &options).unwrap();
             draws_as_the_processor(&mut gpu, &s, &[]);
         }
         // In perspective too, where a pixel's worth of depth changes with the depth.
+        eprintln!("checking perspective view");
         let cam_p = scene.fit_from(Camera { lens: Some(openarchistudio_core::view3d::LENS), ..cam }, &look);
         draws_through(&mut gpu, &s, &[], cam_p);
         // Ambient shadows alone: the card's own picture darkens in corners and lightens nowhere.

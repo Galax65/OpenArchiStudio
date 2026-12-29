@@ -91,7 +91,7 @@ fn render_paper(((m, id), request, previous, sources): PaperJob, cancel: &crate:
 #[test]
 fn external_image_paper_refreshes_on_activation_but_not_without_file_access() {
     use openarchistudio_core::engine::Session;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::tests::local_image_dir();
     let file = dir.path().join("photo.png");
     let write = |width, height| {
         let view = View { angle: 0., scale: 1., cx: 0., cy: 0., width, height };

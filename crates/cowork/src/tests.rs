@@ -636,8 +636,12 @@ fn a_big_message_goes_in_the_background_and_what_is_live_goes_past_it() {
         })
         .collect();
     let big = json!({"op": "delta", "seq": 1, "delta": text});
-    assert!(host.send(peer, &big));
-    assert!(host.send(peer, &json!({"op": "presence", "n": 1})));
+    // Queue the two ready frames back to back. Serialising in between lets
+    // the local writer drain the transfer before presence is even queued.
+    let presence = wire::packed(&json!({"op": "presence", "n": 1}));
+    let delta = wire::packed(&big);
+    assert!(host.send_packed(peer, delta));
+    assert!(host.send_packed(peer, presence));
     let mut seen = Vec::new();
     let until = Instant::now() + Duration::from_secs(20);
     while !seen.iter().any(|m: &Value| m["op"] == "delta") {

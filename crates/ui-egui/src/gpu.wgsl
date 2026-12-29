@@ -578,38 +578,32 @@ fn outlined(x: i32, y: i32) -> bool {
     }
     let size = vec2<i32>(g.size.xy);
     let corner = vec2<i32>(x - width / 2, y - width / 2);
-    var above_d: array<f32, 11>;
-    var above_p: array<u32, 11>;
-    var above_in: array<bool, 11>;
-    for (var j = 0; j <= width; j++) {
+    // Clip once and fetch the upper neighbour directly. This avoids
+    // dynamically indexed per-fragment arrays on Metal. Each pair in
+    // the square is visited once, with scan points excluded on both ends.
+    let lo = max(corner, vec2<i32>(0));
+    let hi = min(corner + vec2<i32>(width), size - vec2<i32>(1));
+    for (var row = lo.y; row <= hi.y; row++) {
         var left_d = 0.0;
-        var left_p = 0u;
-        var left_in = false;
-        for (var i = 0; i <= width; i++) {
-            let q = corner + vec2<i32>(i, j);
-            var inside = q.x >= 0 && q.y >= 0 && q.x < size.x && q.y < size.y;
-            var d = 0.0;
-            var p = 0u;
-            if inside {
-                p = textureLoad(scene_ids, q, 0).x;
-                d = textureLoad(scene_depth, q, 0);
+        var left_p = DOT_PLANE;
+        for (var col = lo.x; col <= hi.x; col++) {
+            let at = vec2<i32>(col, row);
+            let p = textureLoad(scene_ids, at, 0).x;
+            let d = textureLoad(scene_depth, at, 0);
+            if p != DOT_PLANE {
+                if left_p != DOT_PLANE && gap(left_d, left_p, d, p) {
+                    return true;
+                }
+                if row > lo.y {
+                    let above = at - vec2<i32>(0, 1);
+                    let top = textureLoad(scene_ids, above, 0).x;
+                    if top != DOT_PLANE && gap(textureLoad(scene_depth, above, 0), top, d, p) {
+                        return true;
+                    }
+                }
             }
-            // The processor finds silhouettes before a scan's points are drawn: a pixel a point covers is asked of no neighbour.
-            if p == DOT_PLANE {
-                inside = false;
-            }
-            if inside && left_in && gap(left_d, left_p, d, p) {
-                return true;
-            }
-            if inside && above_in[i] && gap(above_d[i], above_p[i], d, p) {
-                return true;
-            }
-            above_d[i] = d;
-            above_p[i] = p;
-            above_in[i] = inside;
             left_d = d;
             left_p = p;
-            left_in = inside;
         }
     }
     return false;

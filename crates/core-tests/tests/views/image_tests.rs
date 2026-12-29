@@ -127,10 +127,19 @@ fn a_photo_is_read_from_the_project_only_once_it_is_shown() {
     assert!(opened.model.images.values().any(|p| p.held()), "a plan that shows it reads it");
 }
 
+// A user-approved absolute file must have no symlink in its path.
+// On macOS the system temp directory is commonly under /var -> /private/var.
+fn local_image_dir() -> tempfile::TempDir {
+    let root = std::env::temp_dir();
+    #[cfg(unix)]
+    let root = root.canonicalize().unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
 #[test]
 fn external_image_does_not_replace_an_embedded_copy_or_trust_arbitrary_paths() {
     use openarchistudio_core::model::{Element, Model};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = local_image_dir();
     let path = dir.path().join("mark.png");
     picture(&path, 12, 12, RED, RED);
     let mut s = Session::new();
@@ -202,7 +211,7 @@ fn external_image_automatic_copy_refreshes_on_open_and_keeps_a_manual_revision()
 
 #[test]
 fn external_image_sheet_export_refreshes_automatic_sources_without_editing_the_session() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = local_image_dir();
     let file = dir.path().join("logo.png");
     let output = dir.path().join("page.png");
     picture(&file, 20, 10, RED, RED);

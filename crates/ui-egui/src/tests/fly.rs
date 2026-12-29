@@ -54,13 +54,17 @@ fn e_flies_the_3d_view_in_perspective_and_esc_lands_it() {
     // It says so over the view, with the keys.
     assert!(h.query_by_label("Fly mode").is_some());
     assert!(h.query_by_label_contains("Esc leaves fly mode").is_some());
+    // Let the help expire deterministically before testing movement.
+    h.state_mut().fly_notice = Some((true, std::time::Instant::now() - std::time::Duration::from_secs(6)));
     let eye = start.eye().unwrap();
     let looks = start.toward(start.target).map(|v| -v);
     // W: forward, where it looks; the eye and the target go together, so it sees as far.
     hold(&mut h, Key::W, true);
     frames(&mut h, 5);
     hold(&mut h, Key::W, false);
-    h.run();
+    // The fly hint has its own wall-clock repaint deadline. On a slow
+    // runner it can keep run() waiting while the camera is already still.
+    frames(&mut h, 2);
     let ahead = h.state().orbit.camera.unwrap();
     let moved = std::array::from_fn::<f64, 3, _>(|k| ahead.eye().unwrap()[k] - eye[k]);
     let along: f64 = moved.iter().zip(looks).map(|(m, l)| m * l).sum::<f64>() / looks.iter().map(|l| l * l).sum::<f64>().sqrt();
@@ -72,19 +76,19 @@ fn e_flies_the_3d_view_in_perspective_and_esc_lands_it() {
     hold(&mut h, Key::Space, true);
     frames(&mut h, 5);
     hold(&mut h, Key::Space, false);
-    h.run();
+    frames(&mut h, 2);
     let risen = h.state().orbit.camera.unwrap();
     assert!(risen.eye().unwrap()[2] > z + 50.0, "{z} to {:?}", risen.eye());
     assert!(near([risen.eye().unwrap()[0], risen.eye().unwrap()[1], 0.0], [ahead.eye().unwrap()[0], ahead.eye().unwrap()[1], 0.0], 1e-6));
     hold(&mut h, Key::C, true);
     frames(&mut h, 5);
     hold(&mut h, Key::C, false);
-    h.run();
+    frames(&mut h, 2);
     assert!(h.state().orbit.camera.unwrap().eye().unwrap()[2] < risen.eye().unwrap()[2] - 50.0);
     // The mouse turns it about the eye, which stays where it is.
     let before = h.state().orbit.camera.unwrap();
     h.event(Event::MouseMoved(vec2(100.0, 0.0)));
-    h.run();
+    frames(&mut h, 2);
     let turned = h.state().orbit.camera.unwrap();
     assert!((turned.azimuth - before.azimuth).abs() > 5.0, "{} to {}", before.azimuth, turned.azimuth);
     assert!(near(turned.eye().unwrap(), before.eye().unwrap(), 1e-3), "{:?} to {:?}", before.eye(), turned.eye());

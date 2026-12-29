@@ -331,7 +331,8 @@ fn drawing_manager_discards_a_late_update_after_edit() {
 
 #[test]
 fn drawing_manager_linked_picture_can_use_only_the_file_and_be_stored_again() {
-    let path = std::env::temp_dir().join(format!("openarchistudio-ui-drawing-store-{}.png", std::process::id()));
+    let dir = local_image_dir();
+    let path = dir.path().join("drawing.png");
     let view = openarchistudio_core::render::View { angle: 0.0, scale: 1.0, cx: 0.0, cy: 0.0, width: 9, height: 7 };
     let png = openarchistudio_core::render::png(&openarchistudio_core::render::Drawing::new(view)).unwrap();
     std::fs::write(&path, png).unwrap();
@@ -350,5 +351,4 @@ fn drawing_manager_linked_picture_can_use_only_the_file_and_be_stored_again() {
     h.state_mut().exec("undo", &json!({})).unwrap();
     wait(&mut h);
     assert!(matches!(h.state().session.model.elements.get(id), Some(Element::Image(v)) if v.path.is_some()));
-    std::fs::remove_file(path).unwrap();
 }
