@@ -269,6 +269,13 @@ impl Host {
         lock(&self.shared.peers).iter().find(|p| p.person.id == peer).is_some_and(|p| Shared::queue(p, Out::Frame(bytes)))
     }
 
+    #[cfg(test)]
+    pub(crate) fn hold_writer(&self, peer: u32) -> Sender<()> {
+        let (release, wait) = channel();
+        assert!(lock(&self.shared.peers).iter().find(|p| p.person.id == peer).is_some_and(|p| Shared::queue(p, Out::Wait(wait))));
+        release
+    }
+
     /// The host window's presence (`msg`) to every guest, as the latest of the host's: it waits for each guest's writer in place
     /// of the one before, so it never fills a queue.
     pub fn present(&self, msg: &Value) {

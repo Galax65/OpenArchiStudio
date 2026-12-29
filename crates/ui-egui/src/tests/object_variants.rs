@@ -196,7 +196,7 @@ fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
     wait(&mut h, &|h| h.query_all_by_label("Ready to import").count() > 0);
     assert!(h.query_all_by_label("Not read yet").count() > 0);
     assert_eq!(h.state().session.model.objects.len(), objects);
-    press(&mut h, "Select All");
+    click(&mut h, "Select All");
     wait(&mut h, &|h| h.query_by_label("Import · 60").is_some_and(|button| !button.accesskit_node().is_disabled()));
     click(&mut h, "Import · 60");
     wait(&mut h, &|h| h.state().session.model.objects.len() == objects + 59);

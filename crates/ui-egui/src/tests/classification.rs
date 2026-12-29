@@ -216,12 +216,16 @@ fn cancel_gives_up_on_the_request_and_its_answer_goes_nowhere() {
     let answer =
         json!({"rows": [{"key": type_key(&h, wall), "table": "Uniclass Ss", "code": "Ss_25", "confidence": 0.9, "reason": "Wall"}]});
     let fake = Arc::new(Fake::default().reply(200, says(&answer.to_string())));
-    let gate = Arc::new(super::assistant::Gated { open: false.into(), inner: fake.clone() });
+    let (started, in_flight) = std::sync::mpsc::channel();
+    let gate = Arc::new(super::assistant::Gated { started: Some(started), open: false.into(), inner: fake.clone() });
     ready(&mut h, gate.clone());
     h.get_by_label("Agree and Ask the Agent").click();
     h.step();
     h.step();
     assert!(busy(&h), "asking");
+    // Cancel an actual in-flight call. Otherwise cancellation can legitimately
+    // prevent the worker from making a request and no late answer exists.
+    in_flight.recv_timeout(Duration::from_secs(20)).expect("the request reached the fake network");
     h.get_by_label("Cancel").click();
     h.step();
     h.step();

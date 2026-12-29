@@ -313,6 +313,9 @@ pub(crate) fn timed_out(e: &io::Error) -> bool {
 
 /// What a writer thread is given.
 pub(crate) enum Out {
+    /// Let a test queue a burst before the writer starts draining it.
+    #[cfg(test)]
+    Wait(Receiver<()>),
     /// A message, packed ([`packed`]): made once for every peer it goes to.
     Frame(Arc<[u8]>),
     /// The latest presence of this sender (0, the host or this window) is waiting in the writer's [`Latest`].
@@ -398,6 +401,11 @@ pub(crate) fn writer(
             }
         };
         let bytes = match next {
+            #[cfg(test)]
+            Ok(Out::Wait(until)) => {
+                let _ = until.recv();
+                continue;
+            }
             Ok(Out::Frame(bytes)) => bytes,
             Ok(Out::Latest(from)) => match latest.take(from) {
                 Some(bytes) => bytes,
