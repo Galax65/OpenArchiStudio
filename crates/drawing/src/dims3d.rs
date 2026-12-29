@@ -212,7 +212,7 @@ fn projected_marks(
         .into_par_iter()
         .filter_map(|(id, d)| {
             let live = resolved(m, d, boxes);
-            if live.chain.is_some() && length(&live) <= 1e-5 {
+            if live.chain.as_ref().is_some_and(|c| c.detached || length(&live) <= 1e-5) {
                 return None;
             }
             let t = number_type(m, &live);
@@ -538,6 +538,70 @@ pub fn pick_all(marks: &[Mark], at: (f64, f64), reach: f64) -> Vec<Id> {
 #[cfg(test)]
 mod chain {
     use super::chain_reading;
+
+    #[test]
+    fn a_slab_corner_follows_either_original_edge_and_hides_only_its_span_when_both_are_gone() {
+        use super::{Camera, Element, Look, Model, current_bounds, length, marks, resolved};
+        use crate::geom::P2;
+        use crate::ids::Guid;
+        use crate::model::{DimKind, Floor};
+        use crate::sketch::{SketchLine, lines_of};
+        use serde_json::json;
+
+        let mut m = Model::new("Slab corner");
+        let level = m.guid(100000);
+        let mut floor: Floor = serde_json::from_value(json!({
+            "type":m.default_type("floor").unwrap(), "level":level,
+            "boundary":[[0,0],[400,0],[1000,500],[1000,1000],[0,1000]]
+        }))
+        .unwrap();
+        floor.sketch = lines_of(&floor.boundary, &[]);
+        let slab = m.insert(Element::Floor(floor));
+        m.sync_library();
+        let boxes = openarchistudio_model::view3d::witness_geometry(&m, &[slab].into_iter().collect());
+        let anchor = boxes[&slab].anchor(&m, m.guid(slab), [400., 0., 0.]);
+        let source = Guid::new();
+        let shared = Guid::new();
+        let mut span = |from, to, witnesses: [Guid; 2], anchor: Option<crate::model::DimensionHost>| {
+            let d = serde_json::from_value(json!({
+                "view":level, "type":m.dimension_type_for_new(DimKind::Aligned),
+                "refs":[{"at":[from,-200,0]}, {"at":[to,-200,0]}], "at":[from,-200,0],
+                "chain":{
+                    "source":source, "witnesses":witnesses, "anchors":[null,anchor],
+                    "origins":[[from,0,0],[to,0,0]]
+                }
+            }))
+            .unwrap();
+            m.insert(Element::Dimension3D(d))
+        };
+        let neighbour = span(-500, 0, [Guid::new(), shared], None);
+        let measured = span(0, 400, [shared, Guid::new()], Some(anchor));
+        let (mut saved, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
+        assert!(warnings.is_empty());
+        let cam = Camera { width: 1200, height: 900, azimuth: -90., elevation: 90., target: [0.; 3], scale: 0.5, lens: None };
+        let visible = |m: &Model, id| marks(m, level, &cam, &Look::default(), super::SCREEN).iter().any(|mark| mark.owner == id);
+        let read = |m: &Model| {
+            let Some(Element::Dimension3D(d)) = m.elements.get(measured) else { panic!("missing span") };
+            length(&resolved(m, d, &current_bounds(m, std::iter::once(d))))
+        };
+        assert_eq!(read(&saved), 400.);
+        // The extents are unchanged. Only the outgoing edge still identifies the moved corner.
+        let Some(Element::Floor(f)) = saved.elements.get_mut(slab) else { panic!("missing floor") };
+        f.boundary[1] = P2(700., 0.);
+        f.sketch[0] = SketchLine::new(f.boundary[0], f.boundary[1]);
+        f.sketch[1].curve = crate::curves::Curve::line(f.boundary[1], f.boundary[2]);
+        saved.sync_library();
+        assert_eq!(read(&saved), 700.);
+        assert!(visible(&saved, measured));
+        // A coincident replacement with a new identity cannot own this witness.
+        let Some(Element::Floor(f)) = saved.elements.get_mut(slab) else { panic!("missing floor") };
+        f.sketch[1] = SketchLine::new(f.boundary[1], f.boundary[2]);
+        saved.sync_library();
+        assert!(!visible(&saved, measured));
+        assert!(visible(&saved, neighbour));
+        assert_eq!(saved.elements.get(measured), m.elements.get(measured));
+        assert!(visible(&m, measured));
+    }
 
     #[test]
     fn a_closed_chain_in_one_plane_has_an_area_and_one_out_of_it_none() {

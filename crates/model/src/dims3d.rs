@@ -115,6 +115,16 @@ fn drawing_snap(m: &Model, e: &Element, owner: crate::ids::Guid, p: P3) -> Optio
     }
 }
 
+fn boundary_snap(f: &crate::model::Floor, q: crate::geom::P2) -> Option<crate::model::WitnessAttachment> {
+    let mut ends = f.sketch.iter().filter(|s| !s.guid.is_nil()).flat_map(|s| [(s.guid, false, s.start()), (s.guid, true, s.end())]);
+    let (line, end, vertex) = ends.find(|(_, _, v)| v.dist(q) <= 0.05)?;
+    // Both edge identities must come from the original corner. Once edited,
+    // a line passing through the same coordinates proves nothing.
+    let mut others = ends.filter(|&(id, _, v)| id != line && v.dist(vertex) <= 1e-6);
+    let adjacent = others.next().and_then(|(line, end, _)| others.next().is_none().then_some(crate::model::WitnessEdge { line, end }));
+    Some(crate::model::WitnessAttachment::Boundary { line, end, vertex, adjacent })
+}
+
 impl HostGeometry {
     // Voids have no visible solid. A dimension can still refer to the
     // opening itself, including an arch without a frame or door leaf.
@@ -162,17 +172,7 @@ impl HostGeometry {
         // Match only the exact corner, never a nearby edge or a different
         // host. The sketch line keeps its identity across boundary edits.
         let attachment = match m.elements.get(element) {
-            Some(Element::Floor(f)) => {
-                let q = crate::geom::P2(p[0], p[1]);
-                f.sketch.iter().find_map(|s| {
-                    if s.guid.is_nil() {
-                        return None;
-                    }
-                    [s.start(), s.end()].into_iter().enumerate().find_map(|(i, vertex)| {
-                        (vertex.dist(q) <= 0.05).then_some(WitnessAttachment::Boundary { line: s.guid, end: i == 1, vertex })
-                    })
-                })
-            }
+            Some(Element::Floor(f)) => boundary_snap(f, crate::geom::P2(p[0], p[1])),
             Some(e @ (Element::DetailLine(_) | Element::FilledRegion(_))) => drawing_snap(m, e, element, p),
             Some(Element::Component(_) | Element::Door(_) | Element::Window(_)) => {
                 self.frame.map(|frame| WitnessAttachment::Object { at: frame.local(p), extent: frame.extent })
@@ -217,14 +217,20 @@ pub fn resolved(m: &Model, d: &Dimension3D, boxes: &Bounds) -> Dimension3D {
                     let [u, v] = drawing_axes(m, view);
                     delta = add(mul(u, q.0), mul(v, q.1));
                 }
-                Some(WitnessAttachment::Boundary { line, end, vertex }) => {
-                    if let Some(Element::Floor(f)) = m.elements.get(k)
-                        && let Some(s) = f.sketch.iter().find(|s| s.guid == line)
-                    {
-                        let q = if end { s.end() } else { s.start() };
-                        delta[0] = q.0 - vertex.0;
-                        delta[1] = q.1 - vertex.1;
-                    }
+                Some(WitnessAttachment::Boundary { line, end, vertex, adjacent }) => {
+                    let corner = |id, end| {
+                        let Element::Floor(f) = m.elements.get(k)? else { return None };
+                        let s = f.sketch.iter().find(|s| s.guid == id)?;
+                        Some(if end { s.end() } else { s.start() })
+                    };
+                    let Some(q) = corner(line, end).or_else(|| adjacent.and_then(|edge| corner(edge.line, edge.end))) else {
+                        // Hide only the resolved span. Undo can restore the original
+                        // edge, and the saved dimension still carries both references.
+                        chain.detached = true;
+                        continue;
+                    };
+                    delta[0] = q.0 - vertex.0;
+                    delta[1] = q.1 - vertex.1;
                 }
                 Some(WitnessAttachment::Object { at, extent }) => {
                     if let Some(frame) = h.frame {

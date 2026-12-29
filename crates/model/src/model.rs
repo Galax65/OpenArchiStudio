@@ -1674,12 +1674,33 @@ pub struct DimensionHost {
     pub attachment: Option<WitnessAttachment>,
 }
 
+/// The other edge meeting the same sketch corner when the witness was attached.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WitnessEdge {
+    pub line: Guid,
+    pub end: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WitnessAttachment {
-    Drawing { line: Guid, parameter: f64, point: P2 },
-    Boundary { line: Guid, end: bool, vertex: P2 },
-    Object { at: [f64; 3], extent: [[f64; 3]; 2] },
+    Drawing {
+        line: Guid,
+        parameter: f64,
+        point: P2,
+    },
+    Boundary {
+        line: Guid,
+        end: bool,
+        vertex: P2,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        adjacent: Option<WitnessEdge>,
+    },
+    Object {
+        at: [f64; 3],
+        extent: [[f64; 3]; 2],
+    },
 }
 
 impl WitnessAttachment {
@@ -1688,7 +1709,12 @@ impl WitnessAttachment {
             Self::Drawing { line, parameter, point: P2(x, y) } => {
                 !line.is_nil() && parameter.is_finite() && x.abs() <= MAX_COORD && y.abs() <= MAX_COORD
             }
-            Self::Boundary { line, vertex: P2(x, y), .. } => !line.is_nil() && x.abs() <= MAX_COORD && y.abs() <= MAX_COORD,
+            Self::Boundary { line, vertex: P2(x, y), adjacent, .. } => {
+                !line.is_nil()
+                    && adjacent.is_none_or(|edge| edge.line != line && edge.line.pending().is_none())
+                    && x.abs() <= MAX_COORD
+                    && y.abs() <= MAX_COORD
+            }
             Self::Object { at, extent } => {
                 at.iter().chain(extent.iter().flatten()).all(|v| v.abs() <= 4. * MAX_COORD) && (0..3).all(|j| extent[0][j] <= extent[1][j])
             }
