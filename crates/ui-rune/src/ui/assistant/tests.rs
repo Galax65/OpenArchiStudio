@@ -134,10 +134,11 @@ fn the_settings_page_holds_the_provider_the_model_and_the_key_and_never_shows_th
     assert_eq!(rt.state.assistant.key.text, KEY);
     assert!(rt.elements().iter().all(|e| e.text.as_deref().is_none_or(|t| !t.contains(KEY))), "the key is dots, not words");
     tap(&mut rt, "assistant-remember");
-    assert!(rt.state.assistant.remember && rt.state.assistant.sealed.is_some(), "kept, sealed");
+    tap(&mut rt, "assistant-save-key");
+    assert!(rt.state.assistant.vault.key_saved);
     assert!(rt.find("assistant-protect").is_some(), "the passphrase is offered once Remember is on");
     tap(&mut rt, "assistant-protect");
-    assert!(rt.find("assistant-seal").is_some() && rt.find("assistant-passphrase").is_some());
+    assert!(rt.find("assistant-save-key").is_some() && rt.find("assistant-passphrase").is_some());
     tap(&mut rt, "assistant-settings");
     assert!(!rt.state.assistant.settings && rt.find("assistant-composer").is_some(), "back to the chat");
 }

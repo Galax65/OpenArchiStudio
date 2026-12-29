@@ -55,13 +55,12 @@ arch=('@ARCH@')
 license=('Apache-2.0')
 # The window and OpenGL are loaded while it runs. Without the X11 libraries a session that isn't Wayland
 # gets no window at all, so they are dependencies (an optional dependency isn't installed with the package).
-depends=('glibc' 'gcc-libs' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'libglvnd'
+depends=('glibc' 'gcc-libs' 'dbus' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'libglvnd'
          'hicolor-icon-theme')
 optdepends=(
   'wayland: native Wayland windows'
   'mesa: OpenGL drivers'
   'xdg-desktop-portal: file dialogs'
-  'dbus: file dialogs through the portal'
 )
 conflicts=('openarchistudio-bin' 'openarchistudio-git')
 options=('!strip' '!debug')

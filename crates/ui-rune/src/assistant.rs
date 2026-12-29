@@ -4,13 +4,13 @@
 //!
 //! A window starts with no network (`attach` is the desktop's, as the updater's is), so a test never reaches a provider. The key is read
 //! from the environment first (the provider's own variable), else typed in the panel, and is kept for the session or, when the user
-//! ticks Remember, in `settings.json` as `openarchistudio_assistant::seal` seals it (scrambled under a secret built in, or encrypted under a
-//! passphrase): never as typed, never in a project, a log or the chat. `Secret` prints as nothing, and so does nothing here that holds one.
+//! chooses Save, in the system store or encrypted under a passphrase.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use openarchistudio_assistant::credentials::Vault;
 use openarchistudio_assistant::net::Net;
 use openarchistudio_assistant::{Chat, Line, Provider, Usage, key_ok, model_ok, seal};
 use rune::TextEdit;
@@ -56,20 +56,9 @@ pub struct State {
     pub model: TextEdit,
     /// The key typed in the panel; the environment's comes before it.
     pub key: TextEdit,
-    /// Keep the key between sessions: in `settings.json`, scrambled under the secret built into OpenArchiStudio, or, with `protect`, encrypted
-    /// under a passphrase.
-    pub remember: bool,
-    /// Also protect the saved key with a passphrase the user types once a session, and not only with the built-in secret.
-    pub protect: bool,
-    /// The key as `settings.json` keeps it; none when the user does not ask for it to be kept.
-    pub sealed: Option<String>,
+    pub vault: Vault,
     /// The passphrase being typed, to seal the key or to open it: cleared as soon as it is used, and never kept.
     pub passphrase: TextEdit,
-    /// Whether `sealed` is the key now in the box, at the level asked for.
-    pub key_saved: bool,
-    /// What the last Save or Unlock said when it failed.
-    pub problem: Option<String>,
-    /// The message being written.
     pub input: TextEdit,
     /// The providers the user has agreed to send the project's contents to, this session.
     pub(crate) agreed: BTreeSet<&'static str>,
@@ -101,12 +90,11 @@ impl Default for State {
             provider: Provider::Anthropic,
             model: TextEdit::new(Provider::Anthropic.default_model()),
             key: TextEdit::new(""),
-            remember: false,
-            protect: false,
-            sealed: None,
+            #[cfg(test)]
+            vault: Vault::for_tests(),
+            #[cfg(not(test))]
+            vault: Vault::default(),
             passphrase: TextEdit::new(""),
-            key_saved: false,
-            problem: None,
             input: TextEdit::new(""),
             agreed: BTreeSet::new(),
             env: |name| std::env::var(name).ok(),
@@ -146,7 +134,7 @@ impl State {
 
     /// A key saved under a passphrase and not yet opened: nothing to send with, but one the passphrase opens.
     pub fn locked(&self) -> bool {
-        self.key.text.is_empty() && self.sealed.as_deref().is_some_and(seal::needs_passphrase)
+        self.key.text.is_empty() && self.vault.records.protected(self.provider)
     }
 
     /// Why a send cannot go out now, in the panel's words: no network, no usable model id, a locked key or none.
@@ -176,9 +164,10 @@ impl State {
 
     /// The provider chosen: its default model comes with it.
     pub fn choose_provider(&mut self, provider: Provider) {
-        if provider != self.provider {
+        if provider != self.provider && !self.vault.busy() {
             self.provider = provider;
             self.model = TextEdit::new(provider.default_model());
+            self.load_key();
         }
     }
 
@@ -187,68 +176,59 @@ impl State {
         self.model = TextEdit::new(model);
     }
 
-    /// The key box was edited: what `settings.json` keeps follows it (see [`State::resave`]).
+    fn load_key(&mut self) {
+        self.key = TextEdit::new("");
+        self.passphrase = TextEdit::new("");
+        self.vault.select(self.provider, self.env_key().is_some());
+        self.poll_key();
+    }
+
+    pub fn poll_key(&mut self) -> bool {
+        if !self.vault.busy() {
+            return false;
+        }
+        if let Some(key) = self.vault.finish() {
+            self.key = TextEdit::new(key);
+        }
+        !self.vault.busy()
+    }
+
     pub fn key_edited(&mut self) {
-        self.key_saved = false;
-        self.resave();
+        self.vault.edited();
     }
 
-    /// Remember ticked or not: nothing is kept without it, and a passphrase goes with it.
     pub fn set_remember(&mut self, on: bool) {
-        self.remember = on;
-        self.protect &= on;
-        self.resave();
+        self.passphrase = TextEdit::new("");
+        self.vault.set_remember(self.provider, on);
+        self.poll_key();
     }
 
-    /// Also protect the saved key with a passphrase, or not.
     pub fn set_protect(&mut self, on: bool) {
-        self.protect = on;
-        (self.passphrase, self.problem, self.key_saved) = (TextEdit::new(""), None, false);
-        self.resave();
-    }
-
-    /// What `settings.json` keeps of the key follows the box: nothing unless Remember is ticked; with it, the key scrambled under the
-    /// built-in secret, as it is edited. With a passphrase it is sealed only when the user presses Save (stretching it takes time).
-    fn resave(&mut self) {
-        if !self.remember {
-            (self.sealed, self.protect, self.key_saved, self.passphrase, self.problem) = (None, false, false, TextEdit::new(""), None);
-        } else if !self.protect {
-            self.sealed = seal::seal(&self.key.text).ok();
-            self.key_saved = self.sealed.is_some();
-        }
-    }
-
-    /// Whether Save the key can be pressed: a usable key and a passphrase long enough.
-    pub fn can_seal(&self) -> bool {
-        key_ok(self.key.text.trim()) && self.passphrase.text.chars().count() >= seal::PASSPHRASE_MIN
-    }
-
-    /// Save the key under the typed passphrase. The passphrase is gone once it was used.
-    pub fn seal_with_passphrase(&mut self) {
-        match seal::seal_passphrase(&self.passphrase.text, &self.key.text) {
-            Ok(sealed) => (self.sealed, self.key_saved, self.problem) = (Some(sealed), true, None),
-            Err(e) => self.problem = Some(e),
-        }
+        self.vault.protect = on;
         self.passphrase = TextEdit::new("");
+        self.vault.edited();
     }
 
-    /// Open the saved key with the typed passphrase, for this session. The passphrase is gone once it was used.
+    pub fn can_save_key(&self) -> bool {
+        key_ok(self.key.text.trim())
+            && if self.vault.protect { self.passphrase.text.chars().count() >= seal::PASSPHRASE_MIN } else { !self.vault.key_saved }
+    }
+
+    pub fn save_key(&mut self) {
+        self.vault.store(self.provider, &self.key.text, &self.passphrase.text);
+        self.passphrase = TextEdit::new("");
+        self.poll_key();
+    }
+
     pub fn unlock(&mut self) {
-        if let Some(sealed) = self.sealed.clone() {
-            match seal::open_passphrase(&self.passphrase.text, &sealed) {
-                Ok(key) => {
-                    self.key = TextEdit::new(key);
-                    (self.key_saved, self.remember, self.protect, self.problem) = (true, true, true, None);
-                }
-                Err(e) => self.problem = Some(e),
-            }
+        if let Some(key) = self.vault.unlock(self.provider, &self.passphrase.text) {
+            self.key = TextEdit::new(key);
         }
         self.passphrase = TextEdit::new("");
     }
 
-    /// Forget the saved key.
     pub fn forget(&mut self) {
-        (self.sealed, self.remember, self.protect, self.problem, self.passphrase) = (None, false, false, None, TextEdit::new(""));
+        self.set_remember(false);
     }
 
     /// Adds tokens the provider counted to the project's. A hundred projects are told apart; the rest count together as one not yet saved.
@@ -300,24 +280,15 @@ impl State {
         self.chat.as_ref().map_or(&[], |c| c.log.as_slice())
     }
 
-    /// What `settings.json` keeps: the provider, the model, the sealed key and the counts.
+    /// What `settings.json` keeps: the provider, the model, credential references, encrypted keys and counts.
     pub fn stored(&self) -> Stored {
         let model = if model_ok(self.model_id()) { self.model_id().to_string() } else { self.provider.default_model().to_string() };
-        Stored { provider: self.provider, model, sealed: self.sealed.clone(), usage: self.usage.clone() }
+        Stored { provider: self.provider, model, keys: self.vault.records.clone(), usage: self.usage.clone() }
     }
 
-    /// Puts what the file kept in use: a key under the built-in secret is opened now; one under a passphrase stays locked until it is
-    /// unlocked; one that cannot be opened is forgotten.
     pub fn restore(&mut self, kept: Stored) {
-        (self.provider, self.model, self.sealed, self.usage) = (kept.provider, TextEdit::new(kept.model), kept.sealed, kept.usage);
-        match self.sealed.as_deref() {
-            Some(sealed) if seal::needs_passphrase(sealed) => (self.remember, self.protect) = (true, true),
-            Some(sealed) => match seal::open(sealed) {
-                Ok(key) => (self.key, self.key_saved, self.remember) = (TextEdit::new(key), true, true),
-                Err(_) => (self.sealed, self.remember) = (None, false),
-            },
-            None => {}
-        }
+        (self.provider, self.model, self.vault.records, self.usage) = (kept.provider, TextEdit::new(kept.model), kept.keys, kept.usage);
+        self.load_key();
     }
 }
 

@@ -179,9 +179,10 @@ pub const ALL: &[&str] = &[
     openarchistudio_i18n::ui_msg!(
         "Kept in settings.json encrypted with the passphrase alone (AES-256-GCM, PBKDF2 with 600,000 rounds): it is as safe as the passphrase is hard to guess, and it opens in any build. You type it once a session. If you forget it, the key can't be recovered: type the key again."
     ),
-    openarchistudio_i18n::ui_msg!(
-        "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
-    ),
+    // Credential errors are produced in the shared assistant crate and shown in both windows.
+    openarchistudio_i18n::ui_msg!("Could not access the system credential store. Unlock it and try again."),
+    openarchistudio_i18n::ui_msg!("The saved key is missing. Enter it again or turn off Remember."),
+    openarchistudio_i18n::ui_msg!("Enter a valid API key."),
     openarchistudio_i18n::ui_msg!("Kind"),
     openarchistudio_i18n::ui_msg!("Landing Length"),
     openarchistudio_i18n::ui_msg!("Last Grid Flexible"),

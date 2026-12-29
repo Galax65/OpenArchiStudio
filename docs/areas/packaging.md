@@ -19,10 +19,9 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   and `Info.plist.in` consistent with `openarchistudio_core::files`.
 - The release workflow attaches `.deb` packages to GitHub Releases. Maintainers hosting their own signed APT repository
   can build and test it separately with `packaging/linux/apt-repo.sh` and `packaging/linux/apt-repo-check.sh`.
-- A release needs the repository secret `OPENARCHISTUDIO_KEY_SECRET` (`gh secret set OPENARCHISTUDIO_KEY_SECRET`, a long random value): the assistant's saved
-  key is scrambled under it, built in when OpenArchiStudio is compiled. `release.yml` hands it to every job that compiles and sets
-  `OPENARCHISTUDIO_REQUIRE_KEY_SECRET`, so a release whose secret is missing or empty fails its tests ([the assistant](assistant.md)). Change it and
-  every key a user saved with the old builds is forgotten (they type it again).
+- [Assistant credentials](assistant.md) use the signed-in user's system store or a personal passphrase.
+  Builds need no shared credential. Linux packages depend on the D-Bus client library and use a running Secret Service
+  when available. The Flatpak sandbox does not grant access to the host's whole keyring.
 - Every package ships the licences, `NOTICE` and the interface fonts' two `OFL.txt` (the OFL asks for its text with each copy of
   the fonts, which the desktop's executable holds): `copy_docs` in `packaging/env.sh` puts them in the Linux packages (the AppImage
   too), the macOS app's `Contents/Resources` and the command line's zip, and `openarchistudio.wxs` and `portable.ps1` do the same on

@@ -15,6 +15,7 @@ use serde_json::Value;
 pub mod anthropic;
 pub mod attach;
 pub mod chat;
+pub mod credentials;
 pub mod gemini;
 pub mod net;
 pub mod openai;

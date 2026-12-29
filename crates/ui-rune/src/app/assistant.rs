@@ -51,7 +51,7 @@ impl App {
 
     /// Whether the chat is working on a message, so frames keep coming to hear its reply.
     pub fn assistant_busy(&self) -> bool {
-        self.assistant.busy()
+        self.assistant.busy() || self.assistant.vault.busy()
     }
 
     /// A line of thinking folded or unfolded.
@@ -91,7 +91,6 @@ impl App {
     /// The key's box was edited.
     pub fn assistant_key_edited(&mut self) {
         self.assistant.key_edited();
-        self.save_assistant();
     }
 
     pub fn assistant_remember(&mut self, on: bool) {
@@ -104,8 +103,8 @@ impl App {
         self.save_assistant();
     }
 
-    pub fn assistant_seal(&mut self) {
-        self.assistant.seal_with_passphrase();
+    pub fn assistant_save_key(&mut self) {
+        self.assistant.save_key();
         self.save_assistant();
     }
 
@@ -237,8 +236,12 @@ impl App {
     /// it asked for on the project, and asks again. True when the thread or the project changed, so the view runs again.
     pub fn poll_assistant(&mut self) -> bool {
         self.sync_assistant_chat();
+        let key_changed = self.assistant.poll_key();
+        if key_changed {
+            self.save_assistant();
+        }
         if !self.assistant.busy() {
-            return false;
+            return key_changed;
         }
         let Some(chat) = self.assistant.chat.as_mut() else { return false };
         // The turn of a guest who may only look only reads.
@@ -253,7 +256,7 @@ impl App {
         if changed {
             self.settle();
         }
-        changed
+        changed || key_changed
     }
 
     /// Once a frame: the first look at a project (and the first after it was replaced) reads its saved chat; a chat whose project got a file

@@ -229,21 +229,22 @@ fn the_providers_the_models_and_a_sealed_key_are_kept_in_settings_json_and_never
     app.assistant.key = TextEdit::new(KEY);
     app.assistant_remember(true);
     app.assistant_key_edited();
+    app.assistant_save_key();
     let text = std::fs::read_to_string(&settings).expect("the file");
     assert!(!text.contains(KEY), "never as typed");
     let file: Value = serde_json::from_str(&text).expect("json");
     assert_eq!((file["assistant"]["provider"].as_str(), file["assistant"]["model"].as_str()), (Some("openai"), Some("gpt-5.5")));
-    assert!(file["assistant"]["key_sealed"].is_string());
+    assert!(file["assistant"]["keys"]["openai"].is_string());
 
     let mut next = App::sample();
     next.prefs.path = Some(settings.clone());
     next.use_assistant_settings();
     assert_eq!((next.assistant.provider, next.assistant.model_id()), (Provider::OpenAi, "gpt-5.5"));
-    assert!(next.assistant.remember, "the key came back");
+    assert!(next.assistant.vault.remember, "the key came back");
     next.assistant.env = |_| None;
     assert_eq!(next.assistant.key(), KEY);
     next.assistant_remember(false);
-    assert!(std::fs::read_to_string(&settings).is_ok_and(|t| t.contains("\"key_sealed\": null")), "forgotten when Remember is off");
+    assert!(std::fs::read_to_string(&settings).is_ok_and(|t| t.contains("\"keys\": {}")), "forgotten when Remember is off");
     next.assistant_usage_filter("/a.arch");
     assert_eq!(next.assistant.usage_filter.as_deref(), Some("/a.arch"));
     next.assistant_usage_filter("");

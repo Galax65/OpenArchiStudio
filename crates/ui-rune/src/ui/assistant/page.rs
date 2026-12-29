@@ -1,5 +1,5 @@
 //! The Assistant's settings, a page of its panel (egui's Settings > Assistant): the provider and the model, the key (the environment's,
-//! one typed, kept sealed when the user ticks Remember, or one saved under a passphrase and locked), the tokens counted by project and the
+//! one typed, one in the OS store or one encrypted under a passphrase), the tokens counted by project and the
 //! saved chats. A handler only calls a method of `App` (`app/assistant.rs`); the key is shown as dots and never shown back.
 
 use openarchistudio_assistant::{Provider, seal};
@@ -85,8 +85,8 @@ fn unlock(s: &App, k: &Kit) -> Vec<El> {
         secret(k, "assistant-passphrase", t("Passphrase:"), String::new(), &a.passphrase, |s| &mut s.assistant.passphrase),
         button(k, "assistant-unlock", t("Unlock"), !a.passphrase.text.is_empty(), |s| s.assistant_unlock()),
     ];
-    if let Some(problem) = &a.problem {
-        out.push(text(problem.clone()).key("assistant-problem").font(k.ty.ui).color(k.c.danger.fg).wrap().w_full());
+    if let Some(problem) = &a.vault.problem {
+        out.push(text(t(problem).to_string()).key("assistant-problem").font(k.ty.ui).color(k.c.danger.fg).wrap().w_full());
     }
     out.push(button(k, "assistant-forget", t("Forget the saved key"), true, |s| s.assistant_forget()));
     out
@@ -105,15 +105,20 @@ fn key_box(s: &App, k: &Kit) -> Vec<El> {
             .on_change(|s: &mut App, _: &mut Tx| s.assistant_key_edited())
             .build(k)
             .key("assistant-key"),
-        check(k, "assistant-remember", t("Remember the key"), a.remember, |s, on| s.assistant_remember(on)),
+        check(k, "assistant-remember", t("Remember the key"), a.vault.remember, |s, on| s.assistant_remember(on)),
     ];
-    if !a.remember {
+    if !a.vault.remember {
         return out;
     }
-    out.push(check(k, "assistant-protect", t("Also protect it with a passphrase"), a.protect, |s, on| s.assistant_protect(on)));
-    if !a.protect {
-        let said = "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use.";
-        out.push(note(t(said).to_string(), k));
+    out.push(check(k, "assistant-protect", t("Use a passphrase instead"), a.vault.protect, |s, on| s.assistant_protect(on)));
+    if !a.vault.protect {
+        out.push(note(t("Save this key in your system credential store. Turn off Remember to remove it.").to_string(), k));
+        out.push(button(k, "assistant-save-key", t("Save the key"), a.can_save_key(), |s| s.assistant_save_key()));
+        if let Some(problem) = &a.vault.problem {
+            out.push(text(t(problem).to_string()).font(k.ty.ui).color(k.c.danger.fg).wrap().w_full());
+        } else if a.vault.key_saved {
+            out.push(note(t("Saved in the system credential store.").to_string(), k));
+        }
         return out;
     }
     let said = "Kept in settings.json encrypted with the passphrase alone (AES-256-GCM, PBKDF2 with 600,000 rounds): it is as safe as the passphrase is hard to guess, and it opens in any build. You type it once a session. If you forget it, the key can't be recovered: type the key again.";
@@ -123,13 +128,13 @@ fn key_box(s: &App, k: &Kit) -> Vec<El> {
     out.push(
         Button::new(t("Save the key").to_string())
             .variant(ButtonVariant::Submit)
-            .disabled(!a.can_seal())
-            .on_press(|s: &mut App| s.assistant_seal())
+            .disabled(!a.can_save_key())
+            .on_press(|s: &mut App| s.assistant_save_key())
             .build(k)
-            .key("assistant-seal"),
+            .key("assistant-save-key"),
     );
-    let status = match (&a.problem, a.key_saved) {
-        (Some(problem), _) => text(problem.clone()).font(k.ty.ui).color(k.c.danger.fg).wrap().w_full(),
+    let status = match (&a.vault.problem, a.vault.key_saved) {
+        (Some(problem), _) => text(t(problem).to_string()).font(k.ty.ui).color(k.c.danger.fg).wrap().w_full(),
         (None, true) => text(t("Saved, encrypted with the passphrase.").to_string()).font(k.ty.ui).color(k.c.text_muted),
         (None, false) => text(t("Not saved with the passphrase yet.").to_string()).font(k.ty.ui).color(k.c.text_muted),
     };
@@ -209,7 +214,9 @@ pub fn page(s: &App, k: &Kit, th: &Theme, layer: &mut Vec<El>) -> El {
             |s, v| s.assistant_choose_model(v),
         ));
     c = c.child(heading("API key", th));
-    if let Some(var) = a.env_key().map(|_| a.provider.env()) {
+    if a.vault.busy() {
+        c = c.child(note(t("Accessing the system credential store…").to_string(), k));
+    } else if let Some(var) = a.env_key().map(|_| a.provider.env()) {
         c = c.child(text(tf("Using the key in {}", &[var])).key("assistant-env").font(k.ty.ui).color(k.c.text_muted));
     } else if a.locked() {
         c = c.children(unlock(s, k));

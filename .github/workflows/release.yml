@@ -17,14 +17,6 @@ on:
 permissions:
   contents: read
 
-# The secret a user's saved API key is scrambled with (crates/assistant/src/seal.rs) is built into the program, and comes from this
-# repository secret, so its text is not in the source (`gh secret set OPENARCHISTUDIO_KEY_SECRET`). Every job that compiles has it; the Flatpak
-# and Arch jobs only repackage the Linux tarball. A release whose build has none (the secret missing, or empty) fails its tests here,
-# rather than sealing keys with the public development key.
-env:
-  OPENARCHISTUDIO_KEY_SECRET: ${{ secrets.OPENARCHISTUDIO_KEY_SECRET }}
-  OPENARCHISTUDIO_REQUIRE_KEY_SECRET: "1"
-
 jobs:
   windows:
     name: Windows installer
@@ -132,7 +124,7 @@ jobs:
         timeout-minutes: 30
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev \
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev \
             libxrandr-dev libxi-dev libgl1-mesa-dev desktop-file-utils appstream zsync
           packaging/linux/install-nfpm.sh ${{ matrix.deb }}
 
@@ -267,7 +259,7 @@ jobs:
           libc="$(dpkg-query -W -f='${Version}' libc6:amd64)"
           sudo apt-get install -y --no-install-recommends gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu \
             libc6-dev-riscv64-cross libc6:riscv64="$libc" libc6-dev:riscv64="$libc" qemu-user pkg-config desktop-file-utils appstream \
-            libxkbcommon-dev:riscv64 libwayland-dev:riscv64 libx11-dev:riscv64 libxrandr-dev:riscv64 \
+            libdbus-1-dev:riscv64 libxkbcommon-dev:riscv64 libwayland-dev:riscv64 libx11-dev:riscv64 libxrandr-dev:riscv64 \
             libxi-dev:riscv64 libgl1-mesa-dev:riscv64
           packaging/linux/install-nfpm.sh amd64
 
