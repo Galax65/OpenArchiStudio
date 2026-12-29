@@ -9,6 +9,14 @@ OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project reco
 | PLA pictures | The reader checks the entry name, media type, envelope and payload before admitting JPEG, PNG and little-endian TIFF pictures for supported materials. | Image decoding and texture budgets still apply. Only supported JPEG mappings can supply GDL tiles. |
 | GDL | The [object guide](../../tools/object-library/README.md) describes the input selection report, live controls in each view and retained plan points. | An uninterrupted preview does not establish that every input remains editable. |
 
+## Editing imported objects
+
+Select an instance in plan or 3D and open **Size** from its context menu. Edit the dimensions of that placement, then confirm. The properties palette also offers local overrides and a reset to the shared variant. An input may be locked or hidden by the object's settings. A dimension driven by a single length input edits that input. Other formulas are read-only.
+
+For an opening with an editable, centred width on a straight wall, drag either jamb on the plan. In 3D, choose **Resize with handles**. Each side handle moves just that jamb. The opposite jamb stays at the same distance along the wall. Undo restores both the width and position in one step. The top handle keeps the sill fixed. Drag and release, or pick a handle and click to finish. Escape cancels the gesture. During a move the outline follows the pointer immediately. A detailed preview follows when the pointer rests. On curved walls, use **Size** to enter dimensions.
+
+Placements with a common formula graph use one **Standard** variant and individual values. The reader retries dimensions and settings that differ between source placements. It keeps separate translations when the available expressions cannot reproduce both views and the wall cut from a shared definition. In particular, changing the dimensions of an existing translation still requires a live input in that translation.
+
 ## Compatibility
 
 - `rof.rs` validates the observed ROF FDB root, directory, allocations, class table, GUIDs and nested QuickLZ level 1 blocks. It reads allocations in disk order without loading the entire file. The reader checks allocation ranges against the directory and file length. Before reserving a buffer it checks memory headroom where a meter is available. Both decompression passes have a work budget based on actual packed allocations. Each QuickLZ chunk must fit its declared group or payload. Reading can be cancelled between chunks. Unrecognised classes are skipped. Inconsistent links or unsupported geometry can stop the import.

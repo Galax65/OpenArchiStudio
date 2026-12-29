@@ -12327,6 +12327,7 @@ msgstr "Расчётная температура для отопления"
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor.rs
+#: crates/ui-egui/src/orbit/placement.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block.rs
@@ -22811,6 +22812,10 @@ msgstr "Точки нагрузки жилых помещений"
 msgid "Residual-Current Devices"
 msgstr "Устройства защитного отключения"
 
+#: crates/ui-egui/src/objects/quick.rs
+msgid "Resize with handles"
+msgstr "Изменить размер ручками"
+
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 msgid "Resolution"
@@ -31491,6 +31496,7 @@ msgstr "Широкая открытая стрелка"
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/lineweights.rs
+#: crates/ui-egui/src/orbit/placement.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block.rs

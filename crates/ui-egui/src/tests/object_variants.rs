@@ -246,7 +246,7 @@ object_place {"object":"oas.studio-table","variant":"1400 × 700","at":[3000,0]}
 }
 
 #[test]
-fn plan_grips_resize_a_window_without_moving_its_center_or_its_neighbour() {
+fn plan_grips_resize_a_window_without_moving_the_opposite_jamb_or_its_neighbour() {
     let mut h = wide(
         r#"wall {"points":[[0,0],[6800,0]],"height":3500}
 object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[2400,0],"flip_hand":true}
@@ -259,21 +259,30 @@ object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[4300,
     let before = h.state().session.model.to_json().unwrap();
     let handles = h.state().session.model.object_plan_grips(id);
     assert_eq!(handles.len(), 2);
-    assert_eq!(handles[1].max, 2300.);
+    assert_eq!(handles[1].max, 1900.);
     drag(&mut h, P2(3150., 0.), P2(3350., 0.));
     let m = &h.state().session.model;
     let handles = m.object_plan_grips(id);
-    assert_eq!(handles[1].value, 1900.);
-    assert!((handles[0].at - P2(1450., 0.)).length() < 1e-6);
+    assert_eq!(handles[1].value, 1700.);
+    assert!((handles[0].at - P2(1650., 0.)).length() < 1e-6);
     assert!((handles[1].at - P2(3350., 0.)).length() < 1e-6);
     assert_eq!(m.object_plan_grips(windows[1])[0].value, 1500.);
-    // The jambs meet. Both openings must still be editable in the reverse direction.
+    // At contact the opposite jamb can still move away from the neighbour.
     drag(&mut h, P2(3350., 0.), P2(4000., 0.));
     let m = &h.state().session.model;
-    assert_eq!(m.object_plan_grips(id)[1].value, 2300.);
+    assert_eq!(m.object_plan_grips(id)[1].value, 1900.);
+    let fixed = m.object_plan_grips(id)[1].at;
+    assert!((fixed - P2(3550., 0.)).length() < 1e-6);
+    drag(&mut h, P2(1650., 0.), P2(1550., 0.));
+    let m = &h.state().session.model;
+    assert_eq!(m.object_plan_grips(id)[0].value, 2000.);
+    assert!((m.object_plan_grips(id)[1].at - fixed).length() < 1e-6);
     assert_eq!(m.object_plan_grips(windows[1])[0].value, 1500.);
+    assert!((m.object_plan_grips(windows[1])[0].at - fixed).length() < 1e-6);
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert_eq!(h.state().session.model.object_plan_grips(id)[1].value, 1900.);
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(h.state().session.model.object_plan_grips(id)[1].value, 1700.);
     h.state_mut().session.execute("undo", &json!({})).unwrap();
     assert_eq!(h.state().session.model.to_json().unwrap(), before);
 }
@@ -288,7 +297,7 @@ wall {"points":[[0,0],[12000,0]],"height":3500}
 object_place {"object":"local.strip-pane","at":[1500,0],"values":{"ClearSpan":1200}}
 object_place {"object":"local.strip-pane","at":[4500,0],"values":{"Fixed":true}}
 object_place {"object":"local.fixed-pane","at":[7500,0]}
-object_place {"object":"local.store-door","at":[10500,0],"values":{"Width":950}}"#,
+object_place {"object":"local.store-door","at":[10500,0],"flip_hand":true,"flip_facing":true,"values":{"Width":950}}"#,
     );
     let windows = ids(&h, "window");
     let door = ids(&h, "door")[0];
@@ -304,23 +313,31 @@ object_place {"object":"local.store-door","at":[10500,0],"values":{"Width":950}}
         let before = h.state().session.model.to_json().unwrap();
         let handles = h.state().session.model.object_plan_grips(id);
         assert_eq!(handles.len(), 2);
-        let right = &handles[1];
-        assert_eq!(right.input, input);
-        assert_eq!(right.value, value);
-        if id == windows[0] {
-            assert_eq!(right.preview(P2(900., 0.)).0, 1800.);
+        for side in [0, 1] {
+            let handle = &handles[side];
+            assert!(!handle.centered);
+            assert_eq!(handle.input, input);
+            assert_eq!(handle.value, value);
+            if id == windows[0] {
+                assert_eq!(handle.preview(handle.outward * 900.).0, 1800.);
+            }
+            let to = handle.at + handle.outward * 100.;
+            let fixed = handles[1 - side].at;
+            assert_eq!(handle.preview(to - handle.at), (value + 100., to, fixed));
+            drag(&mut h, handle.at, to);
+            let m = &h.state().session.model;
+            let e = m.elements.get(id).unwrap();
+            assert_eq!(m.opening_type(e).unwrap().width, value + 100.);
+            let (back, skipped) = openarchistudio_core::model::Model::read(&m.to_archive_json().unwrap()).unwrap();
+            assert!(skipped.is_empty());
+            let new = back.object_plan_grips(id);
+            assert_eq!(new[0].value, value + 100.);
+            assert_eq!(new[side].at, to);
+            assert_eq!(new[1 - side].at, fixed);
+            h.state_mut().session.execute("undo", &json!({})).unwrap();
+            assert_eq!(h.state().session.model.to_json().unwrap(), before);
+            h.run();
         }
-        drag(&mut h, right.at, right.at + right.outward * 100.);
-        let m = &h.state().session.model;
-        let e = m.elements.get(id).unwrap();
-        assert_eq!(m.opening_type(e).unwrap().width, value + 200.);
-        let (back, skipped) = openarchistudio_core::model::Model::read(&m.to_archive_json().unwrap()).unwrap();
-        assert!(skipped.is_empty());
-        let new = back.object_plan_grips(id);
-        assert_eq!(new[0].value, value + 200.);
-        assert_eq!(new[0].at + new[1].at, handles[0].at + handles[1].at);
-        h.state_mut().session.execute("undo", &json!({})).unwrap();
-        assert_eq!(h.state().session.model.to_json().unwrap(), before);
     }
 }
 
@@ -374,14 +391,21 @@ object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[4800,
         let at = if in_3d { h.state().screen3([2400., 0., 1600.]) } else { h.state().screen(P2(2400., 0.)) };
         assert_eq!(offered(&mut h, at, &["Size"]), ["Size"]);
         choose_item(&mut h, "Size");
+        let history = h.state().session.history().len();
+        let value = |h: &Harness<BimApp>, name: &str| h.get_by_role_and_label(Role::SpinButton, name).accesskit_node().numeric_value();
+        assert_eq!((value(&h, "Width"), value(&h, "Height")), (Some(1500.), Some(1700.)));
         type_role(&mut h, Role::SpinButton, "Width", "1600");
         type_role(&mut h, Role::SpinButton, "Height", "1800");
+        assert_eq!((value(&h, "Width"), value(&h, "Height")), (Some(1600.), Some(1800.)), "pending sizes in 3D={in_3d}");
+        assert_eq!(h.state().session.history().len(), history);
         press(&mut h, "OK");
+        assert!(h.state().ac.objects.dialog.is_none(), "size dialog stayed open in 3D={in_3d}: {}", names(&h));
+        assert_eq!(h.state().session.history().len(), history + 1, "size transaction in 3D={in_3d}");
         let m = &h.state().session.model;
         let a = m.elements.get(id).unwrap();
         let b = m.elements.get(windows[1]).unwrap();
         let (Some(size), Some(other)) = (m.opening_type(a), m.opening_type(b)) else { panic!() };
-        assert_eq!((size.width, size.height, other.width, other.height), (1600., 1800., 1500., 1700.));
+        assert_eq!((size.width, size.height, other.width, other.height), (1600., 1800., 1500., 1700.), "3D={in_3d}, {:?}", a.params());
         assert_eq!(a.object_ref(), b.object_ref());
         assert!(matches!((a, b), (Element::Window(a), Element::Window(b)) if a.host == b.host && a.offset == 2400.));
         h.state_mut().session.execute("undo", &json!({})).unwrap();
@@ -406,7 +430,7 @@ object_place {"object":"oas.fixed-window","at":[4700,0]}"#,
             _ => panic!(),
         };
         let (host, at, z, hand, facing) = opening(&h);
-        assert_eq!(h.state().placement_actions(), [Move, Size, Mirror, Reverse, Turn(180)]);
+        assert_eq!(h.state().placement_actions(), [Move, Size, Resize, Mirror, Reverse, Turn(180)]);
         for (action, x, y) in [(Mirror, !hand, facing), (Reverse, hand, !facing), (Turn(180), !hand, !facing)] {
             h.state_mut().placement_action(action);
             assert_eq!(opening(&h), (host, at, z, x, y));

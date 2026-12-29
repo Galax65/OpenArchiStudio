@@ -6,6 +6,7 @@ use super::*;
 pub(crate) enum QuickAction {
     Move,
     Size,
+    Resize,
     Mirror,
     Reverse,
     Turn(u16),
@@ -16,6 +17,7 @@ impl QuickAction {
         match self {
             Self::Move => msg!("Move"),
             Self::Size => msg!("Size"),
+            Self::Resize => msg!("Resize with handles"),
             Self::Mirror => msg!("Mirror"),
             Self::Reverse => msg!("Flip Facing"),
             Self::Turn(_) => msg!("Rotate"),
@@ -51,7 +53,23 @@ impl BimApp {
         if self.sheet != Sheet::View3D || model.is_pinned(*id) {
             return vec![Size];
         }
-        if hosted { vec![Move, Size, Mirror, Reverse, Turn(180)] } else { vec![Move, Size, Mirror, Turn(90)] }
+        if !hosted {
+            return vec![Move, Size, Mirror, Turn(90)];
+        }
+        let mut actions = vec![Move, Size];
+        if let Some(Element::Door(o) | Element::Window(o)) = model.elements.get(*id)
+            && model.wall(o.host).is_some_and(|w| w.arc == 0.)
+            && let Some(f) = o.object.as_ref().and_then(|key| model.objects.get(key))
+            && f.allows_overrides()
+            && ["Width", "Height"].iter().any(|name| {
+                dimension_parameter(f, model, name)
+                    .is_some_and(|p| editable_input(p) && p.input.as_ref().is_none_or(|i| i.choices.is_empty()))
+            })
+        {
+            actions.push(Resize);
+        }
+        actions.extend([Mirror, Reverse, Turn(180)]);
+        actions
     }
 
     pub(crate) fn placement_action(&mut self, action: QuickAction) {
@@ -69,6 +87,16 @@ impl BimApp {
             QuickAction::Move => {
                 let model = self.view_model();
                 self.orbit.move_placement(&model, id);
+            }
+            QuickAction::Resize => {
+                let model = self.view_model();
+                // Evaluate conditional controls only on request. The numeric
+                // dialog still explains a size that has no active handle.
+                if openarchistudio_core::groups::held(&model, &[id], self.session.group_scope().as_ref()).is_some()
+                    || !self.orbit.resize_opening(&model, id)
+                {
+                    self.placement_action(QuickAction::Size);
+                }
             }
             _ => {
                 let m = &self.session.model;

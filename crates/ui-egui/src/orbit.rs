@@ -696,6 +696,7 @@ pub struct Orbit {
     /// What the Aligned Dimension tool has picked in the 3D view so far: its references, before a click places its line.
     pub(crate) dim3: Vec<Ref3>,
     placement_drag: Option<PlacementDrag>,
+    opening_size: Option<placement::SizeControls>,
     /// Keep a released free copy in place until the patch replaces the old scene.
     released: Option<(std::sync::Weak<Model>, Id, [f32; 2])>,
     move_points: Option<(Id, std::sync::Weak<Scene>, placement::Anchors)>,
@@ -804,6 +805,7 @@ impl Default for Orbit {
             glide_fit: false,
             dim3: Vec::new(),
             placement_drag: None,
+            opening_size: None,
             released: None,
             move_points: None,
             opening: None,
@@ -1265,11 +1267,17 @@ impl Orbit {
     }
 
     pub(crate) fn placement_drag_active(&self) -> bool {
-        self.placement_drag.is_some()
+        self.placement_drag.is_some() || self.opening_size.is_some()
     }
 
     pub(crate) fn cancel_placement_drag(&mut self) {
         self.placement_drag = None;
+        self.opening_size = None;
+    }
+
+    pub(crate) fn resize_opening(&mut self, model: &Arc<Model>, id: Id) -> bool {
+        self.opening_size = placement::SizeControls::new(model, id);
+        self.opening_size.is_some()
     }
 
     /// Begin the same two-click operation as a 3D grip, from the placement's
@@ -2410,7 +2418,8 @@ impl BimApp {
         let mut model = self.view_model();
         // A release can arrive while the renderer is still building the previous pointer position.
         // Handle capture first, then draw the validated trial through the existing scene worker.
-        let placement_captured = self.orbit.placement_drag_active();
+        // A pending size handle still needs hover and the initial press.
+        let placement_captured = self.orbit.placement_drag.is_some();
         if let Some(mut drag) = self.orbit.placement_drag.take()
             && self.tool == Tool::Modify
             && self.selection == [drag.id]
@@ -2436,10 +2445,10 @@ impl BimApp {
                 latest
             };
             if let (Some(camera), Some(at)) = (self.orbit.camera, now) {
-                drag.update(&camera, px(at), click_modifiers(ui).shift);
+                drag.update(&camera, px(at), click_modifiers(ui).shift, self);
             }
             if !placing {
-                drag.poll(ui.ctx());
+                drag.poll(ui.ctx(), self);
             }
             self.status = match drag.model() {
                 Err(reason) => Status { text: reason.clone(), error: true },
@@ -2802,7 +2811,11 @@ impl BimApp {
                 && self.ac.selection_corner.is_none()
                 && !self.ac.marquee
         });
-        if let Some(id) = anchor_id
+        if o.opening_size.as_ref().is_some_and(|s| !s.matches(&model, anchor_id)) {
+            o.opening_size = None;
+        }
+        if o.opening_size.is_none()
+            && let Some(id) = anchor_id
             && !o.move_points.as_ref().is_some_and(|(key, s, _)| *key == id && s.ptr_eq(&scene_key))
         {
             o.move_points = Some((id, scene_key, placement::anchors(&model, scene, id)));
@@ -2927,13 +2940,17 @@ impl BimApp {
                 dims3d::pick(&marks, px(origin), f64::from(PICK) * f64::from(ppp)).is_some()
             })
         {
-            let grabbed = single
-                .and_then(|id| surface(&o.picker, &cam, origin).filter(|s| s.id == id))
-                .and_then(|hit| PlacementDrag::window(&model, hit, &cam, px(origin)));
-            let grabbed = grabbed.or_else(|| {
-                let (id, grab) = line_at(&cam, origin)?;
-                PlacementDrag::wall(&model, id, grab)
-            });
+            let grabbed = if let Some(size) = o.opening_size.take() {
+                size.begin(origin, |q| on_screen(&cam, rect, ppp, q), &cam, px(origin), false)
+            } else {
+                single
+                    .and_then(|id| surface(&o.picker, &cam, origin).filter(|s| s.id == id))
+                    .and_then(|hit| PlacementDrag::window(&model, hit, &cam, px(origin)))
+                    .or_else(|| {
+                        let (id, grab) = line_at(&cam, origin)?;
+                        PlacementDrag::wall(&model, id, grab)
+                    })
+            };
             if let Some(drag) = grabbed {
                 o.placement_drag = Some(drag);
                 ui.ctx().request_repaint();
@@ -3555,7 +3572,7 @@ impl BimApp {
                 crate::canvas::tag(&p, at + vec2(14.0, -8.0), egui::Align2::LEFT_BOTTOM, model.with_unit(z));
             }
         }
-        if let Some(id) = single.filter(|_| o.placement_drag.is_none()) {
+        if let Some(id) = single.filter(|_| o.placement_drag.is_none() && o.opening_size.is_none()) {
             placement::selected_window(&p, &model, id, screen, |at| pick(&o.picker, at).is_some_and(|hit| hit.id == id));
         }
         // A selected wall's location line, as a plan shows it, along its base.
@@ -3765,8 +3782,16 @@ impl BimApp {
         let click = click.filter(|_| !placement_captured);
         let click = click.filter(|at| !boxed.is_some_and(|b| modify && crate::section_box::grip_at(b, *at, screen).is_some()));
         let mut move_hit = None;
-        if let Some(id) = anchor_id
-            && let Some((_, _, anchors)) = &o.move_points
+        if let Some(size) = &o.opening_size {
+            size.paint(&p, hover, screen);
+            if let Some(at) = click {
+                move_hit = size.begin(at, screen, &cam, px(at), true);
+                o.opening_size = None;
+            }
+        } else if o.placement_drag.is_none()
+            && let Some(id) = anchor_id
+            && let Some((key, _, anchors)) = &o.move_points
+            && *key == id
         {
             for ring in &anchors.contours {
                 let mut path: Vec<_> = ring.iter().copied().map(&screen).collect();

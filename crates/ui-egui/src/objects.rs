@@ -1922,7 +1922,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                                 170.
                             } else {
                                 194.
-                            }) - if overridden { 25. } else { 0. },
+                            }) - if d.shared { 0. } else { 25. },
                             21.,
                         ],
                         egui::Label::new(
@@ -1973,10 +1973,16 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                             ui.weak(t(if p.instance { msg!("This object") } else { msg!("Linked variant") }));
                         }
                     });
-                if overridden {
+                // A first keystroke can already create an override. Keep the
+                // following editor's ID and keyboard focus stable while typing.
+                if !d.shared {
                     let base = set.get(key).unwrap_or(&p.value);
                     let value = base.as_str().map_or_else(|| base.to_string(), str::to_owned);
-                    if ui.small_button("↶").on_hover_text(format!("{} · {value}", t(msg!("Restore inherited value")))).clicked() {
+                    if ui
+                        .add_visible(overridden, egui::Button::new("↶").small())
+                        .on_hover_text(format!("{} · {value}", t(msg!("Restore inherited value"))))
+                        .clicked()
+                    {
                         d.edits.remove(key);
                         d.error = None;
                         return;

@@ -145,6 +145,156 @@ fn with_library_window() -> Harness<'static, BimApp> {
 }
 
 #[test]
+fn opening_size_handles_move_only_the_dragged_jamb_in_one_undo() {
+    let mut h = with_library_window();
+    let id = ids(&h, "window")[0];
+    for sign in [-1., 1.] {
+        h.state_mut().selection = vec![id];
+        h.run();
+        let base = Arc::clone(&h.state().session.model);
+        let original = opening(&base, id);
+        let size = base.opening_type(base.elements.get(id).unwrap()).unwrap();
+        let frame = base.opening_placement(&original).unwrap();
+        let point = |distance: f64| {
+            std::array::from_fn(|i| {
+                frame.origin[i] + sign * (size.width / 2. + distance) * frame.axes[0][i] + size.height / 2. * frame.axes[2][i]
+            })
+        };
+        let at = h.state().screen3(point(0.));
+        if sign < 0. {
+            assert_eq!(offered(&mut h, at, &["Resize with handles"]), ["Resize with handles"]);
+            choose_item(&mut h, "Resize with handles");
+        } else {
+            h.state_mut().placement_action(crate::objects::QuickAction::Resize);
+            h.run();
+        }
+        let scene = Arc::clone(&h.state().orbit.scene.as_ref().unwrap().1);
+        let before = h.state().session.history().len();
+        deliver(&mut h, vec![button(at, true)]);
+        for distance in [100., 125., 150.] {
+            let next = h.state().screen3(point(distance));
+            deliver(&mut h, vec![Event::PointerMoved(next)]);
+            assert!(h.state().orbit.placement_drag_active());
+            assert!(Arc::ptr_eq(&scene, &h.state().orbit.scene.as_ref().unwrap().1));
+            assert!(Arc::ptr_eq(&base, &h.state().session.model));
+        }
+        let to = h.state().screen3(point(200.));
+        deliver(&mut h, vec![button(to, false), Event::PointerMoved(at)]);
+        let model = &h.state().session.model;
+        let resized = opening(model, id);
+        let changed = model.opening_type(model.elements.get(id).unwrap()).unwrap();
+        assert_eq!((resized.host, resized.sill), (original.host, original.sill));
+        let fixed = |offset: f64, width: f64| offset - sign * width / 2.;
+        assert!((fixed(resized.offset, changed.width) - fixed(original.offset, size.width)).abs() < 1e-6);
+        assert!((changed.width - size.width - 200.).abs() < 2.);
+        assert_eq!(changed.height, size.height);
+        assert_eq!(h.state().session.history().len(), before + 1);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run();
+        assert_eq!(opening(&h.state().session.model, id), original);
+    }
+}
+
+#[test]
+fn opening_size_handles_on_a_mirrored_door_stop_only_at_the_neighbour_on_that_side() {
+    let mut h = app(r#"wall {"points":[[0,0],[8000,0]],"height":3000}
+object_place {"object":"oas.single-door","variant":"900 x 2100","at":[3400,0],"flip_hand":true,"flip_facing":true}
+object_place {"object":"oas.single-door","variant":"900 x 2100","at":[4400,0]}"#);
+    press(&mut h, "3D View");
+    let doors = ids(&h, "door");
+    let (id, neighbour) = (doors[0], doors[1]);
+    let base = Arc::clone(&h.state().session.model);
+    let Some(Element::Door(original)) = base.elements.get(id) else { panic!() };
+    assert!(original.flip_hand && original.flip_facing);
+    let hole = |m: &openarchistudio_core::model::Model, id| m.opening_hole(m.elements.get(id).unwrap(), 1200.).unwrap();
+    let (cut, other) = (hole(&base, id), hole(&base, neighbour));
+    let frame = base.opening_placement(original).unwrap();
+    assert_eq!(other.s0 - cut.s1, 100.);
+    for (side, travel) in [(-1., 200.), (1., 200.), (1., -150.)] {
+        h.state_mut().selection = vec![id];
+        h.run();
+        h.state_mut().placement_action(crate::objects::QuickAction::Resize);
+        h.run();
+        let point = |distance: f64| {
+            std::array::from_fn(|i| {
+                frame.origin[i]
+                    + side * ((cut.s1 - cut.s0) / 2. + distance) * frame.axes[0][i]
+                    + (cut.top - cut.bottom) / 2. * frame.axes[2][i]
+            })
+        };
+        let from = h.state().screen3(point(0.));
+        let to = h.state().screen3(point(travel));
+        let before = h.state().session.history().len();
+        click_at(&mut h, from);
+        assert!(h.state().orbit.placement_drag_active());
+        deliver(&mut h, vec![Event::PointerMoved(to), button(to, true)]);
+        deliver(&mut h, vec![button(to, false)]);
+        let model = &h.state().session.model;
+        let Some(Element::Door(resized)) = model.elements.get(id) else { panic!() };
+        assert!(resized.flip_hand && resized.flip_facing);
+        assert_eq!((resized.host, resized.sill), (original.host, original.sill));
+        assert_eq!(hole(model, neighbour), other);
+        let changed = hole(model, id);
+        if side < 0. {
+            assert!((changed.s0 - (cut.s0 - travel)).abs() < 2.);
+            assert!((changed.s1 - cut.s1).abs() < 1e-6);
+        } else {
+            assert!((changed.s0 - cut.s0).abs() < 1e-6);
+            assert!((changed.s1 - (cut.s1 + travel).min(other.s0)).abs() < 2.);
+        }
+        assert_eq!(h.state().session.history().len(), before + 1);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run();
+        assert_eq!(hole(&h.state().session.model, id), cut);
+        assert_eq!(hole(&h.state().session.model, neighbour), other);
+    }
+}
+
+#[test]
+fn opening_size_handles_keep_the_sill_in_isolation_and_escape_discards_the_draft() {
+    let mut h = with_library_window();
+    let id = ids(&h, "window")[0];
+    let base = Arc::clone(&h.state().session.model);
+    let original = opening(&base, id);
+    let size = base.opening_type(base.elements.get(id).unwrap()).unwrap();
+    h.state_mut().temp_isolate(false);
+    h.state_mut().selection = vec![id];
+    h.run();
+    let frame = base.opening_placement(&original).unwrap();
+    let point = |distance: f64| std::array::from_fn(|i| frame.origin[i] + (size.height + distance) * frame.axes[2][i]);
+    let from = h.state().screen3(point(0.));
+    let to = h.state().screen3(point(200.));
+    let before = h.state().session.history().len();
+    h.state_mut().placement_action(crate::objects::QuickAction::Resize);
+    h.run();
+    // Cancel while the pointer is moving, before the deferred preview.
+    deliver(&mut h, vec![button(from, true)]);
+    deliver(&mut h, vec![Event::PointerMoved(to)]);
+    assert!(h.state().orbit.placement_drag_active());
+    key(&mut h, Key::Escape);
+    deliver(&mut h, vec![button(to, false)]);
+    assert!(!h.state().orbit.placement_drag_active());
+    assert_eq!(h.state().selection, [id]);
+    assert!(Arc::ptr_eq(&base, &h.state().session.model));
+    assert_eq!(h.state().session.history().len(), before);
+    h.state_mut().placement_action(crate::objects::QuickAction::Resize);
+    h.run();
+    click_at(&mut h, from);
+    assert!(h.state().orbit.placement_drag_active());
+    deliver(&mut h, vec![Event::PointerMoved(to), button(to, true)]);
+    deliver(&mut h, vec![button(to, false)]);
+    assert!(!h.state().orbit.placement_drag_active());
+    let model = &h.state().session.model;
+    let resized = opening(model, id);
+    let changed = model.opening_type(model.elements.get(id).unwrap()).unwrap();
+    assert_eq!((resized.host, resized.sill, resized.offset), (original.host, original.sill, original.offset));
+    assert!((changed.height - size.height - 200.).abs() < 2.);
+    assert_eq!(changed.width, size.width);
+    assert!(h.state().temporary().is_some());
+    assert_eq!(h.state().session.history().len(), before + 1);
+}
+
+#[test]
 fn library_window_motion_keeps_the_scene_and_commits_the_release_position() {
     let mut h = with_library_window();
     let id = ids(&h, "window")[0];

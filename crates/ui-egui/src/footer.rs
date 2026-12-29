@@ -53,6 +53,7 @@ pub(crate) struct Shadow {
     sheet: Sheet,
     temp: Temp,
     model: Arc<Model>,
+    checked: bool,
 }
 
 /// A button of the bar that opens a menu: named `label` for screen readers, and showing `shown`, the setting it holds, which
@@ -95,7 +96,8 @@ pub(crate) const HIGH_CONTRAST: [u8; 3] = [220, 20, 60];
 
 /// `base` with the graphics of the view `sheet` changed as `temp` says. `three_d` is the 3D view on screen (a camera view
 /// by id, or none for the default `{3D}`).
-fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<Id>, temp: &Temp) -> Result<Arc<Model>, String> {
+fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<Id>, temp: &Temp) -> Result<(Arc<Model>, bool), String> {
+    let shared = Arc::ptr_eq(base, &session.model) && session.checked();
     let (view, id) = match sheet {
         // A dependent view hides what its parent does.
         Sheet::Plan(l) | Sheet::Ceiling(l) => {
@@ -104,7 +106,7 @@ fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<
         }
         Sheet::Section(s) => (json!(s), Some(s)),
         Sheet::View3D => (three_d.map_or_else(|| json!("{3D}"), |id| json!(id)), three_d.or_else(|| base.default_3d())),
-        Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => return Ok(Arc::clone(base)),
+        Sheet::Paper(_) | Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => return Ok((Arc::clone(base), shared)),
     };
     let drawn = |id: &Id| base.elements.get(id).is_some_and(|e| graphics::draws(base, e));
     let mut p = json!({
@@ -140,7 +142,7 @@ fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<
     let mut s = Session::new();
     // A temporary view can share the verified project snapshot until its graphics change.
     // A linked composition or an unverified base still needs a complete check.
-    if Arc::ptr_eq(base, &session.model) && session.checked() {
+    if shared {
         s.reset_shared(Arc::clone(base), None);
     } else {
         s.reset((**base).clone(), None);
@@ -151,7 +153,8 @@ fn shadowed(base: &Arc<Model>, session: &Session, sheet: Sheet, three_d: Option<
     if let Some((min, max)) = temp.section_box {
         s.execute("section_box", &json!({"view": p["view"], "min": min, "max": max}))?;
     }
-    Ok(s.model)
+    let checked = s.checked();
+    Ok((s.model, checked))
 }
 
 impl BimApp {
@@ -173,8 +176,8 @@ impl BimApp {
             return Arc::clone(&s.model);
         }
         match shadowed(&base, &self.session, self.sheet, self.active_3d(), &temp) {
-            Ok(model) => {
-                self.shadow = Some(Shadow { base, sheet: self.sheet, temp, model: Arc::clone(&model) });
+            Ok((model, checked)) => {
+                self.shadow = Some(Shadow { base, sheet: self.sheet, temp, model: Arc::clone(&model), checked });
                 model
             }
             Err(e) => {
@@ -183,6 +186,17 @@ impl BimApp {
                 base
             }
         }
+    }
+
+    /// Only the exact checked project or its checked temporary view can
+    /// supply the verified baseline for a placement preview. A link
+    /// composition or a previous project's shadow cannot vouch for it.
+    pub(crate) fn checked_view(&self, model: &Arc<Model>) -> bool {
+        self.session.checked()
+            && (Arc::ptr_eq(model, &self.session.model)
+                || self.shadow.as_ref().is_some_and(|s| {
+                    s.checked && s.sheet == self.sheet && Arc::ptr_eq(&s.base, &self.session.model) && Arc::ptr_eq(&s.model, model)
+                }))
     }
 
     /// The project with what its links build, which its views draw and snap to; the project itself where it links nothing.

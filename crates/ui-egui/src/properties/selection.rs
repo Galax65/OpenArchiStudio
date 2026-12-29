@@ -185,7 +185,7 @@ parameter {"name":"Supplier","categories":["component"]}"#).unwrap();
         s.script(r#"object {"name":"Console","library_id":"local.console","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","formula":"ClearSpan"},{"name":"ClearSpan","value":900,"group":"Frame"},{"name":"Height","formula":"Rise + 40"},{"name":"Rise","value":540,"instance":true},{"name":"Depth","value":380,"instance":true}],"forms":[{"profile":[[0,0],["Width",0],["Width","Depth"],[0,"Depth"]],"to":"Height"}]}
 object_place {"object":"local.console","at":[0,0]}
 object_place {"object":"local.console","at":[3000,0]}"#).unwrap();
-        let ids: Vec<_> = s.model.elements.iter().filter_map(|(id, e)| matches!(e, crate::Element::Component(_)).then_some(id)).collect();
+        let ids: Vec<_> = s.model.elements.iter().filter_map(|(id, e)| matches!(e, crate::Element::Component(_)).then_some(*id)).collect();
         let mut app = BimApp::new(s);
         let id = ids[0];
         app.selection = vec![id];

@@ -2,6 +2,7 @@
 use super::*;
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::model::{Element, Opening};
+use openarchistudio_core::object::{InputRole, grips::OpeningGrip};
 use openarchistudio_core::walls::{self};
 use std::time::{Duration, Instant};
 
@@ -9,11 +10,12 @@ use std::time::{Duration, Instant};
 fn corners(model: &Model, id: Id) -> Option<[P3; 4]> {
     let e @ (Element::Window(w) | Element::Door(w)) = model.elements.get(id)? else { return None };
     let size = model.opening_type(e)?;
-    let (center, axis, z) = model.opening_frame(w)?;
-    let left = center - axis * (size.width / 2.0);
-    let right = center + axis * (size.width / 2.0);
-    let top = z + size.height;
-    Some([(left, z), (right, z), (right, top), (left, top)].map(|(xy, z)| [xy.0, xy.1, z]))
+    let frame = model.opening_placement(w)?;
+    let half = size.width / 2.;
+    Some(
+        [(-half, 0.), (half, 0.), (half, size.height), (-half, size.height)]
+            .map(|(x, z)| std::array::from_fn(|i| frame.origin[i] + x * frame.axes[0][i] + z * frame.axes[2][i])),
+    )
 }
 
 fn window_ring(points: Option<[P3; 4]>, by: P3, screen: impl Fn(P3) -> Pos2) -> Option<[Pos2; 4]> {
@@ -46,8 +48,156 @@ pub(super) fn selected_window(p: &egui::Painter, model: &Model, id: Id, screen: 
     p.galley(badge.min + vec2(6.0, 3.0), text, egui::Color32::WHITE);
 }
 
+#[derive(Clone, Copy)]
+enum Edge {
+    Jamb(f64),
+    Head,
+}
+
+/// Ring indices from sill to head in the wall's coordinates. The hand
+/// and facing of the inserted leaf do not reverse the wall's axis.
+fn jamb(side: f64) -> [usize; 2] {
+    if side < 0. { [0, 3] } else { [1, 2] }
+}
+
+#[derive(Clone)]
+struct SizeHandle {
+    at: P3,
+    edge: Edge,
+    grip: OpeningGrip,
+}
+
+/// Separate from the normal move points. Keep the resolved input and
+/// clearance until selection or model changes, even while the view orbits.
+pub(super) struct SizeControls {
+    base: std::sync::Weak<Model>,
+    id: Id,
+    ring: [P3; 4],
+    axis: P2,
+    up: P3,
+    handles: Vec<SizeHandle>,
+}
+
+impl SizeControls {
+    pub(super) fn new(model: &Arc<Model>, id: Id) -> Option<Self> {
+        let (Element::Door(o) | Element::Window(o)) = model.elements.get(id)? else { return None };
+        if model.wall(o.host)?.arc != 0. {
+            return None;
+        }
+        let ring = corners(model, id)?;
+        let middle = |a: usize, b: usize| std::array::from_fn(|i| (ring[a][i] + ring[b][i]) * 0.5);
+        let [x, _, up] = model.opening_placement(o)?.axes;
+        let mut handles = Vec::new();
+        for side in [-1., 1.] {
+            if let Some(grip) = model.opening_jamb_grip(id, side) {
+                let [bottom, top] = jamb(side);
+                handles.push(SizeHandle { at: middle(bottom, top), edge: Edge::Jamb(side), grip });
+            }
+        }
+        if let Some(grip) = model.opening_grip(id, InputRole::Height) {
+            handles.push(SizeHandle { at: middle(2, 3), edge: Edge::Head, grip });
+        }
+        (!handles.is_empty()).then_some(Self { base: Arc::downgrade(model), id, ring, axis: P2(x[0], x[1]), up, handles })
+    }
+
+    pub(super) fn matches(&self, model: &Arc<Model>, id: Option<Id>) -> bool {
+        id == Some(self.id) && self.base.as_ptr() == Arc::as_ptr(model)
+    }
+
+    fn nearest(&self, at: Pos2, screen: impl Fn(P3) -> Pos2) -> Option<&SizeHandle> {
+        self.handles
+            .iter()
+            .map(|h| (h, screen(h.at).distance(at)))
+            .filter(|(_, d)| *d <= 8.)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(h, _)| h)
+    }
+
+    pub(super) fn paint(&self, painter: &egui::Painter, hover: Option<Pos2>, screen: impl Fn(P3) -> Pos2) {
+        let Some(ring) = window_ring(Some(self.ring), [0.; 3], &screen) else { return };
+        painter.add(egui::Shape::closed_line(ring.to_vec(), Stroke::new(2., pal().accent)));
+        let hot = hover.and_then(|at| self.nearest(at, &screen));
+        if hot.is_some() {
+            painter.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        for handle in &self.handles {
+            let at = screen(handle.at);
+            if !at.is_finite() || !painter.clip_rect().contains(at) {
+                continue;
+            }
+            let size = if hot.is_some_and(|h| std::ptr::eq(h, handle)) { 14. } else { 10. };
+            let r = Rect::from_center_size(at, vec2(size, size));
+            painter.rect_filled(r, 2., egui::Color32::WHITE);
+            painter.rect_filled(r.shrink(2.), 1., pal().accent);
+        }
+    }
+
+    pub(super) fn begin(
+        &self,
+        at: Pos2,
+        screen: impl Fn(P3) -> Pos2,
+        cam: &Camera,
+        pixel: (f64, f64),
+        by_click: bool,
+    ) -> Option<PlacementDrag> {
+        let handle = self.nearest(at, screen)?;
+        let normal = [-self.axis.1, self.axis.0, self.axis.1 * self.up[0] - self.axis.0 * self.up[1]];
+        // Start at the actual press, which can be several pixels off-centre.
+        let grab = cam.on(pixel, handle.at, normal)?;
+        let resize = Resize { handle: handle.clone(), normal, up: self.up, ring: self.ring };
+        let mut drag = PlacementDrag::new(&self.base.upgrade()?, self.id, Picked::Resize(Box::new(resize)), grab, self.axis);
+        drag.by_click = by_click;
+        Some(drag)
+    }
+}
+
+struct Resize {
+    handle: SizeHandle,
+    normal: P3,
+    up: P3,
+    ring: [P3; 4],
+}
+
+impl Resize {
+    fn displacement(&self, grab: P3, axis: P2, cam: &Camera, pixel: (f64, f64)) -> Option<P2> {
+        let p = cam.on(pixel, grab, self.normal)?;
+        let change = match self.handle.edge {
+            Edge::Jamb(sign) => sign * P2(p[0] - grab[0], p[1] - grab[1]).dot(axis),
+            Edge::Head => p[2] - grab[2],
+        };
+        let size = self.handle.grip.resized(change);
+        size.is_finite().then_some(P2(size - self.handle.grip.value, 0.))
+    }
+
+    fn outline(&self, painter: &egui::Painter, screen: impl Fn(P3) -> Pos2, axis: P2, change: f64, ink: egui::Color32, model: &Model) {
+        let mut ring = self.ring;
+        let (label, at) = match self.handle.edge {
+            Edge::Jamb(side) => {
+                let moving = jamb(side);
+                for i in moving {
+                    ring[i][0] += side * axis.0 * change;
+                    ring[i][1] += side * axis.1 * change;
+                }
+                (t("Width"), ring[moving[1]])
+            }
+            Edge::Head => {
+                for p in &mut ring[2..] {
+                    *p = std::array::from_fn(|i| p[i] + change * self.up[i]);
+                }
+                (t("Height"), ring[2])
+            }
+        };
+        if let Some(path) = window_ring(Some(ring), [0.; 3], &screen) {
+            painter.add(egui::Shape::closed_line(path.to_vec(), Stroke::new(2., ink)));
+            let size = model.with_unit(self.handle.grip.value + change);
+            crate::canvas::tag(painter, screen(at) + vec2(8., -6.), egui::Align2::LEFT_BOTTOM, format!("{label} · {size}"));
+        }
+    }
+}
+
 enum Picked {
     Window { offset: f64, sill: f64, points: Option<[P3; 4]>, deferred: bool },
+    Resize(Box<Resize>),
     Wall { joined_end: bool },
     Free,
 }
@@ -60,10 +210,32 @@ impl Picked {
 
 type Preview = Result<Arc<Model>, String>;
 
-fn trial(base: &Arc<Model>, command: &str, params: &serde_json::Value) -> Preview {
-    let mut trial = Session::new();
-    trial.model = Arc::clone(base);
-    trial.execute(command, params).map(|_| trial.model)
+/// Keep the check tied to the exact snapshot sent to the worker. Commands
+/// still validate their edits, including collisions with hidden neighbours.
+struct Trial {
+    base: Arc<Model>,
+    checked: bool,
+}
+
+impl Trial {
+    fn new(app: &BimApp, base: &Arc<Model>) -> Self {
+        Self { base: Arc::clone(base), checked: app.checked_view(base) }
+    }
+
+    fn session(&self) -> Session {
+        let mut trial = Session::new();
+        if self.checked {
+            trial.reset_shared(Arc::clone(&self.base), None);
+        } else {
+            trial.model = Arc::clone(&self.base);
+        }
+        trial
+    }
+
+    fn run(&self, command: &str, params: &serde_json::Value) -> Preview {
+        let mut trial = self.session();
+        trial.execute(command, params).map(|_| trial.model)
+    }
 }
 
 pub(super) struct PlacementDrag {
@@ -140,6 +312,7 @@ impl PlacementDrag {
 
     fn displacement(&self, cam: &Camera, pixel: (f64, f64)) -> Option<P2> {
         match self.picked {
+            Picked::Resize(ref target) => target.displacement(self.grab, self.axis, cam, pixel),
             Picked::Window { .. } => {
                 let p = cam.on(pixel, self.grab, [-self.axis.1, self.axis.0, 0.0])?;
                 let along = P2(p[0] - self.grab[0], p[1] - self.grab[1]).dot(self.axis);
@@ -173,19 +346,28 @@ impl PlacementDrag {
 
     fn command(&self, by: P2) -> (&'static str, serde_json::Value) {
         match self.picked {
+            Picked::Resize(ref target) => {
+                let grip = &target.handle.grip;
+                let size = grip.value + by.0;
+                let params = match target.handle.edge {
+                    Edge::Jamb(side) => grip.jamb_edit(self.id, side, size),
+                    Edge::Head => json!({"id":self.id,"values":{(grip.input.clone()):size}}),
+                };
+                ("object_edit", params)
+            }
             Picked::Window { offset, sill, .. } => ("modify", json!({"id": self.id, "offset": offset + by.0, "sill": sill + by.1})),
             Picked::Wall { .. } | Picked::Free => ("move", json!({"ids": [self.id], "by": [by.0, by.1]})),
         }
     }
 
-    pub(super) fn update(&mut self, cam: &Camera, pixel: (f64, f64), shift: bool) {
+    pub(super) fn update(&mut self, cam: &Camera, pixel: (f64, f64), shift: bool, app: &BimApp) {
         self.shift = shift;
         let delta = self.displacement(cam, pixel);
         if delta == self.delta {
             return;
         }
         self.delta = delta;
-        if delta.is_some_and(|by| by != P2(0., 0.)) && matches!(self.picked, Picked::Window { deferred: true, .. }) {
+        if delta.is_some_and(|by| by != P2(0., 0.)) && matches!(self.picked, Picked::Window { deferred: true, .. } | Picked::Resize(_)) {
             // A library opening may evaluate a script and change its host's
             // cut. Do neither for each mouse sample, even in a small project.
             self.due = Some(Instant::now() + Duration::from_millis(90));
@@ -203,7 +385,7 @@ impl PlacementDrag {
             Some(_) if crate::heavy_move(&self.base) && !matches!(self.picked, Picked::Window { .. }) => Ok(Arc::clone(&self.base)),
             Some(by) => {
                 let (cmd, params) = self.command(by);
-                trial(&self.base, cmd, &params)
+                Trial::new(app, &self.base).run(cmd, &params)
             }
         };
     }
@@ -212,7 +394,7 @@ impl PlacementDrag {
         self.due.is_some() || self.worker.is_some()
     }
 
-    pub(super) fn poll(&mut self, ctx: &egui::Context) {
+    pub(super) fn poll(&mut self, ctx: &egui::Context, app: &BimApp) {
         if let Some(due) = self.due {
             let wait = due.saturating_duration_since(Instant::now());
             if !wait.is_zero() {
@@ -221,11 +403,11 @@ impl PlacementDrag {
             }
             self.due = None;
             let Some((cmd, params)) = self.commit() else { return };
-            let base = Arc::clone(&self.base);
-            let wake = ctx.clone();
             let worker = self.worker.get_or_insert_with(|| {
+                let trial = Trial::new(app, &self.base);
+                let wake = ctx.clone();
                 crate::view_worker::Latest::new(
-                    move |params, cancel| (!cancel.cancelled()).then(|| trial(&base, cmd, &params)),
+                    move |params, cancel| (!cancel.cancelled()).then(|| trial.run(cmd, &params)),
                     move || wake.request_repaint(),
                 )
             });
@@ -265,6 +447,7 @@ impl PlacementDrag {
         let Some(by) = self.delta else { return };
         let ink = if self.preview.is_err() { pal().error } else { pal().accent };
         let delta = match self.picked {
+            Picked::Resize(ref target) => return target.outline(painter, screen, self.axis, by.0, ink, &self.base),
             Picked::Window { .. } => [by.0 * self.axis.0, by.0 * self.axis.1, by.1],
             _ => [by.0, by.1, 0.],
         };
@@ -276,7 +459,7 @@ impl PlacementDrag {
             crate::canvas::tag(painter, end + vec2(12., 16.), egui::Align2::LEFT_TOP, self.base.with_unit(by.length()));
         }
         match self.picked {
-            Picked::Free => {}
+            Picked::Free | Picked::Resize(_) => {}
             Picked::Window { sill, points, .. } => {
                 if let Some(ring) = window_ring(points, delta, screen) {
                     let at = ring[2];
@@ -404,4 +587,43 @@ fn move_points(m: &Model, scene: &Scene, id: Id) -> Vec<P3> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_preview_checks_the_exact_project_and_isolated_snapshot() {
+        let project = || {
+            let mut s = Session::new();
+            s.script(include_str!("../tests/window_drag.script")).unwrap();
+            s
+        };
+        let mut app = BimApp::new(project());
+        let base = Arc::clone(&app.session.model);
+        let id = base.elements.iter().find(|(_, e)| matches!(e, Element::Window(_))).map(|(id, _)| *id).unwrap();
+        assert!(Trial::new(&app, &base).session().checked());
+        app.selection = vec![id];
+        app.selection_in_3d(Some(true));
+        let isolated = app.view_model();
+        assert!(!Arc::ptr_eq(&isolated, &base));
+        let trial = Trial::new(&app, &isolated);
+        assert!(trial.session().checked());
+        assert!(trial.run("modify", &json!({"id":id,"offset":6200.})).is_err(), "hidden door still blocks the cut");
+        let moved = trial.run("modify", &json!({"id":id,"offset":2600.})).unwrap();
+        assert!(matches!(moved.elements.get(id), Some(Element::Window(w)) if w.offset == 2600.));
+        assert!(matches!(isolated.elements.get(id), Some(Element::Window(w)) if w.offset == 2000.));
+        assert!(!Trial::new(&app, &Arc::new((*isolated).clone())).session().checked());
+
+        // Even if a previous view is still cached, a new project's check
+        // cannot be reused for either snapshot of the old one.
+        app.session = project();
+        assert!(app.session.checked());
+        for old in [&base, &isolated] {
+            assert!(!Trial::new(&app, old).session().checked());
+        }
+        app.session.model = Arc::new((*app.session.model).clone());
+        assert!(!Trial::new(&app, &app.session.model).session().checked());
+    }
 }
