@@ -5,6 +5,8 @@ use super::*;
 use crate::object::Category;
 use crate::object::ObjectDefinition;
 use crate::object::Parameter;
+use crate::object::grips::Jamb;
+use serde::Deserialize;
 
 pub mod packages;
 
@@ -94,6 +96,10 @@ impl<'a> Target<'a> {
         self.object.variant_inputs().chain(self.object.parameters.iter().filter(|a| a.instance && !a.reporting && a.formula.is_none()))
     }
 
+    fn field(&self, key: &str) -> Option<&Parameter> {
+        self.fields().find(|p| p.name == key || p.input.as_ref().is_some_and(|i| i.id == key))
+    }
+
     /// A shared parameter is identified by its GUID even when the displayed names differ.
     /// Never reuse a value for a different shared definition with the same spelling.
     fn replacement_field(&self, source: &Parameter) -> Option<&Parameter> {
@@ -124,10 +130,7 @@ impl<'a> Target<'a> {
         let values = values.as_object().ok_or_else(|| bad(c, "values must be an object"))?;
         let mut edits = BTreeMap::new();
         for (key, value) in values {
-            let input = self
-                .fields()
-                .find(|a| a.name == *key || a.input.as_ref().is_some_and(|i| i.id == *key))
-                .ok_or_else(|| bad(c, format!("unknown or read-only input `{key}`")))?;
+            let input = self.field(key).ok_or_else(|| bad(c, format!("unknown or read-only input `{key}`")))?;
             let variant_edit = p.get("save_as").is_some_and(Value::is_string) || p["shared"] == true;
             if input.instance && variant_edit {
                 return Err(bad(c, format!("{} is specific to one placement", input.name)));
@@ -283,12 +286,34 @@ type Batches = BTreeMap<String, (Value, Vec<Id>)>;
 
 fn edit(s: &mut Session, p: &Value, batches: Option<(&mut Batches, &[Id])>) -> R {
     let c = "object_edit";
-    only(c, p, &["object", "variant", "id", "values", "shared", "save_as", "reset"])?;
+    only(c, p, &["object", "variant", "id", "values", "shared", "save_as", "reset", "jamb"])?;
     let t = Target::resolve(c, &s.model, p)?;
     let edits = t.inputs(c, p)?;
     let shared = flag(c, p, "shared")?;
     let reset = flag(c, p, "reset")?;
     let save = string(c, p, "save_as")?.map(|n| n.trim().to_owned());
+    // Both changes must reach modify together. An intermediate centred
+    // resize could overlap the neighbour on the side that did not move.
+    let offset = if let Some(side) = p.get("jamb") {
+        let sign = Jamb::deserialize(side).map_err(|_| bad(c, "jamb must be start or end along the wall"))?.sign();
+        let (Some(id), Some(Element::Door(o) | Element::Window(o))) = (t.id, t.placement) else {
+            return Err(bad(c, "jamb requires a placed door or window"));
+        };
+        if !t.same() || shared || reset || save.is_some() || edits.len() != 1 {
+            return Err(bad(c, "jamb changes only the local width of the current opening"));
+        }
+        let grip = s.model.opening_jamb_grip(id, sign).ok_or_else(|| bad(c, "this jamb cannot be dragged"))?;
+        let field = t.field(&grip.input).ok_or_else(|| bad(c, "missing opening width input"))?;
+        let value = edits.get(&field.name).ok_or_else(|| bad(c, "jamb requires the width input"))?;
+        let value = if value.is_null() { t.object.types[t.variant].get(&field.name).unwrap_or(&field.value) } else { value };
+        let width =
+            value.as_f64().filter(|w| (grip.min..=grip.max).contains(w)).ok_or_else(|| bad(c, "width outside the available jamb range"))?;
+        // A custom origin is a fixed offset from the opening centre, even
+        // when mirrored. Translating the insertion moves both by this delta.
+        Some(o.offset + sign * (width - grip.value) / 2.)
+    } else {
+        None
+    };
     if let Some(name) = &save
         && (shared || name.is_empty() || t.object.types.contains_key(name))
     {
@@ -360,6 +385,9 @@ fn edit(s: &mut Session, p: &Value, batches: Option<(&mut Batches, &[Id])>) -> R
     }
     if let Some(id) = id {
         let mut change = json!({});
+        if let Some(offset) = offset {
+            change["offset"] = json!(offset);
+        }
         if !same || save.is_some() {
             change["object"] = json!(key);
             change["variant"] = json!(variant);

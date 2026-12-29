@@ -37,11 +37,34 @@ impl PlanGrip {
     }
 }
 
-/// A handle in model coordinates. A positive displacement along 'outward'
-/// increases the dimension. The object stays at its insertion point.
+/// The jamb nearest a particular end of the host wall, regardless of flips.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Jamb {
+    Start,
+    End,
+}
+
+impl Jamb {
+    pub fn from_sign(sign: f64) -> Self {
+        if sign < 0. { Self::Start } else { Self::End }
+    }
+
+    pub fn sign(self) -> f64 {
+        match self {
+            Self::Start => -1.,
+            Self::End => 1.,
+        }
+    }
+}
+
+/// A positive displacement along 'outward' increases the dimension.
+/// Components keep their insertion point. Openings keep the opposite jamb.
 #[derive(Clone, Debug, Serialize)]
 pub struct PlanHandle {
     pub input: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jamb: Option<Jamb>,
     pub at: P2,
     pub outward: P2,
     pub centered: bool,
@@ -56,17 +79,23 @@ impl PlanHandle {
     /// No edit happens until the existing object_edit command accepts the value.
     pub fn preview(&self, delta: P2) -> (f64, P2, P2) {
         let factor = if self.centered { 2. } else { 1. };
-        let raw = self.value + delta.dot(self.outward) * factor;
-        let size = if !raw.is_finite() || (raw - self.value).abs() < 1e-6 {
-            self.value
-        } else if raw <= self.min {
-            self.min
-        } else if raw >= self.max {
-            self.max
-        } else {
-            (self.min + ((raw - self.min) / self.step).round() * self.step).clamp(self.min, self.max)
-        };
+        let size = grip_size(self.value, delta.dot(self.outward) * factor, self.min, self.max, self.step);
         let at = self.at + self.outward * ((size - self.value) / factor);
         (size, at, at - self.outward * size)
+    }
+}
+
+/// A pointer step applies to the size, independently of the view projection.
+/// A jamb exactly at its limit can still move back into the available space.
+pub fn grip_size(value: f64, change: f64, min: f64, max: f64, step: f64) -> f64 {
+    let raw = value + change;
+    if !raw.is_finite() || (raw - value).abs() < 1e-6 {
+        value
+    } else if raw <= min {
+        min
+    } else if raw >= max {
+        max
+    } else {
+        (min + ((raw - min) / step).round() * step).clamp(min, max)
     }
 }

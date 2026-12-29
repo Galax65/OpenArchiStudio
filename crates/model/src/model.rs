@@ -8995,7 +8995,7 @@ impl Model {
     /// Width that fits entirely inside the wall. This measurement is
     /// informational: wall ends never constrain the size of the insert.
     pub fn opening_clearance(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Option<Id>)> {
-        let (end, neighbour) = self.opening_space(id, shift, sill, height)?;
+        let (end, neighbour) = self.opening_space(id, shift, sill, height, None)?;
         Some(match neighbour {
             Some((width, other)) if width < end => (width, Some(other)),
             _ => (end, None),
@@ -9004,10 +9004,24 @@ impl Model {
 
     /// The first overlapping neighbour, ignoring the ends of the wall.
     pub fn opening_limit(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Id)> {
-        self.opening_space(id, shift, sill, height)?.1
+        self.opening_space(id, shift, sill, height, None)?.1
     }
 
-    fn opening_space(&self, id: Id, shift: f64, sill: Option<f64>, height: Option<f64>) -> Option<(f64, Option<(f64, Id)>)> {
+    /// With the far jamb fixed, only neighbours on the dragged side matter.
+    /// The available width extends from that fixed jamb to the near neighbour.
+    pub(crate) fn opening_jamb_limit(&self, id: Id, sign: f64, width: f64) -> Option<f64> {
+        let (_, neighbour) = self.opening_space(id, 0., None, None, Some(sign))?;
+        neighbour.map(|(diameter, _)| ((width + diameter) * 0.5).max(width))
+    }
+
+    fn opening_space(
+        &self,
+        id: Id,
+        shift: f64,
+        sill: Option<f64>,
+        height: Option<f64>,
+        side: Option<f64>,
+    ) -> Option<(f64, Option<(f64, Id)>)> {
         let e = self.elements.get(id)?;
         let (Element::Door(o) | Element::Window(o)) = e else { return None };
         let wall = self.wall(o.host)?;
@@ -9036,6 +9050,9 @@ impl Model {
             let hole = walls::hole(self, wall, e, opening)?;
             let (left, right) = (hole.s0.max(0.), hole.s1.min(length));
             if right <= left + TOL || hole.top <= bottom + TOL || top <= hole.bottom + TOL {
+                continue;
+            }
+            if side.is_some_and(|sign| if sign > 0. { right <= middle } else { left >= middle }) {
                 continue;
             }
             let gap = (middle - right).max(left - middle);

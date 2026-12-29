@@ -1,10 +1,33 @@
 //! Placement dimensions in the floor plan. One definition drives both pointer
 //! drags and the positions returned to clients by object_info.
 
-use super::{InputRole, Kind, ObjectDefinition, Parameter, Val, WIDTH};
+use super::{HEIGHT, InputRole, Kind, ObjectDefinition, Parameter, Val, WIDTH};
 use crate::geom::P2;
 use crate::model::{Element, Id, MAX_COORD, Model, Opening};
 pub use openarchistudio_parametric::object::grips::*;
+
+/// One editable opening dimension, evaluated on the host. A continuous
+/// handle is unsuitable for a list of discrete choices or a locked field.
+#[derive(Clone)]
+pub struct OpeningGrip {
+    pub input: String,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
+impl OpeningGrip {
+    pub fn resized(&self, change: f64) -> f64 {
+        grip_size(self.value, change, self.min, self.max, self.step)
+    }
+
+    /// The command identifies the moving jamb in the wall's coordinates.
+    /// Host-side and hinge flips change the symbol, not those coordinates.
+    pub fn jamb_edit(&self, id: Id, sign: f64, width: f64) -> serde_json::Value {
+        serde_json::json!({"id":id, "jamb":Jamb::from_sign(sign), "values":{(self.input.clone()):width}})
+    }
+}
 
 /// A nominal dimension can forward a length parameter verbatim. Share the
 /// exact binding between plan handles and numeric editors. Numeric constants,
@@ -31,7 +54,7 @@ impl Model {
             return None;
         }
         let (origin, x, y) = match e {
-            Element::Door(o) | Element::Window(o) => return self.opening_width_grips(id, o, def),
+            Element::Door(o) | Element::Window(o) => return self.opening_width_grips(id, o),
             Element::Component(c)
                 if c.adaptive.is_none()
                     && c.host.is_none()
@@ -82,6 +105,7 @@ impl Model {
             for &sign in sides {
                 handles.push(PlanHandle {
                     input: input.id.clone(),
+                    jamb: None,
                     at: origin,
                     outward: axis * sign,
                     centered: grip.origin == Origin::Center,
@@ -98,50 +122,100 @@ impl Model {
         Some(handles)
     }
 
-    /// An opening's width is measured symmetrically along the wall. This
-    /// supplies both jambs even if the library did not declare handles. A
-    /// free-standing object has no such contract about its insertion point.
-    fn opening_width_grips(&self, id: Id, o: &Opening, def: &ObjectDefinition) -> Option<Vec<PlanHandle>> {
-        let nominal = def.parameters.iter().find(|p| p.name == WIDTH && p.kind == Kind::Length)?;
+    /// Both jambs can be picked independently. Each plan handle previews
+    /// the moved edge and keeps its opposite endpoint unchanged.
+    fn opening_width_grips(&self, id: Id, o: &Opening) -> Option<Vec<PlanHandle>> {
+        let (center, along, _) = self.opening_frame(o)?;
+        Some(
+            [-1., 1.]
+                .into_iter()
+                .filter_map(|sign| {
+                    let OpeningGrip { input, value, min, max, step } = self.opening_jamb_grip(id, sign)?;
+                    let outward = along * sign;
+                    Some(PlanHandle {
+                        input,
+                        jamb: Some(Jamb::from_sign(sign)),
+                        at: center + outward * (0.5 * value),
+                        outward,
+                        centered: false,
+                        value,
+                        min,
+                        max,
+                        step,
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// Negative points to the wall's start and positive to its end.
+    pub fn opening_jamb_grip(&self, id: Id, sign: f64) -> Option<OpeningGrip> {
+        if sign != -1. && sign != 1. {
+            return None;
+        }
+        self.opening_grip_for(id, InputRole::Width, Some(sign))
+    }
+
+    /// The plan and 3D views resolve the same local input, limits and unit
+    /// step. Width is centred on the opening, height grows from the sill.
+    pub fn opening_grip(&self, id: Id, role: InputRole) -> Option<OpeningGrip> {
+        self.opening_grip_for(id, role, None)
+    }
+
+    fn opening_grip_for(&self, id: Id, role: InputRole, side: Option<f64>) -> Option<OpeningGrip> {
+        let (Element::Door(o) | Element::Window(o)) = self.elements.get(id)? else { return None };
+        if self.is_pinned(id) {
+            return None;
+        }
+        let def = self.objects.get(o.object.as_ref()?)?;
+        let name = match role {
+            InputRole::Width => WIDTH,
+            InputRole::Height => HEIGHT,
+            _ => return None,
+        };
+        let nominal = def.parameters.iter().find(|p| p.name == name && p.kind == Kind::Length)?;
         let p = dimension_source(def, nominal);
         if p.formula.is_some() || p.reporting {
             return None;
         }
         let input = p.input.as_deref();
         let grip = input.and_then(|i| i.grip);
-        if grip.is_none() && (!def.allows_overrides() || self.opening_origin(o)[0] != 0.) {
+        if grip.is_none() && (!def.allows_overrides() || (role == InputRole::Width && self.opening_origin(o)[0] != 0.)) {
             return None;
         }
-        let depth = self.opening_depth_at(self.wall(o.host)?, o.offset);
+        let wall = self.wall(o.host)?;
+        // Moving the insertion along an arc also rotates the object's axes.
+        // Half a width change would not hold the opposite jamb in place.
+        if side.is_some() && wall.arc != 0. {
+            return None;
+        }
+        let depth = self.opening_depth_at(wall, o.offset);
         let values = self.derived.opening_values(&self.objects, o, depth).ok()?;
         if let Some(i) = input {
             let state = i.state(&values);
-            if state.locked || !state.listed() || !i.choices.is_empty() || i.role.is_some_and(|role| role != InputRole::Width) {
+            if state.locked || !state.listed() || !i.choices.is_empty() || i.role.is_some_and(|r| r != role) {
                 return None;
             }
         }
-        let &Val::Number(value) = values.get(WIDTH)? else { return None };
+        let &Val::Number(value) = values.get(name)? else { return None };
         let &Val::Number(source) = values.get(&p.name)? else { return None };
         if !value.is_finite() || value <= 0. || value != source {
             return None;
         }
         let step = grip.map_or(1., |g| g.step);
         let min = input.and_then(|i| i.min).filter(|v| *v > 0.).unwrap_or_else(|| step.min(value));
-        let gap = self.opening_limit(id, 0., None, None).map_or(MAX_COORD, |(limit, _)| limit);
+        let gap = if let Some(sign) = side {
+            self.opening_jamb_limit(id, sign, value).unwrap_or(MAX_COORD)
+        } else if role == InputRole::Width {
+            self.opening_limit(id, 0., None, None).map_or(MAX_COORD, |(limit, _)| limit)
+        } else {
+            MAX_COORD
+        };
         let max = input.and_then(|i| i.max).map_or(gap, |v| v.min(gap));
         if max <= min || value < min || value > max {
             return None;
         }
-        let (center, along, _) = self.opening_frame(o)?;
         let key = input.map_or(&p.name, |i| &i.id);
-        Some(
-            [-1., 1.]
-                .into_iter()
-                .map(|sign| {
-                    let outward = along * sign;
-                    PlanHandle { input: key.clone(), at: center + outward * (0.5 * value), outward, centered: true, value, min, max, step }
-                })
-                .collect(),
-        )
+        Some(OpeningGrip { input: key.clone(), value, min, max, step })
     }
 }

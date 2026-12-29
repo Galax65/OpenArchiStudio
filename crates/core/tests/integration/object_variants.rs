@@ -578,6 +578,97 @@ fn plan_grips_use_local_axes_and_keep_the_insertion_point() {
 }
 
 #[test]
+fn opening_jamb_edits_keep_the_opposite_edge_and_validate_as_one_change() {
+    let mut s = Session::new();
+    let wall = s.execute("wall", &json!({"points":[[4000,6000],[4000,0]],"height":3500})).unwrap()["ids"][0].clone();
+    let [id, neighbour] = [2200, 3700].map(|offset| {
+        s.execute(
+            "object_place",
+            &json!({"object":"oas.transom-window","variant":"1500 × 1700","wall":wall,
+                "offset":offset,"sill":800,"flip_hand":true,"flip_facing":true}),
+        )
+        .unwrap()["id"]
+            .as_u64()
+            .unwrap()
+    });
+    let before = s.model.to_json().unwrap();
+    let other = element_json(&s.model, neighbour);
+    let info = s.execute("object_info", &json!({"id":id})).unwrap();
+    let handles = &info["grips"];
+    assert_eq!(handles[0]["jamb"], "start");
+    assert_eq!(handles[1]["jamb"], "end");
+    assert_eq!(handles[0]["centered"], false);
+    assert_eq!(handles[0]["max"], 3000.);
+    assert_eq!(handles[1]["max"], 1500.);
+    for edit in [
+        json!({"id":id,"jamb":"end","values":{"width":1700}}),
+        json!({"id":id,"jamb":"left","values":{"width":1400}}),
+        json!({"id":id,"jamb":"start","values":{"height":1800}}),
+        json!({"id":id,"jamb":"start","values":{"width":1400,"height":1800}}),
+        json!({"id":id,"jamb":"start","values":{"width":1400},"shared":true}),
+    ] {
+        assert!(s.execute("object_edit", &edit).is_err(), "{edit}");
+    }
+    assert_eq!(s.model.to_json().unwrap(), before);
+    let fixed = s.model.object_plan_grips(id)[1].at;
+    let width = handles[0]["input"].as_str().unwrap();
+    s.execute("object_edit", &json!({"id":id,"jamb":handles[0]["jamb"],"values":{(width):1700}})).unwrap();
+    let edited = element_json(&s.model, id);
+    assert_eq!(edited["offset"], 2100.);
+    assert_eq!(edited["sill"], 800.);
+    assert_eq!(edited["flip_facing"], true);
+    assert_eq!(edited["flip_hand"], true);
+    assert_eq!(s.model.object_plan_grips(id)[1].at, fixed);
+    assert_eq!(element_json(&s.model, neighbour), other);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.model.to_json().unwrap(), before);
+    // Typing the same input without choosing a jamb keeps the insertion point.
+    s.execute("object_edit", &json!({"id":id,"values":{(width):1400}})).unwrap();
+    assert_eq!(element_json(&s.model, id)["offset"], 2200.);
+    s.execute("object_edit", &json!({"id":id,"jamb":"start","values":{(width):null}})).unwrap();
+    assert_eq!(element_json(&s.model, id)["offset"], 2150.);
+    assert_eq!(s.model.object_plan_grips(id)[0].value, 1500.);
+    assert!(s.execute("object_info", &json!({"id":id})).unwrap()["local"].get("Width").is_none());
+}
+
+#[test]
+fn opening_jamb_edits_keep_the_far_edge_with_a_mirrored_insertion_offset() {
+    let mut s = Session::new();
+    s.execute(
+        "object",
+        &json!({"name":"Offset pane","library_id":"local.offset-pane","category":"window","types":{"Base":{}},
+            "ref_planes":[{"name":"Insert","start":[120,0,0],"end":[120,1000,0],"up":[0,0,1000],"defines_origin":true}],
+            "parameters":[{"name":"Width","value":1000,
+                "input":{"id":"span","role":"width","min":500,"max":1800,"grip":{"origin":"center","step":10}}},
+                {"name":"Height","value":1200}],
+            "forms":[{"plane":"xz","profile":[["-(Width) / 2",0],["Width / 2",0],["Width / 2","Height"],["-(Width) / 2","Height"]],
+                "from":-30,"to":30}]}),
+    )
+    .unwrap();
+    let wall = s.execute("wall", &json!({"points":[[0,0],[7200,0]],"height":3500})).unwrap()["ids"][0].clone();
+    for (offset, hand) in [(2000., false), (5000., true)] {
+        let id = s
+            .execute("object_place", &json!({"object":"local.offset-pane","wall":wall,"offset":offset,"sill":800,"flip_hand":hand}))
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let centre = offset + if hand { 120. } else { -120. };
+        let original = s.model.object_plan_grips(id);
+        assert_eq!(original[0].at.0, centre - 500.);
+        assert_eq!(original[1].at.0, centre + 500.);
+        for (index, sign) in [(0, -1.), (1, 1.)] {
+            let grip = s.model.opening_jamb_grip(id, sign).unwrap();
+            s.execute("object_edit", &grip.jamb_edit(id, sign, 1200.)).unwrap();
+            let moved = s.model.object_plan_grips(id);
+            assert_eq!(moved[1 - index].at, original[1 - index].at);
+            assert_eq!(moved[index].at.0, original[index].at.0 + sign * 200.);
+            assert_eq!(element_json(&s.model, id)["offset"], offset + sign * 100.);
+            s.execute("undo", &json!({})).unwrap();
+        }
+    }
+}
+
+#[test]
 fn library_validation_reserves_only_the_first_accepted_definition() {
     let mut s = Session::new();
     let before = s.model.to_json().unwrap();

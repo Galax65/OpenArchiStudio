@@ -77,7 +77,13 @@ impl PlanGrips {
         let drag = self.drag.take()?;
         let handle = &self.handles[drag.index];
         let size = drag.preview.0;
-        (self.matches(session, plan, id) && (size - handle.value).abs() > 1e-6)
-            .then(|| serde_json::json!({"id": id, "values": {(handle.input.clone()): size}}))
+        if !self.matches(session, plan, id) || (size - handle.value).abs() <= 1e-6 {
+            return None;
+        }
+        let mut edit = serde_json::json!({"id": id, "values": {(handle.input.clone()): size}});
+        if let Some(jamb) = handle.jamb {
+            edit["jamb"] = serde_json::json!(jamb);
+        }
+        Some(edit)
     }
 }

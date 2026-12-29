@@ -369,13 +369,13 @@ pub static ALL: &[Command] = &[
     other(
         "object_info",
         ui_msg!("Object Details"),
-        "{id, source?} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips and, for objects with snap points, active plan_points in model coordinates (mm), with source_id when known. With source:true, read the original parameter table, object and revision GUIDs at import. Source values are independent of later edits",
+        "{id, source?} or {object, variant?} inspect an object's editable inputs, variant defaults, local values, linked count and overrides per input. A placement also reports its plan grips and, for objects with snap points, active plan_points in model coordinates (mm), with source_id when known. For door and window grips pass jamb to object_edit to move only that edge. With source:true, read the original parameter table, object and revision GUIDs at import. Source values are independent of later edits",
         objects::info,
     ),
     edit(
         "object_edit",
         ui_msg!("Edit Object"),
-        "{id?, object?, variant?, values?: {input: value | null}, reset?, shared?, save_as?} change one placement by id. Null restores an inherited value, reset clears local overrides before editing. A new variant or object resets variant overrides. shared changes the linked variant, preserving individual values. save_as creates a named variant from the current settings. Without an id specify object and variant with shared or save_as",
+        "{id?, object?, variant?, values?: {input: value | null}, jamb?: start | end, reset?, shared?, save_as?} change one placement by id. Null restores an inherited value, reset clears local overrides before editing. With just a door or window width, jamb selects the moving edge by the wall's start or end. The opposite edge stays fixed. Omit jamb to keep the centre. A new variant or object resets variant overrides. shared changes the linked variant, preserving individual values. save_as creates a named variant from the current settings. Without an id specify object and variant with shared or save_as",
         objects::edit_object,
     ),
     edit(
