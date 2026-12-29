@@ -345,9 +345,9 @@ impl Project<'_> {
                 let drawing = || -> Result<_> {
                     let item = db.get(key);
                     let view = db.one(item, "drawing")?;
-                    let ratio = view.number(642)?;
-                    require((0.0001..=1.).contains(&ratio), "drawing scale")?;
-                    Ok((item.text(101)?.trim().to_owned(), point(view, 120)?, (1. / ratio).round() as u32))
+                    let position = views::DrawingPosition::read(view)?;
+                    require(position.angle()? == 0., "rotated drawing")?;
+                    Ok((item.text(101)?.trim().to_owned(), point(view, 120)?, position.scale()?.round() as u32))
                 };
                 let Ok((name, at, scale)) = drawing() else {
                     skipped += 1;

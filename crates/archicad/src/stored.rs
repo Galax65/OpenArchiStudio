@@ -147,8 +147,10 @@ impl Project<'_> {
 
     fn drawing_image(&mut self, stored: &mut Stored, id: Id, owner: Id) -> Result<PlacedImage> {
         let v = self.db.get(id);
-        require(v.number(440)? == 0., "rotated drawing")?;
-        let scale = v.number(432)? * 1000.;
+        let position = views::DrawingPosition::read(v)?;
+        require(position.angle()? == 0., "rotated drawing")?;
+        require(v.int(177)? == 5 && v.int(181)? == 0, "unsupported image frame")?;
+        let scale = position.magnification()? * 1000.;
         let [x, y] = v.point(120)?;
         let [l, b, r, t] = v.point(145)?;
         require(r > l && t > b && scale > 0., "drawing frame")?;
@@ -164,7 +166,7 @@ impl Project<'_> {
             w > 0. && w <= openarchistudio_core::model::MAX_IMAGE_WIDTH && h > 0. && h <= openarchistudio_core::model::MAX_IMAGE_WIDTH,
             "drawing extents",
         )?;
-        let (at, crop) = if v.byte(461)? != 0 {
+        let (at, crop) = if position.cropped()? {
             let (u, v) = (x + x0 * scale, y + y0 * scale);
             let crop = [(l - u) / w, (b - v) / h, (r - u) / w, (t - v) / h];
             (P2(u + w / 2., v + h / 2.), Some(crop))

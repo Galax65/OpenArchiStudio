@@ -114,6 +114,114 @@ fn pair(v: Data<'_>, at: usize) -> Result<[P2; 2]> {
     Ok([P2(x, y), P2(a, b)])
 }
 
+/// Skip one versioned UTF-16 field without allocating a name we won't use.
+fn after_text(v: Data<'_>, at: usize) -> Result<usize> {
+    let units = v.int(at)?;
+    require(v.short(at - 2)? == 1 && units <= 65536, "drawing text field")?;
+    v.bytes(at + 4, 2 * units)?;
+    Ok(at + 4 + 2 * units)
+}
+
+/// Font descriptors in drawing and elevation records contain three names
+/// followed by a counted table. Its length depends on the selected font.
+fn after_font(v: Data<'_>, first: usize) -> Result<usize> {
+    let a = after_text(v, first)?;
+    let b = after_text(v, a + 2)?;
+    let end = after_text(v, b + 2)?;
+    let count = v.int(end + 6)?;
+    require(v.short(end + 4)? == 1 && count <= 65536, "drawing font table")?;
+    v.bytes(end + 10, 4 * count)?;
+    Ok(end + 10 + 4 * count)
+}
+
+/// The placement follows the clipping polygon, two point-ID tables and
+/// the drawing title. The source scale is beyond a separate font record.
+pub(super) struct DrawingPosition<'a> {
+    v: Data<'a>,
+    at: usize,
+}
+
+impl<'a> DrawingPosition<'a> {
+    pub(super) fn read(v: Data<'a>) -> Result<Self> {
+        let corners = v.int(177)?;
+        let arcs = v.int(181)?;
+        require((4..=65536).contains(&corners) && arcs < corners && v.int(185)? == 1 && v.int(189)? == 0, "drawing polygon")?;
+        let end = 205 + 16 * corners + 20 * arcs;
+        require(v.int(end + 4)? == corners && v.int(end + 10)? == corners + 1, "drawing polygon directory")?;
+        let title = end + 93 + 8 * corners;
+        let at = after_text(v, title)? + 10;
+        Ok(Self { v, at })
+    }
+
+    pub(super) fn angle(&self) -> Result<f64> {
+        Ok(openarchistudio_core::model::normalize_angle(self.v.number(self.at + 8)?.to_degrees()))
+    }
+
+    pub(super) fn magnification(&self) -> Result<f64> {
+        let value = self.v.number(self.at)?;
+        require(value > 0., "drawing magnification")?;
+        Ok(value)
+    }
+
+    pub(super) fn cropped(&self) -> Result<bool> {
+        Ok(self.v.byte(self.at + 29)? != 0)
+    }
+
+    pub(super) fn scale(&self) -> Result<f64> {
+        let font = after_text(self.v, self.at + 34)? + 32;
+        let ratio = self.v.number(after_font(self.v, font)? + 60)?;
+        let scale = 1. / (ratio * self.magnification()?);
+        require((1.0..=100000.).contains(&scale), "source scale")?;
+        Ok(scale)
+    }
+}
+
+#[test]
+fn drawing_position_follows_polygon_title_and_font_tables() {
+    fn text(bytes: &mut Vec<u8>, s: &str) {
+        bytes.extend(1u16.to_le_bytes());
+        bytes.extend((s.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
+    }
+
+    for (corners, arcs, title, font, count) in [(5u32, 0u32, "", "Mono", 2u32), (5, 4, "Key", "", 0), (7, 0, "Room ⓵", "Display", 5)] {
+        let end = 205 + 16 * corners as usize + 20 * arcs as usize;
+        let mut bytes = vec![0; end + 91 + 8 * corners as usize];
+        bytes[177..181].copy_from_slice(&corners.to_le_bytes());
+        bytes[181..185].copy_from_slice(&arcs.to_le_bytes());
+        bytes[185] = 1;
+        bytes[end + 4..end + 8].copy_from_slice(&corners.to_le_bytes());
+        bytes[end + 10..end + 14].copy_from_slice(&(corners + 1).to_le_bytes());
+        text(&mut bytes, title);
+        bytes.extend([0; 10]);
+        let at = bytes.len();
+        bytes.extend(2f64.to_le_bytes());
+        bytes.extend(std::f64::consts::FRAC_PI_2.to_le_bytes());
+        bytes.extend([0; 16]);
+        bytes[at + 29] = 1;
+        text(&mut bytes, "Ref");
+        bytes.extend([0; 30]);
+        for label in [font, "", "Regular"] {
+            text(&mut bytes, label);
+        }
+        bytes.extend([0; 4]);
+        bytes.extend(1u16.to_le_bytes());
+        bytes.extend(count.to_le_bytes());
+        bytes.extend((0..count).flat_map(u32::to_le_bytes));
+        bytes.extend([0; 60]);
+        bytes.extend(0.005f64.to_le_bytes());
+        let position = DrawingPosition::read(Data(&bytes)).unwrap();
+        assert_eq!(position.magnification().unwrap(), 2.);
+        assert_eq!(position.angle().unwrap(), 90.);
+        assert!(position.cropped().unwrap());
+        assert_eq!(position.scale().unwrap(), 100.);
+        bytes.pop();
+        assert!(DrawingPosition::read(Data(&bytes)).unwrap().scale().is_err());
+        bytes[177..181].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(DrawingPosition::read(Data(&bytes)).is_err());
+    }
+}
+
 fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, Id)> {
     let node = db.get(id);
     let source = db.one(node, "view-source")?;
@@ -121,7 +229,7 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
     let mut name = node.text(63)?;
     let mut code = String::new();
     let mut level = None;
-    let (kind, base) = ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "projection-3d"]
+    let (kind, base) = ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "projection-3d", "elevation-source"]
         .into_iter()
         .find_map(|k| db.link(source, k).ok().map(|b| (k, b)))
         .ok_or("view source")?;
@@ -135,6 +243,7 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
     } else {
         kind
     };
+    let mut document = base;
     let label = match kind {
         "story" => {
             let floor = i32::from(v.short(60)? as i16);
@@ -150,6 +259,14 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
         "interior-source" => {
             code = v.text(66 + 2 * v.int(60)?)?;
             v.text(60)?
+        }
+        "elevation-source" => {
+            let owner = db.one(v, "elevation-db")?;
+            // Saved views and the project-map elevation share the marker's
+            // document, including dimensions, but have distinct view IDs.
+            document = db.link(db.one(owner, "interior-plane")?, "elevation")?;
+            code = owner.text(69 + 2 * owner.int(63)?)?;
+            owner.text(63)?
         }
         "worksheet" => {
             code = v.text(61)?;
@@ -168,7 +285,7 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
     Ok((
         SourceView {
             id: native_guid(id),
-            source: native_guid(base),
+            source: native_guid(document),
             name,
             folder: folder.into(),
             code,
@@ -689,25 +806,34 @@ impl Project<'_> {
         let rec = self.db.one(self.db.get(owner), "elevation-source")?;
         self.db.link(rec, "elevation-item")
     }
-    fn project_elevation(&mut self, owner: Id) -> Result<(openarchistudio_core::ids::Guid, f64, Elevation)> {
+    fn project_elevation(
+        &mut self,
+        owner: Id,
+        saved: Option<(Id, &SourceView)>,
+    ) -> Result<(openarchistudio_core::ids::Guid, f64, Elevation)> {
         let db = self.db;
         let v = db.get(owner);
-        let id = self.elevation_key(owner)?;
+        let id = match saved {
+            Some((id, _)) => id,
+            None => self.elevation_key(owner)?,
+        };
         let plane = db.one(v, "interior-plane")?;
         let marker = db.link(plane, "elevation")?;
         let name = v.text(63)?;
         let code = v.text(69 + 2 * name.encode_utf16().count())?;
-        let extra = if plane.short(43)? == 131 { 4 } else { 0 };
-        let [x, y, a, z] = plane.point(310 + extra)?;
-        let [p, q, c, d] = plane.point(348 + extra)?;
-        let [hi, lo] = plane.point(209)?;
+        let end = after_font(plane, after_text(plane, 110)? + 6)?;
+        let start = end + 110 + if plane.short(43)? == 131 { 4 } else { 0 };
+        require(plane.int(start - 4)? == 2 && plane.int(start + 34)? == 2, "unsupported elevation contour")?;
+        let [x, y, a, z] = plane.point(start)?;
+        let [p, q, c, d] = plane.point(start + 38)?;
+        let [hi, lo] = plane.point(end + 9)?;
         let elevation = Elevation::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])?;
         let members: std::collections::BTreeSet<_> =
             db.many(v, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
         require(!members.is_empty(), "no elevation elements")?;
         let [rx, ry, _] = elevation.right;
         let (left, right) = (x * rx + y * ry, a * rx + z * ry);
-        let src = SourceView {
+        let default = SourceView {
             id: native_guid(id),
             source: native_guid(marker),
             folder: String::new(),
@@ -724,8 +850,11 @@ impl Project<'_> {
             renovation: String::new(),
             placements: Vec::new(),
         };
-        self.projected_view(id, &src, [elevation.right, [0., 0., 1.]], Some(members), Some(elevation.clip))?;
-        self.report.partial(marker, "live elevation with fitted frame and default scale");
+        let src = saved.map_or(&default, |(_, src)| src);
+        self.projected_view(id, src, [elevation.right, [0., 0., 1.]], Some(members), Some(elevation.clip))?;
+        if saved.is_none() {
+            self.report.partial(marker, "live elevation with fitted frame and default scale");
+        }
         Ok((src.id, src.scale, elevation))
     }
     pub(super) fn dimension_sources(&mut self) -> Result<BTreeMap<Id, DimensionSource>> {
@@ -747,7 +876,7 @@ impl Project<'_> {
             }
         }
         for &key in db.ids("elevation-db") {
-            match self.project_elevation(key) {
+            match self.project_elevation(key, None) {
                 Ok((id, scale, plane)) => {
                     owners.insert(key, (id, scale, Some(plane)));
                 }
@@ -1073,7 +1202,7 @@ impl Project<'_> {
                     continue;
                 }
                 self.progress.check()?;
-                let (data, level, base) = match read(db, id, &folder) {
+                let (mut data, level, base) = match read(db, id, &folder) {
                     Ok(pair) => pair,
                     Err(e) => {
                         self.report.skip("saved view", id, &e);
@@ -1081,6 +1210,11 @@ impl Project<'_> {
                     }
                 };
                 if let Some(level) = level {
+                    if data.name.trim().is_empty()
+                        && let Some(storey) = self.levels.get(&level)
+                    {
+                        data.name.clone_from(&storey.name);
+                    }
                     match self.plan_view(id, &data, level) {
                         Ok(()) => {
                             rows.push(Item::View(data.id));
@@ -1102,6 +1236,15 @@ impl Project<'_> {
                             self.report.partial(id, "vector worksheet with partial decoration");
                         }
                         Err(e) => self.report.skip("worksheet", id, &e),
+                    }
+                } else if data.kind == "elevation-source" {
+                    let result = db.link(db.get(base), "elevation-db").and_then(|owner| self.project_elevation(owner, Some((id, &data))));
+                    match result {
+                        Ok(_) => {
+                            rows.push(Item::View(data.id));
+                            self.report.partial(id, "saved elevation with partial host geometry and annotations");
+                        }
+                        Err(e) => self.report.skip("saved elevation", id, &e),
                     }
                 } else if data.kind == "interior-source" {
                     match self.interior_view(id, &data, base) {
@@ -1401,12 +1544,9 @@ impl Project<'_> {
         let frame = pair(v, 145)?;
         let [x, y] = v.point(120)?;
         let origin = P2(x, y);
-        let extra = v.int(181)?.checked_mul(20).ok_or("drawing polygon length")?;
-        v.bytes(185, extra)?;
-        let angle = openarchistudio_core::model::normalize_angle(v.number(440 + extra)?.to_degrees());
-        let ratio = if v.short(47)? == 131 { 648 } else { 652 };
-        let scale = 1. / (v.number(ratio + extra)? * v.number(432 + extra)?);
-        require((1.0..=100000.).contains(&scale), "source scale")?;
+        let position = DrawingPosition::read(v)?;
+        let angle = position.angle()?;
+        let scale = position.scale()?;
         let sheet = native_guid(sheet);
         info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });
         require(
@@ -1417,9 +1557,8 @@ impl Project<'_> {
         )?;
         let mut polygon = Vec::new();
         let n = v.int(177)?;
-        require(n == 5 && v.int(185)? == 1, "unsupported drawing polygon")?;
-        if extra != 0 {
-            require(v.int(181)? == 4 && v.int(189)? == 0, "unsupported drawing arcs")?;
+        if v.int(181)? != 0 {
+            require(n == 5 && v.int(181)? == 4, "unsupported drawing arcs")?;
             let P2(w, h) = frame[1] - frame[0];
             for i in 0..4 {
                 let [x, y] = v.point(205 + 16 * i)?;
@@ -1436,6 +1575,13 @@ impl Project<'_> {
                 )?;
             }
             polygon = openarchistudio_core::sheet::ellipse_frame();
+        } else if n != 5 {
+            require(n <= 129 && v.point::<2>(205)? == v.point::<2>(205 + 16 * (n - 1))?, "unsupported drawing polygon")?;
+            let P2(w, h) = frame[1] - frame[0];
+            for i in 0..n - 1 {
+                let [x, y] = v.point(205 + 16 * i)?;
+                polygon.push(P2((x - frame[0].0) / w, (y - frame[0].1) / h));
+            }
         }
         require(angle == 0., "rotated plan frame")?;
         let frame = match m.elements.get(source) {
@@ -1461,7 +1607,7 @@ impl Project<'_> {
             crop: Some(crop),
             transparent: true,
             hide_title: true,
-            border: extra != 0,
+            border: v.int(181)? != 0,
             anchor: 4,
         };
         self.add_paper_element(id, Element::Viewport(vp))?;
