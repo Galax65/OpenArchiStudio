@@ -3402,12 +3402,7 @@ pub(crate) fn pixels_that_may_differ_on(kind: wgpu::DeviceType) -> usize {
 /// [`pixels_that_may_differ_on`] the card a test here gets, the one `headless` asks for.
 #[cfg(test)]
 pub(crate) fn pixels_that_may_differ() -> usize {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        flags: wgpu::InstanceFlags::empty(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        .map_or(0, |adapter| pixels_that_may_differ_on(adapter.get_info().device_type))
+    test_adapter().map_or(0, |adapter| pixels_that_may_differ_on(adapter.get_info().device_type))
 }
 
 /// Gives a test on a software card that card alone until the test's thread ends; a real card is shared. D3D12 hands every device
@@ -3428,17 +3423,29 @@ pub(crate) fn alone_on(kind: wgpu::DeviceType) {
     }
 }
 
-/// The machine's graphics card with no window to show on, for tests; none on a runner that has no adapter (those tests say so
-/// and pass).
 #[cfg(test)]
-pub(crate) fn headless() -> Option<Gpu> {
+fn test_adapter() -> Option<wgpu::Adapter> {
     // Without the debug names a debug build gives each object: tests make cards side by side, and the Vulkan loader looks a name's
     // device up in lists it doesn't lock against another thread making or dropping an instance, which crashes one run in a few.
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        flags: wgpu::InstanceFlags::empty(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.flags = wgpu::InstanceFlags::empty();
+    desc.backends = desc.backends.with_env();
+    let instance = wgpu::Instance::new(desc);
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()
+}
+
+/// Machines without a graphics adapter can skip the pixel tests. A runner
+/// provisioned with a software driver must actually run them.
+#[cfg(test)]
+pub(crate) fn headless() -> Option<Gpu> {
+    let gpu = test_gpu();
+    assert!(gpu.is_some() || std::env::var_os("OAS_REQUIRE_TEST_GPU").is_none(), "test GPU unavailable");
+    gpu
+}
+
+#[cfg(test)]
+fn test_gpu() -> Option<Gpu> {
+    let adapter = test_adapter()?;
     // OpenGL is not the card's (see `Gpu::new`).
     if adapter.get_info().backend == wgpu::Backend::Gl {
         return None;
@@ -4081,11 +4088,31 @@ mod tests {
         for (name, cam) in [("parallel", parallel), ("perspective", perspective), ("inside", inside(&s, perspective))] {
             for tints in [vec![], vec![(chair, Rgb(255, 160, 0))]] {
                 gpu.draw(&flat, &cam, &tints, PAPER).unwrap();
-                let own = read(&gpu);
+                let own = gpu.read_back().unwrap();
                 gpu.draw(&mesh, &cam, &tints, PAPER).unwrap();
-                let placed = read(&gpu);
-                let differ = own.chunks(4).zip(placed.chunks(4)).filter(|(a, b)| a != b).count();
-                assert!(differ <= pixels_that_may_differ(), "{name}, {} tints: {differ} pixels differ", tints.len());
+                let placed = gpu.read_back().unwrap();
+                assert_eq!((own.width, own.height), (placed.width, placed.height));
+                let limit = pixels_that_may_differ();
+                let mut differ = 0;
+                let mut quantized = 0;
+                for (i, (a, b)) in own.rgba.as_chunks::<4>().0.iter().zip(placed.rgba.as_chunks::<4>().0).enumerate() {
+                    if a == b {
+                        continue;
+                    }
+                    differ += 1;
+                    // In software Vulkan the instance transform can round one
+                    // channel one step differently. Require the exact same
+                    // picked plane and owner and bound the total affected area.
+                    if limit > 0
+                        && own.ids[i] == placed.ids[i]
+                        && a[3] == b[3]
+                        && a.iter().zip(b).map(|(x, y)| u16::from(x.abs_diff(*y))).sum::<u16>() == 1
+                    {
+                        quantized += 1;
+                    }
+                }
+                let rounded_only = limit > 0 && differ == quantized && differ * 10_000 <= own.ids.len();
+                assert!(differ <= limit || rounded_only, "{name}, {} tints: {differ} pixels differ ({quantized} rounded)", tints.len());
             }
         }
     }

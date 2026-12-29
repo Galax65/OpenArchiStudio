@@ -58,7 +58,7 @@ jobs:
         include:
           - { name: Linux, runner: ubuntu-24.04 }
           - { name: Windows, runner: windows-latest }
-          - { name: macOS, runner: macos-15-intel }
+          - { name: macOS, runner: macos-26-intel }
     defaults:
       run:
         shell: bash

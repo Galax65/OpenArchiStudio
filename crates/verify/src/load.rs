@@ -152,6 +152,28 @@ impl Load {
         while share.tokens.len() < n && start.elapsed() < Duration::from_secs(5) {
             match self.client.try_acquire() {
                 Ok(Some(token)) => share.push(token),
+                Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                    // Unix jobserver pipes cannot be polled. Wait on a helper
+                    // without blocking the test past its budget. A late token
+                    // drops with the failed send and goes back to the pool.
+                    let (send, receive) = std::sync::mpsc::sync_channel(0);
+                    let client = self.client.clone();
+                    let missing = n - share.tokens.len();
+                    std::thread::spawn(move || {
+                        for _ in 0..missing {
+                            let Ok(token) = client.acquire() else { break };
+                            if send.send(token).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    while share.tokens.len() < n {
+                        let left = Duration::from_secs(5).saturating_sub(start.elapsed());
+                        let Ok(token) = receive.recv_timeout(left) else { break };
+                        share.push(token);
+                    }
+                    break;
+                }
                 _ => std::thread::sleep(Duration::from_millis(20)),
             }
         }
@@ -250,6 +272,16 @@ impl Drop for Share<'_> {
 mod tests {
     use super::*;
 
+    // keep() can collect tokens on helper threads. Check the settled count
+    // after they have had a chance to run, also on a loaded hosted runner.
+    fn expect_free(load: &Load, expected: usize) {
+        let start = Instant::now();
+        while load.client.available().unwrap() != expected && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(load.client.available().unwrap(), expected);
+    }
+
     #[test]
     fn the_budget_follows_the_other_programs_and_the_free_memory() {
         assert_eq!(wanted(24, 0.4, 20_000, 24), 24);
@@ -265,28 +297,28 @@ mod tests {
         let load = Load::new(8).unwrap();
         assert_eq!(load.most, 6);
         load.now(0.0, 1000);
-        assert_eq!(load.client.available().unwrap(), 4);
+        expect_free(&load, 4);
         let mine = load.take(3).unwrap();
         assert_eq!(mine.threads(), 3);
         (0..5).for_each(|_| load.now(0.0, 1000));
-        assert_eq!(load.client.available().unwrap(), 0, "all that is free is kept back");
+        expect_free(&load, 0);
         drop(mine);
         (0..5).for_each(|_| load.now(0.0, 20_000));
-        assert_eq!(load.client.available().unwrap(), 6);
+        expect_free(&load, 6);
         load.narrow(Some(2));
         load.now(0.0, 20_000);
-        assert_eq!(load.client.available().unwrap(), 2);
+        expect_free(&load, 2);
     }
 
     #[test]
     fn a_build_begins_with_what_the_memory_holds() {
         let load = Load::new(28).unwrap();
         load.begin(FLOOR + 4 * EACH);
-        assert_eq!(load.client.available().unwrap(), 4);
+        expect_free(&load, 4);
         load.now(0.0, COMFORT + 2000);
         assert_eq!(load.client.available().unwrap(), 6, "it fits: more");
         load.begin(0);
-        assert_eq!(load.client.available().unwrap(), 1, "never none");
+        expect_free(&load, 1);
         load.begin(30_000);
         assert_eq!(load.client.available().unwrap(), 24);
     }

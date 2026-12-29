@@ -32,6 +32,20 @@ strict-num = "0.1"
 tiny-skia = { workspace = true, features = ["default"] }
 tiny-skia-path = "0.11"
 
+# The Linux window brings these features to the libraries under the CLI
+# and integration tests as well. Only test selections use this crate.
+[target.'cfg(target_os = "linux")'.dependencies]
+ab_glyph_rasterizer = "0.1"
+libc = "0.2"
+num-traits = { version = "0.2", features = ["i128"] }
+phf = { version = "0.13", features = ["macros"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+rustix = { version = "1", features = ["event", "fs", "mm", "net", "pipe", "process", "shm", "system", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+bitflags = { version = "2", features = ["std"] }
+libc = { version = "0.2", features = ["extra_traits"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32",
@@ -69,3 +83,5 @@ cc = { version = "1", features = ["parallel"] }
 fastrand = "2"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 syn = { version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
+# phf's procedural macros use the previous major version on the host.
+syn2 = { package = "syn", version = "2", features = ["extra-traits", "full", "visit"] }

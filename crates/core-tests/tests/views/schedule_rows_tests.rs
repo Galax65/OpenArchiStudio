@@ -73,10 +73,11 @@ const PARTS: &[&[&str]] = &[
 
 #[test]
 fn random_edits_of_a_tower_bring_every_field_up_to_date_as_made_whole() {
-    let model = openarchistudio_core::sample::tower::small_tower(1).unwrap();
+    // Clones share a schedule edit history. Independent edit streams must
+    // not evict each other's rows or compete for the same history lock.
     openarchistudio_test_support::at_once(0..PARTS.len(), |k| {
         let mut s = Session::new();
-        s.reset(model.clone(), None);
+        s.reset(openarchistudio_core::sample::tower::small_tower(1).unwrap(), None);
         frame_some(&mut s);
         a_schedule_for_each_field(&mut s, PARTS[k]);
         let again = random(&mut s, &mut Dice(0x51ed_270b_9c4d_1177 ^ k as u64), 6, edit);
@@ -87,10 +88,9 @@ fn random_edits_of_a_tower_bring_every_field_up_to_date_as_made_whole() {
 /// The tower's other kinds, edited by the commands the other mix leaves out: levels, shapes, bars, types, undo and redo.
 #[test]
 fn random_edits_of_the_other_kinds_bring_the_schedules_up_to_date_as_made_whole() {
-    let model = openarchistudio_core::sample::tower::small_tower(1).unwrap();
     openarchistudio_test_support::at_once(0..PARTS.len(), |k| {
         let mut s = Session::new();
-        s.reset(model.clone(), None);
+        s.reset(openarchistudio_core::sample::tower::small_tower(1).unwrap(), None);
         a_schedule_for_each_field(&mut s, PARTS[k]);
         random(&mut s, &mut Dice(0x7c3a_10f2_66d1_9e35 ^ k as u64), 6, edit_more);
     });

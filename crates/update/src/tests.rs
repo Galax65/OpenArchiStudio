@@ -2430,7 +2430,9 @@ mod installs {
         let dir = Scratch::new("inst5");
         let exe = bundle(&dir, None);
         assert_eq!(detect::mac_install(&exe), None, "no Info.plist");
-        std::fs::write(exe.parent().unwrap().parent().unwrap().join("Info.plist"), PLIST.replace("ipedrax", "someone")).unwrap();
+        let foreign = PLIST.replace("local.openarchistudio.desktop", "org.example.other");
+        assert_ne!(foreign, PLIST);
+        std::fs::write(exe.parent().unwrap().parent().unwrap().join("Info.plist"), foreign).unwrap();
         assert_eq!(detect::mac_install(&exe), None, "another app's identifier");
         assert_eq!(detect::mac_install(&dir.0.join("openarchistudio")), None, "not in an app at all");
         std::fs::write(exe.parent().unwrap().parent().unwrap().join("Info.plist"), PLIST).unwrap();

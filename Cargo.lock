@@ -3517,6 +3517,8 @@ dependencies = [
 name = "openarchistudio-features"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph_rasterizer",
+ "bitflags 2.13.2",
  "brotli-decompressor",
  "bytemuck",
  "cc",
@@ -3526,14 +3528,18 @@ dependencies = [
  "foldhash 0.2.0",
  "getrandom 0.4.4",
  "hashbrown 0.17.2",
+ "libc",
  "log",
  "memchr",
  "num-traits",
  "once_cell",
+ "phf 0.13.1",
  "proc-macro2",
+ "rustix 1.1.6",
  "serde_core",
  "smallvec 1.16.6",
  "strict-num",
+ "syn 2.0.119",
  "syn 3.0.10",
  "tiny-skia",
  "tiny-skia-path 0.11.4",
@@ -3761,6 +3767,9 @@ dependencies = [
 name = "openarchistudio-window-features"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
  "tracing",
  "wasmi",
  "wat",

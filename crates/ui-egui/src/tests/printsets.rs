@@ -117,6 +117,9 @@ fn the_print_sets_window_saves_as_renames_and_deletes_a_set() {
 #[test]
 fn a_print_set_exports_as_one_pdf_from_the_export_dialog() {
     let mut h = app(PROJECT);
+    // Make the entire settings panel accessible even with taller system fonts.
+    h.set_size(vec2(1400.0, 1100.0));
+    h.run();
     let l = levels(&h);
     let sheet = h.state().session.model.sheets()[0];
     h.state_mut().session.execute("print_set", &json!({"name": "Issue", "views": [sheet, l[1]]})).unwrap();
@@ -129,6 +132,8 @@ fn a_print_set_exports_as_one_pdf_from_the_export_dialog() {
     // The document's settings are in their own window.
     assert!(h.query_by_label("Archive").is_none());
     press(&mut h, "PDF Settings…");
+    assert!(h.state().export_dialog.as_ref().unwrap().pdf_open);
+    h.run();
     assert!(h.query_by_label("Archive").is_some() && h.query_by_label("Author").is_some());
     h.get_all_by_label("OK").last().unwrap().click();
     h.run();

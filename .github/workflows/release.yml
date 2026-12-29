@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel]
+        runner: [windows-latest, ubuntu-22.04, ubuntu-22.04-arm, macos-26-intel]
     steps:
       - uses: actions/checkout@v4
       - name: Linux libraries
@@ -72,13 +72,25 @@ jobs:
         run: bash ci/package-version.sh apply "$VERSION"
       - name: Sample plugin
         run: cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
+      - name: Software Vulkan driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./ci/windows-test-gpu.ps1
+
       - name: Test
         run: cargo test --workspace --locked --config ci/fast-build.toml
 
-  windows:
-    name: Windows x64
+  # Thin LTO for the two programs would compete for the same four cores.
+  # Give each a full runner and transfer only the finished executables.
+  windows-build:
+    name: Windows x64 ${{ matrix.package }}
     needs: prepare
     runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - { package: openarchistudio, exe: OpenArchiStudio.exe }
+          - { package: openarchistudio-cli, exe: openarchistudio-cli.exe }
     steps:
       - uses: actions/checkout@v4
 
@@ -89,7 +101,7 @@ jobs:
       # version. The next dev push can reuse the same dependency cache.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: portable-msvc
+          shared-key: portable-msvc-${{ matrix.package }}
           save-if: ${{ github.ref_type == 'branch' }}
           cache-on-failure: true
       - name: Set package version
@@ -102,15 +114,40 @@ jobs:
       - name: Build
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked --timings --target x86_64-pc-windows-msvc -p openarchistudio -p openarchistudio-cli
+        run: cargo build --release --locked --timings --target x86_64-pc-windows-msvc -p ${{ matrix.package }}
 
       - name: Build timings
         uses: actions/upload-artifact@v4
         if: always() && hashFiles('target/cargo-timings/cargo-timing.html') != ''
         with:
-          name: windows-build-timings
+          name: windows-build-timings-${{ matrix.package }}
           path: target/cargo-timings/cargo-timing.html
           retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-bin-${{ matrix.package }}
+          path: target/x86_64-pc-windows-msvc/release/${{ matrix.exe }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows:
+    name: Windows x64 package
+    needs: [prepare, windows-build]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-bin-*
+          merge-multiple: true
+          path: target/x86_64-pc-windows-msvc/release
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       - name: Check
         shell: pwsh
@@ -382,7 +419,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.preview != 'true'
     name: macOS universal
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Set package version

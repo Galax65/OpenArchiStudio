@@ -52,7 +52,7 @@ jobs:
           # 150 for macOS: on 2026-12-14 a green run took 119 minutes 45 seconds, and the next, on a runner that took 76 minutes to
           # compile, was cut off at 120 in the desktop's tests with none failing.
           # 180: the first run on a new cache key compiles all the dependencies, optimised.
-          - { name: macOS, runner: macos-15-intel, timeout: 180,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
+          - { name: macOS, runner: macos-26-intel, timeout: 180,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
     steps:
       - uses: actions/checkout@v4
 
@@ -121,6 +121,11 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
+
+      - name: Software Vulkan driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./ci/windows-test-gpu.ps1
 
       - name: Test
         run: cargo test --workspace --no-fail-fast ${{ matrix.test_flags }} ${{ matrix.test_args }}

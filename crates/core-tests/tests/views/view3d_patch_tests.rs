@@ -320,12 +320,14 @@ fn a_patch_follows_what_the_view_shows_otherwise() {
 }
 
 #[test]
-fn an_edit_of_the_library_is_no_patch_and_one_nothing_is_seen_of_is_none() {
+fn a_material_edit_patches_its_users_and_an_unchanged_scene_is_reused() {
     let mut s = house();
     let mut kept = Kept::of(&s);
     kept.run(&mut s, "material", &json!({"name": "Timber", "color": [200, 40, 40]}));
-    assert_eq!((kept.made.patches, kept.made.whole), (0, 1), "a material may be any element's");
-    let scene = Arc::clone(&kept.scene);
+    assert_eq!((kept.made.patches, kept.made.whole), (1, 0), "only users of Timber need new geometry");
+    // Same means returning to the underlying model. The tint is still a
+    // patch until the worker has folded it into a new base.
+    let scene = Arc::new(kept.scene.update_cancellable(&s.model, &s.model, &|| false).unwrap());
     assert!(matches!(scene.patched(&s.model, &s.model, &|m| Look::of_3d(m), &|| false), Patched::Same), "nothing changed");
     let before = Arc::clone(&s.model);
     s.execute("move", &json!({"ids": [of(&s, "wall")[0]], "by": [0, 10]})).unwrap();

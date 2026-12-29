@@ -16,6 +16,27 @@ tracing = { version = "0.1", features = ["std"] }
 wasmi = { version = "2.0.5", default-features = false, features = ["std", "validate", "wat", "auto-dispatch"] }
 wat = "1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+tracing = { version = "0.1", features = ["log"] }
+
+# The native window and the keychain use different subsets of Foundation.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "CFArray", "CFAttributedString", "CFBase", "CFCGTypes", "CFCalendar", "CFCharacterSet", "CFData",
+    "CFDate", "CFDictionary", "CFError", "CFFileSecurity", "CFLocale", "CFMachPort", "CFMessagePort",
+    "CFPlugInCOM", "CFRunLoop", "CFSet", "CFStream", "CFString", "CFURL", "CFUUID", "CFUserNotification",
+    "alloc", "bitflags", "objc2", "std",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSAttributedString", "NSBundle", "NSCoder",
+    "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSException", "NSFileManager",
+    "NSFileWrapper", "NSFormatter", "NSGeometry", "NSItemProvider", "NSKeyValueObserving", "NSLocale",
+    "NSNotification", "NSNull", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSSet", "NSString",
+    "NSTextCheckingResult", "NSThread", "NSURL", "NSUndoManager", "NSUserActivity", "NSValue", "NSZone",
+    "alloc", "bitflags", "block2", "objc2-core-foundation", "std",
+] }
+
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
 windows = { version = "0.62", features = [

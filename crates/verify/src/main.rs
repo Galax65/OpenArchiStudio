@@ -769,7 +769,8 @@ mod tests {
         // The catalogs' reader is built for the build scripts too, with more in it. The rule of who may reach the network keeps the command
         // line from asking for the updater's fake one.
         for more in ["openarchistudio_i18n", "openarchistudio_update", "openarchistudio_plugin"] {
-            assert!(found.remove(more).is_some_and(|builds| builds.len() <= 2), "{more}");
+            let builds = found.remove(more);
+            assert!(builds.as_ref().is_some_and(|b| b.len() <= 2), "{more}: {builds:?}");
         }
         let twice: Vec<_> = found.iter().filter(|(_, builds)| builds.len() > 1).collect();
         assert!(found.len() > 15 && twice.is_empty(), "built more than one way: {twice:#?}");

@@ -368,6 +368,10 @@ mod tests {
         let done = std::thread::scope(|scope| {
             // Told when it was, however long the first look takes: a busy machine has no time to say it in.
             scope.spawn(|| {
+                // In the timeout case only the guard may end the child.
+                if until.is_some() {
+                    return Ok(());
+                }
                 while room.shared.jobs().first().is_some_and(|j| j.peak < 300) {
                     std::thread::sleep(Duration::from_millis(20));
                 }
