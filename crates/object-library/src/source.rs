@@ -290,16 +290,7 @@ pub(super) fn index(path: &Path, relative: &Path, ext: &str, catalog: &mut Catal
         Err(e) => (None, 0, Some(e)),
     };
     budget.take(label.len() + path.as_os_str().len())?;
-    catalog.entries.push(Entry {
-        source: path.to_owned(),
-        #[cfg(feature = "archicad")]
-        embedded: None,
-        path: label,
-        offset: 0,
-        length,
-        part,
-        error,
-    });
+    catalog.entries.push(Entry { source: path.to_owned(), path: label, length, part, error, ..Default::default() });
     Ok(())
 }
 

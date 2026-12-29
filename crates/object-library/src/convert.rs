@@ -31,6 +31,11 @@ const MAX_NAMES: usize = 32_768;
 // Count the output from all model branches, including discarded replays.
 // No buffer is reserved. The package, opcode and live form limits still apply.
 const MAX_DEFINITION: usize = 32 << 20;
+// Search several alternatives within the space of a single full replay.
+// A much larger speculative tree can finish and then overflow the form
+// count, forcing every visibility switch to be frozen at once.
+#[cfg(feature = "archicad")]
+const SEARCH_DEFINITION: usize = MAX_DEFINITION / 4;
 const STATIC: &str = "static geometry at source defaults, no editable inputs";
 
 #[derive(Debug, Serialize)]
@@ -184,6 +189,7 @@ fn read(
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
                 builder.evidence = evidence.clone();
+                builder.opening = part.is_opening();
                 builder.saw_textures = ((placed || catalog.trace_pictures) && !part.is_opening()).then_some(false);
                 // Only attempts with the previous complete placement's controls
                 // benefit from this cache. Keep speculative passes out of it.
@@ -269,6 +275,9 @@ fn read(
             let run = |held: BTreeSet<String>, probe: bool, require_both: bool, structure: Option<search::Structure>| {
                 let draw = |fixed: &BTreeSet<String>, compact| {
                     let (mut builder, mut notes) = (draft(fixed)?, Vec::new());
+                    if !require_both && like != Some(fixed) && !builder.is_empty("parameters") {
+                        builder.byte_limit = SEARCH_DEFINITION;
+                    }
                     builder.lettering.compact = compact;
                     builder.branch_probe = probe;
                     builder.deferred_projection = Some(false);
@@ -329,6 +338,18 @@ fn read(
             } else {
                 search::solve(&run, &names, &pens, like, placed, &loaded)?
             };
+            // A large drawing may have no cheaper topology. The winning
+            // inputs can spend the full allowance once, without restarting
+            // the search or mixing geometry from two executions.
+            if selected.builder.byte_limit < MAX_DEFINITION
+                && selected.attempt.stopped.contains(&true)
+                && (selected.builder.size > selected.builder.byte_limit
+                    || selected.notes.iter().any(|note| note.ends_with("generated definition too large")))
+                && let Ok(next) = run(selected.held.clone(), false, true, None)
+                && search::complete_replay(&selected, &next)
+            {
+                selected = next;
+            }
             if sizing {
                 let compact = selected.builder.lettering.compact;
                 let retry = |held: BTreeSet<String>| {
@@ -531,6 +552,7 @@ fn read(
             let failed = !builder.has_geometry() && issues.iter().any(|i| i.get(1..5) == Some("DSC:") || i.starts_with("dialog: "));
             if count != 0 && (failed || exceeds_model(&builder)) {
                 let mut fixed = Builder::new();
+                fixed.evidence = evidence.clone();
                 fixed.input_limit -= reserve;
                 // Nested library calls can need more work to produce a
                 // single fixed view. Keep the larger allowance confined to
@@ -605,6 +627,9 @@ fn read(
             let size_sources = std::mem::take(&mut builder.size_sources);
             let material_lists = std::mem::take(&mut builder.material_lists);
             builder.keep_plan_points(&mut issues);
+            if !hole && !builder.has_geometry() && !held.is_empty() {
+                selection = Some(evidence.report(&held));
+            }
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             selection = evidence.describe(&held, &mut issues);
             if count == 0 && !held.is_empty() {
@@ -709,10 +734,9 @@ fn read(
         if let Some(usage) = links {
             features["parameters"]["usage"] = usage;
         }
-        if definition.is_some()
-            && let Some(report) = selection
-        {
-            features["parameters"]["selection"] = report;
+        if let Some(report) = selection {
+            let key = if definition.is_some() { "selection" } else { "failed_selection" };
+            features["parameters"][key] = report;
         }
         if definition.is_some() && omitted > 0 {
             features["plan"]["omitted"] = json!(omitted);
@@ -1289,6 +1313,8 @@ fn reads<'a>(formulas: Vec<&'a str>, shared: impl DoubleEndedIterator<Item = (&'
 
 #[cfg(feature = "archicad")]
 struct Builder {
+    /// An opening with no leaf can still supply a complete cut of its host.
+    opening: bool,
     /// The cuts open where the script is.
     cuts: Vec<gdl::Cut>,
     /// A principal dimension was replaced with its initial value during selection.
@@ -1323,6 +1349,7 @@ struct Builder {
     steps: usize,
     input_limit: usize,
     limit: usize,
+    byte_limit: usize,
     size: usize,
     /// Dropped texture information must not discard the geometry of the same body.
     #[cfg(feature = "archicad")]
@@ -1357,6 +1384,7 @@ struct Builder {
 impl Builder {
     fn new() -> Self {
         Self {
+            opening: false,
             cuts: vec![],
             fixed_size: false,
             lettering: Default::default(),
@@ -1382,6 +1410,7 @@ impl Builder {
             // A full array can pass through PUT and GET, each charged in full,
             // with room left for the script that prepares and consumes it.
             limit: 3 * source::MAX_ARRAY_CELLS,
+            byte_limit: MAX_DEFINITION,
             size: 0,
             #[cfg(feature = "archicad")]
             texture_issue: false,
@@ -1673,7 +1702,7 @@ impl Builder {
             gdl::inked(self, &mut v);
         }
         self.size += v.to_string().len();
-        if self.size > MAX_DEFINITION {
+        if self.size > self.byte_limit {
             return Err("generated definition too large".into());
         }
         self.data[key].as_array_mut().ok_or("expected array")?.push(v);

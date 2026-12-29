@@ -3,7 +3,7 @@ use super::*;
 use openarchistudio_oas as oas;
 use serde_json::Value;
 
-fn member(key: String, id: &str, revision: String, source: &Value) -> Entry {
+fn member(key: String, id: &str, revision: String, source: &Value) -> Entry<'static> {
     let part = Part {
         version: source["oas"].as_u64().unwrap_or_default() as u16,
         signature: "OAS".into(),

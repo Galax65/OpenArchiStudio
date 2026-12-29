@@ -405,6 +405,24 @@ pub(super) fn stationary_span(b: &Builder, a: &str, c: &str) -> Option<(String, 
 /// What a pass draws, by its lists.
 const DRAWN: [&str; 2] = ["forms", "symbols"];
 
+fn shift(line: &str) -> Option<(usize, &str)> {
+    let (op, distance) = line.split_once(char::is_whitespace)?;
+    let axis = match op.to_ascii_lowercase().as_str() {
+        "addx" => 0,
+        "addy" => 1,
+        "addz" => 2,
+        _ => return None,
+    };
+    Some((axis, distance.trim()))
+}
+
+/// A row of n dividers can have n + 1 panes. DEL may also discard frames
+/// from before the row. Compare the names, even if two inputs agree now.
+fn count_offset(text: &str) -> Option<(&str, usize)> {
+    let (name, more) = text.split_once('+').unwrap_or((text, "0"));
+    Some((name.trim(), more.trim().parse::<u8>().ok()?.into()))
+}
+
 impl Context<'_> {
     /// One pass with `seeds` for what it finds in the variables; everything is as it was afterwards.
     fn pass(
@@ -482,9 +500,9 @@ impl Context<'_> {
         Ok(done)
     }
 
-    /// A loop may start each pass by advancing the local origin, then pop
-    /// all those translations together just after NEXT. Place the one pass
-    /// at counter * increment and let the usual array proof check the body.
+    /// A loop may advance the local origin once per pass, then pop all those
+    /// translations together just after NEXT. The first piece starts at the
+    /// original position if the shift follows it, one step on otherwise.
     /// No state from an unbalanced or non-uniform pass may escape.
     pub(super) fn advancing(
         &mut self,
@@ -495,13 +513,19 @@ impl Context<'_> {
         (var, limit, last): (&str, &str, &str),
         position: (u8, &mut usize),
     ) -> Result<bool> {
-        let Some(((_, shift), rest)) = body.split_first() else { return Ok(false) };
-        let Some((op, distance)) = shift.split_once(char::is_whitespace) else { return Ok(false) };
-        let axis = match op.to_ascii_lowercase().as_str() {
-            "addx" => 0,
-            "addy" => 1,
-            "addz" => 2,
-            _ => return Ok(false),
+        let Some(((_, first), rest)) = body.split_first() else { return Ok(false) };
+        let ((axis, distance), rest, index) = if let Some(step) = shift(first) {
+            (step, rest, COUNTER.to_owned())
+        } else {
+            // Before a trailing shift the first pass has no extra frame to
+            // pop. Only a drawing primitive can stand in for that pass.
+            let [(_, end)] = rest else { return Ok(false) };
+            let Some(step) = shift(end) else { return Ok(false) };
+            let op = first.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+            if !matches!(op.as_str(), "block" | "prism" | "prism_" | "sprism_") {
+                return Ok(false);
+            }
+            (step, &body[..1], expr::combine(COUNTER, "-", "1")?)
         };
         let (distance, limit) = (distance.trim().to_lowercase(), limit.trim().to_lowercase());
         let Some((_, pop)) = reset.split_once(char::is_whitespace).filter(|(op, _)| op.eq_ignore_ascii_case("del")) else {
@@ -509,24 +533,35 @@ impl Context<'_> {
         };
         // Require the very same integer count, optionally with a fixed
         // number of preceding frames. Neither it nor the step may change.
-        let (count, extra) = pop.trim().split_once('+').unwrap_or((pop.trim(), "0"));
-        let Ok(extra) = extra.trim().parse::<usize>() else { return Ok(false) };
-        if !count.trim().eq_ignore_ascii_case(&limit)
+        let Some((bound, added)) = count_offset(&limit) else { return Ok(false) };
+        let Some((count, removed)) = count_offset(pop) else { return Ok(false) };
+        let Some(extra) = removed.checked_sub(added) else { return Ok(false) };
+        let Some(original) = b.vars.get(bound).cloned() else { return Ok(false) };
+        if !count.eq_ignore_ascii_case(bound)
             || extra >= scope.offsets.len()
             || scope.offsets.len() >= 128
-            || limit == var
-            || distance == var
-            || b.vars.get(&limit).is_none_or(|value| value != last)
+            || bound == var
+            || (added == 0 && original != last)
+            || (added != 0 && !expr::identifier(bound))
             || cells::nearest(b, last)? != last
             || cases::settled(&b.shared, &b.guard, &expr::combine(last, ">", "0")?) != Some(1.)
         {
             return Ok(false);
         }
-        let step = b.vars.get(&distance).cloned();
-        if step.is_none() && number(&distance).is_err() {
-            return Ok(false);
-        }
-        let amount = mm(&expr::combine(COUNTER, "*", step.as_deref().unwrap_or(&distance))?);
+        // A pitch can be the sum of a pane and a gap. Each operand has
+        // to be independent of the counter and unchanged after the pass.
+        let pitch = |b: &Builder| {
+            let term = |name: &str| {
+                let name = name.trim();
+                if name == var { None } else { b.vars.get(name).cloned().or_else(|| number(name).ok().map(|_| name.to_owned())) }
+            };
+            term(&distance).or_else(|| {
+                let (a, c) = distance.split_once('+')?;
+                expr::combine(&term(a)?, "+", &term(c)?).ok()
+            })
+        };
+        let Some(step) = pitch(b) else { return Ok(false) };
+        let amount = mm(&expr::combine(&index, "*", &step)?);
         let mut delta = ["0"; 3];
         delta[axis] = &amount;
         let mut frame = scope.offsets.last().cloned().ok_or("coordinate stack")?;
@@ -551,7 +586,7 @@ impl Context<'_> {
         b.step()?;
         scope.offsets.push(frame);
         let result = self.array(b, scope, rest, (var, 1, last), position);
-        if !matches!(result, Ok(true)) || b.vars.get(&distance) != step.as_ref() || b.vars.get(&limit).is_none_or(|value| value != last) {
+        if !matches!(result, Ok(true)) || pitch(b).as_ref() != Some(&step) || b.vars.get(bound) != Some(&original) {
             start.back(b, scope);
             return result.map(|_| false);
         }
@@ -673,6 +708,50 @@ impl Context<'_> {
             scope.first_form = mapping::count(b);
         }
         result.map(|()| true)
+    }
+}
+
+#[test]
+fn advancing_array_shifts_after_a_pane_and_pops_the_count_plus_the_parent() {
+    let draw = |script: &str| -> Result<Builder> {
+        let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+        let mut context = Context::new(&catalog, &loaded, &mut issues);
+        let entry = Entry { path: "Panel.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("3DSC".into(), script.into());
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.input("Divisions", "integer", json!(2))?;
+        b.vars.insert("divs".into(), "Divisions".into());
+        context.run(&mut b, &entry, &scripts, "3DSC", Frame::default())?;
+        Ok(b)
+    };
+    let row = "n = max(0, divs)
+        pane = 0.1
+        gap = 0.025
+        addx 0.3
+        addy 0.25
+        for i = 1 to n + 1
+            block 0.05, pane, 0.01
+            addy pane + gap
+        next i
+        del n+2
+        block 0.2, 0.2, 0.2";
+    let b = draw(row).unwrap();
+    let forms = b.data["forms"].as_array().unwrap();
+    let original = draw("addx 0.3\naddy 0.25\nblock 0.05, 0.1, 0.01\ndel 1\nblock 0.2, 0.2, 0.2").unwrap();
+    assert_eq!(forms.len(), 2);
+    assert_eq!(forms[0]["profile"][0], original.data["forms"][0]["profile"][0]);
+    assert_eq!(forms[0]["profile"][2][1], "350");
+    assert_eq!(forms[1], original.data["forms"][1]);
+    let copies = forms[0]["repeat"][0].as_array().unwrap();
+    assert_eq!(&copies[1..], &[json!("0"), json!("125"), json!("0")]);
+    let limit = expr::expr(&b, "n+1").unwrap();
+    assert!(copies[0].as_str().unwrap().contains(&limit));
+    assert!(b.vars["i"].contains(&format!("(rounddown({limit}))+(1)")));
+    assert!(!b.data["forms"].to_string().contains("Loop_"));
+    for (before, after) in [("del n+2", "del n"), ("del n+2", "del divs+2"), ("pane + gap", "pane + i")] {
+        assert!(draw(&row.replace(before, after)).is_err(), "{after}");
     }
 }
 

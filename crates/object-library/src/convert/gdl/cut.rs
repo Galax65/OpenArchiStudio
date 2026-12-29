@@ -998,6 +998,32 @@ impl Context<'_> {
     /// For a prismatic cut the status may select the extent alone. Keep the
     /// exact formula as the discriminator, even when its terms are correlated.
     fn cut_extents(&mut self, b: &mut Builder, frame: Frame, op: &str, mut values: Vec<String>, host: bool) -> Result<Vec<Value>> {
+        // A direction scaled up to reach the wall can have a proven minimum
+        // length but no finite upper bound in the script. Its magnitude does
+        // not affect the sweep. Keep it as a numeric local so the evaluator
+        // still checks the same maximum as Frame::lean, in the active arm.
+        if matches!(op, "cutform" | "cutform{2}")
+            && b.shared.on
+            && values.len() >= 7
+            && values[1] == "1"
+            && values[3] == "0"
+            && values[4] == "0"
+            && number(&values[5]).is_err()
+            && Self::vertical(b, &values[5]).is_none()
+        {
+            let z = &values[5];
+            for (bound, sign, direction) in [("<=(-0.000000001)", "<", "-1"), (">=(0.000000001)", ">", "1")] {
+                if settled(&b.shared, &b.guard, &format!("({z}){bound}")) == Some(1.) {
+                    let local = b.shared.named(z.clone(), 0)?;
+                    let guard = both(&b.shared, &b.guard, &Some(format!("({local}){sign}(0)")))?;
+                    values[5] = direction.into();
+                    let outer = std::mem::replace(&mut b.guard, guard);
+                    let shapes = self.cut_extents(b, frame, op, values, host);
+                    b.guard = outer;
+                    return shapes;
+                }
+            }
+        }
         let dynamic = matches!(op, "cutform" | "cutform{2}")
             && values.len() >= 7
             && number(&values[2]).is_err()

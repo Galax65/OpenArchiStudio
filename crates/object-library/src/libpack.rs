@@ -216,7 +216,7 @@ pub(super) fn index(
         let data: std::sync::Arc<[u8]> = read(&lcf, MAX_INPUT, budget)?.into();
         container::catalogue(&mut std::io::Cursor::new(data.as_ref()), 0..data.len() as u64, &label, index, budget, cancelled)?;
         for item in &mut index.entries[first..] {
-            item.embedded = Some(data.clone());
+            item.embedded = Some(Embedded::Package(data.clone()));
         }
     }
     manifest["entries"] = json!(index.entries.len() - first);

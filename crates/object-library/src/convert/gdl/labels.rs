@@ -1242,8 +1242,14 @@ fn emit(b: &mut Builder, place: &Placement<'_>, group: &Block) -> Result<()> {
 /// same solver treat each local as an independent value. A contradiction even
 /// with that extra freedom proves the absent definition cannot be requested.
 fn unreachable_name(shared: &Shared, guard: &Option<String>) -> bool {
-    let Some(guard) = guard.as_ref().filter(|g| g.contains("Value_")) else { return false };
+    let Some(guard) = guard.as_ref().filter(|g| !shared.answers.is_empty() || g.contains("Value_")) else { return false };
     let mut pending = vec![guard.clone()];
+    // A replay starts the view with an empty guard. Its answers still
+    // constrain every declaration and use, even before the two drawings
+    // are joined. Keep the final name selection as the question below.
+    for (test, yes) in &shared.answers {
+        pending.push(if *yes { test.clone() } else { flow::negated(test) });
+    }
     let mut terms = Vec::new();
     let mut left = 64;
     while let Some(term) = pending.pop() {
@@ -1263,7 +1269,7 @@ fn unreachable_name(shared: &Shared, guard: &Option<String>) -> bool {
         }
     }
     let Some(last) = terms.pop() else { return false };
-    if terms.is_empty() || !last.contains("Value_") {
+    if terms.is_empty() || shared.answers.is_empty() && !last.contains("Value_") {
         return false;
     }
     let opaque = Shared { limits: shared.limits.clone(), ..Default::default() };
@@ -1284,7 +1290,7 @@ fn draw_each(b: &mut Builder, selector: &str, mut draw: impl FnMut(&mut Builder,
         };
         if let Err(why) = result {
             warnings.insert(why);
-            if b.size > MAX_DEFINITION {
+            if b.size > b.byte_limit {
                 break;
             }
         }
@@ -1379,6 +1385,31 @@ fn plan_text_conditional_declaration_omits_only_impossible_missing_names() {
     .unwrap();
     assert_eq!(drawn, [0, 1, 2]);
     b.guard = Some("Draw".into());
+    assert_eq!(draw_each(&mut b, &selector, |_, _| Ok(())).unwrap_err(), "missing text definition");
+}
+
+#[test]
+fn plan_text_conditional_declaration_uses_replay_answers_only_inside_their_view() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let a = b.shared.named("if(and(A,B,C,D,E),1,0)".into(), 0).unwrap();
+    let z = b.shared.named("if(and(F,G,H,I,J),1,0)".into(), 0).unwrap();
+    // Each of the two single fields names its own block. The combined
+    // block is declared and drawn in the other replay.
+    let selector = format!("if(and(not({a}),{z}),1,if(and({a},not({z})),2,0))");
+    b.guard = Some(format!("or({a},{z})"));
+    let both = format!("and({a},{z})");
+    b.shared.answers.push((both.clone(), false));
+    let mut drawn = Vec::new();
+    draw_each(&mut b, &selector, |_, id| {
+        drawn.push(id);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(drawn, [0, 1]);
+    b.shared.answers.pop();
+    assert_eq!(draw_each(&mut b, &selector, |_, _| Ok(())).unwrap_err(), "missing text definition");
+    b.shared.answers.push((both, true));
     assert_eq!(draw_each(&mut b, &selector, |_, _| Ok(())).unwrap_err(), "missing text definition");
 }
 

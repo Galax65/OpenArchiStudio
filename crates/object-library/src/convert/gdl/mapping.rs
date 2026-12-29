@@ -55,7 +55,7 @@ pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<(
             conditional = Some(active);
         }
     }
-    if b.size.saturating_add(added) > MAX_DEFINITION {
+    if b.size.saturating_add(added) > b.byte_limit {
         return Err("texture definition limit".into());
     }
     for form in forms.iter_mut().filter(|f| applies(f)) {

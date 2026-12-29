@@ -153,7 +153,7 @@ pub fn visit_sources(
     Ok(summary)
 }
 
-fn stream_catalog(paths: &[PathBuf], settings: &Value, cancelled: &dyn Fn() -> bool) -> Result<Catalog> {
+fn stream_catalog(paths: &[PathBuf], settings: &Value, cancelled: &dyn Fn() -> bool) -> Result<Catalog<'static>> {
     if paths.is_empty() || paths.len() > 256 {
         return Err("select 1 to 256 source files or folders".into());
     }
@@ -293,9 +293,18 @@ mod tests {
         record[16..24].copy_from_slice(&1.25f64.to_le_bytes());
         record[24] = b'A';
         let part = Part { placeable: true, params: Some((9, table.len())), ..Default::default() };
-        let valid = Entry { path: "A/unit.gsm".into(), embedded: Some(bytes.into()), part: Some(part.clone()), ..Default::default() };
-        let invalid =
-            Entry { path: "B/unit.gsm".into(), embedded: Some(vec![0; 9 + 65 + 16 + 72].into()), part: Some(part), ..Default::default() };
+        let valid = Entry {
+            path: "A/unit.gsm".into(),
+            embedded: Some(Embedded::Package(bytes.into())),
+            part: Some(part.clone()),
+            ..Default::default()
+        };
+        let invalid = Entry {
+            path: "B/unit.gsm".into(),
+            embedded: Some(Embedded::Package(vec![0; 9 + 65 + 16 + 72].into())),
+            part: Some(part),
+            ..Default::default()
+        };
         let dependency = Entry { path: "macro.gsm".into(), source: "macro.gsm".into(), part: Some(Part::default()), ..Default::default() };
         let catalog = Catalog {
             entries: vec![valid, invalid, dependency],

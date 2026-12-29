@@ -1852,7 +1852,10 @@ fn only_the_inputs_that_choose_the_structure_are_held() {
         let object = &part.0.model.objects["Part"];
         let names: Vec<_> = object.parameters.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Width", "Input_h"], "{script}");
-        assert!(part.1.to_string().contains("1 inputs choose the structure and keep their values: n"), "{}", part.1);
+        let selection = &part.1["entries"][0]["features"]["parameters"]["selection"];
+        assert_eq!(selection["held"], 1, "{script}");
+        assert_eq!(selection["requested"], 1, "{script}");
+        assert_eq!(selection["requests"][0]["inputs"], serde_json::json!(["Input_n"]), "{script}");
     }
 }
 

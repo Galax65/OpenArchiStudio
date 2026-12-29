@@ -174,7 +174,7 @@ impl Context<'_> {
             form["repeat"][0][0] = json!(count);
         }
         let size = forms.iter().map(|form| form.to_string().len()).sum::<usize>();
-        if size > MAX_DEFINITION.saturating_sub(b.size) || b.loop_cases.as_mut().and_then(|cases| cases.add(valid)).is_none() {
+        if size > b.byte_limit.saturating_sub(b.size) || b.loop_cases.as_mut().and_then(|cases| cases.add(valid)).is_none() {
             return Ok(());
         }
         b.size += size;

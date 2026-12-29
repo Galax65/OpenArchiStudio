@@ -10,7 +10,7 @@ fn row(catalog: &Catalog, entry: &Entry) -> (&'static str, Value, usize) {
     (status, row, size)
 }
 
-pub(super) fn selected_parts<'a>(catalog: &'a Catalog, cancelled: &dyn Fn() -> bool) -> Result<Vec<&'a Entry>> {
+pub(super) fn selected_parts<'a>(catalog: &'a Catalog<'a>, cancelled: &dyn Fn() -> bool) -> Result<Vec<&'a Entry<'a>>> {
     let mut selected = Vec::new();
     for entry in &catalog.entries {
         if cancelled() {

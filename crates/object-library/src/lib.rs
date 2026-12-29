@@ -161,13 +161,35 @@ impl Part {
     }
 }
 
+/// A compressed library package owns one shared buffer. A project already
+/// owns the decoded records for the entire lifetime of its placement workers.
+#[cfg(feature = "archicad")]
+#[derive(Debug, Clone)]
+enum Embedded<'a> {
+    Package(std::sync::Arc<[u8]>),
+    Project(&'a [u8]),
+}
+
+#[cfg(feature = "archicad")]
+impl AsRef<[u8]> for Embedded<'_> {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Package(data) => data,
+            Self::Project(data) => data,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
-pub struct Entry {
+pub struct Entry<'a> {
     #[serde(skip)]
     source: PathBuf,
     #[serde(skip)]
     #[cfg(feature = "archicad")]
-    embedded: Option<std::sync::Arc<[u8]>>,
+    embedded: Option<Embedded<'a>>,
+    #[serde(skip)]
+    #[cfg(not(feature = "archicad"))]
+    _project: std::marker::PhantomData<&'a [u8]>,
     pub path: String,
     pub offset: u64,
     pub length: u64,
@@ -178,7 +200,7 @@ pub struct Entry {
 }
 
 #[derive(Debug, Default, Serialize)]
-pub struct Catalog {
+pub struct Catalog<'a> {
     #[cfg(feature = "archicad")]
     #[serde(skip)]
     picture_sources: BTreeSet<PathBuf>,
@@ -207,7 +229,7 @@ pub struct Catalog {
     palettes: Option<BTreeMap<String, serde_json::Value>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, serde_json::Value>,
-    pub entries: Vec<Entry>,
+    pub entries: Vec<Entry<'a>>,
     pub resources: usize,
 }
 
@@ -232,7 +254,7 @@ pub struct Summary {
     pub problems: BTreeMap<String, usize>,
 }
 
-impl Catalog {
+impl Catalog<'_> {
     /// A scale applies to a whole selection. Role and dimensions apply only
     /// to one free-standing script, never to its library of macros.
     pub fn configure(&mut self, settings: &serde_json::Value) -> Result<()> {
@@ -404,16 +426,7 @@ fn scan_item(
         budget.take(name.len() + message.len())?;
         index.entries.truncate(first);
         index.resources = resources;
-        index.entries.push(Entry {
-            path: name,
-            source: PathBuf::new(),
-            offset: 0,
-            length: 0,
-            #[cfg(feature = "archicad")]
-            embedded: None,
-            part: None,
-            error: Some(message),
-        });
+        index.entries.push(Entry { path: name, error: Some(message), ..Default::default() });
     }
     Ok(())
 }
@@ -493,24 +506,29 @@ fn scan(path: &Path, relative: &Path, index: &mut Catalog, budget: &mut Budget, 
     Ok(())
 }
 
-pub fn inspect(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Catalog> {
+pub fn inspect(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Catalog<'static>> {
     inspect_all(&[path], cancelled)
 }
 
-pub fn inspect_all(paths: &[&Path], cancelled: &dyn Fn() -> bool) -> Result<Catalog> {
+pub fn inspect_all(paths: &[&Path], cancelled: &dyn Fn() -> bool) -> Result<Catalog<'static>> {
     inspect_selected(paths, cancelled, None)
 }
 
-fn inspect_selected(paths: &[&Path], cancelled: &dyn Fn() -> bool, selection: Option<BTreeSet<String>>) -> Result<Catalog> {
+fn inspect_selected(paths: &[&Path], cancelled: &dyn Fn() -> bool, selection: Option<BTreeSet<String>>) -> Result<Catalog<'static>> {
     inspect_into(paths, cancelled, Catalog { selection, ..Default::default() })
 }
 
-fn inspect_into(paths: &[&Path], cancelled: &dyn Fn() -> bool, catalog: Catalog) -> Result<Catalog> {
+fn inspect_into(paths: &[&Path], cancelled: &dyn Fn() -> bool, catalog: Catalog<'static>) -> Result<Catalog<'static>> {
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     inspect_budgeted(paths, cancelled, catalog, &mut budget)
 }
 
-fn inspect_budgeted(paths: &[&Path], cancelled: &dyn Fn() -> bool, mut catalog: Catalog, budget: &mut Budget) -> Result<Catalog> {
+fn inspect_budgeted<'a>(
+    paths: &[&Path],
+    cancelled: &dyn Fn() -> bool,
+    mut catalog: Catalog<'a>,
+    budget: &mut Budget,
+) -> Result<Catalog<'a>> {
     for (i, path) in paths.iter().enumerate() {
         let distinct;
         let root = if catalog.palettes.is_some() && paths.iter().filter(|p| p.file_name() == path.file_name()).nth(1).is_some() {

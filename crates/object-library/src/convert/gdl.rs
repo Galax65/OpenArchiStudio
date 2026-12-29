@@ -601,7 +601,7 @@ impl Reviews {
 }
 
 struct Context<'a> {
-    catalog: &'a Catalog,
+    catalog: &'a Catalog<'a>,
     issues: &'a mut Vec<String>,
     stack: Vec<String>,
     remaining: usize,
@@ -635,7 +635,7 @@ struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    fn new(catalog: &'a Catalog, loaded: &'a Loaded, issues: &'a mut Vec<String>) -> Self {
+    fn new(catalog: &'a Catalog<'a>, loaded: &'a Loaded, issues: &'a mut Vec<String>) -> Self {
         Self {
             catalog,
             issues,
@@ -1085,7 +1085,7 @@ impl Context<'_> {
         if plan {
             // Include the new visibility conditions in the same mark budget.
             b.size = base + lists.iter().flatten().map(|item| item.to_string().len()).sum::<usize>();
-            if b.size > MAX_DEFINITION {
+            if b.size > b.byte_limit {
                 b.size = stopped_size;
                 self.redraw(b, stopped);
                 return Err("generated definition too large".into());
@@ -2111,7 +2111,7 @@ impl Context<'_> {
                 _ => matches!(scope.role, "2DSC" | "3DSC"),
             };
             if applicable && let Err(problem) = b.lettering(|b| labels::command(b, &frame, &op, rest, &mut scope.buffer)) {
-                if b.size > MAX_DEFINITION {
+                if b.size > b.byte_limit {
                     return Err(problem);
                 }
                 let part = if scope.role == "2DSC" { "symbol" } else { "model" };

@@ -1061,7 +1061,7 @@ fn join_stacks(shared: &Shared, test: &str, yes: (Stack, Paths), no: (Stack, Pat
 }
 
 pub(super) struct Scope<'a> {
-    pub(super) entry: &'a Entry,
+    pub(super) entry: &'a Entry<'a>,
     pub(super) in_master: bool,
     /// A jump can enter a label in the other section without changing the caller's role.
     shared_label: bool,
@@ -1097,7 +1097,7 @@ pub(super) struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    pub(super) fn new(entry: &'a Entry, role: &'a str, origin: Frame) -> Self {
+    pub(super) fn new(entry: &'a Entry<'a>, role: &'a str, origin: Frame) -> Self {
         Self {
             entry,
             role,

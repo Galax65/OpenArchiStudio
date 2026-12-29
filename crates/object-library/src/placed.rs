@@ -106,9 +106,9 @@ impl Placement {
 
 /// Index project files using the same GSM reader and metadata budget as external
 /// sources. A project can carry macros that never appear in the placement table.
-fn project_parts(
-    catalog: &mut Catalog,
-    files: &[(u128, String, &[u8])],
+fn project_parts<'a>(
+    catalog: &mut Catalog<'a>,
+    files: &[(u128, String, &'a [u8])],
     budget: &mut Budget,
     partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
@@ -125,6 +125,10 @@ fn project_parts(
         }
         budget.items += 1;
         budget.take(0)?;
+        if data.len() > MAX_INPUT {
+            partial(*id, "embedded GSM size limit");
+            continue;
+        }
         if name.len() > MAX_PATH
             || name.contains(['/', '\\', ':', '\0'])
             || name.chars().any(char::is_control)
@@ -147,7 +151,7 @@ fn project_parts(
         let key = (part.guid.clone(), part.revision.clone());
         if let Some(&(first, index)) = previous.get(&key) {
             let other = &mut local[index];
-            if other.embedded.as_deref() == Some(*data) {
+            if other.embedded.as_ref().is_some_and(|bytes| bytes.as_ref() == *data) {
                 continue;
             }
             // Keep the names reserved for macro lookup, but never read either
@@ -161,8 +165,9 @@ fn project_parts(
             partial(*id, issue);
             entry.error = Some(issue.into());
         } else {
-            budget.take(data.len())?;
-            entry.embedded = Some(std::sync::Arc::from(*data));
+            // The project reader already bounded and retained this payload.
+            // Charge the index only for metadata, just like an on-disk GSM.
+            entry.embedded = Some(Embedded::Project(data));
             previous.insert(key.clone(), (*id, local.len()));
             catalog.project.insert(key);
         }
@@ -524,6 +529,40 @@ fn variants(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_macros_borrow_their_payload_but_still_pay_for_the_index() {
+        let mut gsm = [0; 512];
+        gsm[..4].copy_from_slice(b"WW.\0");
+        gsm[36] = 1;
+        gsm[40..52].copy_from_slice(b"MYSMCASGDAEH");
+        gsm[52] = 128;
+        gsm[56] = 16;
+        gsm[72] = 1;
+        gsm[88] = 2;
+        gsm[132] = 144;
+        for at in [128, 144] {
+            gsm[at..at + 4].copy_from_slice(b"CSD2");
+            gsm[at + 8..at + 12].copy_from_slice(&368u32.to_le_bytes());
+        }
+        gsm[160..163].copy_from_slice(b"END");
+        let name = "joint.gsm";
+        let files = [(1, name.to_owned(), &gsm[..127]), (2, name.to_owned(), &gsm[..]), (3, name.to_owned(), &gsm[..])];
+        let metadata = 3 * name.len() + 2 * (128 + 16);
+        let mut budget = Budget { bytes: metadata, refs: 0, items: 0, exhausted: false };
+        let mut catalog = Catalog::default();
+        let mut issues = Vec::new();
+        project_parts(&mut catalog, &files, &mut budget, &mut |id, _| issues.push(id), &|| false).unwrap();
+        assert_eq!(issues, [1]);
+        assert_eq!(budget.bytes, 0);
+        assert_eq!(catalog.entries.len(), 1);
+        let entry = &catalog.entries[0];
+        assert!(std::ptr::eq(entry.embedded.as_ref().unwrap().as_ref(), &gsm[..]));
+        assert_eq!(source::load(entry).unwrap().by_role["2DSC"], "END");
+        budget.bytes = metadata - 1;
+        assert!(project_parts(&mut Catalog::default(), &files, &mut budget, &mut |_, _| {}, &|| false).is_err());
+        assert!(budget.exhausted);
+    }
 
     #[test]
     fn placement_groups_distinguish_the_jambs_and_switch_only_when_read() {

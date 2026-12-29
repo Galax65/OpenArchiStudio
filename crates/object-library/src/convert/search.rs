@@ -50,9 +50,13 @@ pub(super) fn exceeds_model(b: &Builder) -> bool {
 
 impl Found {
     /// How far from whole it is.
-    fn lacks(&self) -> (usize, usize) {
+    fn lacks(&self) -> (bool, usize, usize) {
         let empty = |list: &str| usize::from(self.builder.is_empty(list));
-        (self.attempt.stopped.iter().filter(|s| **s).count(), empty("forms") + empty("symbols"))
+        let stops = self.attempt.stopped.iter().filter(|s| **s).count();
+        let missing = empty("forms") + empty("symbols");
+        // A switch can hide the entire drawing. Finishing that branch is
+        // of no use if finish() would subsequently reject the definition.
+        (missing == 2 && !(self.builder.opening && stops == 0), stops, missing)
     }
 }
 
@@ -183,12 +187,7 @@ pub(super) fn solve(
         return ordinary();
     }
     let Ok(actual) = full(candidate.held.clone(), false, true) else { return ordinary() };
-    if actual.attempt.stopped.contains(&true)
-        || exceeds_model(&actual.builder)
-        || !keeps_views(&candidate.builder, &actual.builder)
-        || !actual.builder.used().is_superset(&candidate.builder.used())
-        || !actual.builder.unset.borrow().is_subset(&candidate.builder.unset.borrow())
-    {
+    if !complete_replay(&candidate, &actual) {
         return ordinary();
     }
     // A structural control remains editable whenever both views and
@@ -541,23 +540,15 @@ pub(super) fn select(
     // the existing inputs and the full object limits on each attempt.
     let restore: Vec<_> = broad.intersection(&other.held).cloned().collect();
     let chosen = restore_controls(other, restore);
-    // When the two searches make incompatible switches structural, also
-    // expand from the original result. In a tie prefer the compact set.
-    // A gain must keep every original input and the principal dimensions.
-    let used = chosen.builder.used();
-    if full.lacks() == chosen.lacks() && !used.is_superset(&broad) {
-        let missing: Vec<_> = used.intersection(&full.held).cloned().collect();
-        if !missing.is_empty() {
-            let alternative = restore_controls(full, missing);
-            let gained = alternative.builder.used();
-            if gained.len() > used.len()
-                && gained.len() > broad.len()
-                && MAIN_SIZES.iter().all(|key| !used.contains(*key) || gained.contains(*key))
-                && keeps_views(&chosen.builder, &alternative.builder)
-            {
-                return Ok(alternative);
-            }
+    // A different combination of editable switches is not a superset.
+    // When the two sets conflict, expand from the original controls.
+    if full.lacks() == chosen.lacks() {
+        let used = chosen.builder.used();
+        if used.is_superset(&broad) && keeps_views(&full.builder, &chosen.builder) {
+            return Ok(chosen);
         }
+        let missing: Vec<_> = used.intersection(&full.held).cloned().collect();
+        return Ok(restore_controls(full, missing));
     }
     Ok(chosen)
 }
@@ -607,7 +598,16 @@ fn expand(run: Run, mut found: Found, names: Vec<String>) -> Found {
             break;
         }
     }
+    found.builder.evidence.pending(groups.into_iter().flatten());
     found
+}
+
+pub(super) fn complete_replay(candidate: &Found, actual: &Found) -> bool {
+    !actual.attempt.stopped.contains(&true)
+        && !exceeds_model(&actual.builder)
+        && keeps_views(&candidate.builder, &actual.builder)
+        && actual.builder.used().is_superset(&candidate.builder.used())
+        && actual.builder.unset.borrow().is_subset(&candidate.builder.unset.borrow())
 }
 
 fn keeps_views(before: &Builder, after: &Builder) -> bool {
@@ -809,8 +809,18 @@ fn preserves(before: &Builder, after: &Builder, released: &BTreeSet<String>) -> 
 }
 
 fn may_release(found: &Found, next: &Found) -> bool {
-    next.lacks() <= found.lacks()
-        && (!exceeds_model(&next.builder) && keeps_plan(&found.builder, &next.builder) || exceeds_model(&found.builder))
+    next.lacks() <= found.lacks() && (!exceeds_model(&next.builder) && retains_controls(found, next) || exceeds_model(&found.builder))
+}
+
+/// A stopped prefix can still contain tentative geometry. Once a pair
+/// of views finishes, keep its working dimensions even if another branch
+/// would draw as many (or more) marks using only constants.
+fn retains_controls(found: &Found, next: &Found) -> bool {
+    let (a, b) = (&found.builder, &next.builder);
+    if found.attempt.stopped.contains(&true) {
+        return keeps_plan(a, b);
+    }
+    keeps_views(a, b) && b.used().is_superset(&a.used())
 }
 
 /// With its pens let go, but for those that draw the least where the object would have too many inputs.
@@ -854,10 +864,8 @@ fn retains(found: &Found, next: &Found, retry: bool, group: &[String]) -> bool {
     if retry {
         return after.unset.borrow().is_subset(&before.unset.borrow()) && preserves(before, after, &group.iter().cloned().collect());
     }
-    (found.attempt.stopped.contains(&true)
-        || !smaller(before, after)
-        || after.unset.borrow().is_subset(&before.unset.borrow()) && after.used().is_superset(&before.used()))
-        && keeps_plan(before, after)
+    (found.attempt.stopped.contains(&true) || !smaller(before, after) || after.unset.borrow().is_subset(&before.unset.borrow()))
+        && retains_controls(found, next)
         || exceeds_model(before)
 }
 
@@ -992,7 +1000,7 @@ fn give_back(
     }
     // These controls were still in the queue when the search ran out
     // of attempts or steps. Their value need not determine the topology.
-    found.builder.evidence.pending(groups.into_iter().flatten());
+    found.builder.evidence.pending(groups.into_iter().flatten().chain(deferred).chain(pair.into_iter().flatten()));
     Ok(found)
 }
 
@@ -1315,8 +1323,9 @@ fn narrow(run: Run, initial: BTreeSet<String>) -> Result<Found> {
         found = give_back(&mut retry, found, group, tries, |_, _| {})?;
         added = direct;
     }
-    for name in &added {
+    for (index, name) in added.iter().enumerate() {
         if !more {
+            found.builder.evidence.pending(added[index..].iter().cloned());
             break;
         }
         let mut fewer = found.held.clone();
@@ -3025,6 +3034,71 @@ mod tests {
         let result = expand(&run, start, switches.to_vec());
         assert_eq!(result.held, BTreeSet::from(["C".to_owned(), "D".to_owned()]));
         assert_eq!(result.builder.used(), BTreeSet::from(["A", "B", "Depth"].map(str::to_owned)));
+    }
+
+    #[test]
+    fn branch_search_bounds_speculative_geometry_without_truncating_the_final_body() {
+        let body = json!({"to":"Depth"});
+        let mut b = Builder::new();
+        b.byte_limit = super::super::SEARCH_DEFINITION;
+        b.size = b.byte_limit - 1;
+        assert!(b.push("forms", body.clone()).is_err());
+        assert!(b.is_empty("forms"));
+        let mut complete = Builder::new();
+        complete.size = b.size;
+        complete.push("forms", body.clone()).unwrap();
+        assert_eq!(complete.data["forms"][0], body);
+        complete.size = super::super::MAX_DEFINITION;
+        assert!(complete.push("forms", body).is_err());
+        assert_eq!(complete.data["forms"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn branch_search_cannot_trade_the_last_view_for_an_empty_definition() {
+        let run = |held: BTreeSet<String>| -> Result<Found> {
+            let mut builder = Builder::new();
+            let visible = held.is_empty();
+            if visible {
+                builder.input("Detail", "integer", json!(1))?;
+                builder.data["symbols"] = json!([{"line":[] }]);
+                builder.need("Detail");
+            }
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false, visible] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let kept = narrow(&run, BTreeSet::new()).unwrap();
+        assert!(kept.builder.has_geometry());
+        assert!(kept.attempt.stopped[1]);
+        let mut hole = run(BTreeSet::from(["Detail".to_owned()])).unwrap();
+        assert!(hole.lacks() > kept.lacks());
+        hole.builder.opening = true;
+        assert!(hole.lacks() < kept.lacks());
+    }
+
+    #[test]
+    fn branch_search_a_longer_drawing_must_keep_the_existing_dimension() {
+        let make = |forms| {
+            let mut builder = Builder::new();
+            builder.input("Depth", "length", json!(7)).unwrap();
+            builder.data["forms"] = forms;
+            Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+                notes: Vec::new(),
+                held: BTreeSet::new(),
+            }
+        };
+        let before = make(json!([{"to":"Depth"}]));
+        let frozen = make(json!([{"to":7}, {"to":1}]));
+        let editable = make(json!([{"to":"Depth"}, {"to":1}]));
+        assert!(!may_release(&before, &frozen));
+        assert!(!retains(&before, &frozen, false, &[]));
+        assert!(may_release(&before, &editable));
+        assert!(retains(&before, &editable, false, &[]));
     }
 
     #[test]

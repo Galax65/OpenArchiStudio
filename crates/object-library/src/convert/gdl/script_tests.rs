@@ -334,6 +334,24 @@ fn plan_points_exclude_unresolved_conditional_duplicate_and_editing_handles() {
 }
 
 #[test]
+fn branch_search_records_failed_attempts_separately_from_installed_controls() {
+    let entry = Entry {
+        path: "Empty.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Default::default() }),
+        ..Default::default()
+    };
+    let mut scripts = source::Scripts::default();
+    scripts.scalar("rows", "integer", 2.).unwrap();
+    scripts.by_role.insert("3DSC".into(), "for i=1 to rows\nput i\nnext i".into());
+    let result = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+    assert!(result.definition.is_none());
+    let fields = &result.features["parameters"];
+    assert!(fields.get("selection").is_none());
+    assert_eq!(fields["failed_selection"]["requested"], 1, "{:?}", result.issues);
+    assert_eq!(fields["failed_selection"]["requests"][0]["role"], "3DSC");
+}
+
+#[test]
 fn branch_search_reports_the_request_in_the_callers_role_even_when_the_final_script_finishes() {
     let entry = Entry {
         path: "Slats.gsm".into(),
@@ -4404,6 +4422,26 @@ fn dynamic_cut_method_resolves_negated_offsets_and_only_proven_axial_directions(
     assert_eq!(taper["sketch"][0]["start"], json!(["-62.5", "0"]));
     assert!(stop(&script.replace("a > 0.1 and ", "")).ends_with("dynamic cutting direction"));
     assert!(stop(&script.replace("tip = -a", "tip = 0")).ends_with("invalid cutting direction"));
+}
+
+#[test]
+fn dynamic_cut_method_keeps_scaled_vertical_niches_live_and_checks_the_axis() {
+    let script = "gain = max(1, a*3)
+        wallniche 4,1,18,0,0,-gain,0.2, 0,0,7, a,0,7, a,2,7, 0,2,7";
+    let draw = |s: &str| run_in("DSYM", "3DSC", s);
+    let down = draw(script).unwrap();
+    let up = draw(&script.replace("-gain", "gain")).unwrap();
+    assert_eq!(down.forms.len(), 1);
+    assert_eq!(up.forms.len(), 1);
+    assert_ne!(down.forms[0]["from"], up.forms[0]["from"]);
+    for arm in [down, up] {
+        assert!(arm.needs.is_empty(), "{:?}", arm.needs);
+        assert!(arm.forms[0]["visible"].is_string());
+        assert!(arm.locals.iter().any(|(_, f)| f.contains("max(")));
+    }
+    for bad in [script.replace("max(1,", "max(0,"), script.replace("0,0,-gain", "1,0,-gain")] {
+        assert!(draw(&bad).err().unwrap().ends_with("dynamic cutting direction"));
+    }
 }
 
 #[test]
