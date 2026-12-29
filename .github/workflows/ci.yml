@@ -1,5 +1,5 @@
-# What a pull request has to pass: the three checks CLAUDE.md asks for before anything is finished, on the three systems the app
-# ships for. Release packaging also exercises all three systems on a stable tag.
+# Pull requests and main use Linux and Windows. A separate manual workflow
+# calls the same checks for macOS. Stable tags require all three platforms.
 # It runs for pull requests from forks as well, with a read-only token and no secrets: `pull_request`, never `pull_request_target`.
 # A first-time contributor's run waits for a maintainer's approval on GitHub's side (Actions > the run > Approve and run).
 name: CI
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || github.event_name == 'workflow_dispatch' && '["Linux","Windows","macOS"]' || '["Linux","Windows"]') }}
+        name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || '["Linux","Windows"]') }}
     steps:
       - uses: actions/checkout@v4
 

@@ -19,9 +19,9 @@ sign. The runner updates the manifest and lockfile only in its checkout.
 
 ## macOS capacity
 
-The macOS checks for CI and Rune UI have their own runs. This lets a missed machine allocation retry while the other
-platforms are still testing. Dispatch either macOS workflow to run just that check. The original manual workflows
-still include all platforms. Release keeps its macOS tests and universal package as required jobs.
+Ordinary CI and Rune UI checks run on Linux and Windows. For an on-demand Mac check, select **macOS CI** or
+**macOS Rune UI** in Actions and choose **Run workflow**. These checks do not start on branch pushes or pull requests.
+Stable tags and manual Release builds require the macOS tests and universal package. Dev previews use Windows only.
 
 The first attempt requests Apple Silicon on macOS 26, the second requests Intel on macOS 26, and the third uses
 Apple Silicon on macOS 15. The recovery workflow reads GitHub's job and check metadata without checking out code.

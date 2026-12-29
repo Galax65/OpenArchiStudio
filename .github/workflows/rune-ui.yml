@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || github.event_name == 'workflow_dispatch' && '["Linux","Windows","macOS"]' || '["Linux","Windows"]') }}
+        name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || '["Linux","Windows"]') }}
     defaults:
       run:
         shell: bash
