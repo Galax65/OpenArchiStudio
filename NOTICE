@@ -36,6 +36,11 @@ Third-party dependencies
 
 See each dependency's own licence for its terms.
 
+The assistant uses keyring (MIT OR Apache-2.0) for Windows Credential Manager,
+macOS Keychain (security-framework and security-framework-sys, MIT OR
+Apache-2.0) and Linux Secret Service (dbus-secret-service, dbus and libdbus-sys,
+MIT OR Apache-2.0). Linux builds link to the system D-Bus library.
+
 Deleting a PyAddin script moves the file to the system's Trash through the trash
 crate (MIT). With it come jiff, jiff-core and jiff-static (Unlicense OR MIT) and
 urlencoding (MIT) on Linux; windows and windows-core (MIT OR Apache-2.0) and

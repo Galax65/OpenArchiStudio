@@ -16,7 +16,7 @@ The workspace is designed to feel familiar to architects who draw and document b
 
 ## Try it
 
-Install Rust 1.95 or newer, Cargo and a linker for your platform. From the repository root, build the desktop and open the sample house.
+Install Rust 1.95 or newer, Cargo and a linker for your platform. On Linux, install `pkg-config` and the D-Bus development headers (`libdbus-1-dev` on Debian or Ubuntu). From the repository root, build the desktop and open the sample house.
 
 ```sh
 cargo run --locked -p openarchistudio -- --sample

@@ -268,7 +268,7 @@ fn hex_of(text: &str) -> String {
 }
 
 #[test]
-fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
+fn a_typed_key_is_written_nowhere_and_only_a_store_reference_is_saved() {
     for (profile, build) in BOTH {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("settings.json");
@@ -277,25 +277,19 @@ fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
         h.state_mut().assistant.provider = openarchistudio_assistant::Provider::Gemini;
         h.state_mut().assistant.model = "gemini-3.8-flash".into();
         set_key(&mut h, KEY);
-        assert_eq!(
-            written(&file)["assistant"],
-            json!({"provider": "gemini", "model": "gemini-3.8-flash", "key_sealed": null}),
-            "{profile}"
-        );
+        assert_eq!(written(&file)["assistant"], json!({"provider": "gemini", "model": "gemini-3.8-flash", "keys": {}}), "{profile}");
         assert!(!std::fs::read_to_string(&file).unwrap().contains(KEY), "{profile}: typed, not remembered: nowhere on disk");
 
-        // Remember: what the file gets is the key scrambled, and not the key as typed, nor in hex.
-        assert!(h.query_by_label_contains("built into OpenArchiStudio").is_none(), "{profile}: said when it applies");
         tick_remember(&mut h);
-        h.get_by_label_contains("anyone who has OpenArchiStudio can unscramble it");
+        h.get_by_label_contains("Save this key in your system credential store");
+        assert_eq!(written(&file)["assistant"]["keys"], json!({}));
+        press(&mut h, "Save the key");
         let text = std::fs::read_to_string(&file).unwrap();
-        let sealed = written(&file)["assistant"]["key_sealed"].as_str().unwrap().to_string();
-        assert!(openarchistudio_assistant::seal::well_formed(&sealed), "{profile}: {sealed}");
-        assert!(!text.contains(KEY) && !text.contains(&hex_of(KEY)), "{profile}: not as typed, nor as hex");
-        assert_eq!(openarchistudio_assistant::seal::open(&sealed).unwrap(), KEY, "{profile}");
+        assert!(written(&file)["assistant"]["keys"]["gemini"].as_str().unwrap().starts_with("os1:"));
+        assert!(!text.contains(KEY) && !text.contains(&hex_of(KEY)), "{profile}");
         close_settings(&mut h);
 
-        // The next window opens it at the start, with the choices, and sends with it.
+        // The next window opens it at the start, with the choices.
         let net = Arc::new(Fake::default().reply(200, anthropic(json!([{"type": "text", "text": "Hi."}]), "end_turn")));
         let mut next = build("");
         next.state_mut().assistant.attach(net.clone());
@@ -304,27 +298,22 @@ fn a_typed_key_is_written_nowhere_and_a_remembered_one_only_scrambled() {
         next.run();
         let a = &next.state().assistant;
         assert_eq!(
-            (a.provider, a.model.as_str(), a.key.0.as_str(), a.remember),
+            (a.provider, a.model.as_str(), a.key.0.as_str(), a.vault.remember),
             (openarchistudio_assistant::Provider::Gemini, "gemini-3.8-flash", KEY, true),
             "{profile}"
         );
-        next.state_mut().assistant.provider = openarchistudio_assistant::Provider::Anthropic;
-        shortcut(&mut next, "AI");
-        assert!(next.query_by_label_contains("No API key yet").is_none(), "{profile}");
-        write(&mut next, "hello");
-        click_in_palette(&mut next, "Agree and send");
-        finish(&mut next);
-        assert!(net.seen()[0].headers.contains(&("x-api-key".into(), KEY.into())), "{profile}: sent with the key that came back");
-
-        // Edited, the key is kept as edited; not remembering takes it out of the file at once.
+        // Editing does not persist partial keys. Saving replaces the same OS entry.
         settings(&mut next);
         type_into(&mut next, "API key:", "sk-test-another-key-0123456789");
-        let kept = written(&file)["assistant"]["key_sealed"].as_str().map(str::to_string);
-        assert_eq!(openarchistudio_assistant::seal::open(&kept.unwrap()).unwrap(), "sk-test-another-key-0123456789", "{profile}");
+        press(&mut next, "Save the key");
+        let mut check = build("");
+        check.state_mut().assistant.env = |_| None;
+        check.state_mut().use_settings(file.clone());
+        assert_eq!(check.state().assistant.key.0, "sk-test-another-key-0123456789");
         next.get_by_role_and_label(Role::CheckBox, "Remember the key").click();
         next.run();
-        assert_eq!(written(&file)["assistant"]["key_sealed"], json!(null), "{profile}");
-        assert!(!std::fs::read_to_string(&file).unwrap().contains("bc1:"), "{profile}");
+        assert_eq!(written(&file)["assistant"]["keys"], json!({}), "{profile}");
+        assert_eq!(written(&file)["assistant"]["keys"], json!({}));
         assert_eq!(next.state().assistant.key.0, "sk-test-another-key-0123456789", "{profile}: this session's key is still in use");
     }
 }
@@ -338,37 +327,26 @@ fn remember_keeps_what_is_in_the_key_box_and_nothing_when_there_is_no_key() {
     tick_remember(&mut h);
     assert!(!file.exists(), "no key to keep yet: nothing the settings did not already hold");
     type_into(&mut h, "API key:", KEY);
-    assert!(written(&file)["assistant"]["key_sealed"].is_string());
-    // Emptied as a user empties it: all of it selected, and deleted.
-    h.get_by_label("API key:").focus();
-    h.run();
-    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    key(&mut h, Key::Backspace);
-    assert_eq!(written(&file)["assistant"]["key_sealed"], json!(null), "a box emptied keeps nothing");
+    press(&mut h, "Save the key");
+    assert!(written(&file)["assistant"]["keys"]["anthropic"].is_string());
+    tick(&mut h, "Remember the key");
+    assert_eq!(written(&file)["assistant"]["keys"], json!({}));
 }
 
 #[test]
 fn a_saved_key_this_build_cannot_open_or_a_damaged_or_plain_one_is_not_used() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("settings.json");
-    let sealed = openarchistudio_assistant::seal::seal(KEY).unwrap();
-    let another = openarchistudio_assistant::seal::seal_with("another build's secret", KEY, &[1; 16], &[2; 12], 1000).unwrap();
-    // A good one comes back; one another kind of build sealed does not open here, and is dropped, not shown as a key.
-    for (key_sealed, opens) in [(sealed.clone(), true), (another, false)] {
-        std::fs::write(&file, json!({"assistant": {"provider": "openai", "model": "gpt-6-astra", "key_sealed": key_sealed}}).to_string())
-            .unwrap();
-        let mut h = app("");
-        h.state_mut().use_settings(file.clone());
-        let a = &h.state().assistant;
-        assert_eq!((a.key.0 == KEY, a.remember, a.sealed.is_some()), (opens, opens, opens));
-        assert_eq!(a.provider, openarchistudio_assistant::Provider::OpenAi);
-    }
+    let sealed = openarchistudio_assistant::seal::seal_passphrase(PASSPHRASE, KEY).unwrap();
     // Files edited by hand, damaged, or from a build that kept the key as typed: what is no sealed key is none, and a plain key is not read.
     for bad in [
         json!({"assistant": {"provider": "nope", "model": "bad model!", "key_sealed": "short"}}),
         json!({"assistant": {"provider": 5, "model": null, "key_sealed": 7}}),
         json!({"assistant": {"remember": true, "key": KEY}}),
         json!({"assistant": {"key_sealed": format!("{sealed}0")}}),
+        json!({"assistant": {"keys": {"anthropic": KEY}}}),
+        json!({"assistant": {"keys": {"anthropic": "os1:wrong"}}}),
+        json!({"assistant": {"provider": "anthropic", "key_sealed": sealed.replacen("bc2:", "bc1:", 1)}}),
         json!({"assistant": []}),
     ] {
         std::fs::write(&file, bad.to_string()).unwrap();
@@ -376,7 +354,7 @@ fn a_saved_key_this_build_cannot_open_or_a_damaged_or_plain_one_is_not_used() {
         h.state_mut().use_settings(file.clone());
         let a = &h.state().assistant;
         assert_eq!((a.provider, a.model.as_str()), (openarchistudio_assistant::Provider::Anthropic, "claude-sonnet-5-5"), "{bad}");
-        assert!(a.key.0.is_empty() && a.sealed.is_none() && !a.remember, "{bad}");
+        assert!(a.key.0.is_empty() && a.vault.records.get(a.provider).is_none() && !a.vault.remember, "{bad}");
     }
     assert!(!format!("{:?}", crate::assistant::Secret(KEY.into())).contains(KEY), "a key prints as nothing");
 }
@@ -501,11 +479,14 @@ fn the_api_config_has_its_own_tab_in_settings_in_both_profiles() {
         assert_eq!(h.state().assistant.model, "gemini-3.5-flash", "{profile}");
         type_into(&mut h, "API key:", KEY);
         assert_eq!(h.state().assistant.key.0, KEY, "{profile}");
-        assert!(h.query_by_label_contains("built into OpenArchiStudio").is_none(), "{profile}: said only when Remember is ticked");
+        assert!(
+            h.query_by_label_contains("Save this key in your system credential store").is_none(),
+            "{profile}: said only when Remember is ticked"
+        );
         h.get_by_role_and_label(Role::CheckBox, "Remember the key").click();
         h.run();
-        assert!(h.state().assistant.remember, "{profile}");
-        h.get_by_label_contains("built into OpenArchiStudio");
+        assert!(h.state().assistant.vault.remember, "{profile}");
+        h.get_by_label_contains("Save this key in your system credential store");
     }
 }
 
@@ -542,12 +523,10 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         h.state_mut().use_settings(file.clone());
         set_key(&mut h, KEY);
         tick_remember(&mut h);
-        assert!(
-            !openarchistudio_assistant::seal::needs_passphrase(written(&file)["assistant"]["key_sealed"].as_str().unwrap()),
-            "{profile}: scrambled first"
-        );
+        press(&mut h, "Save the key");
+        assert!(written(&file)["assistant"]["keys"]["anthropic"].as_str().unwrap().starts_with("os1:"));
         assert!(h.query_by_label("Passphrase:").is_none(), "{profile}: asked for only when the user wants one");
-        tick(&mut h, "Also protect it with a passphrase");
+        tick(&mut h, "Use a passphrase instead");
         h.get_by_label("Passphrase:");
         h.get_by_label("Not saved with the passphrase yet.");
         assert!(h.get_by_label("Save the key").accesskit_node().is_disabled(), "{profile}: no passphrase yet");
@@ -557,8 +536,8 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         press(&mut h, "Save the key");
         h.get_by_label("Saved, encrypted with the passphrase.");
         let text = std::fs::read_to_string(&file).unwrap();
-        let sealed = written(&file)["assistant"]["key_sealed"].as_str().unwrap().to_string();
-        assert!(openarchistudio_assistant::seal::needs_passphrase(&sealed), "{profile}: {sealed}");
+        let sealed = written(&file)["assistant"]["keys"]["anthropic"].as_str().unwrap().to_string();
+        assert!(openarchistudio_assistant::seal::well_formed(&sealed), "{profile}: {sealed}");
         assert!(
             !text.contains(KEY) && !text.contains(&hex_of(KEY)) && !text.contains(PASSPHRASE),
             "{profile}: not as typed, nor the passphrase"
@@ -574,7 +553,7 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         next.state_mut().use_settings(file.clone());
         next.run();
         let a = &next.state().assistant;
-        assert!(a.key.0.is_empty() && a.remember && a.protect, "{profile}");
+        assert!(a.key.0.is_empty() && a.vault.remember && a.vault.protect, "{profile}");
         shortcut(&mut next, "AI");
         next.get_by_label_contains("saved API key is locked");
         write(&mut next, "hello");
@@ -605,14 +584,13 @@ fn a_key_protected_with_a_passphrase_is_saved_encrypted_and_comes_back_locked() 
         finish(&mut next);
         assert!(net.seen()[0].headers.contains(&("x-api-key".into(), KEY.into())), "{profile}: sent with the key it unlocked");
 
-        // No passphrase any more: the key goes back to being scrambled, and then to not being kept.
+        // Switching storage back requires an explicit save.
         settings(&mut next);
-        tick(&mut next, "Also protect it with a passphrase");
-        let back = written(&file)["assistant"]["key_sealed"].as_str().unwrap().to_string();
-        assert!(!openarchistudio_assistant::seal::needs_passphrase(&back), "{profile}");
-        assert_eq!(openarchistudio_assistant::seal::open(&back).unwrap(), KEY, "{profile}");
+        tick(&mut next, "Use a passphrase instead");
+        press(&mut next, "Save the key");
+        assert!(written(&file)["assistant"]["keys"]["anthropic"].as_str().unwrap().starts_with("os1:"));
         tick(&mut next, "Remember the key");
-        assert_eq!(written(&file)["assistant"]["key_sealed"], json!(null), "{profile}");
+        assert_eq!(written(&file)["assistant"]["keys"], json!({}), "{profile}");
         assert_eq!(next.state().assistant.key.0, KEY, "{profile}: this session's key is still in use");
     }
 }
@@ -627,7 +605,7 @@ fn a_locked_key_may_be_forgotten_and_one_under_a_passphrase_opens_in_any_build()
     let mut h = app("");
     h.state_mut().assistant.attach(Arc::new(Fake::default()));
     h.state_mut().use_settings(file.clone());
-    assert!(h.state().assistant.key.0.is_empty() && h.state().assistant.remember && h.state().assistant.protect);
+    assert!(h.state().assistant.key.0.is_empty() && h.state().assistant.vault.remember && h.state().assistant.vault.protect);
     settings(&mut h);
     type_into(&mut h, "Passphrase:", PASSPHRASE);
     press(&mut h, "Unlock");
@@ -638,8 +616,12 @@ fn a_locked_key_may_be_forgotten_and_one_under_a_passphrase_opens_in_any_build()
     again.state_mut().use_settings(file.clone());
     settings(&mut again);
     press(&mut again, "Forget the saved key");
-    assert!(again.state().assistant.sealed.is_none() && !again.state().assistant.remember && !again.state().assistant.protect);
-    assert_eq!(written(&file)["assistant"]["key_sealed"], json!(null));
+    assert!(
+        again.state().assistant.vault.records.get(again.state().assistant.provider).is_none()
+            && !again.state().assistant.vault.remember
+            && !again.state().assistant.vault.protect
+    );
+    assert_eq!(written(&file)["assistant"]["keys"], json!({}));
 }
 
 // ---------- the redesigned palette: thinking, checklist, files, tokens ----------

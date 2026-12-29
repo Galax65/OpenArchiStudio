@@ -58,25 +58,30 @@ fn nothing_goes_out_without_a_network_a_model_and_a_key_and_the_panel_says_which
 }
 
 #[test]
-fn a_key_is_kept_only_when_asked_and_then_only_sealed() {
+fn the_store_keeps_keys_separate_for_each_provider() {
     let mut s = State { env: |_| None, ..State::default() };
     s.key = TextEdit::new(KEY);
     s.key_edited();
-    assert!(s.sealed.is_none(), "nothing kept until Remember");
+    assert!(s.vault.records.get(s.provider).is_none(), "nothing kept until Remember");
     s.set_remember(true);
-    let sealed = s.sealed.clone().expect("sealed");
-    assert!(!sealed.contains(KEY) && seal::open(&sealed).ok().as_deref() == Some(KEY));
-    assert!(s.key_saved);
+    assert!(s.vault.records.get(s.provider).is_none());
+    s.save_key();
+    let reference = s.vault.records.get(s.provider).expect("reference");
+    assert!(!reference.contains(KEY) && reference.starts_with("os1:"));
+    assert!(s.vault.key_saved);
     s.set_remember(false);
-    assert!(s.sealed.is_none() && !s.key_saved);
+    assert!(s.vault.records.get(s.provider).is_none() && !s.vault.key_saved);
 
-    // What was kept comes back: a key under the built-in secret is open, and the choices with it.
     s.set_remember(true);
+    s.save_key();
+    s.choose_provider(Provider::OpenAi);
+    assert!(s.key().is_empty() && !s.vault.remember);
+    s.choose_provider(Provider::Anthropic);
     let kept = s.stored();
-    let mut fresh = State::default();
+    let mut fresh = State { env: |_| None, ..State::default() };
     fresh.restore(kept);
     assert_eq!(fresh.key(), KEY);
-    assert!(fresh.remember && !fresh.protect);
+    assert!(fresh.vault.remember && !fresh.vault.protect);
 }
 
 #[test]
@@ -85,28 +90,28 @@ fn a_key_under_a_passphrase_comes_back_locked_and_only_its_passphrase_opens_it()
     s.key = TextEdit::new(KEY);
     s.set_remember(true);
     s.set_protect(true);
-    assert!(!s.can_seal(), "no passphrase yet");
+    assert!(!s.can_save_key(), "no passphrase yet");
     s.passphrase = TextEdit::new("short");
-    assert!(!s.can_seal(), "too short");
+    assert!(!s.can_save_key(), "too short");
     s.passphrase = TextEdit::new("a long enough passphrase");
-    assert!(s.can_seal());
-    s.seal_with_passphrase();
-    assert!(s.key_saved && s.problem.is_none() && s.passphrase.text.is_empty(), "the passphrase is gone once used");
-    let sealed = s.sealed.clone().expect("sealed");
-    assert!(seal::needs_passphrase(&sealed) && !sealed.contains(KEY));
+    assert!(s.can_save_key());
+    s.save_key();
+    assert!(s.vault.key_saved && s.vault.problem.is_none() && s.passphrase.text.is_empty(), "the passphrase is gone once used");
+    let sealed = s.vault.records.get(s.provider).expect("sealed");
+    assert!(seal::well_formed(sealed) && !sealed.contains(KEY));
 
     let mut fresh = State { env: |_| None, ..State::default() };
     fresh.restore(s.stored());
-    assert!(fresh.locked() && fresh.key.text.is_empty() && fresh.remember && fresh.protect);
+    assert!(fresh.locked() && fresh.key.text.is_empty() && fresh.vault.remember && fresh.vault.protect);
     fresh.passphrase = TextEdit::new("not the passphrase");
     fresh.unlock();
-    assert!(fresh.problem.is_some() && fresh.locked() && fresh.passphrase.text.is_empty());
+    assert!(fresh.vault.problem.is_some() && fresh.locked() && fresh.passphrase.text.is_empty());
     fresh.passphrase = TextEdit::new("a long enough passphrase");
     fresh.unlock();
-    assert!(fresh.problem.is_none() && !fresh.locked());
+    assert!(fresh.vault.problem.is_none() && !fresh.locked());
     assert_eq!(fresh.key(), KEY);
     fresh.forget();
-    assert!(fresh.sealed.is_none() && !fresh.remember);
+    assert!(fresh.vault.records.get(fresh.provider).is_none() && !fresh.vault.remember);
 }
 
 #[test]
@@ -138,7 +143,9 @@ fn settings_json_keeps_the_assistants_part_beside_the_rest_and_reads_what_is_hos
     let kept = Stored {
         provider: Provider::Gemini,
         model: "gemini-3.5-flash".into(),
-        sealed: seal::seal(KEY).ok(),
+        keys: openarchistudio_assistant::credentials::Records::from_settings(
+            &json!({"keys":{"gemini": "os1:0123456789abcdef0123456789abcdef"}}),
+        ),
         usage: [("/a.arch".to_string(), Usage { input: 7, output: 3 })].into(),
     };
     persist::save(&path, &kept).expect("saved");
@@ -156,7 +163,7 @@ fn settings_json_keeps_the_assistants_part_beside_the_rest_and_reads_what_is_hos
     let read = persist::load(&path);
     assert_eq!(read.provider, Provider::Anthropic);
     assert_eq!(read.model, Provider::Anthropic.default_model());
-    assert!(read.sealed.is_none(), "a plain key is no sealed key");
+    assert!(read.keys.get(read.provider).is_none(), "a plain key is no sealed key");
     assert_eq!(read.usage.keys().collect::<Vec<_>>(), ["/a.arch"]);
     std::fs::remove_file(&path).expect("a file to remove");
     assert_eq!(persist::load(&path), Stored::default(), "no file, the defaults");

@@ -6,7 +6,7 @@
 //! window's size, the background autosave interval, the colour High Contrast Point Clouds draws scans in, whether plans show the
 //! origin marker and their view's name in the corner, the shortcuts the user made, and the control port
 //! for agents (whether the window opens it, on which port, and whether agents may edit the project or only read it), and the
-//! assistant's provider, model and, only if the user asks, key (scrambled, or encrypted under a passphrase: never as typed).
+//! assistant's provider, model and, only if the user asks, credential reference or passphrase ciphertext.
 //! The pages for what is still to come (performance and graphics) show what they will hold, greyed out.
 
 use crate::popup::Modal;
@@ -19,10 +19,9 @@ use std::path::{Path, PathBuf};
 use egui::{Align, Color32, ComboBox, Context, Id as UiId, Layout, RichText, ScrollArea, ThemePreference, Ui, vec2};
 use serde_json::{Value, json};
 
-use openarchistudio_assistant::{Provider, Usage, model_ok, seal};
+use openarchistudio_assistant::{Provider, Usage, credentials::Records, model_ok};
 
 use crate::BimApp;
-use crate::assistant::Secret;
 use crate::dock::{Docking, Palette, Policy};
 use crate::lang::{Lang, t, tf};
 use crate::presets::{Preset, Scale, hidden_from_json, panels_from_json, presets_from_json};
@@ -161,10 +160,10 @@ pub struct Settings {
     pub agents_listen: bool,
     pub agents_port: u16,
     pub agents_edit: bool,
-    /// The Assistant's provider and model, and the key if the user asked for it to be kept: scrambled or under a passphrase (`seal`), never as typed.
+    /// Assistant preferences and per-provider credential references or passphrase ciphertext.
     pub assistant_provider: Provider,
     pub assistant_model: String,
-    pub assistant_sealed: Option<String>,
+    pub assistant_keys: Records,
     /// Tokens the providers counted, by the project's file (none for one not yet saved): `usage_from` reads them back.
     pub assistant_usage: BTreeMap<String, Usage>,
     /// Co-Work: the name the others see, where a host listens, whether it is visible on the network, whether guests may edit.
@@ -172,9 +171,9 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The Assistant's part of the file: the key only as sealed, and the token counts only once there are any.
+    /// The Assistant's part of the file: only references or passphrase ciphertext, and the token counts only once there are any.
     fn assistant_json(&self) -> Value {
-        let mut v = json!({"provider": self.assistant_provider.key(), "model": self.assistant_model, "key_sealed": self.assistant_sealed});
+        let mut v = json!({"provider": self.assistant_provider.key(), "model": self.assistant_model, "keys": self.assistant_keys.json()});
         if !self.assistant_usage.is_empty() {
             v["usage"] =
                 self.assistant_usage.iter().map(|(k, u)| (k.clone(), json!([u.input, u.output]))).collect::<serde_json::Map<_, _>>().into();
@@ -299,11 +298,7 @@ impl Settings {
             agents_edit: v["agents"]["edit"].as_bool().unwrap_or(base.agents_edit),
             assistant_provider: v["assistant"]["provider"].as_str().and_then(Provider::from_key).unwrap_or(base.assistant_provider),
             assistant_model: v["assistant"]["model"].as_str().filter(|m| model_ok(m)).map_or(base.assistant_model, str::to_string),
-            // A text that is no sealed key (a damaged file, a hand's edit, the plain key an earlier build kept) is none.
-            assistant_sealed: match v["assistant"].get("key_sealed") {
-                None => base.assistant_sealed,
-                Some(sealed) => sealed.as_str().filter(|s| seal::well_formed(s)).map(str::to_string),
-            },
+            assistant_keys: if v.get("assistant").is_some() { Records::from_settings(&v["assistant"]) } else { base.assistant_keys },
             assistant_usage: usage_from(&v["assistant"]["usage"], base.assistant_usage),
             cowork: crate::cowork::Prefs::from_json(&v["cowork"], base.cowork),
         }
@@ -543,19 +538,9 @@ impl BimApp {
         (self.agents.listen, self.agents.port, self.agents.edit) = (kept.agents_listen, kept.agents_port, kept.agents_edit);
         self.cowork_prefs = kept.cowork.clone();
         let a = &mut self.assistant;
-        (a.provider, a.model, a.sealed) = (kept.assistant_provider, kept.assistant_model.clone(), kept.assistant_sealed.clone());
+        (a.provider, a.model, a.vault.records) = (kept.assistant_provider, kept.assistant_model.clone(), kept.assistant_keys.clone());
         a.usage = kept.assistant_usage.clone();
-        // A saved key is opened for the session, unless it is under a passphrase: then it stays locked until the user types it. One this build
-        // cannot open (another kind of build saved it, or the file was changed) is forgotten, and the user types it again.
-        (a.protect, a.key_saved) = (false, false);
-        match a.sealed.as_deref() {
-            Some(sealed) if seal::needs_passphrase(sealed) => (a.remember, a.protect) = (true, true),
-            Some(sealed) => match seal::open(sealed) {
-                Ok(key) => (a.key, a.remember, a.key_saved) = (Secret(key), true, true),
-                Err(_) => (a.sealed, a.remember) = (None, false),
-            },
-            None => a.remember = false,
-        }
+        a.load_key();
         self.settings_kept = Some(kept);
         self.settings_path = Some(path);
     }
@@ -618,7 +603,7 @@ impl BimApp {
             agents_edit: self.agents.edit,
             assistant_provider: self.assistant.provider,
             assistant_model: self.assistant.model.clone(),
-            assistant_sealed: self.assistant.sealed.clone(),
+            assistant_keys: self.assistant.vault.records.clone(),
             assistant_usage: self.assistant.usage.clone(),
             cowork: self.cowork_prefs.clone(),
         }

@@ -15,30 +15,22 @@ server's agents do, and it is the second code that reaches the network (the firs
   drop-down of the models the app suggests (`Provider::models`; Claude Sonnet 5.5 is the default for Anthropic). OpenRouter's drop-down
   is its own live catalogue, read once from the router (`openrouter::catalog`) when it is chosen and again on Refresh, with a Filter
   that narrows it. The ids are checked (`model_ok`) because Gemini's goes into an address and a router's is `vendor/model`.
-- **The key.** The provider's own environment variable first (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`), and the page
-  then says it is using it and asks for none; else a box that hides what is typed (a hidden box cannot be copied from: egui blocks it). A typed key lives in memory for the session. Remember
-  the key keeps it in `settings.json`, **scrambled and not encrypted in any way that matters against someone with the program**: sealed
-  with AES-256-GCM under a key made from a secret that is built into OpenArchiStudio (`seal.rs`), so it cannot be read at a glance in a file
-  that gets copied (a backup, a synced folder, a settings file sent for support), and anyone who has OpenArchiStudio can unscramble it. The page
-  says so in words next to the box. The key in the box is what is kept (sealed again as it is edited, taken out of the file when
-  Remember is unticked), a saved key is opened at the start, and one this build cannot open (another kind of build saved it, or the file
-  was changed) is dropped and typed again. Nothing else keeps it, and it is never written to a project, a log or the chat (`Secret`
-  prints as nothing, `net::Request`'s `Debug` has no headers, and tests search every request, the log and the settings for it). Something
-  stronger (the system's keychain, or a passphrase the user types) is a change in `seal.rs` and the page, and nowhere else.
-- **A passphrase, if the user wants one.** Under Remember, "Also protect it with a passphrase" keeps the key encrypted under a passphrase the
-  user types, and nothing else (AES-256-GCM, PBKDF2 with 600,000 rounds, the `bc2` format of `seal.rs`; at least 8 characters), so it opens
-  in any build and is as strong as the passphrase is hard to guess. It is sealed when the user presses Save the key (stretching it takes a
-  moment, so not on every keystroke), and the passphrase is stored nowhere and cleared as soon as it is used. The next window starts with
-  the key locked: the palette says so, a send is refused, and Unlock on the Assistant page opens it for the session (a wrong passphrase says
-  so and changes nothing; Forget the saved key drops it). Unticking the passphrase returns the key to the built-in scrambling. A forgotten
-  passphrase cannot be recovered: the key is typed again. What it does not do: the key is plain in memory while it is unlocked, and nothing
-  zeroes it afterwards.
-- **The secret.** `OPENARCHISTUDIO_KEY_SECRET`, read when OPENARCHISTUDIO is compiled (`option_env!`). The release workflow gets it from a repository
-  secret of that name (`gh secret set OPENARCHISTUDIO_KEY_SECRET`, a long random value: `openssl rand -base64 32`), so its text is not in
-  the source; it is still in every release binary, which is the point above. A build without it (a source build, a pull request's CI,
-  the tests) uses a public development secret, so a key saved by an official build does not open in one of those and the reverse. The
-  release workflow also sets `OPENARCHISTUDIO_REQUIRE_KEY_SECRET`, and `a_release_is_built_with_its_own_secret` fails the release's tests when
-  the secret is missing or empty, instead of letting an installer seal keys with the public one.
+- **API keys.** The provider's environment variable takes priority (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+  `GEMINI_API_KEY` or `OPENROUTER_API_KEY`). The app never copies that value to disk. A key typed in the
+  Assistant settings lasts for the session. Switching providers clears the input and loads the selected provider's
+  saved key, if any. Keys stay out of projects, logs and chat history.
+- **Remember the key.** Select this option and click **Save the key** to use Windows Credential Manager,
+  macOS Keychain or the Linux Secret Service. Each provider has its own entry. `settings.json` holds a random
+  reference. Editing the input leaves the previous entry unchanged until you save. Turn off **Remember the key**
+  to remove the saved copy and keep using the current key for this session. If the store is locked or unavailable,
+  unlock it and retry. A failed operation leaves the previous reference in place. In a sandbox without access to
+  Secret Service, use a session key or a passphrase.
+- **Use a passphrase instead.** Enter at least eight characters and click **Save the key**. The app removes the
+  OS copy and stores only passphrase-encrypted data in `settings.json` (AES-256-GCM, PBKDF2-HMAC-SHA256,
+  600,000 iterations). Enter the passphrase once per session. If you lose it, choose **Forget the saved key**
+  and enter a new API key. To switch back, unlock the key, clear the passphrase option and save.
+- **Upgrading.** Existing passphrase-protected keys still open. Re-enter keys saved by older builds without a
+  passphrase. Release builds no longer embed a shared secret.
 - **What is sent, said first.** Until the first message goes to a provider in this session, the palette says that the messages, and what
   the assistant reads of the project (levels, elements, schedules), are sent to that provider, and that nothing is sent until the user
   sends a message. The button says Agree and send; after the first it says Send. Nothing is requested at start, when a palette opens or

@@ -1,12 +1,12 @@
 //! What `settings.json` keeps of the Assistant, under its `assistant` key, in the shape egui keeps it in (so the two windows share it):
-//! the provider, the model, the key only as sealed, and the tokens counted by project as `[in, out]`. Every other key of the file is left
+//! the provider, the model, credential references or passphrase ciphertext, and the tokens counted by project as `[in, out]`. Every other key of the file is left
 //! as it is, and the file is written whole or not at all. What is read is hostile: a key that is no sealed text is none, and a count that
 //! is not `[number, number]` is left out.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use openarchistudio_assistant::{Provider, Usage, model_ok, seal};
+use openarchistudio_assistant::{Provider, Usage, credentials::Records, model_ok};
 use serde_json::{Value, json};
 
 use super::MAX_PROJECTS;
@@ -16,8 +16,7 @@ use super::MAX_PROJECTS;
 pub struct Stored {
     pub provider: Provider,
     pub model: String,
-    /// The key as `openarchistudio_assistant::seal` seals it; Debug of this struct shows it as the file does (sealed, never as typed).
-    pub sealed: Option<String>,
+    pub keys: Records,
     pub usage: BTreeMap<String, Usage>,
 }
 
@@ -26,7 +25,7 @@ impl Default for Stored {
         Stored {
             provider: Provider::Anthropic,
             model: Provider::Anthropic.default_model().to_string(),
-            sealed: None,
+            keys: Records::default(),
             usage: BTreeMap::new(),
         }
     }
@@ -35,7 +34,7 @@ impl Default for Stored {
 impl Stored {
     /// The `assistant` key's value.
     fn json(&self) -> Value {
-        let mut v = json!({"provider": self.provider.key(), "model": self.model, "key_sealed": self.sealed});
+        let mut v = json!({"provider": self.provider.key(), "model": self.model, "keys": self.keys.json()});
         if !self.usage.is_empty() {
             let counts: serde_json::Map<String, Value> = self.usage.iter().map(|(k, u)| (k.clone(), json!([u.input, u.output]))).collect();
             v["usage"] = Value::Object(counts);
@@ -49,8 +48,7 @@ impl Stored {
         let a = &v["assistant"];
         let provider = a["provider"].as_str().and_then(Provider::from_key).unwrap_or(base.provider);
         let model = a["model"].as_str().filter(|m| model_ok(m)).map_or_else(|| provider.default_model().to_string(), str::to_string);
-        // A text that is no sealed key (a damaged file, a hand's edit, the plain key an earlier build kept) is none.
-        let sealed = a["key_sealed"].as_str().filter(|s| seal::well_formed(s)).map(str::to_string);
+        let keys = Records::from_settings(a);
         let usage = a["usage"].as_object().map_or_else(BTreeMap::new, |map| {
             map.iter()
                 .filter(|(k, _)| k.len() <= 4096)
@@ -58,7 +56,7 @@ impl Stored {
                 .take(MAX_PROJECTS + 1)
                 .collect()
         });
-        Stored { provider, model, sealed, usage }
+        Stored { provider, model, keys, usage }
     }
 }
 

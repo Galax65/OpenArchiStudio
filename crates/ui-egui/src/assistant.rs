@@ -7,14 +7,14 @@
 //!
 //! The window starts with no network (`State::attach` is the desktop's, as the updater's is), so a test never reaches a provider.
 //! The key is read from the environment first (the provider's own variable), else typed in the palette, and is kept for the
-//! session, or, when the user ticks Remember, in `settings.json` (the one place the window keeps it, said in plain words next to the
-//! box). It is never written to a project, a log or the chat, and `Secret` prints as nothing.
+//! session or explicitly saved in the OS credential store or under a passphrase.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
 use egui::{Color32, Context, Frame, Key, RichText, ScrollArea, Shape, Stroke, TextEdit, Ui, Vec2};
+use openarchistudio_assistant::credentials::Vault;
 use openarchistudio_assistant::net::Net;
 use openarchistudio_assistant::{Chat, Line, Provider, Status, Todo, Usage, clip, key_ok, model_ok, seal};
 use openarchistudio_core::bridge::Access;
@@ -50,20 +50,9 @@ pub struct State {
     pub model: String,
     /// The key typed in the palette; the environment's comes before it.
     pub key: Secret,
-    /// Keep the key between sessions: in `settings.json`, scrambled under the secret built into OpenArchiStudio, or, with `protect`, encrypted
-    /// under a passphrase (`openarchistudio_assistant::seal`).
-    pub remember: bool,
-    /// Also protect the saved key with a passphrase the user types, once a session, and not only with the built-in secret.
-    pub protect: bool,
-    /// The key as `settings.json` keeps it; none when the user does not ask for it to be kept.
-    pub sealed: Option<String>,
+    pub vault: Vault,
     /// The passphrase being typed, to seal the key or to open it: cleared as soon as it is used, and never kept.
     pub passphrase: Secret,
-    /// Whether `sealed` is the key now in the box, at the level asked for: it is not once the key is edited, or while a passphrase is
-    /// asked for and not yet saved.
-    pub(crate) key_saved: bool,
-    /// What the last Save or Unlock said when it failed.
-    problem: Option<String>,
     pub(crate) input: String,
     /// The providers the user has agreed to send the project's contents to, this session.
     agreed: BTreeSet<&'static str>,
@@ -99,12 +88,11 @@ impl Default for State {
             provider: Provider::Anthropic,
             model: Provider::Anthropic.default_model().into(),
             key: Secret::default(),
-            remember: false,
-            protect: false,
-            sealed: None,
+            #[cfg(test)]
+            vault: Vault::for_tests(),
+            #[cfg(not(test))]
+            vault: Vault::default(),
             passphrase: Secret::default(),
-            key_saved: false,
-            problem: None,
             input: String::new(),
             agreed: BTreeSet::new(),
             classify_agreed: BTreeSet::new(),
@@ -166,7 +154,7 @@ impl State {
 
     /// A key saved under a passphrase and not yet opened: nothing to send with, but one the passphrase opens.
     fn locked(&self) -> bool {
-        self.key.0.is_empty() && self.sealed.as_deref().is_some_and(seal::needs_passphrase)
+        self.key.0.is_empty() && self.vault.records.protected(self.provider)
     }
 
     /// The saved key is locked: its passphrase opens it for this session, or it is forgotten.
@@ -184,49 +172,69 @@ impl State {
                 go |= typed && r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             });
         });
-        if go && let Some(sealed) = self.sealed.clone() {
-            match seal::open_passphrase(&self.passphrase.0, &sealed) {
-                Ok(key) => (self.key, self.key_saved, self.remember, self.protect, self.problem) = (Secret(key), true, true, true, None),
-                Err(e) => self.problem = Some(e),
+        if go {
+            if let Some(key) = self.vault.unlock(self.provider, &self.passphrase.0) {
+                self.key = Secret(key);
             }
             self.passphrase = Secret::default();
         }
-        if let Some(problem) = &self.problem {
-            ui.label(RichText::new(problem).color(pal().error));
+        if let Some(problem) = &self.vault.problem {
+            ui.label(RichText::new(t(problem)).color(pal().error));
         }
         if ui.small_button(t("Forget the saved key")).clicked() {
-            (self.sealed, self.remember, self.protect, self.problem, self.passphrase) = (None, false, false, None, Secret::default());
+            self.vault.set_remember(self.provider, false);
+            self.passphrase = Secret::default();
         }
     }
 
-    /// The key box, Remember, and the passphrase that may go with it: Remember keeps the key in `settings.json`, scrambled and coming back
-    /// at the next start; the passphrase makes that encryption, which the user opens once a session.
+    pub(crate) fn load_key(&mut self) {
+        self.key = Secret::default();
+        self.passphrase = Secret::default();
+        self.vault.select(self.provider, self.env_key().is_some());
+        self.poll_key();
+    }
+
+    fn poll_key(&mut self) {
+        if let Some(key) = self.vault.finish() {
+            self.key = Secret(key);
+        }
+    }
+
     fn key_ui(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let l = ui.label(t("API key:"));
             let width = ui.available_width();
             let edit = TextEdit::singleline(&mut self.key.0).password(true).hint_text(self.provider.env());
             if ui.add_sized([width, 20.0], edit).labelled_by(l.id).changed() {
-                self.key_saved = false;
-                self.resave();
+                self.vault.edited();
             }
         });
-        if ui.checkbox(&mut self.remember, t("Remember the key")).changed() {
-            self.protect &= self.remember;
-            self.resave();
+        if ui.checkbox(&mut self.vault.remember, t("Remember the key")).changed() {
+            self.vault.set_remember(self.provider, self.vault.remember);
+            self.passphrase = Secret::default();
+            self.poll_key();
         }
-        if !self.remember {
+        if !self.vault.remember {
             return;
         }
-        if ui.checkbox(&mut self.protect, t("Also protect it with a passphrase")).changed() {
-            (self.passphrase, self.problem, self.key_saved) = (Secret::default(), None, false);
-            self.resave();
+        if ui.checkbox(&mut self.vault.protect, t("Use a passphrase instead")).changed() {
+            self.passphrase = Secret::default();
+            self.vault.edited();
         }
-        if !self.protect {
-            let said = msg!(
-                "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
+        if !self.vault.protect {
+            ui.label(
+                RichText::new(t("Save this key in your system credential store. Turn off Remember to remove it."))
+                    .small()
+                    .color(pal().muted),
             );
-            ui.label(RichText::new(t(said)).small().color(pal().muted));
+            if ui.add_enabled(!self.vault.key_saved && key_ok(self.key.0.trim()), egui::Button::new(t("Save the key"))).clicked() {
+                self.save_key();
+            }
+            if let Some(problem) = &self.vault.problem {
+                ui.label(RichText::new(t(problem)).color(pal().error));
+            } else if self.vault.key_saved {
+                ui.label(RichText::new(t("Saved in the system credential store.")).color(pal().muted));
+            }
             return;
         }
         let said = msg!(
@@ -245,28 +253,19 @@ impl State {
             });
         });
         if save {
-            match seal::seal_passphrase(&self.passphrase.0, &self.key.0) {
-                Ok(sealed) => (self.sealed, self.key_saved, self.problem) = (Some(sealed), true, None),
-                Err(e) => self.problem = Some(e),
-            }
-            self.passphrase = Secret::default();
+            self.save_key();
         }
-        match (&self.problem, self.key_saved) {
-            (Some(problem), _) => ui.label(RichText::new(problem).color(pal().error)),
+        match (&self.vault.problem, self.vault.key_saved) {
+            (Some(problem), _) => ui.label(RichText::new(t(problem)).color(pal().error)),
             (None, true) => ui.label(RichText::new(t("Saved, encrypted with the passphrase.")).color(pal().muted)),
             (None, false) => ui.label(RichText::new(t("Not saved with the passphrase yet.")).color(pal().muted)),
         };
     }
 
-    /// What `settings.json` keeps of the key follows the box: nothing unless Remember is ticked; with it, the key scrambled under the
-    /// built-in secret, as it is edited. With a passphrase it is sealed only when the user presses Save (stretching it takes time).
-    fn resave(&mut self) {
-        if !self.remember {
-            (self.sealed, self.protect, self.key_saved, self.passphrase, self.problem) = (None, false, false, Secret::default(), None);
-        } else if !self.protect {
-            self.sealed = seal::seal(&self.key.0).ok();
-            self.key_saved = self.sealed.is_some();
-        }
+    fn save_key(&mut self) {
+        self.vault.store(self.provider, &self.key.0, &self.passphrase.0);
+        self.passphrase = Secret::default();
+        self.poll_key();
     }
 
     /// What the providers have counted for this installation, or for one project: the tokens that went in and came out, from what each
@@ -383,6 +382,10 @@ impl BimApp {
     pub(crate) fn poll_assistant(&mut self, ctx: &Context) {
         self.sync_assistant_chat();
         self.assistant.poll_catalog();
+        self.assistant.poll_key();
+        if self.assistant.vault.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         if !self.assistant.busy() || self.opening_busy() || self.installing() {
             return;
         }
@@ -515,7 +518,7 @@ impl BimApp {
     }
 
     /// File > Settings > Assistant: the provider, the model and the key, which the palette sends with. The key is the provider's
-    /// environment variable when that is set, else the one typed here, kept for the session or, with Remember, in `settings.json`.
+    /// environment variable when that is set, else the one typed here, kept for the session unless explicitly saved.
     pub(crate) fn assistant_page(&mut self, ui: &mut Ui) {
         let chats = self.chats_dir();
         let a = &mut self.assistant;
@@ -523,6 +526,11 @@ impl BimApp {
         // the user to ask again rather than trying again every frame.
         if a.provider == Provider::OpenRouter && a.catalog.is_none() && a.catalog_pending.is_none() && a.catalog_problem.is_none() {
             a.load_catalog(ui.ctx());
+        }
+        if a.vault.busy() {
+            ui.label(t("Accessing the system credential store…"));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+            return;
         }
         heading(ui, msg!("Provider and model"));
         ui.horizontal(|ui| {
@@ -535,6 +543,7 @@ impl BimApp {
             });
             if a.provider != before {
                 a.model = a.provider.default_model().into();
+                a.load_key();
             }
         });
         // The model's id is typed (any the provider has), with a drop-down of the ones worth suggesting — OpenRouter's being the whole
@@ -594,7 +603,9 @@ impl BimApp {
             });
         }
         heading(ui, msg!("API key"));
-        if let Some(var) = a.env_key().map(|_| a.provider.env()) {
+        if a.vault.busy() {
+            ui.label(t("Accessing the system credential store…"));
+        } else if let Some(var) = a.env_key().map(|_| a.provider.env()) {
             ui.label(RichText::new(tf("Using the key in {}", &[var])).color(pal().muted));
         } else if a.locked() {
             a.unlock_ui(ui);

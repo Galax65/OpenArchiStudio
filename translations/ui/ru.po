@@ -922,6 +922,11 @@ msgstr "Доступность"
 msgid "Accessible routes, turning spaces, reach ranges and accessible toilets."
 msgstr "Доступные маршруты, места для разворота, зоны досягаемости и доступные санузлы."
 
+#: crates/ui-egui/src/assistant.rs
+#: crates/ui-rune/src/ui/assistant/page.rs
+msgid "Accessing the system credential store…"
+msgstr "Обращение к системному хранилищу учётных данных…"
+
 #: crates/ui-egui/src/coordinates.rs
 msgid "Acquire"
 msgstr "Получить"
@@ -1850,11 +1855,6 @@ msgstr "Уже в проекте: {}"
 #: crates/ui-egui/src/publisher.rs
 msgid "Already in this folder as this format"
 msgstr "В этой папке уже есть набор в таком формате"
-
-#: crates/ui-egui/src/assistant.rs
-#: crates/ui-rune/src/ui/assistant/page.rs
-msgid "Also protect it with a passphrase"
-msgstr "Дополнительно защитить паролем"
 
 #: crates/ui-egui/src/spots.rs
 msgid "Alternate Decimal Places"
@@ -6689,6 +6689,10 @@ msgstr "Порядок обмера угла"
 msgid "Cost"
 msgstr "Стоимость"
 
+#: crates/ui-rune/src/messages.rs
+msgid "Could not access the system credential store. Unlock it and try again."
+msgstr "Системное хранилище учётных данных недоступно. Разблокируйте его и повторите попытку."
+
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/orbit.rs
 msgid "Could not fit the 3D view: {}"
@@ -9930,6 +9934,10 @@ msgstr "Введите положительную длину."
 #: crates/ui-egui/src/scale.rs
 msgid "Enter a size above 0."
 msgstr "Введите размер больше нуля."
+
+#: crates/ui-rune/src/messages.rs
+msgid "Enter a valid API key."
+msgstr "Введите действительный API-ключ."
 
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Enter a width and height from 20 to 10000 mm."
@@ -13940,11 +13948,6 @@ msgstr "Доступно во всех проектах. Щёлкните для
 #: crates/ui-rune/src/messages.rs
 msgid "Kept in settings.json encrypted with the passphrase alone (AES-256-GCM, PBKDF2 with 600,000 rounds): it is as safe as the passphrase is hard to guess, and it opens in any build. You type it once a session. If you forget it, the key can't be recovered: type the key again."
 msgstr "Ключ хранится в settings.json и зашифрован только вашим паролем (AES-256-GCM, PBKDF2, 600 000 итераций). Защита зависит от сложности пароля. Его нужно вводить один раз за сеанс в любой сборке. Если забудете пароль, восстановить ключ не удастся. Введите ключ заново."
-
-#: crates/ui-egui/src/assistant.rs
-#: crates/ui-rune/src/messages.rs
-msgid "Kept in settings.json scrambled with a key built into OpenArchiStudio: it can't be read at a glance, but anyone who has OpenArchiStudio can unscramble it. A passphrase makes it encryption. Leave Remember off on a computer others use."
-msgstr "В settings.json ключ скрыт с помощью встроенного в OpenArchiStudio кода. Любой пользователь OpenArchiStudio может его восстановить. Для шифрования задайте пароль. На общем компьютере отключите «Запомнить»."
 
 #: crates/ui-egui/src/steel.rs
 #: crates/ui-rune/src/discipline/quantities.rs
@@ -23714,6 +23717,11 @@ msgstr "У проекта ещё нет файла. Сначала сохран�
 msgid "Save the rules of all five tabs to one XML file"
 msgstr "Сохранить правила всех пяти вкладок в одном XML-файле"
 
+#: crates/ui-egui/src/assistant.rs
+#: crates/ui-rune/src/ui/assistant/page.rs
+msgid "Save this key in your system credential store. Turn off Remember to remove it."
+msgstr "Ключ сохранится в системном хранилище учётных данных. Чтобы удалить его, снимите флажок «Запомнить ключ»."
+
 #: crates/ui-egui/src/cowork/door.rs
 #: crates/ui-egui/src/cowork.rs
 msgid "Save this project first: joining puts the host's project in this window"
@@ -23731,6 +23739,11 @@ msgstr "Сохранённый путь"
 #: crates/ui-rune/src/messages.rs
 msgid "Saved chats"
 msgstr "Сохранённые чаты"
+
+#: crates/ui-egui/src/assistant.rs
+#: crates/ui-rune/src/ui/assistant/page.rs
+msgid "Saved in the system credential store."
+msgstr "Ключ сохранён в системном хранилище учётных данных."
 
 #: crates/ui-egui/src/lib.rs
 msgid "Saved the template {}; New lists it."
@@ -28196,6 +28209,10 @@ msgstr "Тип задан техническим стандартом проек
 msgid "The project and the code both measure room areas at {}."
 msgstr "Граница расчёта площади помещений совпадает с нормами: {}."
 
+#: crates/ui-egui/src/lib.rs
+msgid "The project changed while moving. Please repeat the move."
+msgstr "Во время перемещения проект изменился. Повторите перемещение."
+
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/linestyles.rs
 msgid "The project changed while this window was open: Cancel, and open it again."
@@ -28434,6 +28451,10 @@ msgstr "Эта версия уже установлена"
 #: crates/ui-rune/src/messages.rs
 msgid "The saved API key is locked: unlock it in the Assistant settings."
 msgstr "Сохранённый ключ API заблокирован. Разблокируйте его в настройках ассистента."
+
+#: crates/ui-rune/src/messages.rs
+msgid "The saved key is missing. Enter it again or turn off Remember."
+msgstr "Сохранённый ключ не найден. Введите его заново или снимите флажок «Запомнить ключ»."
 
 #: crates/ui-egui/src/rebar_detail.rs
 #: crates/ui-rune/src/discipline/rebardetail.rs
@@ -30419,6 +30440,11 @@ msgstr "Для адаптивных объектов доступно време
 #: crates/ui-egui/src/site/map.rs
 msgid "Use This Box"
 msgstr "Использовать эту область"
+
+#: crates/ui-egui/src/assistant.rs
+#: crates/ui-rune/src/ui/assistant/page.rs
+msgid "Use a passphrase instead"
+msgstr "Использовать пароль вместо системного хранилища"
 
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Use as default master layout"

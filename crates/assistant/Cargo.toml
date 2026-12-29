@@ -22,6 +22,16 @@ tempfile = { workspace = true }
 # The saved key's encryption: the same ring the updater's SHA-256 is.
 ring = { workspace = true }
 
+# Use the user's OS credential store.
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+
 [dev-dependencies]
 # One build of the core for every local selection: with the tests' twins, which a program lets go of (crates/geometry/src/oracles.rs).
 openarchistudio-core = { workspace = true, features = ["oracles"] }
