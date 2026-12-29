@@ -18,7 +18,7 @@ laz = ["openarchistudio-core/default"]
 # A few programs, each of an area: every one links the whole core. The core comes with its own checks of what it works out from
 # what changed (`oracles`). As development dependencies they stay out of the applications' builds.
 [dev-dependencies]
-openarchistudio-core = { path = "../core", version = "0.1.0", default-features = false, features = ["oracles"] }
+openarchistudio-core = { path = "../core", default-features = false, features = ["oracles"] }
 openarchistudio-oas.workspace = true
 openarchistudio-test-support.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
