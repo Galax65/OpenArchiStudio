@@ -1063,6 +1063,8 @@ fn join_stacks(shared: &Shared, test: &str, yes: (Stack, Paths), no: (Stack, Pat
 pub(super) struct Scope<'a> {
     pub(super) entry: &'a Entry,
     pub(super) in_master: bool,
+    /// A jump can enter a label in the other section without changing the caller's role.
+    shared_label: bool,
     pub(super) role: &'a str,
     pub(super) offsets: Stack,
     paths: Paths,
@@ -1103,6 +1105,7 @@ impl<'a> Scope<'a> {
             paths: Vec::new(),
             inherited_cuts: 0,
             in_master: false,
+            shared_label: false,
             parameters: Vec::new(),
             returned: Vec::new(),
             buffer: Default::default(),
@@ -1650,7 +1653,9 @@ impl Context<'_> {
             return Err("control nesting limit".into());
         }
         self.deep += 1;
+        let caller = b.site;
         let exit = self.steps(b, scope, lines, depth, n);
+        b.site = caller;
         self.deep -= 1;
         exit
     }
@@ -1676,6 +1681,8 @@ impl Context<'_> {
                 continue;
             }
             let name = op(code);
+            b.site =
+                selection::Site::at(scope.role, scope.in_master ^ scope.shared_label, *line, &name, self.stack.len().saturating_sub(1));
             let (i, alt) = if matches!(name.as_ref(), "if" | "for" | "while" | "do" | "repeat") {
                 let bounds = scope.labels.bounds(&scope.lines, head, rest, &name)?;
                 // Jumps need the current continuation even if the body is unchanged.
@@ -1726,6 +1733,7 @@ impl Context<'_> {
                     }
                     if !scope.labels.targets.contains_key(&target) && scope.shared.0.targets.contains_key(&target) {
                         let turn = |scope: &mut Scope<'_>| {
+                            scope.shared_label = !scope.shared_label;
                             std::mem::swap(&mut scope.labels, &mut scope.shared.0);
                             std::mem::swap(&mut scope.lines, &mut scope.shared.1);
                         };
@@ -2043,7 +2051,7 @@ impl Context<'_> {
                         continue;
                     }
                     // Prefer a closed form or an array when one was proved.
-                    if number(&last).is_err()
+                    if (number(&first).is_err() || number(&last).is_err())
                         && matches!(scope.role, "2DSC" | "3DSC")
                         && scope.paths.is_empty()
                         && scope.open.is_none()

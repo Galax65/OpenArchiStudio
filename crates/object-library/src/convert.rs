@@ -9,6 +9,8 @@ mod host;
 #[cfg(feature = "archicad")]
 mod search;
 #[cfg(feature = "archicad")]
+mod selection;
+#[cfg(feature = "archicad")]
 pub(super) use gdl::{WALL_REVEAL, WALL_THICKNESS, bodies::placements};
 #[cfg(feature = "archicad")]
 pub(super) use host::{REVEAL, frame_depth};
@@ -142,6 +144,8 @@ fn read(
     #[cfg(feature = "archicad")]
     let mut links = None;
     #[cfg(feature = "archicad")]
+    let mut selection = None;
+    #[cfg(feature = "archicad")]
     let mut surface = None;
     let result = (|| {
         let part = entry.part.as_ref().ok_or_else(|| entry.error.clone().unwrap_or_else(|| "missing part".into()))?;
@@ -175,9 +179,11 @@ fn read(
                 (false, true) => 3,
                 (false, false) => 0,
             };
+            let evidence = selection::Evidence::default();
             // An input a script needs the value of is held at its own instead.
             let draft = |held: &BTreeSet<String>| -> Result<Builder> {
                 let mut builder = Builder::new();
+                builder.evidence = evidence.clone();
                 builder.saw_textures = ((placed || catalog.trace_pictures) && !part.is_opening()).then_some(false);
                 // Only attempts with the previous complete placement's controls
                 // benefit from this cache. Keep speculative passes out of it.
@@ -366,8 +372,7 @@ fn read(
                     && ["forms", "symbols"]
                         .iter()
                         .all(|&key| next.data[key].as_array().map(Vec::len) >= selected.builder.data[key].as_array().map(Vec::len))
-                    && next.plan_points.len() >= selected.builder.plan_points.len()
-                    && next.projected_points.len() >= selected.builder.projected_points.len()
+                    && search::keeps_plan(&selected.builder, &next)
                     && next.used().is_superset(&selected.builder.used())
                 {
                     selected = search::Found { builder: next, attempt: view, notes, held: selected.held };
@@ -499,11 +504,6 @@ fn read(
             kept.clone_from(&held);
             let held: BTreeSet<_> = held.into_iter().filter(|name| !whole.pens.contains(name)).collect();
             let count = count - held.len();
-            if !held.is_empty() {
-                let names: Vec<_> = held.iter().take(8).map(|n: &String| n.trim_start_matches("Input_")).collect();
-                let more = if held.len() > names.len() { ", …" } else { "" };
-                issues.push(format!("{} inputs choose the structure and keep their values: {}{more}", held.len(), names.join(", ")));
-            }
             stopped = attempt.stopped;
             if part.body_section.is_some() && !attempt.stored {
                 if builder.data["forms"].as_array().is_some_and(Vec::is_empty)
@@ -566,6 +566,7 @@ fn read(
                     omitted = fixed.keep_plan_prefix(&mut issues);
                 }
                 if fixed.has_geometry() && !exceeds_model(&fixed) {
+                    selection = evidence.describe(&names.into_iter().collect(), &mut issues);
                     surface_tiles = None;
                     stopped = retry.stopped;
                     if !failed {
@@ -605,6 +606,7 @@ fn read(
             let material_lists = std::mem::take(&mut builder.material_lists);
             builder.keep_plan_points(&mut issues);
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
+            selection = evidence.describe(&held, &mut issues);
             if count == 0 && !held.is_empty() {
                 issues.push(STATIC.into());
             }
@@ -706,6 +708,11 @@ fn read(
         }
         if let Some(usage) = links {
             features["parameters"]["usage"] = usage;
+        }
+        if definition.is_some()
+            && let Some(report) = selection
+        {
+            features["parameters"]["selection"] = report;
         }
         if definition.is_some() && omitted > 0 {
             features["plan"]["omitted"] = json!(omitted);
@@ -1328,7 +1335,9 @@ struct Builder {
     deferred_projection: Option<bool>,
     defer_intersections: bool,
     /// Formulas a script stopped at for want of their value, innermost first.
-    needs: std::cell::RefCell<Vec<String>>,
+    needs: std::cell::RefCell<Vec<selection::Need>>,
+    site: selection::Site,
+    evidence: selection::Evidence,
     /// Names read as zero because nothing sets them.
     unset: std::cell::RefCell<BTreeSet<String>>,
     /// First unavailable component global. This diagnostic never ranks alternative inputs.
@@ -1382,6 +1391,8 @@ impl Builder {
             deferred_projection: None,
             defer_intersections: false,
             needs: Default::default(),
+            site: Default::default(),
+            evidence: Default::default(),
             unset: Default::default(),
             component: Default::default(),
             shared: Default::default(),
@@ -1410,8 +1421,8 @@ impl Builder {
 
     fn need(&self, formula: &str) {
         let mut needs = self.needs.borrow_mut();
-        if needs.len() < 64 && !needs.iter().any(|known| known == formula) {
-            needs.push(formula.to_owned());
+        if needs.len() < 64 && !needs.iter().any(|known| known.formula == formula) {
+            needs.push(selection::Need { formula: formula.to_owned(), site: self.site });
         }
     }
 
@@ -1445,8 +1456,8 @@ impl Builder {
     fn structural(&self) -> Vec<String> {
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
         for dimensions in [false, true] {
-            for formula in self.needs.borrow().iter() {
-                let names = self.shared.reads(vec![formula]);
+            for need in self.needs.borrow().iter() {
+                let names = self.shared.reads(vec![&need.formula]);
                 let read =
                     |p: &&Value| (p["kind"] == "length") == dimensions && p["name"].as_str().is_some_and(|name| names.contains(name));
                 let found: Vec<_> = inputs.iter().filter(read).filter_map(|p| p["name"].as_str().map(str::to_owned)).collect();
@@ -1461,7 +1472,7 @@ impl Builder {
     /// The inputs of every formula whose value was asked for, but for dimensions.
     #[cfg(feature = "archicad")]
     fn switches(&self) -> Vec<String> {
-        let names = self.shared.reads(self.needs.borrow().iter().map(String::as_str).collect());
+        let names = self.shared.reads(self.needs.borrow().iter().map(|need| need.formula.as_str()).collect());
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
         let found = inputs.iter().filter(|p| p["kind"] != "length").filter_map(|p| p["name"].as_str());
         found.filter(|name| names.contains(*name)).map(str::to_owned).collect()

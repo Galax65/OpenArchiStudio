@@ -110,17 +110,13 @@ struct Range {
 }
 
 impl Range {
-    fn new((first, last, step): (&str, &str, f64)) -> Option<Self> {
-        let start = numeric(first)?;
-        if start.fract() != 0. || step == 0. || step.fract() != 0. || step.abs() > i32::MAX as f64 {
+    fn new(b: &Builder, (start, last, step): (&str, &str, f64)) -> Option<Self> {
+        if step == 0. || step.fract() != 0. || step.abs() > i32::MAX as f64 || !cells::integral(b, start) {
             return None;
         }
-        let count = if start == 1. && step == 1. {
-            format!("max(0,rounddown({last}))")
-        } else {
-            format!("max(0,rounddown((({last})-({start}))/({step}))+1)")
-        };
-        let index = if start == 1. && step == 1. { "iteration()".to_owned() } else { format!("(({start})+(iteration()-1)*({step}))") };
+        let unit = numeric(start) == Some(1.) && step == 1.;
+        let count = if unit { format!("max(0,rounddown({last}))") } else { format!("max(0,rounddown((({last})-({start}))/({step}))+1)") };
+        let index = if unit { "iteration()".to_owned() } else { format!("(({start})+(iteration()-1)*({step}))") };
         let after = limited(format!("({start})+({count})*({step})")).ok()?;
         Some(Self { count, index, after })
     }
@@ -149,7 +145,7 @@ fn lower(
         return None;
     }
     let seed = b.vars.get(&target)?;
-    let Range { count, index, after } = Range::new(range)?;
+    let Range { count, index, after } = Range::new(b, range)?;
     let read = |s| scalar(b, s, counter, &index, &target);
     let yes = read(update.yes)?;
     let step = if let Some((test, no)) = update.branch {

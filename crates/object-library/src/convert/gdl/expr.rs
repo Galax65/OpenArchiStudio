@@ -1302,7 +1302,7 @@ mod tests {
         for source in [r#"fraction = """#, r#"str{2}("%*7.16fi",length) <> """#, r#"str("%.2m",length) = "1.00""#] {
             assert!(expr(&b, source).is_err(), "{source}");
         }
-        assert!(b.needs.borrow().iter().any(|name| name == "Width"));
+        assert!(b.needs.borrow().iter().any(|need| need.formula == "Width"));
     }
 
     #[test]
@@ -1320,7 +1320,7 @@ mod tests {
         assert!(b.needs.borrow().is_empty());
         b.vars.insert("string:missing".into(), format!("{CHOSEN}!Mode{CHOSEN}"));
         assert!(expr(&b, r#"missing = """#).is_err());
-        assert!(b.needs.borrow().iter().any(|test| test == "Mode"));
+        assert!(b.needs.borrow().iter().any(|need| need.formula == "Mode"));
     }
 
     #[test]

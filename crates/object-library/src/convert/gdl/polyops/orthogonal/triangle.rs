@@ -240,7 +240,7 @@ fn polygon_scope_square_preserves_closed_edges_and_rejects_skew_vertices() {
     assert!(diamond.resize(&mut b, "-1").unwrap().is_empty());
     let skew = coords(["0", "0", "1", "0", "Width", "1", "0", "1", "0", "0"]);
     assert_eq!(Polygon::read(&mut b, &skew, 5, 0, &tags).err().as_deref(), Some("dynamic polygon vertex order"));
-    assert!(b.needs.borrow().iter().any(|v| v.contains("Width")));
+    assert!(b.needs.borrow().iter().any(|need| need.formula.contains("Width")));
 }
 
 #[test]

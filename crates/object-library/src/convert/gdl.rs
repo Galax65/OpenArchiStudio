@@ -329,7 +329,9 @@ pub(super) fn translate(
                 b.plan_points.clear();
                 b.projected_points.clear();
             }
+            let prior = b.needs.borrow().len();
             if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
+                b.evidence.stopped(b, prior);
                 stopped[index] = true;
                 if index == 1 && (!b.plan_points.is_empty() || !b.projected_points.is_empty()) {
                     b.plan_points.clear();
@@ -341,6 +343,7 @@ pub(super) fn translate(
                 // model already rules it out. Keep inspecting both views
                 // when looking for the first usable set of inputs.
                 if index == 0 && b.require_both && !b.is_empty(list) {
+                    b.evidence.attempt(b.steps);
                     return Ok(Attempt { dialog, depth, stored: ctx.bodies.contains_key(&entry.path), stopped: [true; 2] });
                 }
                 if dialog {
@@ -392,6 +395,7 @@ pub(super) fn translate(
             Projection::Other => {}
         }
     }
+    b.evidence.attempt(b.steps);
     Ok(Attempt { dialog: ctx.dialog, depth, stored: ctx.bodies.contains_key(&entry.path), stopped })
 }
 

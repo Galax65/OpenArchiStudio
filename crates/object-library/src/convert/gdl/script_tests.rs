@@ -334,6 +334,38 @@ fn plan_points_exclude_unresolved_conditional_duplicate_and_editing_handles() {
 }
 
 #[test]
+fn branch_search_reports_the_request_in_the_callers_role_even_when_the_final_script_finishes() {
+    let entry = Entry {
+        path: "Slats.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Default::default() }),
+        ..Default::default()
+    };
+    let mut scripts = source::Scripts::default();
+    scripts.scalar("rows", "integer", 2.).unwrap();
+    scripts.scalar("span", "length", 800.).unwrap();
+    scripts.by_role.insert("1DSC".into(), "area=1\nfor i=1 to rows\narea=area+i\nput i\nnext i".into());
+    scripts.by_role.insert("3DSC".into(), "block span,area,1".into());
+    scripts.by_role.insert("2DSC".into(), "line2 0,0,span,area".into());
+    let result = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+    let selection = &result.features["parameters"]["selection"];
+    assert_eq!(selection["held"], 1, "{:?} {:?}", result.features, result.issues);
+    assert_eq!(selection["requested"], 1);
+    assert_eq!(selection["pending"], 0);
+    let first = &selection["requests"][0];
+    assert_eq!(first["role"], "3DSC");
+    assert_eq!(first["section"], "1DSC");
+    assert_eq!(first["line"], 2);
+    assert_eq!(first["operation"], "for");
+    assert_eq!(first["inputs"], json!(["Input_rows"]));
+    assert!(!selection.to_string().contains("area"));
+    for (view, key) in [("model", "forms"), ("plan", "symbols")] {
+        assert!(result.features[view]["interrupted"].is_null());
+        assert_eq!(result.features[view][key], 1);
+        assert_eq!(result.features["parameters"]["usage"][view], json!(["Input_span"]));
+    }
+}
+
+#[test]
 fn branch_search_only_skips_a_plan_for_an_already_rejected_replacement() {
     let entry =
         Entry { path: "Example.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Default::default() }), ..Default::default() };
@@ -1216,6 +1248,30 @@ fn deferred_for_counts_both_directions_and_keeps_constant_increments_cheap() {
         assert!(v.needs.is_empty(), "{:?}", v.needs);
     }
     assert!(stop("for i=1 to a step 0\nblock i,1,1\nnext i").contains("loop"));
+}
+
+#[test]
+fn deferred_for_keeps_an_integer_start_and_the_exit_counter_in_both_views() {
+    let entry = Entry {
+        path: "Steps.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Default::default() }),
+        ..Default::default()
+    };
+    let mut scripts = source::Scripts::default();
+    scripts.scalar("begin_at", "integer", 3.).unwrap();
+    for (role, stop, step, draw) in [("2DSC", 9, 2, "line2 0,0,total,j"), ("3DSC", 1, -2, "block total,j+10,1")] {
+        scripts.by_role.insert(role.into(), format!("total=1\nfor j=begin_at to {stop} step {step}\ntotal=2*total+j\nnext j\n{draw}"));
+    }
+    let result = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+    for view in ["plan", "model"] {
+        assert_eq!(result.features["parameters"]["usage"][view], json!(["Input_begin_at"]), "{:?}", result.issues);
+    }
+    let def = result.definition.unwrap();
+    for key in ["forms", "symbols"] {
+        assert!(def[key].to_string().contains("Input_begin_at"));
+    }
+    assert!(def["locals"].to_string().contains("iteration()"));
+    assert!(run_in("GSYM", "3DSC", "total=1\nfor j=a to 8 step 2\ntotal=2*total+j\nnext j\nblock total,j,1").is_err());
 }
 
 #[test]
@@ -2363,7 +2419,7 @@ fn conditional_cuts_retry_the_unresolved_profile_before_fixing_the_opening() {
     let (b, stopped) = run("Count");
     assert!(stopped);
     assert_eq!(b.structural(), ["Count"]);
-    assert!(b.needs.borrow().iter().any(|test| test == "Detail"));
+    assert!(b.needs.borrow().iter().any(|need| need.formula == "Detail"));
 
     let (b, stopped) = run("4");
     assert!(!stopped);

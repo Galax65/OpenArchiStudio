@@ -132,8 +132,7 @@ impl Definitions {
     }
 }
 
-fn key(value: &str) -> Result<String> {
-    let s = if value.starts_with('"') { string(value)? } else { number(value)?.to_string() };
+fn key(s: &str) -> Result<String> {
     if s.len() > 512 || s.chars().any(char::is_control) {
         return Err("dynamic or invalid name".into());
     }
@@ -149,7 +148,8 @@ fn header<'a>(b: &Builder, source: &'a str) -> Result<(String, Vec<&'a str>)> {
         let at = source.find('(').filter(|at| source[..*at].ends_with(char::is_whitespace)).ok_or(why)?;
         Ok::<_, String>((expr::rhs(b, &source[..at])?, &source[at..]))
     })?;
-    Ok((key(&value)?, arguments(rest.trim_start().trim_start_matches(','))?))
+    let name = if value.starts_with('"') { string(&value)? } else { number(&value)?.to_string() };
+    Ok((name, arguments(rest.trim_start().trim_start_matches(','))?))
 }
 
 fn fixed(b: &Builder, raw: &str) -> Result<f64> {
@@ -218,6 +218,51 @@ fn selections(b: &Builder, outer: &Option<String>, reference: &str) -> Result<Al
     Ok(selected)
 }
 
+/// Expand one choice consistently at every occurrence in a composed name.
+fn name_choice(b: &Builder, text: &str) -> Result<Option<[String; 3]>> {
+    let Some((_, rest)) = text.split_once(expr::CHOSEN) else { return Ok(None) };
+    let (id, _) = rest.split_once(expr::CHOSEN).ok_or("invalid text choice")?;
+    let choices = b.shared.strings.borrow();
+    let [test, yes, no] = id.parse::<usize>().ok().and_then(|i| choices.get(i)).ok_or("unresolved text choice")?;
+    Ok(Some([test.clone(), substitute(text, id, yes)?, substitute(text, id, no)?]))
+}
+
+/// A paragraph or block can be declared under the name selected by an input.
+/// Update each possible name only where selected, retaining its earlier definition
+/// elsewhere. Zero denotes a name that did not previously exist.
+fn bind(b: &mut Builder, prefix: &str, name: String, id: String) -> Result<()> {
+    if !name.contains(expr::CHOSEN) {
+        b.vars.insert(format!("{prefix}{}", key(&name)?), id);
+        return Ok(());
+    }
+    let mut pending = vec![(None, name)];
+    let mut updates = BTreeMap::new();
+    let mut left = 63;
+    while let Some((guard, name)) = pending.pop() {
+        if left == 0 || name.len() > 8192 {
+            return Err("text name choice limit".into());
+        }
+        left -= 1;
+        if let Some([test, yes, no]) = name_choice(b, &name)? {
+            for (cond, part) in [(flow::negated(&test), no), (test, yes)] {
+                if cases::settled(&b.shared, &guard, &cond) != Some(0.) {
+                    pending.push((flow::guard(&b.shared, &guard, &cond)?, part));
+                }
+            }
+        } else {
+            let slot = format!("{prefix}{}", key(&name)?);
+            let test = guard.ok_or("invalid text choice")?;
+            let prior = updates.get(&slot).or_else(|| b.vars.get(&slot)).map_or("0", String::as_str);
+            let value = b.shared.keep(format!("if({test},{id},{prior})"))?;
+            updates.insert(slot, value);
+        }
+    }
+    for (slot, value) in updates {
+        b.vars.insert(slot, value);
+    }
+    Ok(())
+}
+
 /// Keep the condition on a name so later redefinitions cannot change earlier paragraphs.
 /// For a block, ID zero leaves the missing branch to be checked where it is drawn.
 fn reference(b: &Builder, prefix: &str, value: &str) -> Result<Option<String>> {
@@ -226,12 +271,9 @@ fn reference(b: &Builder, prefix: &str, value: &str) -> Result<Option<String>> {
             return Err("text name choice limit".into());
         }
         *left -= 1;
-        if let Some((_, rest)) = text.split_once(expr::CHOSEN) {
-            let (id, _) = rest.split_once(expr::CHOSEN).ok_or("invalid text choice")?;
-            let choices = b.shared.strings.borrow();
-            let [test, yes, no] = id.parse::<usize>().ok().and_then(|i| choices.get(i)).ok_or("unresolved text choice")?;
-            let a = resolve(b, prefix, &substitute(text, id, yes)?, left)?;
-            let c = resolve(b, prefix, &substitute(text, id, no)?, left)?;
+        if let Some([test, yes, no]) = name_choice(b, text)? {
+            let a = resolve(b, prefix, &yes, left)?;
+            let c = resolve(b, prefix, &no, left)?;
             if a == c {
                 return Ok(a);
             }
@@ -416,7 +458,8 @@ fn substitute(s: &str, id: &str, part: &str) -> Result<String> {
 }
 
 pub(super) fn define(b: &mut Builder, source: &str, rich: bool) -> Result<()> {
-    let (key, args) = header(b, source)?;
+    let (name, args) = header(b, source)?;
+    let key = key(&name)?;
     let mut attrs = Attributes::new();
     let (family, height, anchor, face) = match args[..] {
         [family, height, face] if rich => (family, height, 7, face),
@@ -659,10 +702,22 @@ fn display(b: &mut Builder, source: &str, value: String) -> Result<String> {
 }
 
 pub(super) fn paragraph(b: &mut Builder, source: &str, lines: &flow::Lines) -> Result<()> {
-    let (key, args) = header(b, source)?;
+    let (name, args) = header(b, source)?;
     // A block accepts both literals and paragraph names. Reserve zero for a failed
     // declaration so that a later reference never prints its name or an older definition.
-    b.vars.insert(format!("{PARA}{key}"), "0".into());
+    let mut warnings = BTreeSet::new();
+    let id = match paragraph_content(b, &args, lines, &mut warnings) {
+        Ok(id) => id,
+        Err(why) => {
+            bind(b, PARA, name, "0".into())?;
+            return Err(why);
+        }
+    };
+    bind(b, PARA, name, id)?;
+    warnings_result(warnings)
+}
+
+fn paragraph_content(b: &mut Builder, args: &[&str], lines: &flow::Lines, warnings: &mut BTreeSet<String>) -> Result<String> {
     let [align, first, left, right, spacing, ref tabs @ ..] = args[..] else { return Err("invalid paragraph".into()) };
     let mut attrs = Attributes::new();
     let mut item = Paragraph {
@@ -675,7 +730,6 @@ pub(super) fn paragraph(b: &mut Builder, source: &str, lines: &flow::Lines) -> R
         margins: Vec::new(),
         attrs,
     };
-    let mut warnings = BTreeSet::new();
     let offsets = [first, left, right].into_iter().chain(tabs.iter().copied());
     if tabs.len() > 256 {
         warnings.insert("too many tab stops".to_owned());
@@ -732,9 +786,7 @@ pub(super) fn paragraph(b: &mut Builder, source: &str, lines: &flow::Lines) -> R
             item.text.push_str(&text);
         }
     }
-    let id = row(b, item, faces)?;
-    b.vars.insert(format!("{PARA}{key}"), id);
-    warnings_result(warnings)
+    row(b, item, faces)
 }
 
 fn warnings_result(warnings: BTreeSet<String>) -> Result<()> {
@@ -742,7 +794,7 @@ fn warnings_result(warnings: BTreeSet<String>) -> Result<()> {
 }
 
 fn block(b: &mut Builder, source: &str, counted: bool) -> Result<()> {
-    let (key, args) = header(b, source)?;
+    let (name, args) = header(b, source)?;
     let [width, anchor, angle, wide, tracking, paper, rows @ ..] = &args[..] else { return Err("invalid block".into()) };
     let mut rows = rows;
     if counted {
@@ -793,8 +845,7 @@ fn block(b: &mut Builder, source: &str, counted: bool) -> Result<()> {
         defs.blocks.push(group);
         Ok(defs.blocks.len())
     })?;
-    b.vars.insert(format!("{BLOCK}{key}"), id);
-    Ok(())
+    bind(b, BLOCK, name, id)
 }
 
 /// A sequence of independent insertions has exponentially many spellings. Keep its shared
@@ -1185,6 +1236,40 @@ fn emit(b: &mut Builder, place: &Placement<'_>, group: &Block) -> Result<()> {
     warnings_result(warnings)
 }
 
+/// A conditional name and the test for drawing it can ask the same questions
+/// about several long text expressions. Expanding those expressions can exhaust
+/// the case budget. Expose just the conjunctions along this path and let the
+/// same solver treat each local as an independent value. A contradiction even
+/// with that extra freedom proves the absent definition cannot be requested.
+fn unreachable_name(shared: &Shared, guard: &Option<String>) -> bool {
+    let Some(guard) = guard.as_ref().filter(|g| g.contains("Value_")) else { return false };
+    let mut pending = vec![guard.clone()];
+    let mut terms = Vec::new();
+    let mut left = 64;
+    while let Some(term) = pending.pop() {
+        if left == 0 {
+            return false;
+        }
+        left -= 1;
+        let local = shared.formula(&term);
+        if let Some(inner) = local.as_ref().unwrap_or(&term).strip_prefix("and").and_then(algebra::inner) {
+            let Ok(parts) = arguments(inner) else { return false };
+            if parts.len() > left {
+                return false;
+            }
+            pending.extend(parts.into_iter().rev().map(str::to_owned));
+        } else {
+            terms.push(term);
+        }
+    }
+    let Some(last) = terms.pop() else { return false };
+    if terms.is_empty() || !last.contains("Value_") {
+        return false;
+    }
+    let opaque = Shared { limits: shared.limits.clone(), ..Default::default() };
+    cases::settled(&opaque, &Some(format!("and({})", terms.join(","))), &last) == Some(0.)
+}
+
 /// A simplification warning on one alternative must not suppress the other ones.
 fn draw_each(b: &mut Builder, selector: &str, mut draw: impl FnMut(&mut Builder, usize) -> Result<()>) -> Result<()> {
     let alternatives = selections(b, &b.guard, selector)?;
@@ -1194,6 +1279,7 @@ fn draw_each(b: &mut Builder, selector: &str, mut draw: impl FnMut(&mut Builder,
         b.guard = guard;
         let result = match id {
             Some(id) => draw(b, id),
+            None if unreachable_name(&b.shared, &b.guard) => Ok(()),
             None => Err("missing text definition".into()),
         };
         if let Err(why) = result {
@@ -1274,6 +1360,72 @@ fn plain(b: &mut Builder, place: &Placement<'_>, style: Rc<Style>, words: String
     let group =
         Block { attrs, paragraphs: vec![Rc::new(para)], anchor, width: "0".into(), angle: "0".into(), wide: 1., tracking: 1., paper: true };
     emit(b, place, &group)
+}
+
+#[test]
+fn plan_text_conditional_declaration_omits_only_impossible_missing_names() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let a = b.shared.named("if(and(A,B,C,D,E),1,0)".into(), 0).unwrap();
+    let z = b.shared.named("if(and(F,G,H,I,J),1,0)".into(), 0).unwrap();
+    let selector = format!("if(and({a},{z}),1,if(and(not({a}),{z}),2,if(and({a},not({z})),3,0)))");
+    let visible = b.shared.named(format!("and(Draw,or({a},{z}))"), 0).unwrap();
+    b.guard = Some(visible);
+    let mut drawn = Vec::new();
+    draw_each(&mut b, &selector, |_, id| {
+        drawn.push(id);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(drawn, [0, 1, 2]);
+    b.guard = Some("Draw".into());
+    assert_eq!(draw_each(&mut b, &selector, |_, _| Ok(())).unwrap_err(), "missing text definition");
+}
+
+#[test]
+fn plan_text_conditional_declaration_renames_only_the_selected_paragraph_and_block() {
+    let entry = Entry {
+        path: "Card.gsm".into(),
+        part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
+        ..Entry::default()
+    };
+    let mut own = source::Scripts::default();
+    own.scalar("upper", "yesno", 1.).unwrap();
+    own.by_role.insert(
+        "2DSC".into(),
+        r#"paragraph "row.a" 1,0,0,0,1
+            "Original"
+        endparagraph
+        textblock "block.a" 0,1,0,1,1,1,"row.a"
+        if upper then suffix = "A" else suffix = "B"
+        paragraph "row." + suffix 1,0,0,0,1
+            "Updated"
+        endparagraph
+        textblock "block." + suffix 0,1,0,1,1,1,"row." + suffix
+        richtext2 0,0,"block.a"
+        richtext2 1,0,"block." + suffix"#
+            .into(),
+    );
+    let (result, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+    let def = result.definition.unwrap();
+    let marks = def["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 3, "{marks:?}");
+    let original = marks.iter().find(|m| m["text"]["value"] == "Original").unwrap();
+    assert!(original["visible"].as_str().is_some_and(|s| s.contains("not(Input_upper)")), "{original}");
+    let updated = marks.iter().filter(|m| m["text"]["value"] == "Updated").collect::<Vec<_>>();
+    assert_eq!(updated.len(), 2);
+    assert!(updated.iter().any(|m| m["visible"] == "Input_upper"), "{updated:?}");
+    assert!(updated.iter().any(|m| m["visible"].is_null()), "{updated:?}");
+}
+
+#[test]
+fn plan_text_conditional_declaration_is_atomic_on_invalid_names() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    bind(&mut b, BLOCK, "prior".into(), "1".into()).unwrap();
+    let name = expr::chosen(&b.shared, "Flag", "prior", &"x".repeat(513));
+    assert!(bind(&mut b, BLOCK, name, "2".into()).is_err());
+    assert_eq!(reference(&b, BLOCK, r#""prior""#).unwrap().as_deref(), Some("1"));
 }
 
 #[test]

@@ -162,12 +162,16 @@ fn counts(b: &Builder, formula: &str, known: &mut BTreeMap<String, bool>, depth:
     found
 }
 
+pub(super) fn integral(b: &Builder, formula: &str) -> bool {
+    counts(b, formula, &mut BTreeMap::new(), 0)
+}
+
 /// What a parameter that counts takes a value as: the nearest whole number.
 pub(super) fn nearest(b: &Builder, value: &str) -> Result<String> {
     match number(value) {
         Ok(x) if x.fract() == 0. => Ok(value.to_owned()),
         Ok(x) => Ok((x.round() + 0.).to_string()),
-        Err(_) if counts(b, value, &mut BTreeMap::new(), 0) => Ok(value.to_owned()),
+        Err(_) if integral(b, value) => Ok(value.to_owned()),
         Err(_) => b.shared.keep(format!("round({value})")),
     }
 }

@@ -347,7 +347,7 @@ struct Start {
     layers: Vec<flow::Changes>,
     guard: Option<String>,
     size: usize,
-    needs: Vec<String>,
+    needs: Vec<selection::Need>,
     choice: Option<Replay>,
     counts: [usize; 2],
 }

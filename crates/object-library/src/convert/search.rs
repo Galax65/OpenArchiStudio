@@ -132,7 +132,6 @@ impl Structure {
             && host_cuts(&next.builder) == 0
             && next.builder.unset.borrow().is_subset(&found.builder.unset.borrow())
             && !exceeds_model(&next.builder)
-            && keeps_views(&found.builder, &next.builder)
             && preserves(&found.builder, &next.builder, &released)
         {
             return next;
@@ -424,7 +423,6 @@ fn keeps_opening(found: &Found, next: &Found) -> bool {
     next.attempt.stopped == [false; 2]
         && next.held.is_subset(&found.held)
         && b.unset.borrow().is_subset(&found.builder.unset.borrow())
-        && keeps_views(&found.builder, b)
         && !smaller(&found.builder, b)
         && host_cuts(&found.builder) == host_cuts(b)
         && b.shared.list.borrow().len() + 2 <= MAX_LOCALS
@@ -453,7 +451,7 @@ pub(super) fn follow_sizes(run: Run, found: Found) -> Found {
     let restored = sizes.into_iter().zip(&b.size_sources).any(|(name, source)| {
         !before.contains(name) && (after.contains(name) || source.as_ref().is_some_and(|driver| after.contains(driver)))
     });
-    if restored && after.is_superset(&before) { next } else { found }
+    if restored && after.is_superset(&before) && keeps_plan(&found.builder, b) { next } else { found }
 }
 
 /// Estimate how many alternatives are worth expanding before picking the
@@ -615,8 +613,59 @@ fn expand(run: Run, mut found: Found, names: Vec<String>) -> Found {
 fn keeps_views(before: &Builder, after: &Builder) -> bool {
     let labels = |b: &Builder| b.data["symbols"].as_array().into_iter().flatten().any(|m| !m["text"].is_null());
     ["forms", "symbols"].into_iter().all(|k| before.is_empty(k) || !after.is_empty(k))
-        && (before.data["plan_forms"].is_null() || !after.data["plan_forms"].is_null())
         && (!labels(before) || labels(after))
+        && keeps_plan(before, after)
+}
+
+/// PROJECT2 can turn a fixed answer into a condition when a switch is
+/// released. The switch must still control that projection, even if another
+/// mark happens to read it too. Resolve each pass's own local formulas.
+pub(super) fn keeps_plan(before: &Builder, after: &Builder) -> bool {
+    use serde_json::Value;
+    let controls = |b: &Builder, value: &Value, inputs: &std::cell::OnceCell<BTreeSet<String>>| {
+        let mut formulas = Vec::new();
+        super::texts(value, &mut formulas);
+        let mut read = b.shared.reads(formulas);
+        if !read.is_empty() {
+            let names = inputs.get_or_init(|| b.inputs(|_| true).into_iter().collect());
+            read.retain(|name| names.contains(name));
+        }
+        read
+    };
+    let (prior, next) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+    let keeps = |old: &Value, new: &Value| {
+        let required = controls(before, old, &prior);
+        required.is_empty() || required.is_subset(&controls(after, new, &next))
+    };
+    let (old, new) = (&before.data["plan_forms"], &after.data["plan_forms"]);
+    if old.is_string() {
+        if !new.is_string() || !keeps(old, new) {
+            return false;
+        }
+    } else if !old.is_null() && old != new && !new.is_string() {
+        return false;
+    }
+
+    // HOTSPOT2 is written only after selection. Count neither rejected
+    // expressions nor duplicate IDs. Compare the output under each pass's
+    // actual byte and parameter budgets without reserving drawing inputs.
+    if before.plan_points.is_empty() && before.projected_points.is_empty() {
+        return true;
+    }
+    let old = before.retained_plan_points();
+    if old.is_empty() {
+        return true;
+    }
+    let new = after.retained_plan_points();
+    let ids: std::collections::BTreeMap<_, _> = new.iter().filter_map(|p| Some((p["source_id"].as_u64()?, p))).collect();
+    let mut plain = new.iter().filter(|p| p["source_id"].is_null());
+    old.iter().all(|point| {
+        let other = match point["source_id"].as_u64() {
+            Some(id) => ids.get(&id).copied(),
+            None => plain.next(),
+        };
+        other.is_some_and(|p| keeps(point, p))
+    })
 }
 
 /// The part `names` are the inputs of, with as many of them as let both scripts run to their end, and then `pens` in the room they
@@ -680,7 +729,7 @@ pub(super) fn search(run: Run, names: &[String], pens: &[String], like: Option<&
 }
 
 fn requested(b: &Builder) -> BTreeSet<String> {
-    b.shared.reads(b.needs.borrow().iter().map(String::as_str).collect())
+    b.shared.reads(b.needs.borrow().iter().map(|need| need.formula.as_str()).collect())
 }
 
 /// Try quantities together. A stop can reveal another required value, e.g. a loop
@@ -743,9 +792,9 @@ fn prefix(name: &str) -> Option<&str> {
 
 fn smaller(before: &Builder, after: &Builder) -> bool {
     let counts = |b: &Builder| {
-        let counts = ["forms", "symbols", "plan_forms"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
+        let [forms, symbols] = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
         let labels = b.data["symbols"].as_array().into_iter().flatten().filter(|s| !s["text"].is_null()).count();
-        [counts[0], counts[1], counts[2], labels]
+        [forms, symbols, labels]
     };
     counts(after).into_iter().zip(counts(before)).any(|(new, old)| new < old)
 }
@@ -756,7 +805,12 @@ fn preserves(before: &Builder, after: &Builder, released: &BTreeSet<String>) -> 
         return false;
     }
     let gained = after.used();
-    !gained.is_disjoint(released) && gained.is_superset(&before.used())
+    !gained.is_disjoint(released) && gained.is_superset(&before.used()) && keeps_plan(before, after)
+}
+
+fn may_release(found: &Found, next: &Found) -> bool {
+    next.lacks() <= found.lacks()
+        && (!exceeds_model(&next.builder) && keeps_plan(&found.builder, &next.builder) || exceeds_model(&found.builder))
 }
 
 /// With its pens let go, but for those that draw the least where the object would have too many inputs.
@@ -781,7 +835,7 @@ fn inked(run: Run, found: Found, pens: &[String]) -> Result<Found> {
             held.extend(least.into_iter().take(over));
             continue;
         }
-        if next.lacks() <= found.lacks() && (!exceeds_model(&next.builder) || exceeds_model(&found.builder)) {
+        if may_release(&found, &next) {
             return Ok(next);
         }
         break;
@@ -800,9 +854,10 @@ fn retains(found: &Found, next: &Found, retry: bool, group: &[String]) -> bool {
     if retry {
         return after.unset.borrow().is_subset(&before.unset.borrow()) && preserves(before, after, &group.iter().cloned().collect());
     }
-    found.attempt.stopped.contains(&true)
+    (found.attempt.stopped.contains(&true)
         || !smaller(before, after)
-        || after.unset.borrow().is_subset(&before.unset.borrow()) && after.used().is_superset(&before.used())
+        || after.unset.borrow().is_subset(&before.unset.borrow()) && after.used().is_superset(&before.used()))
+        && keeps_plan(before, after)
         || exceeds_model(before)
 }
 
@@ -858,7 +913,7 @@ fn give_back(
         };
         let attempt = again(&found.held.iter().filter(|name| !group.contains(name)).cloned().collect());
         if split && attempt.is_err() {
-            break;
+            return Ok(found);
         }
         let (next, more) = attempt?;
         if (!split || host_cuts(&next.builder) == 0) && retains(&found, &next, retry, &group) {
@@ -872,6 +927,7 @@ fn give_back(
         let needs = next.builder.structural();
         rejected(&next, &needs);
         if !more {
+            groups.push_front(group);
             break;
         }
         let known = group.len();
@@ -934,6 +990,9 @@ fn give_back(
             groups.extend([group, rest]);
         }
     }
+    // These controls were still in the queue when the search ran out
+    // of attempts or steps. Their value need not determine the topology.
+    found.builder.evidence.pending(groups.into_iter().flatten());
     Ok(found)
 }
 
@@ -1276,7 +1335,7 @@ fn narrow(run: Run, initial: BTreeSet<String>) -> Result<Found> {
         more = left;
         // Keeping an expansion that no longer fits would force the next
         // pass to bake every switch, including unrelated dimensions.
-        if next.lacks() <= found.lacks() && (!exceeds_model(&next.builder) || exceeds_model(&found.builder)) {
+        if may_release(&found, &next) {
             found = next;
         }
     }
@@ -1953,6 +2012,43 @@ mod tests {
         let result = search(&run, &names, &[], None).unwrap();
         assert_eq!(result.builder.used(), BTreeSet::from(["Finish".to_owned(), "Rise".to_owned()]));
         assert!(result.builder.unset.borrow().is_empty());
+    }
+
+    #[test]
+    fn branch_search_separates_requests_from_controls_still_queued_at_the_limit() {
+        let names = (0..FEW + TRIES + 2).map(|i| format!("Input_row{i}")).collect::<Vec<_>>();
+        let evidence = super::super::selection::Evidence::default();
+        let run = |held: BTreeSet<String>| {
+            let mut builder = Builder::new();
+            builder.evidence = evidence.clone();
+            let next = names[FEW..].iter().find(|name| !held.contains(*name));
+            if let Some(key) = next {
+                builder.input(key, "integer", json!(1))?;
+                builder.need(key);
+                evidence.stopped(&builder, 0);
+            }
+            evidence.attempt(1);
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [next.is_some(), false] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let found = search(&run, &names, &[], None).unwrap();
+        assert_eq!(found.attempt.stopped, [false; 2]);
+        let report = evidence.report(&found.held);
+        assert_eq!(report["attempts"], 1 + TRIES);
+        assert_eq!(report["held"], TRIES + 2);
+        assert_eq!(report["requested"], TRIES);
+        assert_eq!(report["pending"], 2);
+        assert_eq!(report["other"], 0);
+        let mut released = found.held;
+        released.remove(&names[FEW]);
+        released.remove(names.last().unwrap());
+        let report = evidence.report(&released);
+        assert_eq!(report["requested"], TRIES - 1);
+        assert_eq!(report["pending"], 1);
     }
 
     #[test]
@@ -2929,6 +3025,77 @@ mod tests {
         let result = expand(&run, start, switches.to_vec());
         assert_eq!(result.held, BTreeSet::from(["C".to_owned(), "D".to_owned()]));
         assert_eq!(result.builder.used(), BTreeSet::from(["A", "B", "Depth"].map(str::to_owned)));
+    }
+
+    #[test]
+    fn branch_search_retention_preserves_project2_and_its_own_switch() {
+        let make = |projection: serde_json::Value| {
+            let mut builder = Builder::new();
+            builder.input("Show", "yesno", json!(true)).unwrap();
+            builder.input("Extra", "yesno", json!(true)).unwrap();
+            builder.data["forms"] = json!([{"visible":"Extra"}]);
+            builder.data["symbols"] = json!([{"line":[],"visible":"Show"}]);
+            builder.data["plan_forms"] = projection;
+            builder
+        };
+        let released = BTreeSet::from(["Extra".to_owned()]);
+        // A branch can turn an unconditional answer into a formula. It
+        // cannot reverse the answer or freeze it again on a later pass.
+        let switched = make(json!("Show"));
+        for value in [0, 1] {
+            let fixed = make(json!(value));
+            assert!(preserves(&fixed, &switched, &released));
+            assert!(!preserves(&switched, &fixed, &released));
+            assert!(!keeps_views(&fixed, &make(json!(1 - value))));
+            assert!(!preserves(&fixed, &make(json!(null)), &released));
+        }
+        // Show still appears in the symbol, but no longer controls the projection.
+        assert!(!preserves(&switched, &make(json!("Extra")), &released));
+        assert!(preserves(&switched, &make(json!("or(Show,Extra)")), &released));
+    }
+
+    #[test]
+    fn branch_search_retention_checks_the_snaps_that_will_reach_the_plan() {
+        let mut names: Vec<_> = (0..FEW).map(|i| format!("Unused_{i}")).collect();
+        names.extend(["Offset".to_owned(), "Rise".to_owned()]);
+        let run = |held: BTreeSet<String>| -> Result<Found> {
+            let mut builder = Builder::new();
+            builder.input("Input_span", "length", json!(5))?;
+            builder.plan_points.push(json!({"at":["0","1"]}));
+            let mut point = json!({"at":["Input_span","0"],"source_id":7});
+            if !held.contains("Offset") {
+                point["source_id"] = json!(8);
+            }
+            builder.projected_points.push(point);
+            let rise = if held.contains("Rise") {
+                json!(1)
+            } else {
+                builder.input("Rise", "length", json!(1))?;
+                json!("Rise")
+            };
+            builder.data["forms"] = json!([{"to":rise}]);
+            builder.data["symbols"] = json!([{"line":[["0","0"],["5","0"]]}]);
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let result = search(&run, &names, &[], None).unwrap();
+        assert_eq!(result.held, BTreeSet::from(["Offset".to_owned()]));
+        let before = result.builder;
+        assert_eq!(before.retained_plan_points().len(), 2);
+        let mut after = run(result.held).unwrap().builder;
+        assert!(keeps_views(&before, &after));
+        after.projected_points[0]["at"][0] = json!("5");
+        assert!(!keeps_views(&before, &after));
+        after.projected_points = before.projected_points.clone();
+        after.plan_points.clear();
+        assert!(!keeps_views(&before, &after));
+        after.plan_points = before.plan_points.clone();
+        after.size = super::super::MAX_DEFINITION;
+        assert!(!keeps_views(&before, &after));
     }
 
     #[test]
