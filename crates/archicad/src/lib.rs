@@ -545,6 +545,30 @@ struct Storeys {
 }
 
 impl Storeys {
+    // Archicad distinguishes stories by their signed index. Model commands
+    // also use their names, so keep unique originals and reserve them before
+    // supplying names for blank labels or qualifying duplicates.
+    fn name_levels(levels: &mut BTreeMap<i32, Level>) {
+        let mut reserved: HashSet<_> = levels.values().map(|l| l.name.clone()).collect();
+        let mut seen = HashSet::new();
+        for (&number, level) in levels {
+            let base = if level.name.trim().is_empty() {
+                format!("Storey {number}")
+            } else if seen.insert(level.name.clone()) {
+                continue;
+            } else {
+                format!("{number}. {}", level.name)
+            };
+            let mut name = base.clone();
+            let mut n = 1;
+            while !reserved.insert(name.clone()) {
+                n += 1;
+                name = format!("{base} · {n}");
+            }
+            level.name = name;
+        }
+    }
+
     fn read(db: &Records) -> Result<Self> {
         let mut databases = HashMap::new();
         let mut levels = BTreeMap::new();
@@ -585,6 +609,7 @@ impl Storeys {
                 }
             }
         }
+        Self::name_levels(&mut levels);
         Ok(Self { databases, levels })
     }
 
@@ -596,6 +621,23 @@ impl Storeys {
             .map(|level| level.elevation)
             .filter(|z| z.is_finite())
             .ok_or_else(|| "unknown storey elevation".into())
+    }
+}
+
+#[test]
+fn archive_storeys_keep_the_index_and_identity_of_unnamed_and_repeated_levels() {
+    let mut levels: BTreeMap<_, _> = [(-2, ""), (-1, " "), (0, "Hall"), (1, "Hall"), (2, "Storey -1"), (3, "1. Hall")]
+        .into_iter()
+        .map(|(i, label)| (i, Level { source: (i + 3) as Id, name: label.into(), elevation: f64::from(i) * 3000. }))
+        .collect();
+    Storeys::name_levels(&mut levels);
+    assert_eq!(
+        levels.values().map(|level| level.name.as_str()).collect::<Vec<_>>(),
+        ["Storey -2", "Storey -1 · 2", "Hall", "1. Hall · 2", "Storey -1", "1. Hall"]
+    );
+    for (number, level) in levels {
+        assert_eq!(level.source, (number + 3) as Id);
+        assert_eq!(level.elevation, f64::from(number) * 3000.);
     }
 }
 

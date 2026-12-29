@@ -321,7 +321,7 @@ mod tests {
         let issue = apply(&mut pending, &model, &mut row, &images, false);
         assert!(issue.is_none(), "{issue:?}");
         let mut selected = ObjectDefinitions::default();
-        selected.place(None, (0, &row["definition"]), BTreeMap::new(), &[40., 30., 4.], ("component", 1, json!({})));
+        selected.place(None, (0, &row["definition"]), BTreeMap::new(), ("component", 1, json!({})));
         pending.install(&mut model, &selected);
         assert_eq!(model.materials.len(), count + 2);
         let def: ObjectDefinition = serde_json::from_slice(&serde_json::to_vec(&row["definition"]).unwrap()).unwrap();
@@ -377,7 +377,7 @@ mod tests {
             assert_eq!(taken.is_some(), fits);
             if let Some(taken) = taken {
                 let def = library.definition(taken.definition);
-                selected.place(None, (taken.definition, def), taken.values, &size, ("component", 1, json!({})));
+                selected.place(None, (taken.definition, def), taken.values, ("component", 1, json!({})));
             }
             pending.install(&mut model, &selected);
             let extra = usize::from(free > 0 && fits);

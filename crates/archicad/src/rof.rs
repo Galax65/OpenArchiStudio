@@ -230,7 +230,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xb5c95d947a054447be31aeafc88d4820 => "view-folder",
         0x918a8d050b97e54eb8082c7aaae75328 => "view-source",
         0x00651dd336c2ef469d1904273dd684fd => "view-options",
-        0x5d4695626aca5a4381be315664f94477 => "axonometry",
+        0x5d4695626aca5a4381be315664f94477 => "projection-3d",
         0xd9b366b174d4d148a084a9c5454305c2 => "view-projection",
         0xba3a19419ca44a47a747092239f8f5b6 => "sheet-index",
         0x43a3cddaf0476845b4e6303a08b519a2 => "index-definition",
@@ -591,6 +591,76 @@ fn dimension_sources_keep_the_projection_for_a_missing_vertex_only_with_both_lin
             assert_eq!(source(&db), minimal);
         }
     }
+}
+
+#[test]
+fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projection() {
+    use openarchistudio_core::model::Element;
+
+    let mut db = Records::default();
+    let key = |n| Id::from_be_bytes([n; 16]);
+    let mut add = |n, kind, mut bytes: Vec<u8>, links: &[u8]| {
+        bytes.extend(links.iter().flat_map(|&id| key(id).to_be_bytes()));
+        db.groups.entry(kind).or_default().push(key(n));
+        db.objects.insert(key(n), (kind, bytes));
+    };
+    let text = |offset, value: &str| {
+        let mut bytes = vec![0; offset];
+        bytes.extend((value.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes
+    };
+    add(1, "database", text(49, "Ground"), &[]);
+    add(2, "story", text(64, "Ground"), &[1]);
+    add(3, "storeys", text(62, "Ground"), &[]);
+    let mut scale = vec![0; 51];
+    scale[47] = 100;
+    add(4, "view-scale", scale, &[]);
+    for (i, perspective) in [(20, true), (40, false)] {
+        let mut base = vec![0; 57];
+        base[56] = u8::from(!perspective);
+        add(i, "projection-3d", base, &[]);
+        let mut settings = vec![0; 206];
+        settings[39] = 8;
+        settings[41] = 130;
+        settings[43] = 3;
+        settings[90] = u8::from(perspective);
+        let mut put = |at, number: f64| settings[at..at + 8].copy_from_slice(&number.to_le_bytes());
+        put(51, 123.);
+        put(59, 34.);
+        for (j, value) in [3., -1., 2.1, 1.6, -1., 0.7, 90., 0.].into_iter().enumerate() {
+            put(91 + j * 8, value);
+        }
+        put(158, 1.);
+        put(190, 1.);
+        put(198, -90.);
+        add(i + 1, "view-projection", settings, &[]);
+        add(i + 2, "view-options", Vec::new(), &[4, i + 1]);
+        add(i + 3, "view-source", Vec::new(), &[i, i + 2]);
+        add(i + 4, "saved-view", text(63, if perspective { "" } else { "Perspective" }), &[i + 3]);
+    }
+    let progress = Progress::new();
+    let mut project = super::Project::new(&db, &progress).unwrap();
+    project.saved_views().unwrap();
+    let model = &project.session.model;
+    assert_eq!(model.browser.sources.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["perspective", "axonometry"]);
+    let view = |i| {
+        let Some(Element::View3D(v)) = model.elements.get(super::native_guid(key(i))) else { panic!("missing projection") };
+        v
+    };
+    let v = view(24);
+    assert_eq!(v.name, "Perspective");
+    let camera = v.camera.unwrap();
+    assert_eq!(camera.eye, [3000., -1000., 2100.]);
+    assert_eq!(camera.target, [1600., -1000., 700.]);
+    assert!((v.lens().unwrap() - 18.).abs() < 1e-9);
+    assert!((v.elevation - 45.).abs() < 1e-9);
+    assert_eq!((v.graphics.sun.azimuth, v.graphics.sun.altitude), (123., 34.));
+    assert_eq!(v.graphics.scale, Some(100.));
+    let other = view(44);
+    assert_ne!(other.name, v.name);
+    assert!(other.camera.is_none() && other.lens().is_none());
+    assert!(other.document.is_none() && v.document.is_none());
 }
 
 #[test]

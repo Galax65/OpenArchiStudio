@@ -52,6 +52,62 @@ fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
     Ok([r, u])
 }
 
+// A projection stores both a camera and parallel axes. Only its mode says
+// which to use. The camera's cone spans the horizontal width of the image.
+fn saved_camera(settings: Data<'_>) -> Result<openarchistudio_core::model::View3D> {
+    use openarchistudio_core::model::{Perspective, TOL, View3D, ViewCamera};
+    use openarchistudio_core::view3d::{FILM, MAX_LENS, MIN_LENS, sub};
+    require(
+        matches!((settings.short(39)?, settings.short(41)?, settings.short(43)?), (8, 130, 3) | (9, 131, 3)),
+        "unknown perspective layout",
+    )?;
+    require(settings.byte(90)? == 1, "expected a perspective projection")?;
+    let eye = settings.point(91)?;
+    let target = settings.point(115)?;
+    let cone = settings.number(139)?;
+    let roll = settings.number(147)?;
+    require(settings.byte(155)? == 0, "two-point perspective is unsupported")?;
+    require(roll.abs() < 1e-8, "camera roll is unsupported")?;
+    require(cone > 0. && cone < 180., "invalid camera view cone")?;
+    let lens = FILM * 0.5 / (cone.to_radians() * 0.5).tan();
+    require((MIN_LENS..=MAX_LENS).contains(&lens), "camera view cone exceeds the native lens range")?;
+    let [x, y, z] = sub(eye, target);
+    let horizontal = x.hypot(y);
+    require(horizontal.hypot(z) > TOL, "coincident camera eye and target")?;
+    let elevation = z.atan2(horizontal).to_degrees();
+    require(elevation.abs() <= 89., "camera direction exceeds the native elevation range")?;
+    Ok(View3D {
+        azimuth: y.atan2(x).to_degrees(),
+        elevation,
+        camera: Some(ViewCamera { eye, target }),
+        perspective: Some(Perspective { lens, on: true }),
+        ..View3D::default_view()
+    })
+}
+
+#[test]
+fn saved_camera_refuses_unsupported_frames_and_invalid_geometry() {
+    let mut bytes = vec![0; 156];
+    bytes[39] = 9;
+    bytes[41] = 131;
+    bytes[43] = 3;
+    bytes[90] = 1;
+    bytes[91..99].copy_from_slice(&2f64.to_le_bytes());
+    bytes[139..147].copy_from_slice(&60f64.to_le_bytes());
+    assert!(saved_camera(Data(&bytes)).is_ok());
+    for (at, value) in [(91, 0.), (91, f64::NAN), (107, 200.), (139, 0.), (139, 175.), (147, 5.)] {
+        let mut bad = bytes.clone();
+        bad[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        assert!(saved_camera(Data(&bad)).is_err(), "offset {at}");
+    }
+    assert!(saved_camera(Data(&bytes[..155])).is_err());
+    for at in [39, 41, 90, 155] {
+        let mut bad = bytes.clone();
+        bad[at] ^= 1;
+        assert!(saved_camera(Data(&bad)).is_err(), "offset {at}");
+    }
+}
+
 fn pair(v: Data<'_>, at: usize) -> Result<[P2; 2]> {
     let [x, y, a, b] = v.point(at)?;
     require(a > x && b > y, "empty frame")?;
@@ -65,11 +121,20 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
     let mut name = node.text(63)?;
     let mut code = String::new();
     let mut level = None;
-    let (kind, base) = ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "axonometry"]
+    let (kind, base) = ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "projection-3d"]
         .into_iter()
         .find_map(|k| db.link(source, k).ok().map(|b| (k, b)))
         .ok_or("view source")?;
     let v = db.get(base);
+    let kind = if kind == "projection-3d" {
+        match v.byte(56)? {
+            0 => "perspective",
+            1 => "axonometry",
+            _ => return Err("unsupported 3D view source".into()),
+        }
+    } else {
+        kind
+    };
     let label = match kind {
         "story" => {
             let floor = i32::from(v.short(60)? as i16);
@@ -90,6 +155,7 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
             code = v.text(61)?;
             v.text(67 + 2 * v.int(61)?)?
         }
+        "perspective" => "Perspective".into(),
         _ => "Axonometry".into(),
     };
     if name.trim().is_empty() {
@@ -1045,13 +1111,17 @@ impl Project<'_> {
                         }
                         Err(e) => self.report.skip("interior elevation", id, &e),
                     }
-                } else if data.kind == "axonometry" {
-                    match self.axonometry(id, &data) {
+                } else if matches!(data.kind.as_str(), "axonometry" | "perspective") {
+                    match self.projection_view(id, &data) {
                         Ok(()) => {
                             rows.push(Item::View(data.id));
-                            self.report.partial(id, "live axonometry with fitted frame and partial display settings");
+                            if data.kind == "perspective" {
+                                self.report.partial(id, "live perspective camera with partial display settings");
+                            } else {
+                                self.report.partial(id, "live axonometry with fitted frame and partial display settings");
+                            }
                         }
-                        Err(e) => self.report.skip("axonometry", id, &e),
+                        Err(e) => self.report.skip(&data.kind, id, &e),
                     }
                 } else if data.kind == "document-3d" {
                     match self.document_view(id, &data, base) {
@@ -1172,22 +1242,28 @@ impl Project<'_> {
         self.add_paper_element(id, Element::PlanView(plan))
     }
 
-    fn axonometry(&mut self, id: Id, src: &SourceView) -> Result<()> {
+    fn projection_view(&mut self, id: Id, src: &SourceView) -> Result<()> {
         use openarchistudio_core::view3d::{cross, dot, unit};
         let settings = saved_projection(self.db, id)?;
-        require(settings.byte(90)? == 0, "perspective camera in axonometry")?;
-        let [r, u] = projection_axes(settings, 158)?;
-        let back = cross(r, u);
-        require(dot(back, back) > 1e-10, "invalid view direction")?;
-        let mut v = openarchistudio_core::model::View3D::default_view();
+        let mut v = if src.kind == "perspective" {
+            saved_camera(settings)?
+        } else {
+            require(settings.byte(90)? == 0, "perspective camera in axonometry")?;
+            let [r, u] = projection_axes(settings, 158)?;
+            let back = cross(r, u);
+            require(dot(back, back) > 1e-10, "invalid view direction")?;
+            openarchistudio_core::model::View3D {
+                azimuth: (-r[0]).atan2(r[1]).to_degrees(),
+                elevation: unit(back)[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.),
+                ..openarchistudio_core::model::View3D::default_view()
+            }
+        };
         v.name = src.name.clone();
         let mut n = 1;
         while self.session.model.view_named(&v.name).is_some() {
             n += 1;
             v.name = format!("{} · {n}", src.name);
         }
-        v.azimuth = (-r[0]).atan2(r[1]).to_degrees();
-        v.elevation = unit(back)[2].clamp(-1., 1.).asin().to_degrees().clamp(-89., 89.);
         v.graphics.scale = Some(src.scale);
         self.add_paper_element(id, Element::View3D(v))
     }

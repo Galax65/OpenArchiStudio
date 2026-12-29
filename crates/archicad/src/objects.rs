@@ -138,9 +138,8 @@ impl Project<'_> {
             "angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
         let definition = self.library.definition(taken.definition);
         let drawn = Drawn::of(definition);
-        let size = size.map(round);
         let part = library::main_guid(self.db.get(self.db.link(v, "part").ok()?));
-        self.objects.place(part, (taken.definition, definition), taken.values, &size, ("component", id, item));
+        self.objects.place(part, (taken.definition, definition), taken.values, ("component", id, item));
         Some(drawn)
     }
 

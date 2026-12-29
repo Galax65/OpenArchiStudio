@@ -175,7 +175,7 @@ impl Project<'_> {
             self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol(display));
             let part = library::main_guid(self.db.one(v, "part")?);
             let command = if window { "window" } else { "door" };
-            self.objects.place(part, (taken.definition, definition), taken.values, &[width, height], (command, id, item));
+            self.objects.place(part, (taken.definition, definition), taken.values, (command, id, item));
             self.report.partial(id, "translated library opening");
             return Ok(());
         }

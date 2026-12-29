@@ -375,6 +375,59 @@ mod tests {
     }
 
     #[test]
+    fn translated_windows_share_one_variant_and_edit_their_own_size_and_divisions() {
+        use openarchistudio_core::ids::Guid;
+
+        let row = json!({"whole":true,"definition":{"name":"Rail window","category":"window","library_id":"gsm.rail",
+            "parameters":[{"name":"Width","value":900},{"name":"Height","value":1200},
+                {"name":"Divisions","kind":"integer","value":2,"input":{"id":"division_count","min":2,"max":6}},
+                {"name":"Rail","value":20,"input":{"id":"rail","locked":1}}],
+            "forms":[{"profile":[["-Width / 2",-10],["Width / 2",-10],["Width / 2",10],["-Width / 2",10]],
+                "from":"Height / Divisions","to":"Height / Divisions + Rail"}]}});
+        let source = Guid::new().to_string();
+        let [first, second] = [11, 12].map(|n| Guid::seeded(1, n).as_u128());
+        let placed = BTreeMap::from([
+            (first, BTreeMap::from([("Divisions".to_owned(), json!(2)), ("Rail".to_owned(), json!(40))])),
+            (second, BTreeMap::from([("Divisions".to_owned(), json!(3))])),
+        ]);
+        let found = BTreeMap::from([((source.clone(), "revision".into()), vec![(row, placed)])]);
+        let mut library = LibraryObjects::new(found, |_| None);
+        let mut objects = ObjectDefinitions::default();
+        let mut session = Session::new();
+        let wall = session.execute("wall", &json!({"points":[[0,0],[6000,0]],"height":3000})).unwrap()["ids"][0].clone();
+        for (id, offset, width) in [(first, 1500, 900.), (second, 4500, 1200.)] {
+            let taken = library.take_opening(id, [width, 1200., 800.], 200., false, &finishes(&HashMap::new())).unwrap();
+            let part = (taken.definition, library.definition(taken.definition));
+            let item = json!({"wall":wall,"offset":offset,"sill":800});
+            objects.place(Some(source.clone()), part, taken.values, ("window", id, item));
+        }
+        let mut report = Compatibility::default();
+        objects.install(&mut session, &Progress::new(), &mut report).unwrap();
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        session.model_mut().resolve();
+        sync_attributes(session.model_mut());
+        let [a, b] = [first, second].map(|id| session.model.elements.id(native_guid(id)).unwrap());
+        let info = session.execute("object_info", &json!({"id":b})).unwrap();
+        assert_eq!(info["variants"], json!(["Standard"]));
+        assert_eq!(info["linked"], 2);
+        assert!(info["library_id"].as_str().unwrap().starts_with(&format!("pln.{source}.")));
+        assert_eq!(info["local"], json!({"Width":1200.,"Divisions":3,"Rail":20}));
+        let measure = |m: &Model, id| {
+            let element = m.elements.get(id).unwrap();
+            let width = m.opening_dims(element).unwrap().width;
+            let rail = m.opening_local(element).unwrap().0.remove(0);
+            (width, rail.bottom, rail.top)
+        };
+        assert_eq!(measure(&session.model, a), (900., 600., 640.));
+        assert_eq!(measure(&session.model, b), (1200., 400., 420.));
+        assert!(session.execute("object_edit", &json!({"id":b,"values":{"Rail":25}})).is_err());
+        session.execute("object_edit", &json!({"id":b,"values":{"Width":1500,"division_count":4}})).unwrap();
+        assert_eq!(measure(&session.model, b), (1500., 300., 320.));
+        assert_eq!(measure(&session.model, a), (900., 600., 640.));
+        session.model.check().unwrap();
+    }
+
+    #[test]
     fn one_surface_all_over_covers_the_bodies_without_any() {
         let surfaces = HashMap::from([(7, "Oak".to_owned()), (9, "Steel".to_owned())]);
         let mut objects = LibraryObjects::new(found(true), |id| (id == 1).then_some(9));

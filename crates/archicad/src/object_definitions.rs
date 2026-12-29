@@ -113,9 +113,16 @@ pub(super) struct ObjectDefinitions {
     names: HashSet<String>,
     shapes: HashMap<String, usize>,
     definitions: Vec<Value>,
-    pub instances: Vec<(&'static str, Id, Value)>,
+    pub instances: Vec<Instance>,
     pub proxies: usize,
     pub pens: HashMap<Id, usize>,
+}
+
+pub(super) struct Instance {
+    cmd: &'static str,
+    id: Id,
+    item: Value,
+    local: BTreeMap<String, Value>,
 }
 
 #[derive(Default)]
@@ -231,7 +238,8 @@ impl ObjectDefinitions {
                 n += 1;
                 name = format!("{label} ({n})");
             }
-            let mut def = json!({"name":name,"category":category,"parameters":parameters,"types":{},"forms":forms,"symbols":symbols});
+            let mut def = json!({"name":name,"category":category,"parameters":parameters,
+                "types":{"Standard":&dims},"forms":forms,"symbols":symbols});
             if on_face {
                 def["options"] = json!({"work_plane_based":true,"always_vertical":true});
             }
@@ -248,52 +256,24 @@ impl ObjectDefinitions {
             "door" => "door",
             _ => "component",
         };
-        let size = ["Width", "Depth", "Height"]
-            .into_iter()
-            .filter(|&k| k != "Depth" || cmd == "component")
-            .map(|k| dims[k].as_f64().unwrap_or_default().to_string())
-            .collect::<Vec<_>>()
-            .join(" x ");
-        let size =
-            if let (Some(d), Some(l)) = (dims["Diameter"].as_f64(), dims["Length"].as_f64()) { format!("Ø{d} x {l}") } else { size };
-        self.stand(index, &size, dims, instance.map(|(id, item)| (cmd, id, item)));
-    }
-
-    /// Give definition `index` a variant of `values` named for its `size`, and place it.
-    fn stand(&mut self, index: usize, size: &str, values: Value, instance: Option<(&'static str, Id, Value)>) {
-        let def = &mut self.definitions[index];
-        let mut name = size.to_owned();
-        let mut n = 1;
-        while !def["types"][&name].is_null() && def["types"][&name] != values {
-            n += 1;
-            name = format!("{size} ({n})");
-        }
-        def["types"][&name] = values;
-        if let Some((cmd, id, mut item)) = instance {
-            item["object"] = def["name"].clone();
-            item["variant"] = json!(name);
-            self.instances.push((cmd, id, item));
+        if let Some((id, item)) = instance {
+            let values = dims.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.clone())).collect();
+            self.stand(index, values, (cmd, id, item));
         }
     }
 
-    /// Place a part as its library's own `definition` with `values`, under the name it has there.
+    /// One object per translation. The first accepted placement gives it usable defaults,
+    /// including the sizes a part's scripts may never read. Keep later differences local.
     pub fn place(
         &mut self,
         part: Option<String>,
         (translation, definition): (usize, &Value),
         values: BTreeMap<String, Value>,
-        size: &[f64],
         instance: (&'static str, Id, Value),
     ) {
         let label = definition["name"].as_str().unwrap_or("Object");
         let key = format!("translation {translation}");
-        let values = json!(values);
-        let full = |def: &Value| {
-            let types = def["types"].as_object();
-            types.is_some_and(|types| types.len() >= openarchistudio_core::object::MAX_TYPES && !types.values().any(|own| *own == values))
-        };
-        let known = self.shapes.get(&key).copied().filter(|&index| !full(&self.definitions[index]));
-        let index = known.unwrap_or_else(|| {
+        let index = *self.shapes.entry(key).or_insert_with(|| {
             let mut name = label.to_owned();
             let mut n = 1;
             while !self.names.insert(name.clone()) {
@@ -302,15 +282,41 @@ impl ObjectDefinitions {
             }
             let mut def = definition.clone();
             def["name"] = json!(name);
+            let base: BTreeMap<_, _> = definition["parameters"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|input| input["instance"] != true)
+                .filter_map(|input| values.get_key_value(input["name"].as_str()?))
+                .collect();
+            def["types"] = json!({"Standard": base});
             // The values the scripts read without offering them are this project's, so the library's own object is another.
             let part = part.as_deref().unwrap_or("part");
             def["library_id"] = json!(format!("pln.{part}.{}", openarchistudio_oas::revision(&json!([definition, n]))));
             self.definitions.push(def);
-            self.shapes.insert(key, self.definitions.len() - 1);
             self.definitions.len() - 1
         });
-        let size = size.iter().map(f64::to_string).collect::<Vec<_>>().join(" x ");
-        self.stand(index, &size, values, Some(instance));
+        self.stand(index, values, instance);
+    }
+
+    fn stand(&mut self, index: usize, mut values: BTreeMap<String, Value>, (cmd, id, mut item): (&'static str, Id, Value)) {
+        let def = &self.definitions[index];
+        let base = &def["types"]["Standard"];
+        for input in def["parameters"].as_array().into_iter().flatten() {
+            let Some(name) = input["name"].as_str() else { continue };
+            let default = &input["value"];
+            let inherited = base.get(name).unwrap_or(default);
+            // An omitted input took its original default, even if the first placement set it.
+            let own = values.get(name).unwrap_or(default);
+            if own == inherited || (own.is_number() && own.as_f64() == inherited.as_f64()) {
+                values.remove(name);
+            } else if !values.contains_key(name) {
+                values.insert(name.to_owned(), default.clone());
+            }
+        }
+        item["object"] = def["name"].clone();
+        item["variant"] = json!("Standard");
+        self.instances.push(Instance { cmd, id, item, local: values });
     }
 
     /// Only definitions retained for placement can require local surface pictures.
@@ -341,10 +347,15 @@ impl ObjectDefinitions {
                 by_host.entry(o.host).or_default().push(key);
             }
         }
-        for (cmd, id, item) in self.instances.drain(..) {
+        for Instance { cmd, id, item, local } in self.instances.drain(..) {
             progress.check()?;
             let inserted = construct(session, cmd, &item).and_then(|reply| {
                 identify_checked(session, &reply, id, |m, key| {
+                    // Restore the saved state before validating the element. A value may be
+                    // locked for edits in the current configuration and still vary by placement.
+                    if !local.is_empty() {
+                        m.elements.get_mut(key).and_then(Element::params_mut).ok_or("missing object inputs")?.extend(local);
+                    }
                     let Some(Element::Door(o) | Element::Window(o)) = m.elements.get(key) else {
                         return m.check_import_element(key);
                     };
@@ -369,4 +380,19 @@ impl ObjectDefinitions {
         }
         Ok(())
     }
+}
+
+#[test]
+fn reconstructed_components_store_different_settings_on_instances() {
+    let mut objects = ObjectDefinitions::default();
+    for (id, width, count) in [(1, 600, 2), (2, 900, 3)] {
+        let shape =
+            Shape { dims: json!({"Width":width,"Height":1000,"PaneCount":count}), source: Some("example".into()), ..Shape::default() };
+        objects.register("generic", "Screen", shape, Some((id, json!({}))));
+    }
+    assert_eq!(objects.definitions.len(), 1);
+    assert_eq!(objects.definitions[0]["types"].as_object().unwrap().len(), 1);
+    assert_eq!(objects.instances[0].item, objects.instances[1].item);
+    assert!(objects.instances[0].local.is_empty());
+    assert_eq!(json!(objects.instances[1].local), json!({"Width":900,"PaneCount":3}));
 }

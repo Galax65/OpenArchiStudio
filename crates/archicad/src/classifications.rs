@@ -14,8 +14,41 @@ fn relations(v: Data<'_>, tag: u8, key: [u8; 16]) -> impl Iterator<Item = Id> + 
 fn system(v: Data<'_>) -> Result<(String, String)> {
     let name = v.text(61)?;
     let edition = v.text(67 + 2 * v.int(61)?)?;
-    require(!name.trim().is_empty() && name.len() + edition.len() < MAX_TEXT, "classification system name")?;
+    require(!name.trim().is_empty() && name.chars().count() + edition.chars().count() < MAX_TEXT, "classification system name")?;
     Ok((name, edition))
+}
+
+// Classification titles may contain punctuation and edition numbers. Only
+// the parameter used by expressions has to be a valid native identifier.
+fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut name = base.to_owned();
+    for i in 2.. {
+        if !taken(&name) {
+            break;
+        }
+        let suffix = format!(" {i}");
+        name = base.chars().take(MAX_TEXT - suffix.len()).collect();
+        name.push_str(&suffix);
+    }
+    name
+}
+
+fn parameter(title: &str, taken: impl Fn(&str) -> bool) -> String {
+    let base = openarchistudio_core::import::parameter_name(title).unwrap_or_else(|| "Classification".into());
+    unique_name(&base, taken)
+}
+
+#[test]
+fn classification_titles_keep_their_edition_and_bind_to_distinct_parameters() {
+    let title = "Scheme v. 1.4";
+    assert_eq!(unique_name(title, |_| false), title);
+    assert_eq!(parameter(title, |_| false), "Scheme v 1 4");
+    assert_eq!(parameter(title, |s| s == "Scheme v 1 4"), "Scheme v 1 4 2");
+    assert_eq!(parameter("42/B", |_| false), "Classification");
+    let full = "É".repeat(MAX_TEXT);
+    let name = parameter(&full, |s| s == full);
+    assert!(openarchistudio_core::object::nameable(&name));
+    assert!(name.ends_with(" 2"));
 }
 
 fn entry(v: Data<'_>, parent: Option<String>) -> Result<Item> {
@@ -64,10 +97,9 @@ impl Project<'_> {
                 self.report.partial(id, "classification table limit or shared root");
                 continue;
             }
-            let mut name = format!("{system} {edition}").trim().to_owned();
-            if m.parameters.contains_key(&name) || m.classification.tables.contains_key(&name) {
-                name = format!("{name} · {}", native_guid(id));
-            }
+            let title = format!("{system} {edition}");
+            let table_name = unique_name(title.trim(), |s| m.classification.tables.contains_key(s));
+            let name = parameter(title.trim(), |s| m.parameters.contains_key(s));
             let mut table = Table {
                 system: "custom".into(),
                 key: native_guid(id).to_string(),
@@ -100,8 +132,8 @@ impl Project<'_> {
                     table.items.push(item);
                 }
             }
-            m.classification.tables.insert(name.clone(), table);
-            m.classification.bindings.push(Binding { parameter: name.clone(), title: None, table: name.clone(), form: Form::Code });
+            m.classification.tables.insert(table_name.clone(), table);
+            m.classification.bindings.push(Binding { parameter: name.clone(), title: None, table: table_name, form: Form::Code });
             m.parameters.insert(
                 name,
                 ProjectParameter {
