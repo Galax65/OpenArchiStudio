@@ -145,6 +145,65 @@ fn with_library_window() -> Harness<'static, BimApp> {
 }
 
 #[test]
+fn nominal_size_controls_drive_the_size_menu_and_handles_with_hidden_rows() {
+    use openarchistudio_core::object::InputRole;
+    let mut h = wide(
+        r#"object {"name":"Light pane","library_id":"local.light-pane","category":"window","types":{"Base":{}},"parameters":[{"name":"Width","value":1200,"input":{"id":"a","min":600,"hidden":"1","controls":[{"page":0}],"locked":"Fixed"}},{"name":"Height","value":1500,"input":{"id":"b","min":500,"hidden":"1","controls":[{"page":0}],"locked":"Fixed"}},{"name":"Fixed","kind":"yesno","value":false,"instance":true},{"name":"Trim","value":35,"input":{"id":"trim","hidden":"1"}}],"forms":[{"plane":"xz","profile":[["-Width / 2",0],["Width / 2",0],["Width / 2","Height"],["-Width / 2","Height"]],"from":"-Trim","to":"Trim"}]}
+wall {"points":[[0,0],[7200,0]],"height":3600}
+object_place {"object":"local.light-pane","at":[2400,0]}
+object_place {"object":"local.light-pane","at":[4800,0],"values":{"Fixed":true}}"#,
+    );
+    let windows = ids(&h, "window");
+    let (id, locked) = (windows[0], windows[1]);
+    h.state_mut().selection = vec![id];
+    h.run();
+    let model = &h.state().session.model;
+    assert!(model.input_rows(&[id]).hidden.contains("Trim"));
+    assert!(model.object_plan_grips(locked).is_empty());
+    assert!(model.opening_grip(locked, InputRole::Height).is_none());
+    let at = h.state().screen(P2(2400., 0.));
+    assert_eq!(offered(&mut h, at, &["Size"]), ["Size"]);
+    choose_item(&mut h, "Size");
+    type_role(&mut h, Role::SpinButton, "Width", "1400");
+    type_role(&mut h, Role::SpinButton, "Height", "1600");
+    press(&mut h, "OK");
+    let model = &h.state().session.model;
+    let size = model.opening_type(model.elements.get(id).unwrap()).unwrap();
+    assert_eq!((size.width, size.height), (1400., 1600.));
+    let handles = model.object_plan_grips(id);
+    assert_eq!(handles.len(), 2);
+    assert_eq!((handles[1].input.as_str(), handles[1].min), ("a", 600.));
+    let at = handles[1].at;
+    drag(&mut h, at, at + handles[1].outward * 100.);
+    assert_eq!(h.state().session.model.object_plan_grips(id)[1].value, 1500.);
+
+    shortcut(&mut h, "3D");
+    h.state_mut().selection = vec![id];
+    h.run();
+    let base = Arc::clone(&h.state().session.model);
+    let frame = base.opening_placement(&opening(&base, id)).unwrap();
+    let point = |height: f64| std::array::from_fn(|i| frame.origin[i] + height * frame.axes[2][i]);
+    let from = h.state().screen3(point(1600.));
+    let to = h.state().screen3(point(1700.));
+    let grip = base.opening_grip(id, InputRole::Height).unwrap();
+    assert_eq!((grip.input.as_str(), grip.min), ("b", 500.));
+    h.state_mut().placement_action(crate::objects::QuickAction::Resize);
+    h.run();
+    deliver(&mut h, vec![button(from, true)]);
+    deliver(&mut h, vec![Event::PointerMoved(to)]);
+    assert!(h.state().orbit.placement_drag_active());
+    deliver(&mut h, vec![button(to, false)]);
+    let model = &h.state().session.model;
+    let size = model.opening_type(model.elements.get(id).unwrap()).unwrap();
+    assert_eq!(size.width, 1500.);
+    assert!((size.height - 1700.).abs() < 2.);
+    let other = model.opening_type(model.elements.get(locked).unwrap()).unwrap();
+    assert_eq!((other.width, other.height), (1200., 1500.));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(opening(&h.state().session.model, id), opening(&base, id));
+}
+
+#[test]
 fn opening_size_handles_move_only_the_dragged_jamb_in_one_undo() {
     let mut h = with_library_window();
     let id = ids(&h, "window")[0];

@@ -738,9 +738,11 @@ mod tests {
                 let source = |mm| {
                     let mut script = source::Scripts::default();
                     script.scalar("reach", "length", mm).unwrap();
-                    script.scalar("spare", "length", 100.).unwrap();
+                    // This setting varies too, but the selected configuration
+                    // never draws the second arm.
+                    script.scalar("spare", "length", mm / 2.).unwrap();
                     script.by_role.insert("3DSC".into(), "block reach,1,1".into());
-                    script.by_role.insert("2DSC".into(), "line2 0,0,reach,0".into());
+                    script.by_role.insert("2DSC".into(), "if 0 then line2 0,0,spare,0\nline2 0,0,reach,0".into());
                     script.by_role.insert("VLSC".into(), "values 'reach' range [0.5, 2]".into());
                     script
                 };

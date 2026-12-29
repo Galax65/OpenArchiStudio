@@ -369,17 +369,25 @@ impl Access {
             if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || !params[i]["formula"].is_null() {
                 continue;
             }
+            // Only direct, nominal dimensions belong to the standard size
+            // controls. An opening's ObjectZ and its internal sizes do not.
+            let mut standard =
+                matches!(label, "Width" | "Height" | "Depth") && params[i]["kind"] == "length" && params[i]["reporting"] != true;
             let mut about = json!({"id":key});
             for (hide, property) in [(false, "locked"), (true, "hidden")] {
                 let condition = self.condition(b, &key, hide).and_then(|expr| fields.bind(b, &expr, params, true));
                 match condition {
                     Ok(test) if test != "0" => about[property] = json!(test),
                     Ok(_) => {}
-                    Err(_) => self.partial = true,
+                    Err(_) => {
+                        self.partial = true;
+                        standard = false;
+                    }
                 }
             }
             let mut controls = Vec::new();
             for (order, field) in self.fields.iter().enumerate().filter(|(_, f)| f.name == key) {
+                standard = false;
                 let page = &field.page;
                 let mut control = json!({"page":page.id,"parent":page.parent,"title":page.title});
                 if !field.caption.is_empty() {
@@ -408,6 +416,13 @@ impl Access {
                     control["order"] = json!(order);
                     controls.push(control);
                 }
+            }
+            // HIDEPARAMETER removes the ordinary row. A standard size can
+            // still be edited outside the list (page zero), subject to LOCK.
+            // Keep conditional hiding and authored fields in charge of their
+            // own visibility, even when a field's guard could not be bound.
+            if standard && about["hidden"] == "1" {
+                controls.push(json!({"page":0}));
             }
             if !controls.is_empty() {
                 about["controls"] = json!(controls);
@@ -836,6 +851,59 @@ mod tests {
         assert_eq!(control["title"], "Settings");
         assert!(control["caption"].is_null());
         assert!(result.issues.iter().any(|issue| issue.contains("custom controls")));
+    }
+
+    #[test]
+    fn nominal_size_controls_keep_hidden_rows_locks_and_authored_visibility_separate() {
+        let part = Part { signature: "WSYM".into(), placeable: true, ..Part::default() };
+        let sizes = crate::convert::dimensions(&part);
+        let entry = Entry { path: "Pane.gsm".into(), part: Some(part), ..Entry::default() };
+        let pane = |rules: &str, panel: &str, calculated: bool| {
+            let mut scripts = source::Scripts::default();
+            let mut b = Builder::new();
+            for (key, name) in [("a", "Width"), ("b", "Height"), ("zzyzx", "ObjectZ"), ("span", "Input_span")] {
+                scripts.scalar(key, "length", 800.).unwrap();
+                b.input(name, "length", json!(800)).unwrap();
+                b.vars.insert(key.into(), format!("({name} / 1000)"));
+            }
+            scripts.scalar("fixed", "yesno", 0.).unwrap();
+            b.input("Input_fixed", "yesno", json!(false)).unwrap();
+            b.vars.insert("fixed".into(), "Input_fixed".into());
+            scripts.by_role.insert("VLSC".into(), rules.into());
+            scripts.by_role.insert("UISC".into(), panel.into());
+            let mut def = b.data.clone();
+            if calculated {
+                def["parameters"][0] = json!({"name":"Width","kind":"length","formula":"Input_span"});
+            }
+            let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, true);
+            access.apply(&b, &mut def, sizes, &mut Vec::new());
+            def["parameters"].take()
+        };
+        let rules = "hideparameter 'A', 'B', 'ZZYZX', 'span'\nif fixed then lock 'B'";
+        let fields = pane(rules, "", false);
+        for i in [0, 1, 2, 3] {
+            let input = &fields[i]["input"];
+            assert_eq!(input["hidden"], "1");
+            if i < 2 {
+                assert_eq!(input["controls"], json!([{"page":0}]));
+            } else {
+                assert!(input["controls"].is_null());
+            }
+        }
+        assert_eq!(fields[1]["input"]["locked"], "Input_fixed");
+        let fields = pane(
+            "hideparameter 'A'\nif fixed then hideparameter 'B'",
+            "ui_page 1,-1,'Sizes'\nif fixed then ui_infield 'A',0,0,80,18",
+            false,
+        );
+        assert_eq!(fields[0]["input"]["controls"].as_array().unwrap().len(), 1);
+        assert_eq!(fields[0]["input"]["controls"][0]["show"], "Input_fixed");
+        assert_eq!(fields[1]["input"]["hidden"], "Input_fixed");
+        assert!(fields[1]["input"]["controls"].is_null());
+        let fields = pane(rules, "", true);
+        assert_eq!(fields[0]["formula"], "Input_span");
+        assert!(fields[0]["input"].is_null());
+        assert!(fields[3]["input"]["controls"].is_null());
     }
 
     #[test]

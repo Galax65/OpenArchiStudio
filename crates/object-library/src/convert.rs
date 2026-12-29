@@ -454,8 +454,28 @@ fn read(
             // Only the first placement of a revision has this evidence. Retry
             // the complete views before optional texture passes. Never transfer
             // a proof relying on the original placement's restricted domain.
-            if !_sections.varying.is_empty() && selected.builder.shared.limits.is_none() {
+            // Even a single placement may have a repeated pattern. A declared
+            // integer range supplies candidates, never a replacement count.
+            let rows = placed
+                && like.is_none()
+                && !selected.attempt.stopped.contains(&true)
+                && selected.builder.data["forms"].as_array().is_some_and(|forms| forms.iter().any(|f| f.get("repeat").is_some()))
+                && whole.data["parameters"].as_array().is_some_and(|params| {
+                    params.iter().any(|p| p["kind"] == "integer" && p["name"].as_str().is_some_and(|k| selected.held.contains(k)))
+                });
+            if (rows || !_sections.varying.is_empty()) && selected.builder.shared.limits.is_none() {
                 let mut differing = std::mem::take(&mut _sections.varying);
+                if rows && let Ok(mut probe) = draft(&selected.held) {
+                    let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
+                    for (name, list) in lists {
+                        if let Some([Some(min), _]) = list.range
+                            && matches!(min, 0. | 1.)
+                            && scripts.fields.get(&name).is_some_and(|&(kind, value)| kind == "integer" && (min..=256.).contains(&value))
+                        {
+                            differing.insert(name);
+                        }
+                    }
+                }
                 differing.retain(|name| loaded.words.borrow().contains(name));
                 let sizes = dimensions(part);
                 let changed = differing

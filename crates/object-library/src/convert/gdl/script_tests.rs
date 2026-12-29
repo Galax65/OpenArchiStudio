@@ -1181,6 +1181,41 @@ fn advancing_array_repeats_independent_rows_in_local_axes() {
 }
 
 #[test]
+fn advancing_array_offsets_the_first_bar_and_restores_the_axes_after_a_grid() {
+    let grid = "rows = min(9, int(a*6))
+        bays = min(4, int(a*3))
+        lip = 0.02
+        addx 0.35
+        for bay = 1 to bays + 1
+            for bar = 1 to rows
+                addz (a - lip) / (rows + 1)
+                add -0.02, 0.01, 0.01
+                if lip > 0 then
+                    block 0.2, 0.01, lip
+                else
+                    lin_ 0,0,0, 0.2,0,0
+                endif
+                del 1
+            next bar
+            del rows
+            addx (a + lip) / (bays + 1)
+        next bay
+        del bays + 2
+        block 1,1,1";
+    let forms = model(grid);
+    assert_eq!(forms.len(), 2);
+    let copies = forms[0]["repeat"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    assert!(copies[0][3].as_str().unwrap().contains("Width"));
+    assert!(copies[1][1].as_str().unwrap().contains("Width"));
+    assert!(forms[0]["from"].as_str().unwrap().contains("Width"));
+    assert_eq!(forms[1], model("block 1,1,1")[0]);
+    for (before, after) in [("del 1", "del 2"), ("a - lip", "a - bar"), ("a + lip", "a + ntr"), ("0.01, lip", "0.01, ntr")] {
+        assert!(run_in("GSYM", "3DSC", &grid.replace(before, after)).is_err(), "{after}");
+    }
+}
+
+#[test]
 fn advancing_array_hides_an_empty_row_and_resumes_at_the_parent_origin() {
     let forms = model("n=int(a*2)\nfor k=1 to n\nblock 0.02,0.05,0.1\naddz 0.1\nnext k\ndel n\nblock 1,1,1");
     assert_eq!(forms.len(), 2);

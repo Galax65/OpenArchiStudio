@@ -429,10 +429,13 @@ struct Row {
     count: String,
     extra: usize,
     step: [String; 3],
+    before: bool,
 }
 
 impl Row {
-    fn read(b: &Builder, frame: &Frame, limit: &str, advance: &str, reset: &str) -> Option<Self> {
+    fn read<'a>(b: &Builder, frame: &Frame, limit: &str, body: &'a flow::Lines, reset: &str) -> Option<(Self, &'a flow::Lines)> {
+        let before = body.first().is_some_and(|(_, line)| shift(line).is_some());
+        let ((_, advance), rest) = if before { body.split_first()? } else { body.split_last()? };
         let (axis, pitch) = shift(advance)?;
         let (op, pop) = reset.split_once(char::is_whitespace)?;
         let (bound, added) = count_offset(limit)?;
@@ -445,8 +448,11 @@ impl Row {
         if !cells::integral(b, &count) || number(&count).is_ok_and(|n| n < 0.) {
             return None;
         }
-        // Never fold a stateful pitch (e.g. GET) into a constant stride.
-        if !pitch.split('+').all(|s| expr::identifier(s.trim()) || number(s.trim()).is_ok()) {
+        // Only arithmetic on loop-invariant scalar values is a stride.
+        // A queue read or a call must remain inside the loop.
+        if !pitch.chars().all(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || "_+-*/.()".contains(c))
+            || pitch.match_indices('(').any(|(i, _)| pitch[..i].trim_end().ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+        {
             return None;
         }
         let mut local = ["0"; 3];
@@ -455,7 +461,7 @@ impl Row {
         let mut axes = frame.clone();
         axes.at = std::array::from_fn(|_| "0".into());
         let step = axes.point(local[0], local[1], local[2]);
-        Some(Self { count, extra, step })
+        Some((Self { count, extra, step, before }, rest))
     }
 }
 
@@ -551,7 +557,10 @@ impl Context<'_> {
     ) -> Result<bool> {
         if scope.role == "3DSC"
             && !scope.in_master
-            && (body.len() == 6 || (body.len() == 2 && cases::settled(&b.shared, &b.guard, &expr::combine(last, ">", "0")?) != Some(1.)))
+            && (2..=32).contains(&body.len())
+            && (body.len() > 2
+                || body.iter().any(|(_, line)| shift(line).is_some_and(|(_, pitch)| pitch.contains(['(', '/', '*'])))
+                || cases::settled(&b.shared, &b.guard, &expr::combine(last, ">", "0")?) != Some(1.))
             && self.grid(b, scope, body, reset, (var, limit), (position.0, position.1))?
         {
             return Ok(true);
@@ -650,17 +659,15 @@ impl Context<'_> {
         (var, limit): (&str, &str),
         position: (u8, &mut usize),
     ) -> Result<bool> {
-        let Some(((_, advance), rest)) = body.split_last() else { return Ok(false) };
         let frame = scope.offsets.last().ok_or("coordinate stack")?;
-        let Some(outer) = Row::read(b, frame, limit, advance, reset) else { return Ok(false) };
+        let Some((outer, rest)) = Row::read(b, frame, limit, body, reset) else { return Ok(false) };
         if outer.extra >= scope.offsets.len() || scope.offsets.len() >= 128 || !expr::identifier(var) {
             return Ok(false);
         }
         let mut rows = Vec::new();
         let mut seeds = BTreeMap::from([(var.to_owned(), "1".to_owned())]);
         let primitive = match rest {
-            [_] => rest,
-            [(_, header), _, (_, step), (_, next), (_, pop)]
+            [(_, header), inner_body @ .., (_, next), (_, pop)]
                 if header.split_whitespace().next().is_some_and(|op| op.eq_ignore_ascii_case("for")) =>
             {
                 let inner = flow::Header::parse(header)?;
@@ -676,30 +683,47 @@ impl Context<'_> {
                 {
                     return Ok(false);
                 }
-                let Some(row) = Row::read(b, frame, &inner.stop, step, pop) else { return Ok(false) };
+                let Some((row, drawing)) = Row::read(b, frame, &inner.stop, inner_body, pop) else { return Ok(false) };
                 if row.extra != 0 {
                     return Ok(false);
                 }
                 seeds.insert(name.clone(), "1".into());
                 rows.push((name.clone(), row));
-                &rest[1..2]
+                drawing
             }
-            _ => return Ok(false),
+            _ => rest,
         };
-        let reads_counter = |s: &str| words(s).any(|w| seeds.contains_key(&w.to_lowercase()));
-        let op = primitive[0].1.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-        if !matches!(op.as_str(), "block" | "prism" | "prism_" | "sprism_")
+        // NTR changes on every advance, just like the loop counter.
+        let reads_counter = |s: &str| words(s).any(|w| w.eq_ignore_ascii_case("ntr") || seeds.contains_key(&w.to_lowercase()));
+        if primitive.is_empty()
             || reads_counter(limit)
-            || reads_counter(advance)
-            || rest.iter().enumerate().any(|(i, (_, line))| match i {
-                0 if rest.len() > 1 => line.split_once('=').is_none_or(|(_, right)| reads_counter(right)),
-                3 => false,
-                _ => reads_counter(line),
+            || primitive
+                .iter()
+                .any(|(_, line)| matches!(line.split_whitespace().next().unwrap_or_default().to_ascii_lowercase().as_str(), "for" | "next"))
+            || body.iter().any(|(_, line)| match line.split_whitespace().next().unwrap_or_default().to_ascii_lowercase().as_str() {
+                "for" => line.split_once('=').is_none_or(|(_, right)| reads_counter(right)),
+                "next" => false,
+                "block" | "prism" | "prism_" | "sprism_" | "add" | "addx" | "addy" | "addz" | "del" | "if" | "else" | "endif" | "lin_" => {
+                    reads_counter(line)
+                }
+                _ => true,
             })
         {
             return Ok(false);
         }
-        let Some(pass) = self.pass(b, scope, primitive, seeds.clone(), position)? else { return Ok(false) };
+        // A leading step displaces the seed as well as each subsequent
+        // copy. Any transforms inside the seed must balance on every path.
+        let mut origin = frame.clone();
+        for row in std::iter::once(&outer).chain(rows.iter().map(|(_, row)| row)).filter(|r| r.before) {
+            for (p, step) in origin.at.iter_mut().zip(&row.step) {
+                *p = expr::combine(p, "+", step)?;
+            }
+        }
+        origin.share(&b.shared)?;
+        scope.offsets.push(origin);
+        let pass = self.pass(b, scope, primitive, seeds.clone(), position);
+        scope.offsets.pop();
+        let Some(pass) = pass? else { return Ok(false) };
         let [mut forms, symbols] = pass.drawn;
         if pass.closed || !symbols.is_empty() || forms.len() != 1 || pass.changes.keys().any(|name| !seeds.contains_key(name)) {
             return Ok(false);

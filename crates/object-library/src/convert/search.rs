@@ -416,13 +416,26 @@ pub(super) fn varying_inputs(
         groups[rank].insert(key.to_owned());
     }
     let mut left = found.builder.limit;
-    for release in groups.into_iter().filter(|group| !group.is_empty()) {
+    for mut release in groups.into_iter().filter(|group| !group.is_empty()) {
         if left < found.builder.steps {
             break;
         }
         let held = found.held.difference(&release).cloned().collect();
-        let Ok(next) = run(held, left) else { break };
+        let Ok(mut next) = run(held, left) else { break };
         left = left.saturating_sub(next.builder.steps);
+        // A group can include an unused companion (e.g. the setting of
+        // a second leaf). Check the actual dependencies and replay with
+        // all the unused companions fixed again before sharing a result.
+        if release.len() > 1 {
+            let used = next.builder.used();
+            if !used.is_superset(&release) && !used.is_disjoint(&release) && left >= found.builder.steps {
+                release.retain(|name| used.contains(name));
+                let held = found.held.difference(&release).cloned().collect();
+                let Ok(replay) = run(held, left) else { break };
+                left = left.saturating_sub(replay.builder.steps);
+                next = replay;
+            }
+        }
         let (a, b) = (&found.builder, &next.builder);
         if next.attempt.depth != found.attempt.depth
             || next.attempt.dialog != found.attempt.dialog
