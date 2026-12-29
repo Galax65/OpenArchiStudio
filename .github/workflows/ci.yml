@@ -14,6 +14,11 @@ on:
         type: boolean
         required: true
   workflow_dispatch:
+    inputs:
+      verify_all:
+        description: Run cargo verify all for the Linux test step
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -111,8 +116,14 @@ jobs:
           cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
 
       - name: Test
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.verify_all
         run: cargo test --workspace --no-fail-fast --config ci/fast-build.toml
+
+      - name: Full verification
+        if: runner.os == 'Linux' && inputs.verify_all
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ui-rune/Cargo.toml
+          cargo verify all
 
       # The long platform-independent sweeps run once, on Linux.
       - name: Test with timings
