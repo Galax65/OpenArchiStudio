@@ -140,7 +140,10 @@ fn watch(shared: &Weak<Shared>) {
             continue;
         }
         system.refresh_memory();
-        system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().with_cpu());
+        // On Linux even "nothing" includes individual threads. Each reports
+        // the resident size of the whole process, already counted by tree().
+        let processes = ProcessRefreshKind::nothing().without_tasks().with_memory().with_cpu();
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, processes);
         let free = mb(system.available_memory());
         if free == 0 || system.processes().is_empty() {
             continue;
