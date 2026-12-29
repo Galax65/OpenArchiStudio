@@ -52,14 +52,10 @@ Rune's README asks for `[patch.crates-io]` forks of winit, sctk-adwaita, parley_
 the workspace root, and cargo applies a patch to every crate of the workspace. eframe 0.36 builds on stock winit and wgpu, so one
 workspace would build one of the two UIs wrong.
 
-**Chosen: `crates/ui-rune` is a workspace of its own**, excluded from the root (`exclude` in the root `Cargo.toml`), with its own
-`Cargo.lock` and a pinned toolchain (Rune's, 1.99.1, in `rust-toolchain.toml`). It depends on `openarchistudio-core` and `openarchistudio-i18n` by
-path, and nothing depends on it. Against the other option, a branch that drops egui: that one cannot merge to main while egui ships,
-and it forks every outside contribution to the UI. The cost of a workspace of its own is that `cargo test --workspace` does not reach
-it, so `.github/workflows/rune-ui.yml` runs fmt, clippy and tests on Linux, Windows and macOS (a path filter: this crate, the core,
-the i18n crate, the catalogs, the root `Cargo.toml`), and a second lockfile has to be kept (`cargo generate-lockfile` inside the folder).
-With egui gone (2026-12-04) the reason is gone too and joining the root workspace would work (one lock, the patch table in the root
-manifest, one toolchain pin and `rust-version`); it is not done, and the release jobs build this folder on its own with `--locked`.
+**`crates/ui-rune` is a separate Cargo workspace** with its own `Cargo.lock` and `rust-toolchain.toml`.
+The root `cargo test --workspace` skips it. [Rune UI](../../.github/workflows/rune-ui.yml) runs formatting, Clippy and tests
+on Linux, Windows and macOS for relevant changes. Start the workflow manually to run the rendering benchmarks.
+Run `cargo generate-lockfile` inside `crates/ui-rune` when regenerating its lockfile.
 
 Checked: the manifest test (`only_the_desktop_app_can_reach_the_network`) reads every `crates/*/Cargo.toml` and passes with this one
 (no `ureq`, `rustls`, `reqwest` or `hyper` line, and no crate of the core, the apps or the CLI depends on this one). Beyond the test,
@@ -549,8 +545,7 @@ them. Beyond those, on purpose or not yet built:
 **What no run has proved.** A GUI start from any package (no job opens one), Flatpak's GUI and portals, an Intel macOS slice, Linux on
 `ubuntu-22.04` and on arm64, `+crt-static` on Windows, and the update from a previously installed package to this build on each system. The gate
 every installed copy applies is `openarchistudio --version`, asserted by the release jobs. **riscv64 is not packaged**: Rune asserts lock-free
-128-bit atomics when `Live::new` runs in `App::new`, so a board without them stops at start (inferred, never run); the APT index keeps
-riscv64 only for the old versions it still lists. macOS stays at 11 (Rune's own bundles ask for 13, but its library falls back to wgpu
+128-bit atomics when `Live::new` runs in `App::new`, so a board without them stops at start (inferred, never run). macOS stays at 11 (Rune's own bundles ask for 13, but its library falls back to wgpu
 below that; read in its changelog, never run).
 
 **What stays open.**

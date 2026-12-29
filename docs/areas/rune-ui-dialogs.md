@@ -133,9 +133,8 @@ doubled Linux's wheel cost (the wrapper alone, doing nothing, with `Exact` camer
 it lands, and it edits the shared window layout in `ui/mod.rs` that the tools and views branches also change. A smaller step that
 carries no such risk is `TabStrip` for the right-hand column (Properties and Levels as tabs), which does not wrap the plan.
 
-**Run the Rune UI checks for this branch** with `gh workflow run rune-ui.yml --ref work/Rune-GUI-dialogs`: the workflow's push
-trigger names only `main` and `work/Rune-GUI`, so a push starts the main CI alone. A second dispatch on the same ref cancels
-the first (the concurrency group is per ref).
+**Rune UI checks** run automatically for changes under `crates/ui-rune/` on pull requests and pushes to `main`.
+To include rendering benchmarks, run `gh workflow run rune-ui.yml --ref main`.
 
 ## Round 2: pickers, and the library managers
 

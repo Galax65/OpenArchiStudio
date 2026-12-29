@@ -655,5 +655,5 @@ button of the ribbon with the same key.
   ports the project sketch before slice 8, or two `sketch.rs` appear.
 - **Elevation pictures** (`render::section_picture`) are hidden-line renders: put them on `worker::Latest` from the start.
 - **No tabs or docking in Rune yet**, and a `SplitView` over the plan doubled Linux's wheel cost: the object window has its own strip and no splitter.
-- **Words.** `cargo i18n` skips ui-rune: reuse egui's English strings verbatim so the catalogs already hold them.
-- **CI.** One branch a slice, then `gh workflow run rune-ui.yml --ref <branch>`: a push alone starts only the main CI.
+- **Words.** The translation extractor includes Rune. Run `cargo i18n update` locally after changing or moving messages.
+- **CI.** Changes under `crates/ui-rune/` trigger [Rune UI](../../.github/workflows/rune-ui.yml) on pull requests and pushes to `main`.

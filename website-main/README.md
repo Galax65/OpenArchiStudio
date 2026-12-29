@@ -1,4 +1,4 @@
-# OpenArchiStudio website
+# OpenArchiStudio website preview
 
 The site links to the [OpenArchiStudio repository](https://github.com/OpenArchiStudio/OpenArchiStudio), its documentation, public samples and issue tracker. The download function uses GitHub releases. If no release is available, it points to the source build instructions. Set `OPENARCHISTUDIO_REPOSITORY` to override the release source for a preview.
 
@@ -44,20 +44,10 @@ the release workflow renames its files, update `TARGETS` in `api/_release.js`.
 - **Repository links** are in `vercel.json`. Check them with `node server.test.js`.
 - **Domain:** canonical URLs, social cards, `sitemap.xml` and `robots.txt` use `https://openarchistudio.example`.
 
-## Running it on a server of our own
-
-Instead of Vercel, `server.js` serves the same site from one Node process with no dependencies. It reads `vercel.json`, so the
-redirects, the `/download/<target>` rewrite and the headers stay in one place, and it calls the two functions of `api/` as they are.
-Only the files found at start are served, from memory, by the exact path asked. `node server.test.js` checks the routing and that no
-path reaches anything else.
-
-`Dockerfile` makes an image of it, and `.github/workflows/website-image.yml` publishes that image to
-`ghcr.io/openarchistudio/openarchistudio-website` on every change to this folder on main. Set `OPENARCHISTUDIO_IMAGE` to the published image before deploying.
-
-The server runs `deploy/compose.yml` behind its web server (`deploy/nginx.conf`: HTTPS for openarchistudio.example, then port 8081) and
-`deploy/update.sh` from cron every five minutes, which pulls the newest image and restarts the container only when there is one. A new
-release needs nothing from it: the download links ask GitHub, and keep the answer five minutes.
-
 ## Trying it locally
+
+Run `node server.js` in this folder to preview the site without installing dependencies.
+The server reads redirects, download routes and headers from `vercel.json`. Run `node server.test.js` to check routing.
+The Dockerfile is available for local builds. GitHub Actions does not publish an image or deploy this preview.
 
 `npx vercel dev` in this folder serves the pages and the functions together.

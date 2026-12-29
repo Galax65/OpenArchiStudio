@@ -17,16 +17,8 @@ Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the
   `local.openarchistudio.desktop.project`. Objects (`*.oas`) use `application/x-openarchistudio-object`, `OpenArchiStudio.Object`
   and `local.openarchistudio.desktop.object`. Keep the MIME XML, desktop entry, AppStream, Flatpak, `openarchistudio.wxs`
   and `Info.plist.in` consistent with `openarchistudio_core::files`.
-- Set `BASE_URL` to the public APT repository URL when building the repository. `release.yml`'s last two jobs build it for
-  a stable tag once the release exists: `apt` takes the `.deb` files of the newest three stable releases with `gh release download`, signs with
-  the key in the secret `APT_SIGNING_KEY` of the environment `apt` (tags `v*` only), and runs `packaging/linux/apt-repo.sh`
-  (`apt-ftparchive`, rebuilt whole each time: no database, and the pool is what fills the site's 1 GB, hence three releases), then
-  `packaging/linux/apt-repo-check.sh` installs from the result as a client does; `apt-deploy` publishes it (environment `github-pages`: `main`
-  and tags `v*`). A pre-release tag is skipped, and `apt-repo.sh` refuses a `~` version. The key is ed25519, with no passphrase (CI holds
-  it) and no expiry (a user's copy of the keyring doesn't update itself), fingerprint `6A9E 51B6 0E71 A9FC EA58 9203 3675 9B33 3678 A8CB`;
-  its backup and revocation certificate are kept offline. If it leaks, revoke it, make another and have users fetch the new keyring again.
-  Users add `openarchistudio.sources` and the keyring from the site's root (`index.html` has the lines). A failed `apt` job leaves the release as it
-  is; a rerun uses the workflow file of the tag's commit, so a fix to these jobs takes effect with the next tag.
+- The release workflow attaches `.deb` packages to GitHub Releases. Maintainers hosting their own signed APT repository
+  can build and test it separately with `packaging/linux/apt-repo.sh` and `packaging/linux/apt-repo-check.sh`.
 - A release needs the repository secret `OPENARCHISTUDIO_KEY_SECRET` (`gh secret set OPENARCHISTUDIO_KEY_SECRET`, a long random value): the assistant's saved
   key is scrambled under it, built in when OpenArchiStudio is compiled. `release.yml` hands it to every job that compiles and sets
   `OPENARCHISTUDIO_REQUIRE_KEY_SECRET`, so a release whose secret is missing or empty fails its tests ([the assistant](assistant.md)). Change it and

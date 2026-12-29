@@ -54,6 +54,9 @@ debug = 0
 [profile.dev.package.openarchistudio-geofetch]
 debug = 0
 
+[profile.dev.package.openarchistudio-heap]
+debug = 0
+
 [profile.dev.package.openarchistudio-i18n]
 debug = 0
 
@@ -94,6 +97,9 @@ debug = 0
 debug = 0
 
 [profile.dev.package.openarchistudio-formats]
+debug = 0
+
+[profile.dev.package.openarchistudio-oas]
 debug = 0
 
 [profile.dev.package.openarchistudio-parametric]

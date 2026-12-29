@@ -1,13 +1,10 @@
-# The desktop app (crates/ui-rune, the binary `openarchistudio`), a workspace of its own that the main CI's `cargo test --workspace` does not
-# reach, and the measurement of what the UI costs with no graphics card (docs/areas/rune-ui.md). The release workflow packages this app, and
-# runs the same tests of it; this one is what a push to a work branch gets.
+# The Rune UI has its own Cargo workspace. Check it on relevant changes.
+# Build and run the rendering benchmarks on manual dispatch only.
 name: Rune UI
 
 on:
   push:
-    # Every work branch gets the check job, as in ci.yml; the builds and the measurements below are for work/Rune-GUI itself, and
-    # for a dispatch (their `if`).
-    branches: [main, 'work/**']
+    branches: [main]
     paths:
       - 'Cargo.toml'
       - 'crates/ui-rune/**'
@@ -83,7 +80,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/ui-rune
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/work/Rune-GUI' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format
         run: cargo fmt --check
@@ -117,7 +114,7 @@ jobs:
   # The binary and the tower project are made in jobs of their own and measured one run after another in a third, on the same machine.
   build-rune:
     name: Build Rune UI
-    if: github.ref == 'refs/heads/work/Rune-GUI' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -131,7 +128,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/ui-rune
-          save-if: ${{ github.ref == 'refs/heads/work/Rune-GUI' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build
         working-directory: crates/ui-rune
         run: cargo build --release --locked
@@ -145,7 +142,7 @@ jobs:
   # which is the root workspace's and has no window.
   tower:
     name: Tower project
-    if: github.ref == 'refs/heads/work/Rune-GUI' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -154,7 +151,7 @@ jobs:
         run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/work/Rune-GUI' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: A tower project
         env:
           STOREYS: ${{ inputs.storeys || '3' }}
@@ -260,7 +257,7 @@ jobs:
   # runner and measured on another, with the pointer SetCursorPos moves.
   build-rune-windows:
     name: Build Rune UI (Windows)
-    if: github.ref == 'refs/heads/work/Rune-GUI' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -270,7 +267,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/ui-rune
-          save-if: ${{ github.ref == 'refs/heads/work/Rune-GUI' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build
         working-directory: crates/ui-rune
         run: cargo build --release --locked

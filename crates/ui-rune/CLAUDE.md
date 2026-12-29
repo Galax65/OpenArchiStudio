@@ -56,10 +56,9 @@ So here, inside `crates/ui-rune`:
   the root `NOTICE`, and the OFL text in `assets/fonts/inter/OFL.txt`.
 
 - **Words** go through `lang::t`, `tf` and `tc` (English fallback), over `translations/ui/*.po`. `cargo i18n` reads the calls to them in
-  `crates/ui-rune/src` (and the `msg!` and `ui_msg!` markers of `crates/core/src`), so a new message needs `cargo i18n update`
-  (on CI, the `i18n-update` workflow, dispatched by hand: nothing compiles on the maintainer's machine). The `cargo i18n check` of
-  `ci.yml` fails on a template that is out of date, and that includes a line of code that moved a message (the template keeps each
-  message's file and line), so run the update after the last code change.
+  `crates/ui-rune/src` (and the `msg!` and `ui_msg!` markers of `crates/core/src`), so run `cargo i18n update`
+  locally after the last code change. The template records file names and line numbers. CI runs `cargo i18n check` and fails
+  if the template is stale, even when only a message's location changed.
 
 ## Testing
 
