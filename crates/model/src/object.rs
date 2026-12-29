@@ -42,19 +42,33 @@ pub mod views;
 pub struct InputRows {
     pub hidden: std::collections::BTreeSet<String>,
     pub locked: std::collections::BTreeSet<String>,
+    pub ranges: BTreeMap<String, InputRange>,
     /// Only fields displayed alike on the whole selection share a page and a label.
     pub controls: BTreeMap<String, Control>,
 }
 
 impl crate::model::Model {
+    pub fn placement_input_states(&self, element: &crate::model::Element) -> Option<BTreeMap<String, InputState>> {
+        use crate::model::Element;
+        let (name, variant) = element.object_ref()?;
+        let def = self.objects.get(name).filter(|def| def.has_input_rules())?;
+        let values = match element {
+            Element::Component(c) => self.component_values(c).ok()?,
+            Element::Door(o) | Element::Window(o) => {
+                let wall = self.wall(o.host)?;
+                let depth = self.opening_depth_at(wall, o.offset);
+                self.derived.opening_values(&self.objects, o, depth).ok()?
+            }
+            _ => return Some(def.input_states(variant, element.params()?)),
+        };
+        Some(def.input_states_for(&values))
+    }
+
     pub fn input_rows(&self, ids: &[crate::model::Id]) -> InputRows {
         let mut rows = InputRows::default();
         for (index, id) in ids.iter().enumerate() {
             let Some(element) = self.elements.get(*id) else { continue };
-            let Some((name, variant)) = element.object_ref() else { continue };
-            let Some(def) = self.objects.get(name).filter(|def| def.has_input_rules()) else { continue };
-            let Some(local) = element.params() else { continue };
-            let states = def.input_states(variant, local);
+            let Some(states) = self.placement_input_states(element) else { continue };
             if index == 0 {
                 rows.controls = states.iter().filter_map(|(name, s)| Some((name.clone(), s.control(None)?.clone()))).collect();
             } else {
@@ -63,6 +77,13 @@ impl crate::model::Model {
             for (name, state) in states {
                 if !state.listed() {
                     rows.hidden.insert(name.clone());
+                }
+                if state.range != InputRange::default() {
+                    let common = rows.ranges.entry(name.clone()).or_default();
+                    *common = common.intersect(state.range);
+                    if common.empty() {
+                        rows.locked.insert(name.clone());
+                    }
                 }
                 if state.locked {
                     rows.locked.insert(name);

@@ -26,7 +26,10 @@ pub struct PlanGrip {
 impl PlanGrip {
     pub(super) fn check(self, input: &Input, name: &str) -> Result<(), String> {
         if !matches!(input.role, Some(InputRole::Width | InputRole::Depth))
-            || !input.min.zip(input.max).is_some_and(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo > 0. && hi > lo)
+            || (input.min.is_none() && input.min_expr.is_none())
+            || (input.max.is_none() && input.max_expr.is_none())
+            || input.min.is_some_and(|lo| lo <= 0.)
+            || input.min.zip(input.max).is_some_and(|(lo, hi)| hi <= lo)
             || !self.step.is_finite()
             || self.step <= 0.
             || !input.choices.is_empty()
@@ -85,7 +88,7 @@ impl PlanHandle {
     }
 }
 
-/// A pointer step applies to the size, independently of the view projection.
+/// A pointer step applies to the displacement, independently of the view projection.
 /// A jamb exactly at its limit can still move back into the available space.
 pub fn grip_size(value: f64, change: f64, min: f64, max: f64, step: f64) -> f64 {
     let raw = value + change;
@@ -96,6 +99,15 @@ pub fn grip_size(value: f64, change: f64, min: f64, max: f64, step: f64) -> f64 
     } else if raw >= max {
         max
     } else {
-        (min + ((raw - min) / step).round() * step).clamp(min, max)
+        (value + (change / step).round() * step).clamp(min, max)
     }
+}
+
+#[test]
+fn plan_grips_keep_the_press_as_origin_with_a_fractional_limit() {
+    let drag = |delta| grip_size(800., delta, 230.3, 1500., 1.);
+    assert_eq!(drag(-0.2), 800.);
+    assert_eq!(drag(-25.), 775.);
+    assert_eq!(drag(25.), 825.);
+    assert_eq!(drag(-600.), 230.3);
 }

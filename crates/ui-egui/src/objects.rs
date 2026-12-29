@@ -9,7 +9,9 @@ mod quick;
 mod replace;
 use openarchistudio_core::model::Component;
 use openarchistudio_core::object::grips::dimension_source;
-use openarchistudio_core::object::{Category, Control, InputRole, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece};
+use openarchistudio_core::object::{
+    Category, Control, InputRole, InputState, Kind, Mark, ObjectDefinition, Parameter as ObjectParameter, Piece,
+};
 use openarchistudio_core::project_layers::{PlanSymbol, Representation, Stories};
 pub(crate) use openings::folder_row;
 pub(crate) use quick::QuickAction;
@@ -380,7 +382,7 @@ impl BimApp {
                 .get(&d.object)
                 .and_then(|f| {
                     let p = dimension_parameter(f, m, field)?;
-                    let states = f.input_states(&d.variant, &d.edits);
+                    let states = f.input_states_in(&d.variant, &d.edits, d.wall_depth(m));
                     (editable_input(p) && states.get(&p.name).is_none_or(|s| s.listed() && !s.locked)).then_some(p)
                 })
                 .map(|p| p.name.clone())
@@ -700,11 +702,7 @@ impl BimApp {
                             }
                         });
                         let instance = d.ids.first().and_then(|id| m.elements.get(*id));
-                        let wall = match instance {
-                            Some(Element::Door(o) | Element::Window(o)) => m.wall(o.host).map(|w| m.opening_depth_at(w, o.offset)),
-                            _ => None,
-                        }
-                        .unwrap_or(openarchistudio_core::object::DEFAULT_WALL);
+                        let wall = d.wall_depth(&m);
                         let mut params = instance
                             .filter(|e| e.object_ref().is_some_and(|(name, _)| name == d.object))
                             .and_then(|e| e.params())
@@ -715,6 +713,7 @@ impl BimApp {
                         for p in f.parameters.iter().filter(|p| editable_input(p) && (!p.instance || !d.shared)) {
                             params.remove(&p.name);
                         }
+                        let states = f.input_states_in(&d.variant, &d.edits, wall);
                         let mut geometry_error = None;
                         section(ui, msg!("Preview and Positioning"), true, |ui| {
                             ui.horizontal_top(|ui| {
@@ -729,7 +728,7 @@ impl BimApp {
                                             }
                                         });
                                     }
-                                    parameter_rows(ui, &m, f, &mut d, true);
+                                    parameter_rows(ui, &m, f, &mut d, &states, true);
                                     if let Some(Element::Door(o) | Element::Window(o)) = instance {
                                         opening_position(ui, f, &mut d, o.offset, wall);
                                     }
@@ -883,12 +882,12 @@ impl BimApp {
                                                 if d.page == SHAPE {
                                                     openings::shape(ui, &m, f, &mut d);
                                                 }
-                                                parameter_rows(ui, &m, f, &mut d, false);
+                                                parameter_rows(ui, &m, f, &mut d, &states, false);
                                             });
                                             openings::diagram(ui, &m, f, &d);
                                         });
                                     } else {
-                                        parameter_rows(ui, &m, f, &mut d, false);
+                                        parameter_rows(ui, &m, f, &mut d, &states, false);
                                     }
                                 });
                             d.edit_scope(ui, &m);
@@ -992,6 +991,17 @@ impl BimApp {
 }
 
 impl Dialog {
+    fn wall_depth(&self, m: &Model) -> f64 {
+        self.ids
+            .first()
+            .and_then(|id| m.elements.get(*id))
+            .and_then(|e| match e {
+                Element::Window(o) | Element::Door(o) => m.wall(o.host).map(|w| m.opening_depth_at(w, o.offset)),
+                _ => None,
+            })
+            .unwrap_or(openarchistudio_core::object::DEFAULT_WALL)
+    }
+
     fn system_definition(&self) -> Option<Arc<ObjectDefinition>> {
         if self.object.is_empty() { self.system.as_ref().map(|(_, f)| Arc::clone(f)) } else { None }
     }
@@ -1048,7 +1058,7 @@ impl Dialog {
                 if !self.shared
                     && let Some(f) = model.objects.get(&self.object)
                 {
-                    let states = f.input_states(&self.variant, &self.edits);
+                    let states = f.input_states_in(&self.variant, &self.edits, self.wall_depth(model));
                     self.edits.retain(|name, _| states.get(name).is_some_and(|s| s.locked || !s.listed()));
                 } else {
                     self.edits.clear();
@@ -1767,13 +1777,7 @@ fn calculated_dimensions(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialo
         if editable_input(p) || primary.contains(&dimension_source(f, p).name.as_str()) {
             continue;
         }
-        let computed = values.get_or_insert_with(|| {
-            let wall = d.ids.first().and_then(|id| m.elements.get(*id)).and_then(|e| match e {
-                Element::Window(o) | Element::Door(o) => m.wall(o.host).map(|w| m.opening_depth_at(w, o.offset)),
-                _ => None,
-            });
-            f.values_in(&d.variant, &d.edits, wall.unwrap_or(openarchistudio_core::object::DEFAULT_WALL)).unwrap_or_default()
-        });
+        let computed = values.get_or_insert_with(|| f.values_in(&d.variant, &d.edits, d.wall_depth(m)).unwrap_or_default());
         if let Some(openarchistudio_core::object::Val::Number(mm)) = computed.get(&p.name) {
             ui.horizontal(|ui| {
                 ui.add_sized([108., 21.], egui::Label::new(t(name)).truncate());
@@ -1786,10 +1790,9 @@ fn calculated_dimensions(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &Dialo
     }
 }
 
-fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, dimensions: bool) {
+fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, states: &BTreeMap<String, InputState>, dimensions: bool) {
     let Some(set) = f.types.get(&d.variant) else { return };
     let system = d.object.is_empty();
-    let states = f.input_states(&d.variant, &d.edits);
     let fields: Vec<_> = f
         .parameters
         .iter()
@@ -1893,6 +1896,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
             });
         let mut v = value(key, &d.edits);
         let old = v.clone();
+        let range = p.input_range(states.get(key));
         if !dimensions {
             let heading = control(key).map(Control::heading).or_else(|| p.group.as_ref().map(|g| t(g.label()).to_owned()));
             if previous != heading {
@@ -1969,6 +1973,9 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                             ui.label(help);
                         }
                         ui.label(key.as_str());
+                        if let Some(bounds) = range.label(p.kind) {
+                            ui.label(bounds);
+                        }
                         if !system {
                             ui.weak(t(if p.instance { msg!("This object") } else { msg!("Linked variant") }));
                         }
@@ -1991,7 +1998,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                 if let Some(input) = p.input.as_ref().filter(|input| !input.choices.is_empty()) {
                     let label = |choice: &Value| crate::properties::choice_word(input, choice);
                     ComboBox::from_id_salt("choice").width(98.).selected_text(label(&v)).show_ui(ui, |ui| {
-                        for option in &input.choices {
+                        for option in input.choices.iter().filter(|v| range.allows(v)) {
                             ui.selectable_value(&mut v, option.clone(), label(option));
                         }
                     });
@@ -2037,11 +2044,17 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                             Kind::Number => drag.speed(0.1),
                             _ => drag,
                         };
-                        if let Some(input) = &p.input {
-                            drag = drag.range(input.min.unwrap_or(f64::NEG_INFINITY)..=input.max.unwrap_or(f64::INFINITY));
+                        if range.min.is_some() || range.max.is_some() {
+                            drag = drag
+                                .range(range.min.unwrap_or(f64::NEG_INFINITY)..=range.max.unwrap_or(f64::INFINITY))
+                                .clamp_existing_to_range(false);
                         }
-                        if ui.add_sized([100., 21.], drag).labelled_by(name.id).changed() {
+                        let response = ui.add_sized([100., 21.], drag).labelled_by(name.id);
+                        if response.changed() {
                             v = if p.kind == Kind::Integer { json!(x.round() as i64) } else { json!(x) };
+                        }
+                        if let Some(bounds) = range.label(p.kind) {
+                            response.on_hover_text(bounds);
                         }
                     }
                 }

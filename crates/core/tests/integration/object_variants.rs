@@ -3,6 +3,48 @@ use openarchistudio_core::{element_json, engine::Session, model::Model, object::
 use serde_json::json;
 
 #[test]
+fn input_bounds_follow_each_placement_through_edits_grips_and_reload() {
+    let mut s = Session::new();
+    s.execute(
+        "object",
+        &json!({
+            "name":"Screen","library_id":"studio.screen","category":"generic","types":{"Base":{}},
+            "parameters":[
+                {"name":"Width","value":420,"input":{"id":"width","role":"width","grip":{"origin":"start","step":5},
+                    "min_expr":"Height / 4","max_expr":"Height - 80"}},
+                {"name":"Height","value":1440}
+            ],
+            "forms":[{"profile":[[0,0],["Width",0],["Width",20],[0,20]],"to":"Height"}]
+        }),
+    )
+    .unwrap();
+    let [id, other] = [0, 2000].map(|x| s.execute("object_place", &json!({"object":"Screen","at":[x,0]})).unwrap()["id"].as_u64().unwrap());
+    let info = |s: &mut Session, id: u64| s.execute("object_info", &json!({"id":id})).unwrap()["inputs"][0].clone();
+    let before = info(&mut s, id);
+    assert_eq!(before["input"]["max_expr"], "Height - 80");
+    assert!(before["input"].get("max").is_none());
+    assert_eq!(before["max"], 1360.);
+    for values in [json!({"Height":480}), json!({"Width":300})] {
+        assert!(s.execute("object_edit", &json!({"id":id,"values":values})).is_err());
+        assert_eq!(info(&mut s, id), before);
+    }
+    s.execute("object_edit", &json!({"id":id,"values":{"Height":480,"Width":400}})).unwrap();
+    let after = info(&mut s, id);
+    assert_eq!(after["min"], 120.);
+    assert_eq!(after["max"], 400.);
+    assert_eq!(info(&mut s, other), before);
+    let common = s.model.input_rows(&[id, other]).ranges["Width"];
+    assert_eq!((common.min, common.max), (Some(360.), Some(400.)));
+    let (model, skipped) = Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    let grip = &model.object_plan_grips(id)[0];
+    assert_eq!((grip.min, grip.max), (120., 400.));
+    assert_eq!(model.objects["Screen"].types.len(), 1);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(info(&mut s, id), before);
+}
+
+#[test]
 fn twelve_tables_keep_identity_and_only_the_chosen_one_changes() {
     for (key, variant, width) in [("oas.table", "1200 x 800", 1200.), ("oas.studio-table", "1400 × 700", 1400.)] {
         let mut s = Session::new();

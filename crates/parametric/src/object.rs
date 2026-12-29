@@ -75,7 +75,7 @@ pub mod annotation;
 mod access;
 pub mod array;
 mod lettering;
-pub use access::{Control, InputState};
+pub use access::{Control, InputRange, InputState};
 
 pub mod bounds;
 
@@ -730,6 +730,12 @@ pub struct Input {
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// Bounds use the field's own units (millimetres for lengths). A formula
+    /// replaces the fixed bound on its side and reads the whole placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_expr: Option<Expr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_expr: Option<Expr>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Value>,
     /// What each of the choices is called, in their order, by language code as in `labels`.
@@ -785,8 +791,11 @@ impl Input {
                 return Err(format!("incorrect kind of {}", p.name));
             }
         }
-        if self.min.zip(self.max).is_some_and(|(lo, hi)| lo > hi)
-            || ((p.kind.text() || p.kind == Kind::YesNo) && (self.min.is_some() || self.max.is_some()))
+        if self.min.is_some() && self.min_expr.is_some()
+            || self.max.is_some() && self.max_expr.is_some()
+            || self.min.iter().chain(&self.max).any(|x| !x.is_finite())
+            || self.fixed_range().empty()
+            || ((p.kind.text() || p.kind == Kind::YesNo) && (self.min.is_some() || self.max.is_some() || self.dynamic_range()))
         {
             return Err(format!("invalid range for {}", p.name));
         }
@@ -824,16 +833,7 @@ impl Input {
     }
 
     fn accepts(&self, name: &str, v: &Value) -> Result<(), String> {
-        if let Some(lo) = self.min
-            && v.as_f64().is_none_or(|x| x < lo)
-        {
-            return Err(format!("{name} must be at least {lo}"));
-        }
-        if let Some(hi) = self.max
-            && v.as_f64().is_none_or(|x| x > hi)
-        {
-            return Err(format!("{name} must be at most {hi}"));
-        }
+        self.fixed_range().check(name, v.as_f64())?;
         if !self.choices.is_empty() && !self.choices.iter().any(|item| same_choice(item, v)) {
             return Err(format!("invalid choice for {name}"));
         }
@@ -3486,6 +3486,28 @@ impl ObjectDefinition {
     }
 
     fn values_indexed<'a>(
+        &'a self,
+        type_name: &str,
+        instance: &BTreeMap<String, Value>,
+        wall: f64,
+        seeds: &BTreeMap<String, Val>,
+        parameters: &HashMap<&str, &Parameter>,
+        read: &mut HashMap<&'a str, Result<Node, String>>,
+    ) -> Result<BTreeMap<String, Val>, String> {
+        let done = self.resolved_values(type_name, instance, wall, seeds, parameters, read)?;
+        // Check the final placement, including inherited inputs whose limits
+        // changed indirectly. An edit may change a limit and its value together.
+        for p in &self.parameters {
+            if let Some(input) = p.input.as_ref().filter(|i| i.dynamic_range()) {
+                let range = input.range(&done, read).map_err(|why| format!("{}: {why}", p.name))?;
+                let Some(&Val::Number(x)) = done.get(&p.name) else { return Err(format!("invalid range for {}", p.name)) };
+                range.check(&p.name, Some(x))?;
+            }
+        }
+        Ok(done)
+    }
+
+    fn resolved_values<'a>(
         &'a self,
         type_name: &str,
         instance: &BTreeMap<String, Value>,

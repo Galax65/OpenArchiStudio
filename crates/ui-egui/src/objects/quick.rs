@@ -128,7 +128,8 @@ impl BimApp {
         let r = popup::Modal::new(UiId::new(("placement-size", &d.ids)), title).width(340.).show(ctx, |ui| {
             popup::body(ui, |ui| {
                 ui.add(egui::Label::new(&d.variant).truncate()).on_hover_text(&d.variant);
-                parameter_rows(ui, &model, f, &mut d, true);
+                let states = f.input_states_in(&d.variant, &d.edits, d.wall_depth(&model));
+                parameter_rows(ui, &model, f, &mut d, &states, true);
                 if let Some(z) = &mut d.sill {
                     ui.horizontal(|ui| {
                         let label = if d.category == "window" { t("Sill of selected window") } else { t("From wall base") };

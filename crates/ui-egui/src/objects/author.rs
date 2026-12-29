@@ -85,6 +85,7 @@ impl Draft {
             }
         });
         ui.separator();
+        let states = self.object.input_states(&self.variant, &BTreeMap::new());
         let Some(values) = self.object.types.get_mut(&self.variant) else { return };
         ScrollArea::vertical().max_height(240.).show(ui, |ui| {
             for (i, detail) in self.object.nested_instances.iter_mut().enumerate() {
@@ -116,12 +117,13 @@ impl Draft {
                 }
                 let mut value = values.get(&p.name).unwrap_or(&p.value).clone();
                 let previous = value.clone();
+                let range = p.input_range(states.get(&p.name));
                 ui.push_id(&p.name, |ui| {
                     ui.label(p.input.as_ref().and_then(|s| s.title(crate::lang::get().code())).unwrap_or_else(|| t(&p.name)));
                     if let Some(data) = p.input.as_ref().filter(|s| !s.choices.is_empty()) {
                         let text = |v: &Value| crate::properties::choice_word(data, v);
                         ComboBox::from_id_salt("choices").selected_text(text(&value)).show_ui(ui, |ui| {
-                            for v in &data.choices {
+                            for v in data.choices.iter().filter(|v| range.allows(v)) {
                                 ui.selectable_value(&mut value, v.clone(), text(v));
                             }
                         });
@@ -144,8 +146,10 @@ impl Draft {
                     } else {
                         let mut x = value.as_f64().unwrap_or_default();
                         let mut drag = egui::DragValue::new(&mut x);
-                        if let Some(data) = &p.input {
-                            drag = drag.range(data.min.unwrap_or(f64::NEG_INFINITY)..=data.max.unwrap_or(f64::INFINITY));
+                        if range.min.is_some() || range.max.is_some() {
+                            drag = drag
+                                .range(range.min.unwrap_or(f64::NEG_INFINITY)..=range.max.unwrap_or(f64::INFINITY))
+                                .clamp_existing_to_range(false);
                         }
                         drag = match p.kind {
                             Kind::Length => drag.suffix(" mm"),
@@ -153,8 +157,12 @@ impl Draft {
                             Kind::Integer => drag.max_decimals(0),
                             _ => drag,
                         };
-                        if ui.add(drag).changed() {
+                        let response = ui.add(drag);
+                        if response.changed() {
                             value = if p.kind == Kind::Integer { json!(x.round() as i64) } else { json!(x) };
+                        }
+                        if let Some(bounds) = range.label(p.kind) {
+                            response.on_hover_text(bounds);
                         }
                     }
                     if supports_grips
@@ -162,7 +170,7 @@ impl Draft {
                         && matches!(input.role, Some(InputRole::Width | InputRole::Depth))
                         && (!hosted || (p.name == "Width" && input.role == Some(InputRole::Width)))
                         && input.choices.is_empty()
-                        && input.min.zip(input.max).is_some_and(|(lo, hi)| lo > 0. && hi > lo)
+                        && range.min.zip(range.max).is_some_and(|(lo, hi)| lo > 0. && hi > lo)
                     {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(t(msg!("Plan grip"))).on_hover_text(t(msg!(

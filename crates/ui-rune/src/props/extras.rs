@@ -142,7 +142,11 @@ pub fn object_groups(m: &Model, ids: &[Id], all: &[Value]) -> Vec<Group> {
         let control = access.controls.get(&p.name);
         let title =
             control.and_then(Control::label).or_else(|| p.input.as_ref().and_then(|i| i.title(m.language.code()))).unwrap_or(&p.name);
-        let row = text_row(key, title, kind, editor, &val, m.units);
+        let mut row = text_row(key, title, kind, editor, &val, m.units);
+        if let Some(bounds) = access.ranges.get(&p.name).and_then(|range| range.label(p.kind)) {
+            row.label.push_str(" · ");
+            row.label.push_str(&bounds);
+        }
         if let Some(control) = control {
             let name = control.heading();
             // Reuse a key the row already owns. The control's text is user

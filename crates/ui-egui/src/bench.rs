@@ -368,6 +368,10 @@ impl Bench {
                 }
             }
         }
+        // The script supplies the whole pointer gesture, including release.
+        // A background benchmark has no OS focus, unlike a real drag on the
+        // canvas. Feed the same focus state to egui without raising the window.
+        raw.focused = true;
         raw.events.append(&mut self.events);
     }
 

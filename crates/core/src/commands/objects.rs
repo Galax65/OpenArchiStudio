@@ -171,13 +171,25 @@ pub(super) fn info(s: &mut Session, p: &Value) -> R {
     let (linked, overridden) = s.model.variant_impact(t.key, t.variant);
     let set = &t.object.types[t.variant];
     let local = t.local();
-    let states = t.object.input_states(t.variant, &local);
+    let states = t
+        .placement
+        .filter(|_| t.same())
+        .and_then(|e| s.model.placement_input_states(e))
+        .unwrap_or_else(|| t.object.input_states(t.variant, &local));
     let inputs: Vec<_> = t
         .fields()
         .map(|a| {
             let mut field =
                 json!({"name":a.name,"kind":a.kind,"individual":a.instance,"input":a.input,"default":set.get(&a.name).unwrap_or(&a.value)});
-            if let Some(state) = states.get(&a.name) {
+            let state = states.get(&a.name);
+            let range = a.input_range(state);
+            if let Some(min) = range.min {
+                field["min"] = json!(min);
+            }
+            if let Some(max) = range.max {
+                field["max"] = json!(max);
+            }
+            if let Some(state) = state {
                 field["locked"] = json!(state.locked);
                 field["hidden"] = json!(state.hidden);
                 field["controls"] = json!(state.controls);

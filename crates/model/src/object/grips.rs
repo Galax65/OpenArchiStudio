@@ -48,12 +48,12 @@ impl Model {
 
     fn placement_grips(&self, id: Id) -> Option<Vec<PlanHandle>> {
         let e = self.elements.get(id)?;
-        let (key, variant) = e.object_ref()?;
+        let (key, _) = e.object_ref()?;
         let def = self.objects.get(key)?;
         if self.is_pinned(id) {
             return None;
         }
-        let (origin, x, y) = match e {
+        let (origin, x, y, values) = match e {
             Element::Door(o) | Element::Window(o) => return self.opening_width_grips(id, o),
             Element::Component(c)
                 if c.adaptive.is_none()
@@ -65,11 +65,15 @@ impl Model {
                     return None;
                 }
                 let [x, y, _] = frame.axes;
-                (P2(frame.origin[0], frame.origin[1]), P2(x[0], x[1]), P2(y[0], y[1]) * if c.mirrored { -1. } else { 1. })
+                (
+                    P2(frame.origin[0], frame.origin[1]),
+                    P2(x[0], x[1]),
+                    P2(y[0], y[1]) * if c.mirrored { -1. } else { 1. },
+                    self.component_values(c).ok()?,
+                )
             }
             _ => return None,
         };
-        let values = def.values(variant, e.params()?).ok()?;
         let mut handles = Vec::new();
         let mut center = origin;
         for p in &def.parameters {
@@ -81,8 +85,9 @@ impl Model {
                 _ => continue,
             };
             let &Val::Number(value) = values.get(&p.name)? else { continue };
-            let min = input.min?;
-            let max = input.max?;
+            let state = input.state(&values);
+            let min = state.range.min?;
+            let max = state.range.max?;
             if max <= min || value < min || value > max {
                 continue;
             }
@@ -98,7 +103,6 @@ impl Model {
                 }
             };
             // Keep the centre computed from every dimension, even one without a movable handle.
-            let state = input.state(&values);
             if state.locked || !state.listed() {
                 continue;
             }
@@ -191,19 +195,22 @@ impl Model {
         }
         let depth = self.opening_depth_at(wall, o.offset);
         let values = self.derived.opening_values(&self.objects, o, depth).ok()?;
-        if let Some(i) = input {
+        let range = if let Some(i) = input {
             let state = i.state(&values);
             if state.locked || !state.listed() || !i.choices.is_empty() || i.role.is_some_and(|r| r != role) {
                 return None;
             }
-        }
+            state.range
+        } else {
+            Default::default()
+        };
         let &Val::Number(value) = values.get(name)? else { return None };
         let &Val::Number(source) = values.get(&p.name)? else { return None };
         if !value.is_finite() || value <= 0. || value != source {
             return None;
         }
         let step = grip.map_or(1., |g| g.step);
-        let min = input.and_then(|i| i.min).filter(|v| *v > 0.).unwrap_or_else(|| step.min(value));
+        let min = range.min.filter(|v| *v > 0.).unwrap_or_else(|| step.min(value));
         let gap = if let Some(sign) = side {
             self.opening_jamb_limit(id, sign, value).unwrap_or(MAX_COORD)
         } else if role == InputRole::Width {
@@ -211,7 +218,7 @@ impl Model {
         } else {
             MAX_COORD
         };
-        let max = input.and_then(|i| i.max).map_or(gap, |v| v.min(gap));
+        let max = range.max.map_or(gap, |v| v.min(gap));
         if max <= min || value < min || value > max {
             return None;
         }

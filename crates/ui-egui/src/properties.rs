@@ -1394,6 +1394,7 @@ fn choice_combo(
     salt: (Id, &str),
     label: UiId,
     input: &openarchistudio_core::object::Input,
+    range: openarchistudio_core::object::InputRange,
     current: &Value,
     plain: impl Fn(&Value) -> String,
 ) -> Option<Value> {
@@ -1402,7 +1403,7 @@ fn choice_combo(
     let shown = if current.is_null() { String::new() } else { word(current) };
     let mut picked = None;
     let c = ComboBox::from_id_salt(salt).selected_text(shown).width(ui.available_width()).truncate().show_ui(ui, |ui| {
-        for v in &input.choices {
+        for v in input.choices.iter().filter(|v| range.allows(v)) {
             if ui.selectable_label(same(v), word(v)).clicked() && !same(v) {
                 picked = Some(v.clone());
             }
@@ -4822,6 +4823,7 @@ impl BimApp {
         for p in params {
             let val = values.shared.get(&p.name).cloned().unwrap_or(Value::Null);
             let control = access.controls.get(&p.name);
+            let range = access.ranges.get(&p.name).copied().unwrap_or_else(|| p.input_range(None));
             let title = control.and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
             let title = if title == p.name { values.aliases.get(&p.name).map_or(title, |name| t(name)) } else { title };
             let name = if values.overridden.contains(&p.name) && !access.locked.contains(&p.name) {
@@ -4835,15 +4837,19 @@ impl BimApp {
             } else {
                 ui.label(title)
             };
-            if let Some(help) = control.and_then(|c| c.help()) {
+            let help = control.and_then(|c| c.help());
+            if help.is_some() || title != p.name || range.min.is_some() || range.max.is_some() {
                 name.clone().on_hover_ui(|ui| {
-                    ui.label(help);
+                    if let Some(help) = help {
+                        ui.label(help);
+                    }
                     if title != p.name {
                         ui.label(&p.name);
                     }
+                    if let Some(bounds) = range.label(p.kind) {
+                        ui.label(bounds);
+                    }
                 });
-            } else if title != p.name {
-                name.clone().on_hover_text(&p.name);
             }
             let kind = match p.kind {
                 Holds::Length => Length,
@@ -4863,7 +4869,7 @@ impl BimApp {
                 _ if p.input.as_ref().is_some_and(|input| !input.choices.is_empty()) => {
                     let plain = |v: &Value| if p.kind.text() { v.as_str().unwrap_or_default().to_owned() } else { shown(kind, v, fmt) };
                     if let Some(input) = &p.input
-                        && let Some(v) = choice_combo(ui, (id, &p.name), name.id, input, &val, plain)
+                        && let Some(v) = choice_combo(ui, (id, &p.name), name.id, input, range, &val, plain)
                     {
                         change = Some((p.name.clone(), Ok(v)));
                     }
@@ -6048,11 +6054,31 @@ impl BimApp {
                         tb.group(g.label());
                         for ObjectField { name, title, kind, typed, computed, original, choices, .. } in rows {
                             let key = control(name).and_then(|c| c.label()).unwrap_or(title.as_str());
+                            let range = states.get(name).map(|s| s.range).unwrap_or_default();
+                            let bounds = range.label(*kind).unwrap_or_default();
                             match kind {
                                 // What a formula works out, shown as Revit greys it.
                                 _ if *computed || states.get(name).is_some_and(|s| s.locked) => tb.shown(key, typed),
                                 _ if !choices.is_empty() => {
-                                    if let Some((_, text, length)) = tb.choose(key, typed, choices) {
+                                    let filtered;
+                                    let options = if !bounds.is_empty()
+                                        && let Some(input) = model
+                                            .objects
+                                            .get(&d.object)
+                                            .and_then(|f| f.parameters.iter().find(|p| p.name == *name))
+                                            .and_then(|p| p.input.as_ref())
+                                    {
+                                        filtered = choices
+                                            .iter()
+                                            .zip(&input.choices)
+                                            .filter(|(_, v)| range.allows(v))
+                                            .map(|(choice, _)| choice.clone())
+                                            .collect::<Vec<_>>();
+                                        &filtered
+                                    } else {
+                                        &*choices
+                                    };
+                                    if let Some((_, text, length)) = tb.choose(key, typed, options) {
                                         (*typed, *original) = (text.clone(), length.clone());
                                     }
                                 }
@@ -6062,17 +6088,21 @@ impl BimApp {
                                     *typed = (if on { "1" } else { "0" }).to_string();
                                 }
                                 Holds::Material | Holds::LineStyle | Holds::FillPattern => tb.pick(key, typed, entries.names(*kind)),
-                                Holds::Length => {
-                                    let changed = tb.text_changed(key, typed, if d.show_units { model.units.name() } else { "" }, "");
+                                Holds::Length | Holds::Area | Holds::Volume | Holds::Angle | Holds::Number | Holds::Integer => {
+                                    let unit = match kind {
+                                        Holds::Length => model.units.name(),
+                                        Holds::Angle => "°",
+                                        Holds::Area => model.units.area(0.0).1,
+                                        Holds::Volume => model.units.volume(0.0).1,
+                                        _ => "",
+                                    };
+                                    let changed = tb.text_changed(key, typed, if d.show_units { unit } else { "" }, &bounds);
                                     if let Some(original) = original {
                                         original.edited |= changed;
                                     }
                                 }
-                                Holds::Angle => tb.text(key, typed, if d.show_units { "°" } else { "" }),
-                                Holds::Area => tb.text(key, typed, if d.show_units { model.units.area(0.0).1 } else { "" }),
-                                Holds::Volume => tb.text(key, typed, if d.show_units { model.units.volume(0.0).1 } else { "" }),
                                 Holds::ObjectVariant => tb.shown(key, typed),
-                                Holds::Number | Holds::Integer | Holds::Text | Holds::Url => tb.text(key, typed, ""),
+                                Holds::Text | Holds::Url => tb.text(key, typed, ""),
                             }
                         }
                     }
