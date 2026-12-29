@@ -1,0 +1,39 @@
+# Separate run so a missed allocation can be retried while Linux and Windows run.
+name: macOS Rune UI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'crates/ui-rune/**'
+      - 'crates/archicad/**'
+      - 'crates/core/**'
+      - 'crates/drawing/**'
+      - 'crates/exchange/**'
+      - 'crates/features/**'
+      - 'crates/formats/**'
+      - 'crates/geometry/**'
+      - 'crates/model/**'
+      - 'crates/parametric/**'
+      - 'crates/i18n/**'
+      - 'translations/ui/**'
+      - 'ci/measure-ui.sh'
+      - '.github/workflows/rune-ui.yml'
+      - '.github/workflows/macos-rune-ui.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'crates/ui-rune/**'
+      - '.github/workflows/rune-ui.yml'
+      - '.github/workflows/macos-rune-ui.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    uses: ./.github/workflows/rune-ui.yml
+    with:
+      macos_only: true

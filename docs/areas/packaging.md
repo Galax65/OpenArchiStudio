@@ -2,8 +2,9 @@
 
 ## Build channels
 
-Push changes to `dev`. Each push builds its tip on a GitHub-hosted Windows runner. The runner extracts the portable x64
-ZIP and runs the editor and CLI. Each run keeps its artifact. Only the current branch tip updates the
+Push changes to `dev`. Each push builds its tip on GitHub-hosted Windows runners. The editor and CLI build in parallel
+with separate dependency caches. A packaging job extracts the portable x64 ZIP and runs both programs.
+Each run keeps its artifact. Only the current branch tip updates the
 [dev pre-release](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) and its SHA-256 file.
 Use that page as the permanent link. The versioned filenames change. Stable clients ignore pre-releases.
 
@@ -15,6 +16,18 @@ Re-run failed jobs on the original tag to retry an interrupted release.
 The preview base is the highest stable `vMAJOR.MINOR.PATCH` tag reachable from `main`, or `0.1.0` before the first tag.
 The editor and CLI report a version such as `0.1.0-dev+g123456789abc`. The download uses a dot in place of the plus
 sign. The runner updates the manifest and lockfile only in its checkout.
+
+## macOS capacity
+
+The macOS checks for CI and Rune UI have their own runs. This lets a missed machine allocation retry while the other
+platforms are still testing. Dispatch either macOS workflow to run just that check. The original manual workflows
+still include all platforms. Release keeps its macOS tests and universal package as required jobs.
+
+The first attempt requests Apple Silicon on macOS 26, the second requests Intel on macOS 26, and the third uses
+Apple Silicon on macOS 15. The recovery workflow reads GitHub's job and check metadata without checking out code.
+It retries at most twice, only when every failed or cancelled job has the hosted runner allocation error, no assigned
+runner and no steps. A test failure or manual cancellation needs human review. If capacity stays unavailable,
+retry the failed macOS job from the original run once GitHub has capacity again.
 
 ## Platform packages
 

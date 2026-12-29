@@ -1,0 +1,17 @@
+# Separate run so a missed allocation can be retried while Linux and Windows run.
+name: macOS CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    uses: ./.github/workflows/ci.yml
+    with:
+      macos_only: true

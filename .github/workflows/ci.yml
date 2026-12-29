@@ -8,6 +8,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      macos_only:
+        type: boolean
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -15,44 +20,21 @@ permissions:
 
 # A newer push to the same pull request makes the run before it pointless.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
-    # Windows builds and tests the slowest: about 55 minutes before its desktop tests start. Linux and macOS take 55 to 62
-    # minutes with no build cache (a new Rust, or a branch before main has saved one), which 60 left no room for.
-    timeout-minutes: ${{ matrix.timeout }}
+    runs-on: >-
+      ${{ matrix.name == 'macOS' && (github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt > 2 && 'macos-15' || 'macos-26')
+          || matrix.name == 'Windows' && 'windows-latest' || 'ubuntu-22.04' }}
+    # Cold Intel builds can spend over 80 minutes compiling the tests alone.
+    timeout-minutes: ${{ matrix.name == 'Linux' && 200 || matrix.name == 'Windows' && 150 || 210 }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The oldest Ubuntu runner, as the release workflow's Linux job.
-          # 120: with the wood framing tests (r12) and the stacked batches over it the core's unit tests alone took 45 minutes on a slow
-          # runner and the job reached 90 minutes in its last test crate, twice.
-          # 150: a run now takes 85 to 106 minutes, and a slow runner slows every step at once: building the tests 23 to 30 minutes,
-          # the core's unit tests (the hostile sweep their last) 38 to 47, the desktop's 16. On a slow runner the job reached 120
-          # with the desktop's tests still passing, on five pull requests (#642, #653, #655, #656, #678); none had a test fail.
-          # On 2026-12-06 a green run took 95 minutes and the next, on a runner 1.3 times slower in every step (the core's unit
-          # tests 46 minutes, then 60), was cut off at 120 in the desktop's tests with none failing.
-          # 200, and no debug info as Windows and macOS: on 2026-12-08 a slow runner took 70 minutes for the core's unit tests alone and
-          # was cut off at 150 in the desktop's, with 4,945 tests passed and none failing.
-          - { name: Linux, runner: ubuntu-22.04, timeout: 200, test_flags: '--config ci/fast-build.toml' }
-          # Windows and macOS compile slowly (Windows 32 minutes, macOS 35, Linux 13) and took 74 to 92 and 64 to 86 minutes in all on
-          # main. Their crates are built without debug info and the timings are kept (below), so a slow run shows what is left to cut.
-          # They also leave out the three tests that run longest, which only Linux runs: the hostile sweep and the two random-edit
-          # oracles of the 3D scene. They check the model's logic, not the platform, and were two thirds of the core's test time on
-          # Windows (the three alone: 1,470 of 2,220 seconds). So are the random-edit oracles of a plan and of a section drawn again
-          # from the draw before (21 and 16 minutes on Windows, which took the job past its limit).
-          # 150 for Windows: on 2026-12-07 a green run took 85 minutes, and with 31 pull requests joined over it the next was cut
-          # off at 100 in the desktop's tests, 2,393 of 2,464 reported and none failing.
-          - { name: Windows, runner: windows-latest, timeout: 150,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
-          # 150 for macOS: on 2026-12-14 a green run took 119 minutes 45 seconds, and the next, on a runner that took 76 minutes to
-          # compile, was cut off at 120 in the desktop's tests with none failing.
-          # 180: the first run on a new cache key compiles all the dependencies, optimised.
-          - { name: macOS, runner: macos-26-intel, timeout: 180,test_flags: '--config ci/fast-build.toml --timings', test_args: '-- --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again' }
+        name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || github.event_name == 'workflow_dispatch' && '["Linux","Windows","macOS"]' || '["Linux","Windows"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -129,7 +111,16 @@ jobs:
           cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
 
       - name: Test
-        run: cargo test --workspace --no-fail-fast ${{ matrix.test_flags }} ${{ matrix.test_args }}
+        if: runner.os == 'Linux'
+        run: cargo test --workspace --no-fail-fast --config ci/fast-build.toml
+
+      # The long platform-independent sweeps run once, on Linux.
+      - name: Test with timings
+        if: runner.os != 'Linux'
+        run: >-
+          cargo test --workspace --no-fail-fast --config ci/fast-build.toml --timings --
+          --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits
+          --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again
 
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Linux' && always()
@@ -146,6 +137,7 @@ jobs:
   # What CLAUDE.md asks after touching ifc.rs: IfcOpenShell validates what OpenArchiStudio writes, with the EXPRESS rules, and builds every
   # product's shape. The sample house, and ci/ifc-coverage.txt for what the sample doesn't reach (structure, runs, masses, phases).
   ifc:
+    if: ${{ !inputs.macos_only }}
     name: IFC (IfcOpenShell)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -185,6 +177,7 @@ jobs:
   # What CLAUDE.md asks after touching packaging/: shellcheck on the scripts and actionlint on the workflows (which runs shellcheck
   # on their `run:` steps too). The runner image has shellcheck; actionlint is a pinned release, checked against its sum.
   scripts:
+    if: ${{ !inputs.macos_only }}
     name: Scripts and workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 10

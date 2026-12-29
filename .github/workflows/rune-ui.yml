@@ -26,6 +26,11 @@ on:
       - 'Cargo.toml'
       - 'crates/ui-rune/**'
       - '.github/workflows/rune-ui.yml'
+  workflow_call:
+    inputs:
+      macos_only:
+        type: boolean
+        required: true
   workflow_dispatch:
     # The big project the UI opens in the measurements: the annotated reference tower of this many storeys (1 to 100), and the seconds
     # it gets to open it before the first reading (a hosted runner has 16 GB: far from the hundred, see docs/areas/rune-ui.md).
@@ -41,7 +46,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rune-ui-${{ github.ref }}
+  group: rune-ui-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -50,7 +55,9 @@ env:
 jobs:
   check:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ matrix.name == 'macOS' && (github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt > 2 && 'macos-15' || 'macos-26')
+          || matrix.name == 'Windows' && 'windows-latest' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.name == 'macOS' && 135 || 90 }}
     env:
       # As for local Rune tests, avoid generating or caching debug symbols.
@@ -58,10 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux, runner: ubuntu-24.04 }
-          - { name: Windows, runner: windows-latest }
-          - { name: macOS, runner: macos-26-intel }
+        name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || github.event_name == 'workflow_dispatch' && '["Linux","Windows","macOS"]' || '["Linux","Windows"]') }}
     defaults:
       run:
         shell: bash
@@ -119,7 +123,7 @@ jobs:
   # The binary and the tower project are made in jobs of their own and measured one run after another in a third, on the same machine.
   build-rune:
     name: Build Rune UI
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.macos_only
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -147,7 +151,7 @@ jobs:
   # which is the root workspace's and has no window.
   tower:
     name: Tower project
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.macos_only
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -262,7 +266,7 @@ jobs:
   # runner and measured on another, with the pointer SetCursorPos moves.
   build-rune-windows:
     name: Build Rune UI (Windows)
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.macos_only
     runs-on: windows-latest
     timeout-minutes: 90
     steps:

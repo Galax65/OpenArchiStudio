@@ -1,0 +1,65 @@
+name: Recover macOS runner
+
+# Only the default branch's workflow can request retries. No checkout,
+# PR code, downloaded artifacts, project secrets or personal token here.
+on:
+  workflow_run:
+    workflows: [macOS CI, macOS Rune UI, CI, Rune UI, Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      ${{ github.event.workflow_run.run_attempt < 3 &&
+          (github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: Retry only jobs that never received a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$RUN_ID"
+          meta=$(gh api "$run")
+          # Ignore a superseded run, including an attempt already retried by hand.
+          jq -e --argjson attempt "$ATTEMPT" \
+            '.status == "completed" and .run_attempt == $attempt' <<< "$meta" >/dev/null || exit 0
+          if [[ $(jq -r .event <<< "$meta") == push && $(jq -r .head_branch <<< "$meta") == main ]]; then
+            [[ $(gh api "$repo/git/ref/heads/main" --jq .object.sha) == $(jq -r .head_sha <<< "$meta") ]] || exit 0
+          fi
+          jobs=$(gh api "$run/jobs?filter=latest&per_page=100" --jq '.jobs')
+          retry=()
+          for job in $(jq -r '.[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id' <<< "$jobs"); do
+            # One genuine failure or manual cancellation rules out a blanket retry.
+            jq -e --argjson id "$job" '.[] | select(.id == $id) |
+              (.runner_id // 0) == 0 and (.steps | length) == 0 and
+              any(.labels[]; startswith("macos-"))' <<< "$jobs" >/dev/null || exit 0
+            notes=$(gh api "$repo/check-runs/$job/annotations")
+            jq -e 'any(.[]; .message | startswith("The job was not acquired by Runner of type hosted"))' \
+              <<< "$notes" >/dev/null || exit 0
+            retry+=("$job")
+          done
+          if (( ${#retry[@]} == 0 )); then
+            exit 0
+          elif jq -e '.path == ".github/workflows/macos-ci.yml" or .path == ".github/workflows/macos-rune-ui.yml"' <<< "$meta" >/dev/null; then
+            # Re-evaluate the runner selection in the isolated macOS workflow.
+            echo "Retrying macOS run $RUN_ID on the next runner image."
+            gh api -X POST "$run/rerun"
+          elif (( ${#retry[@]} == 1 )); then
+            echo "Retrying unassigned macOS job ${retry[0]} in run $RUN_ID."
+            gh api -X POST "$repo/actions/jobs/${retry[0]}/rerun"
+          else
+            # A stable release can lose both its native test and packaging jobs.
+            echo "All unsuccessful jobs lacked a macOS runner. Retrying them together."
+            gh api -X POST "$run/rerun-failed-jobs"
+          fi

@@ -43,11 +43,11 @@ jobs:
     name: Test ${{ matrix.runner }}
     needs: prepare
     if: needs.prepare.outputs.preview != 'true'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'macOS' && (github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt > 2 && 'macos-15' || 'macos-26') || matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, ubuntu-22.04, ubuntu-22.04-arm, macos-26-intel]
+        runner: [windows-latest, ubuntu-22.04, ubuntu-22.04-arm, macOS]
     steps:
       - uses: actions/checkout@v4
       - name: Linux libraries
@@ -419,7 +419,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.preview != 'true'
     name: macOS universal
-    runs-on: macos-26-intel
+    runs-on: ${{ github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt > 2 && 'macos-15' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
       - name: Set package version
