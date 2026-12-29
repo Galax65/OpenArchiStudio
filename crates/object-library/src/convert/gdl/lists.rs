@@ -257,13 +257,15 @@ pub(in crate::convert) fn told(
     entry: &Entry,
     scripts: &source::Scripts,
     b: &mut Builder,
+    dialog: bool,
 ) -> (BTreeMap<String, List>, access::Access) {
     let source = scripts.by_role.get("VLSC").map(|script| script.to_ascii_lowercase()).unwrap_or_default();
     let has_ui = |s: &source::Scripts| s.by_role.get("UISC").is_some_and(|script| !script.trim().is_empty());
-    let ui = has_ui(scripts);
+    let ui = dialog && has_ui(scripts);
     // A wrapper can delegate its views and its entire dialog from the
     // master. Only look for a panel already encountered reading this part.
-    let delegated = !ui
+    let delegated = dialog
+        && !ui
         && ["2DSC", "3DSC"].iter().all(|role| scripts.by_role.get(*role).is_none_or(|s| s.trim().is_empty()))
         && loaded.macros.borrow().values().any(|(_, called)| has_ui(called))
         && scripts.by_role.get("1DSC").is_some_and(|s| words(s).any(|w| w.eq_ignore_ascii_case("call")));
@@ -275,7 +277,7 @@ pub(in crate::convert) fn told(
     let mut context = Context {
         lists: Some(Lists::default()),
         access: rules.then(access::Access::default),
-        ..Context::new(catalog, loaded, &mut issues)
+        ..Context::for_part(catalog, loaded, &mut issues, entry, scripts, b)
     };
     let vars = b.vars.clone();
     if rules || source.contains("values") {
@@ -283,15 +285,7 @@ pub(in crate::convert) fn told(
     }
     let lists = context.lists.take().map(|lists| lists.finish(b)).unwrap_or_default();
     if ui || delegated {
-        b.vars = vars;
-        context.dialog = true;
-        context.access.get_or_insert_default().delegated = delegated;
-        let origin = context.origins[0].clone();
-        if context.run(b, entry, scripts, "UISC", origin).is_err()
-            && let Some(access) = &mut context.access
-        {
-            access.incomplete_dialog();
-        }
+        context.read_dialog(b, entry, scripts, &vars, delegated);
     }
     (lists, context.access.unwrap_or_default())
 }

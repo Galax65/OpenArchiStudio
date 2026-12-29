@@ -80,6 +80,14 @@ impl Row {
 }
 
 impl Layout {
+    /// Keep the page tree from the first reading, but only the labels and
+    /// lists drawn with that page selected. Others can depend on the selection.
+    pub(super) fn other_pages(&mut self, current: u32) -> Vec<u32> {
+        self.notes.retain(|n| n.page == current);
+        self.lists.retain(|&(page, _), _| page == current);
+        self.pages.keys().copied().filter(|&id| id != current).collect()
+    }
+
     pub(super) fn visit(&mut self, page: &Page) -> Result<()> {
         let id = page.id.max(1);
         let order = self.pages.len();

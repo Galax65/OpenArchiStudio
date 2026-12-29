@@ -4,6 +4,9 @@ use super::*;
 mod panels;
 use panels::{Layout, Rect, Row};
 
+/// GDL's hierarchical page tree writes the selected page number here.
+pub(in crate::convert) const CURRENT_PAGE: &str = "gs_ui_current_page";
+
 struct Rule {
     names: BTreeSet<String>,
     except: bool,
@@ -37,6 +40,8 @@ pub(in crate::convert) struct Access {
     page: Page,
     layout: Layout,
     unknown_page: bool,
+    current: Option<u32>,
+    requested: Option<u32>,
     names: usize,
     pub(super) delegated: bool,
     replaced: Option<BTreeSet<String>>,
@@ -78,7 +83,7 @@ fn page(b: &Builder, raw: &str) -> Result<Page> {
         if allow_root && n == -1. {
             return Ok(0);
         }
-        if !(0. ..=65535.).contains(&n) || n.fract() != 0. {
+        if !(0. ..=65535.).contains(&n) || n.fract() != 0. || !allow_root && n == 0. {
             return Err("invalid page number".to_owned());
         }
         Ok(n as u32)
@@ -93,6 +98,55 @@ fn page(b: &Builder, raw: &str) -> Result<Page> {
             Ok(Page { id: id(one, false)?, parent: id(parent, true)?, title: source::line(&title) })
         }
         _ => Err("unsupported page".into()),
+    }
+}
+
+impl Context<'_> {
+    pub(super) fn read_dialog(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, vars: &Variables, delegated: bool) {
+        b.vars.clone_from(vars);
+        self.dialog = true;
+        self.access.get_or_insert_default().delegated = delegated;
+        let origin = self.origins[0].clone();
+        let complete = self.run(b, entry, scripts, "UISC", origin.clone()).is_ok();
+        let access = self.access.get_or_insert_default();
+        if !complete {
+            access.incomplete_dialog();
+            return;
+        }
+        // A UI_PAGE can declare a tab whose fields only exist while it is
+        // selected. Discover the tree once, then read each other tab with
+        // its own master, macro arguments and guards. Never treat a local
+        // variable or a macro's private default as a caller's page switch.
+        let Some(current) = access.current else { return };
+        if vars.get(CURRENT_PAGE).and_then(|v| v.parse().ok()) != Some(current) {
+            access.partial = true;
+            return;
+        }
+        access.fields.retain(|f| f.page.id == current);
+        for id in access.layout.other_pages(current) {
+            // All pages share the original operation, source and field
+            // limits. Charge copying the input table on every additional pass.
+            b.steps += vars.len();
+            let access = self.access.get_or_insert_default();
+            if b.step().is_err() {
+                access.partial = true;
+                break;
+            }
+            access.requested = Some(id);
+            access.current = None;
+            access.page = Page::default();
+            access.unknown_page = false;
+            access.replaced = None;
+            let start = access.fields.len();
+            b.vars.clone_from(vars);
+            b.vars.insert(CURRENT_PAGE.into(), id.to_string());
+            let complete = self.run(b, entry, scripts, "UISC", origin.clone()).is_ok();
+            let access = self.access.get_or_insert_default();
+            if !complete || access.current != Some(id) {
+                access.fields.truncate(start);
+                access.partial = true;
+            }
+        }
     }
 }
 
@@ -115,6 +169,12 @@ impl Access {
     }
 
     pub(super) fn read(&mut self, b: &mut Builder, op: &str, raw: &str) -> Result<()> {
+        if let Some(id) = self.requested
+            && !matches!(op, "ui_page" | "ui_current_page")
+            && (self.unknown_page || self.page.id.max(1) != id)
+        {
+            return Ok(());
+        }
         if self.rules.len() + self.fields.len() >= 1024 {
             return Err("input rule limit".into());
         }
@@ -149,6 +209,17 @@ impl Access {
                     args.into_iter().map(|arg| name(b, arg, false)).collect::<Result<_>>()?
                 };
                 self.rules.push(Rule { names, except, hide: op == "hideparameter", unlock: op == "unlock", guard: b.guard.clone() });
+            }
+            "ui_current_page" => {
+                if b.guard.is_some() {
+                    return Err("conditional page selection".into());
+                }
+                if raw.trim().eq_ignore_ascii_case(CURRENT_PAGE) {
+                    self.current = Some(b.vars.get(CURRENT_PAGE).and_then(|v| v.parse().ok()).ok_or("unresolved page selection")?);
+                } else {
+                    // A fixed initial page doesn't make an arbitrary scalar a navigation parameter.
+                    page(b, raw)?;
+                }
             }
             "ui_page" => {
                 self.page = Page::default();
@@ -208,6 +279,9 @@ impl Access {
                 } else {
                     name(b, field, matches!(op, "ui_infield{2}" | "ui_infield{3}" | "ui_listitem{2}"))?
                 };
+                if name == CURRENT_PAGE {
+                    return Ok(());
+                }
                 if self.delegated && !name.is_empty() {
                     // A shared spelling alone does not bind a macro's local,
                     // its own default or a reassigned field to the caller.
@@ -454,7 +528,7 @@ mod tests {
         loaded.macros.borrow_mut().insert(("panel".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
         caller.by_role.insert("1DSC".into(), master.into());
         caller.by_role.insert("VLSC".into(), rules.into());
-        let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b);
+        let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b, true);
         let mut issues = Vec::new();
         let sizes = [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")];
         assert!(access.apply(&b, &mut def, sizes, &mut issues).is_empty());
@@ -504,6 +578,10 @@ mod tests {
     }
 
     fn panels(ui: &str) -> Conversion {
+        panels_at(ui, None)
+    }
+
+    fn panels_at(ui: &str, current: Option<f64>) -> Conversion {
         let entry = Entry {
             path: "Panel.gsm".into(),
             part: Some(Part { signature: "GSYM".into(), placeable: true, ..Part::default() }),
@@ -514,10 +592,84 @@ mod tests {
             scripts.scalar(key, "length", 800.).unwrap();
         }
         scripts.scalar("fixed", "yesno", 1.).unwrap();
+        if let Some(id) = current {
+            scripts.scalar(CURRENT_PAGE, "integer", id).unwrap();
+        }
         scripts.by_role.insert("2DSC".into(), "line2 0,0,reach,lift\nline2 0,0,gap,0".into());
         scripts.by_role.insert("VLSC".into(), "hideparameter 'reach'\nif fixed then lock 'reach'".into());
         scripts.by_role.insert("UISC".into(), ui.into());
         crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0
+    }
+
+    #[test]
+    fn input_panels_current_page_reads_parent_and_child_controls_without_exporting_navigation() {
+        let ui = "ui_current_page GS_UI_CURRENT_PAGE\n\
+                  ui_page 12,-1,'Frame'\n\
+                  if gs_ui_current_page = 12 then gosub \"frame\"\n\
+                  if gs_ui_current_page = 39 then ui_infield 'gap',0,40,80,18\n\
+                  ui_page 39,12,'Bars'\n\
+                  if gs_ui_current_page = 39 then gosub \"bars\"\n\
+                  end\n\
+                  \"frame\":\nui_infield 'reach',0,0,80,18\nreturn\n\
+                  \"bars\":\nui_infield{2} gs_ui_current_page,0,0,80,18\n\
+                  if fixed then ui_infield{2} lift,0,20,80,18\nreturn";
+        for selected in [12., 39.] {
+            let result = panels_at(ui, Some(selected));
+            let def = result.definition.unwrap();
+            let fields = def["parameters"].as_array().unwrap();
+            assert!(fields.iter().all(|p| p["name"] != "Input_gs_ui_current_page"));
+            let field = |key: &str| &fields.iter().find(|p| p["name"] == key).unwrap()["input"];
+            let reach = field("Input_reach");
+            assert_eq!(reach["hidden"], "1");
+            assert_eq!(reach["locked"], "Input_fixed");
+            assert_eq!(reach["controls"][0]["page"], 12, "{:?}", result.issues);
+            assert_eq!(reach["controls"][0]["title"], "Frame");
+            let child = &field("Input_lift")["controls"][0];
+            assert_eq!(child["parent"], 12);
+            assert_eq!(child["page"], 39);
+            assert_eq!(child["title"], "Frame / Bars");
+            assert_eq!(child["show"], "Input_fixed");
+            // This field runs while viewing the child, but is on the other page.
+            assert!(field("Input_gap")["controls"].is_null());
+            assert!(!result.issues.iter().any(|issue| issue.contains("custom controls") || issue.contains("editable parameter set")));
+        }
+    }
+
+    #[test]
+    fn input_panels_current_page_reuses_the_placement_and_the_operation_budget() {
+        let mut opening: Opening = serde_json::from_str("{}").unwrap();
+        opening.assigned = true;
+        opening.reveal_side = Some(true);
+        let part = Part { opening: Some(opening), ..Part::default() };
+        let entry = Entry { path: "Panel.gsm".into(), part: Some(part), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.scalar(CURRENT_PAGE, "integer", 5.).unwrap();
+        scripts.by_role.insert("1DSC".into(), "placed = GLOB_INTGUID <> ''\nselected = gs_ui_current_page".into());
+        scripts.by_role.insert(
+            "UISC".into(),
+            "ui_current_page gs_ui_current_page\nui_page 5,-1,'Frame'\n\
+             if selected = 5 then ui_infield 'frame',0,0,80,18\n\
+             ui_page 6,5,'Bars'\nif placed and wido_reveal_side and selected = 6 then ui_infield 'bars',0,0,80,18"
+                .into(),
+        );
+        for short in [false, true] {
+            let mut b = Builder::new();
+            b.vars.insert(CURRENT_PAGE.into(), "5".into());
+            if short {
+                b.limit = 128;
+                for i in 0..b.limit {
+                    b.vars.insert(format!("key{i}"), "1".into());
+                }
+            }
+            let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, true);
+            assert_eq!(access.partial, short);
+            assert_eq!(access.fields.len(), if short { 1 } else { 2 });
+            assert_eq!(access.fields[0].name, "frame");
+            if !short {
+                assert_eq!(access.fields[1].name, "bars");
+                assert!(b.unset.borrow().is_empty(), "{:?}", b.unset);
+            }
+        }
     }
 
     #[test]

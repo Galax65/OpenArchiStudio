@@ -281,21 +281,9 @@ pub(super) fn translate(
     issues: &mut Vec<String>,
     dialog_only: bool,
 ) -> Result<Attempt> {
-    let straight_wall = entry.part.as_ref().is_some_and(Part::is_opening);
-    let opening = entry.part.as_ref().and_then(|part| part.opening.as_ref());
-    let frame_depth = opening
-        .and_then(|o| super::host::frame_depth(o, scripts))
-        .map(|mm| (mm / 1000.).to_string())
-        .or_else(|| b.vars.get(super::host::FRAME).cloned());
-    let depth = frame_depth.as_deref().map_or("0".to_owned(), mm);
-    let hosted = straight_wall || entry.part.as_ref().is_some_and(|part| part.signature != "GSYM");
-    let mut ctx = Context { straight_wall, hosted, frame_depth, opening, ..Context::new(catalog, loaded, issues) };
+    let mut ctx = Context::for_part(catalog, loaded, issues, entry, scripts, b);
+    let depth = ctx.frame_depth.as_deref().map_or("0".to_owned(), mm);
     let mut inputs = b.vars.clone();
-    if straight_wall {
-        ctx.origins = Frame::on_wall(super::host::FACE);
-        let own = |name: &&str| Some(((*name).to_owned(), inputs.get(*name)?.clone()));
-        ctx.wall = WALL_THICKNESS.iter().chain(WALL_REVEAL).filter_map(own).collect();
-    }
     b.shared.structural = true;
     let derived = ctx.settle(b, entry, scripts, &mut inputs);
     // Speculative settings reads do not describe what either drawing requested.
@@ -635,6 +623,31 @@ struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
+    /// Settings, the dialog and both views see the same placement, also inside macros.
+    fn for_part(
+        catalog: &'a Catalog<'a>,
+        loaded: &'a Loaded,
+        issues: &'a mut Vec<String>,
+        entry: &'a Entry,
+        scripts: &source::Scripts,
+        b: &Builder,
+    ) -> Self {
+        let straight_wall = entry.part.as_ref().is_some_and(Part::is_opening);
+        let opening = entry.part.as_ref().and_then(|part| part.opening.as_ref());
+        let frame_depth = opening
+            .and_then(|o| super::host::frame_depth(o, scripts))
+            .map(|mm| (mm / 1000.).to_string())
+            .or_else(|| b.vars.get(super::host::FRAME).cloned());
+        let hosted = straight_wall || entry.part.as_ref().is_some_and(|part| part.signature != "GSYM");
+        let mut ctx = Self { straight_wall, hosted, frame_depth, opening, ..Self::new(catalog, loaded, issues) };
+        if straight_wall {
+            ctx.origins = Frame::on_wall(super::host::FACE);
+            let own = |name: &&str| Some(((*name).to_owned(), b.vars.get(*name)?.clone()));
+            ctx.wall = WALL_THICKNESS.iter().chain(WALL_REVEAL).filter_map(own).collect();
+        }
+        ctx
+    }
+
     fn new(catalog: &'a Catalog<'a>, loaded: &'a Loaded, issues: &'a mut Vec<String>) -> Self {
         Self {
             catalog,
@@ -848,8 +861,8 @@ type Ring = (Vec<[String; 2]>, BTreeMap<usize, Value>);
 #[derive(Default)]
 struct Outline {
     rings: Vec<Ring>,
-    /// The edges of each ring that are not drawn, and whether its corners came back to the first.
-    hidden: Vec<(BTreeSet<usize>, bool)>,
+    /// Visibility of plan edges and whether each contour returned to its first corner.
+    edges: Vec<(contour::Edges, bool)>,
     circles: Vec<([String; 2], String)>,
     /// Whether a solid it draws lacks a side.
     open: bool,
@@ -863,29 +876,6 @@ impl Outline {
     /// One that has to hold an area.
     fn filled(self) -> Result<Self> {
         if self.is_empty() { Err("empty polygon".into()) } else { Ok(self) }
-    }
-
-    /// The runs of edges a plan shows. A ring left open lacks its last one, unless all are to be `closed`.
-    fn lines(&self, closed: bool) -> Vec<&[[String; 2]]> {
-        // A stroke has round caps and its own dash phase. Keep its endpoints
-        // stable when the storage capacity of a native polyline changes.
-        const STROKE_POINTS: usize = 64;
-        let mut lines = Vec::new();
-        for ((points, _), (hidden, back)) in self.rings.iter().zip(&self.hidden) {
-            let last = points.len() - 1;
-            let mut start = 0;
-            for edge in 0..=last {
-                let gap = edge == last || hidden.contains(&edge) || !closed && !back && edge + 1 == last;
-                // Share the endpoint of adjacent runs when a full line must be split.
-                if gap || edge - start + 1 == STROKE_POINTS {
-                    if edge > start {
-                        lines.push(&points[start..=edge]);
-                    }
-                    start = if gap { edge + 1 } else { edge };
-                }
-            }
-        }
-        lines
     }
 
     /// The outline as a form's profile, a whole turn of its arcs drawn with `sides`.
@@ -1186,7 +1176,7 @@ impl Context<'_> {
         self.stack.push(entry.path.clone());
         b.vars.known = scripts.names.iter().cloned().collect();
         b.vars.hosted = self.hosted;
-        b.vars.assigned = script == roles::Script::Parameters && self.opening.is_some_and(|o| o.assigned);
+        b.vars.assigned = script.settings() && self.opening.is_some_and(|o| o.assigned);
         if !scripts.constants.is_empty() && !self.issues.iter().any(|s| s == "text, array or attribute parameters kept at defaults") {
             self.issues.push("text, array or attribute parameters kept at defaults".into());
         }
@@ -1634,8 +1624,8 @@ impl Context<'_> {
         for ([u, v], r) in &outline.circles {
             b.push("symbols", frame.arc([u, v], r, ["0", "360"])?)?;
         }
-        for line in outline.lines(marks & 4 != 0) {
-            b.push("symbols", json!({"line":line}))?;
+        for ((points, _), (edges, back)) in outline.rings.iter().zip(&outline.edges) {
+            edges.draw(b, points, *back || marks & 4 != 0)?;
         }
         Ok(())
     }
@@ -1782,7 +1772,7 @@ impl Context<'_> {
         let mut centre = None;
         let mut circles = Vec::new();
         let mut open = false;
-        let (mut hidden, mut unseen, mut seen) = (Vec::new(), BTreeSet::new(), true);
+        let (mut edges, mut strokes) = (Vec::new(), contour::Edges::default());
         let mut path = contour::Path::default();
         let mut corner: Option<&[String]> = None;
         for (index, point) in points.chunks_exact(stride).enumerate() {
@@ -1790,7 +1780,8 @@ impl Context<'_> {
                 return Err("inclined prism face".into());
             }
             let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
-            let flag = match b.whole(status, "dynamic polygon edge") {
+            let show = plan && contour::visibility_bit(b, status);
+            let flag = match if show { Ok(1) } else { b.whole(status, "dynamic polygon edge") } {
                 Ok(flag) => flag,
                 Err(_)
                     if !plan
@@ -1888,11 +1879,8 @@ impl Context<'_> {
                 }
             }
             // A corner's mark is that of the edge that leaves it.
-            if !seen {
-                unseen.extend(before.saturating_sub(1)..profile.len().saturating_sub(1));
-            }
-            if profile.len() > before {
-                seen = stride == 2 || mask & 1 != 0;
+            if plan && profile.len() > before {
+                strokes.start(profile.len() - 1, mask & 1 != 0, show.then_some(status));
             }
             if flag != -1 && index + 1 != n {
                 continue;
@@ -1903,11 +1891,8 @@ impl Context<'_> {
             let back = profile.len() > 1 && (profile.first() == profile.last() || path.closed(frame) || path.returned(b) == Some(true));
             if back {
                 profile.pop();
-            } else if !seen {
-                unseen.insert(profile.len().saturating_sub(1));
             }
-            seen = true;
-            let edges = std::mem::take(&mut unseen);
+            let ring_edges = std::mem::take(&mut strokes);
             if profile.len() < 3 && (profile.len() < 2 || path.turns.is_empty() && !plan) {
                 // It has no area. Holes of nothing are nothing too.
                 if rings.is_empty() && circles.is_empty() {
@@ -1919,14 +1904,14 @@ impl Context<'_> {
             }
             charge(b, profile.len(), circles.len() + rings.len() + 1)?;
             profile.push(profile[0].clone());
-            hidden.push((edges, back));
+            edges.push((ring_edges, back));
             rings.push((std::mem::take(&mut profile), std::mem::take(&mut path.turns)));
             path = path.afresh();
         }
         if centre.is_some() && circles.is_empty() {
             return Err("missing circular contour".into());
         }
-        Ok(Outline { rings, hidden, circles, open })
+        Ok(Outline { rings, edges, circles, open })
     }
 
     fn statement(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, code: &str) -> Result<()> {

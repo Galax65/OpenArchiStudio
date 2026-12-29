@@ -7,6 +7,108 @@ type Point = [f64; 2];
 /// Coordinates or a direction as formulas.
 type Place = [String; 2];
 
+/// A POLY2_ status can also change the geometry or close a ring. Only a
+/// proven bit can be left to the visibility formula of the outgoing edge.
+pub(super) fn visibility_bit(b: &Builder, status: &str) -> bool {
+    if number(status).is_ok() {
+        return false;
+    }
+    let bit = algebra::is_test(status)
+        || cells::whole(b, status).is_some_and(|values| values.iter().all(|&x| matches!(x, 0 | 1)))
+        || b.data["parameters"].as_array().into_iter().flatten().any(|p| p["name"] == status && p["kind"] == "yesno");
+    bit && cases::settled(&b.shared, &b.guard, status).is_none()
+}
+
+#[derive(PartialEq)]
+enum Stroke {
+    Draw,
+    Gap,
+    When(String),
+}
+
+/// Store changes at corners so all chords of a curve share the same stroke.
+#[derive(Default)]
+pub(super) struct Edges(Vec<(usize, Stroke)>);
+
+impl Edges {
+    pub(super) fn start(&mut self, edge: usize, draw: bool, test: Option<&str>) {
+        let next = match test {
+            Some(test) => Stroke::When(test.to_owned()),
+            None if draw => Stroke::Draw,
+            None => Stroke::Gap,
+        };
+        if self.0.last().map_or(&Stroke::Draw, |(_, stroke)| stroke) != &next {
+            self.0.push((edge, next));
+        }
+    }
+
+    pub(super) fn draw(&self, b: &mut Builder, points: &[Place], closed: bool) -> Result<()> {
+        // A stroke has round caps and its own dash phase. Share the endpoint
+        // of adjacent runs when a full line must be split.
+        const STROKE_POINTS: usize = 64;
+        let last = points.len() - if closed { 1 } else { 2 };
+        let (mut start, mut stroke) = (0, &Stroke::Draw);
+        for (end, next) in self.0.iter().map(|(i, s)| ((*i).min(last), s)).chain(std::iter::once((last, &Stroke::Gap))) {
+            let draw = |b: &mut Builder| {
+                (start..end).step_by(STROKE_POINTS - 1).try_for_each(|i| {
+                    let line = &points[i..=end.min(i + STROKE_POINTS - 1)];
+                    b.push("symbols", json!({"line":line}))
+                })
+            };
+            match stroke {
+                Stroke::Draw => draw(b)?,
+                Stroke::When(test) if start < end => {
+                    let guard = flow::guard(&b.shared, &b.guard, test)?;
+                    let outer = std::mem::replace(&mut b.guard, guard);
+                    let result = draw(b);
+                    b.guard = outer;
+                    result?;
+                }
+                _ => {}
+            }
+            (start, stroke) = (end, next);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn plan_edge_visibility_keeps_the_fill_the_other_strokes_and_the_outer_guard() {
+    let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let entry = Entry { path: "Trim.gsm".into(), ..Entry::default() };
+    let mut b = Builder::new();
+    b.input("Inside", "yesno", json!(false)).unwrap();
+    b.input("Detail", "yesno", json!(true)).unwrap();
+    b.vars.insert("inside".into(), "Inside".into());
+    b.guard = Some("Detail".into());
+    let mut scripts = source::Scripts::default();
+    scripts
+        .by_role
+        .insert("2DSC".into(), "fill 65\npoly2_b 5,3, 5,5, 0,0,1, 2,0,0+1*not(inside), 2,1,0, 0,1,1, 0,0,-1\nline2 4,0,4,1".into());
+    context.run(&mut b, &entry, &scripts, "2DSC", Frame::default()).unwrap();
+    let marks = b.data["symbols"].as_array().unwrap();
+    assert_eq!(marks.len(), 5, "{marks:?}");
+    assert_eq!(marks[0]["fill"]["rings"][0].as_array().unwrap().len(), 4);
+    for i in [0, 1, 3, 4] {
+        assert_eq!(marks[i]["visible"], "Detail");
+    }
+    let edge = &marks[2];
+    assert_eq!(edge["line"][0], marks[1]["line"][1]);
+    assert_eq!(edge["line"][1], marks[0]["fill"]["rings"][0][2]);
+    assert_eq!(edge["visible"], "and(Detail,not(Inside))");
+    assert!(b.needs.borrow().is_empty());
+}
+
+#[test]
+fn plan_edge_visibility_never_confuses_closure_or_an_arc_with_a_bit() {
+    let b = Builder::new();
+    assert!(visibility_bit(&b, "if(Choice,0,1)"));
+    for status in ["if(Choice,-1,1)", "if(Choice,1,901)", "if(Choice,0,0.5)", "Index"] {
+        assert!(!visibility_bit(&b, status), "{status}");
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Path {
     first: Option<Point>,
