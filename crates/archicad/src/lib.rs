@@ -40,7 +40,7 @@ mod wall_sections;
 use object_definitions::{ObjectDefinitions, Params};
 use openarchistudio_core::{
     engine::{Imported, Session},
-    files::is_pln,
+    files::is_archicad_project,
     model::Model,
     progress::Progress,
 };

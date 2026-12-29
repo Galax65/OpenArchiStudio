@@ -238,7 +238,7 @@ fn the_insert_tab_has_import_ifc_and_a_small_file_comes_in_at_once() {
     h.run();
     press(&mut h, "Insert");
     assert!(h.query_by_label("Import IFC").is_some(), "on the Insert tab");
-    assert!(h.query_by_label("Import PLN").is_some(), "PLN is available alongside IFC");
+    assert!(h.query_by_label("Import PLN/PLA").is_some(), "Archicad import is available alongside IFC");
     assert!(h.state_mut().insert_project(&path));
     h.run();
     let _ = std::fs::remove_file(&path);

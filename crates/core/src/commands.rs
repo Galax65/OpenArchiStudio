@@ -324,14 +324,14 @@ pub static ALL: &[Command] = &[
     other_files(
         "library_scan",
         ui_msg!("Inspect Object Library"),
-        "{paths:[file or folder,...] or collection:\"starter\", settings?:{index?, guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, details?} settings.index lists the parts of a library of any size with their GUIDs and translates none. Include one PLN to filter by placed objects. Inventory of library sources including linked dependencies and translation status for each input. No project changes. details includes translated definitions",
+        "{paths:[file or folder,...] or collection:\"starter\", settings?:{index?, guids?:[GUIDs without PLN/PLA], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, details?} settings.index lists the parts of a library of any size with their GUIDs and translates none. Include one PLN or PLA to filter by placed objects. Inventory of library sources including linked dependencies and translation status for each input. No project changes. details includes translated definitions",
         objects::scan,
         Files::Read,
     ),
     edit_files(
         "library_import",
         ui_msg!("Import Object Library"),
-        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, select?:[relative paths], allow_partial?, allow_static?, update?} allow_static accepts fixed geometry at default input values. Load the selected library objects in one undo step. Missing geometry is skipped, and so is a part that fails unless `select` names it. Any number of guids. Existing definitions and partial results are skipped by default",
+        "{paths:[file or folder,...] or collection:\"starter\", settings?:{guids?:[GUIDs without PLN/PLA], scale?, role?:2d|3d, sizes_mm?:{A?,B?,ZZYZX?}}, select?:[relative paths], allow_partial?, allow_static?, update?} allow_static accepts fixed geometry at default input values. Load the selected library objects in one undo step. Missing geometry is skipped, and so is a part that fails unless `select` names it. Any number of guids. Existing definitions and partial results are skipped by default",
         objects::import,
         Files::Read,
     ),
@@ -351,7 +351,7 @@ pub static ALL: &[Command] = &[
     edit(
         "object_replace",
         ui_msg!("Replace Objects"),
-        "{ids:[placement,...], object?, variant?, apply?, allow_loss?} preview a batch replacement. Match shared parameters by GUID and other inputs by ID, unique role or name within the same kind and scope. If object is omitted, use the exact PLN library part ID. Set apply to commit in one undo step. Unmatched inputs require allow_loss",
+        "{ids:[placement,...], object?, variant?, apply?, allow_loss?} preview a batch replacement. Match shared parameters by GUID and other inputs by ID, unique role or name within the same kind and scope. If object is omitted, use the exact Archicad library part ID. Set apply to commit in one undo step. Unmatched inputs require allow_loss",
         objects::replace,
     ),
     edit(
@@ -423,7 +423,8 @@ pub static ALL: &[Command] = &[
     other_files(
         "open",
         ui_msg!("Open"),
-        "{path, as_template?, discard_current?} an .arch project, or an .ifc read into a new one, as \
+        "{path, as_template?, discard_current?} Open an .arch project or import an Archicad .pln or .pla into a new, unsaved project. \
+         Check `compatibility` for omissions and save as .arch. An .ifc is also read into a new project. Files can be as \
          large as the memory the machine has free allows (8 times a project's size, 14 times an IFC's; without the apps' meter, under 256 \
          and 512 MiB) (its `elements` by category, `generic` the components of IFC classes OpenArchiStudio has no element for, `skipped` what was \
          left out and why). The current project is saved to its own file first when it has unsaved changes (one that has never been \
@@ -477,8 +478,9 @@ pub static ALL: &[Command] = &[
     edit_files(
         "insert",
         ui_msg!("Insert from File"),
-        "{path, ids?: [id, …], same_parameters?: [name, …]} elements of another project (.arch or .ifc) brought into this one: those `ids` names \
-         (their ids there), else all of them, and what they point at that this project hasn't (a level not asked for is \
+        "{path, ids?: [id, …], same_parameters?: [name, …]} Insert elements from .arch, .ifc or a local .pln or .pla. \
+         Direct Archicad imports include a conversion report in `source`. Use `ids` to select elements by their original IDs. \
+         By default all are included, along with what they point at that this project hasn't (a level not asked for is \
          this project's of the same name, where it has one). A whole file reuses a level of the same name only at the same \
          elevation, when the source level has default settings, no viewport on a sheet and no primary plan of its own. \
          Each keeps its id unless this project has that id, and its GUID \

@@ -1192,15 +1192,10 @@ impl Session {
                 Err(e)
             }
             Ok(v) => {
-                // A project opened or created is saved as the session leaves it: the post-processing above may have called
-                // `model_mut` (a `resolve`, a sync), which copies the model away from the baseline `open_at`/`new_at` marked.
-                if matches!(cmd.id, "open" | "new") {
-                    self.mark_saved();
-                }
                 self.verified = Some(Arc::clone(&self.model));
-                // A command that replaces the project leaves a fresh baseline: the engine's own tidying after it
-                // (resolve, sync_library, room floors) may have copied the model since the command marked it saved.
-                if REPLACES.contains(&cmd.id) {
+                // Refresh a saved baseline after cleanup copies the model. A read-only
+                // import deliberately left no baseline and must still prompt for Save As.
+                if REPLACES.contains(&cmd.id) && self.saved.is_some() {
                     self.mark_saved();
                 }
                 if cmd.undoable && !Arc::ptr_eq(&before, &self.model) {
@@ -1408,7 +1403,7 @@ impl Session {
                     }
                     FileStep::Open { path, .. } => {
                         planned_path = opened_path(path);
-                        planned_dirty = false;
+                        planned_dirty = crate::files::is_archicad_project(path);
                     }
                     FileStep::New { path, .. } => {
                         planned_path = path.clone();

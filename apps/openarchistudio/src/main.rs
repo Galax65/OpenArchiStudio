@@ -19,7 +19,7 @@ mod wgpu_log;
 
 const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --tower] [--control PORT] [--bench SCENARIO [--bench-out FILE]]
        OpenArchiStudio [FILE] [--sample | --highrise | --tower] --cowork-host NAME [--save FILE]
-  FILE       an .arch project or a .tarch template, a .oas object, or an IFC or Archicad PLN file
+  FILE       an .arch project or a .tarch template, a .oas object, or an IFC or Archicad PLN/PLA file
   --sample   start on the sample house
   --highrise start on the original 20-storey performance sample
   --tower    start on the 100-storey reference tower with its annotation (1.2 million elements)
@@ -32,7 +32,8 @@ const USAGE: &str = "USAGE: OpenArchiStudio [FILE] [--sample | --highrise | --to
              may edit): it prints the code and what happens, and saves the shared project to --save as it changes
   --version  the release
 
-PLN import is experimental and read-only. Set OPENARCHISTUDIO_NO_NETWORK=1 to stop map downloads.";
+PLN/PLA import is experimental and read-only. Some archive resources may be missing.
+Set OPENARCHISTUDIO_NO_NETWORK=1 to stop map downloads.";
 
 /// What the desktop knows the app by: Wayland's app id and X11's window class, which a Linux desktop
 /// matches to the `.desktop` file of that name for the window's icon, and the macOS bundle's identifier.
@@ -155,7 +156,9 @@ fn main() -> ExitCode {
                 eprintln!("OpenArchiStudio: unknown option `{flag}`\n\n{USAGE}");
                 return ExitCode::FAILURE;
             }
-            file if openarchistudio_core::files::is_pln(Path::new(file)) || openarchistudio_core::files::is_object(Path::new(file)) => {
+            file if openarchistudio_core::files::is_archicad_project(Path::new(file))
+                || openarchistudio_core::files::is_object(Path::new(file)) =>
+            {
                 later = Some(PathBuf::from(file));
                 Ok(())
             }

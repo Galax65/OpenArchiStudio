@@ -8,7 +8,7 @@ mod container;
 #[cfg(feature = "archicad")]
 mod placed;
 #[cfg(feature = "archicad")]
-pub use container::library_assets;
+pub use container::{library_assets, tile_names};
 #[cfg(feature = "archicad")]
 pub use placed::placed_parts;
 mod convert;

@@ -174,6 +174,88 @@ fn library_sources(source: &Path) -> (Vec<std::path::PathBuf>, bool) {
 use openarchistudio_core::texture::{Kind, Texture, TileReference};
 pub(super) type SurfacePictures = BTreeMap<Id, (TileReference, Option<Texture>)>;
 
+// GDL refers to pictures by their stem. A duplicate stem or a different
+// image type must also shadow a JPEG of the same name on this computer.
+#[derive(Default)]
+struct LibraryPictures<'a> {
+    names: BTreeMap<String, Option<&'a [u8]>>,
+}
+
+impl<'a> LibraryPictures<'a> {
+    fn add(&mut self, name: &str, ext: &str, bytes: &'a [u8]) {
+        let jpeg =
+            ((ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")) && bytes.starts_with(b"\xff\xd8\xff")).then_some(bytes);
+        self.names.entry(name.to_lowercase()).and_modify(|value| *value = None).or_insert(jpeg);
+    }
+
+    fn tiles(
+        &self,
+        placed: &openarchistudio_core::engine::PlacedParts,
+        artwork: &mut object_tiles::Pictures,
+        embedded_complete: bool,
+        external_complete: bool,
+    ) -> object_tiles::Pictures {
+        let mut tiles = object_tiles::Pictures::new();
+        let mut left = 16usize << 20;
+        // Share the library reader's picture budget. Select only those
+        // textures that the converted parts actually reference.
+        #[cfg(feature = "archicad")]
+        if embedded_complete && !self.names.is_empty() {
+            let wanted = openarchistudio_objects::tile_names(placed.values().flatten().map(|(row, _)| row));
+            if wanted.len() <= 64 {
+                for name in wanted {
+                    if let Some(Some(bytes)) = self.names.get(&name)
+                        && let Some(next) = left.checked_sub(bytes.len())
+                    {
+                        tiles.insert(name, bytes.to_vec());
+                        left = next;
+                    }
+                }
+            }
+        }
+        #[cfg(not(feature = "archicad"))]
+        let _ = placed;
+        let extra: Vec<_> = artwork.keys().filter(|s| s.starts_with("\0tile:")).cloned().collect();
+        for key in extra {
+            if let Some(data) = artwork.remove(&key)
+                && external_complete
+                && embedded_complete
+                && let Some(name) = key.strip_prefix("\0tile:")
+                && !self.names.contains_key(name)
+                && let Some(next) = left.checked_sub(data.len())
+            {
+                tiles.insert(name.to_owned(), data);
+                left = next;
+            }
+        }
+        tiles
+    }
+}
+
+#[cfg(feature = "archicad")]
+#[test]
+fn archive_tiles_prefer_unique_project_pictures_and_keep_unrelated_external_ones() {
+    let mut pictures = LibraryPictures::default();
+    let jpeg = b"\xff\xd8\xff\xe0";
+    pictures.add("Paper", "JPEG", jpeg);
+    pictures.add("Stone", "jpg", jpeg);
+    pictures.add("STONE", "png", b"other");
+    pictures.add("Unused", "jpg", jpeg);
+    let row = json!({"surface_tiles":[{"tiles":[{"file":"paper"}, {"file":"stone"}, {"file":"wood"}]}]});
+    let placed = BTreeMap::from([(("part".into(), "revision".into()), vec![(row, BTreeMap::new())])]);
+    let mut artwork = BTreeMap::from([
+        ("\0tile:paper".into(), vec![1]),
+        ("\0tile:stone".into(), vec![2]),
+        ("\0tile:wood".into(), vec![3]),
+        ("fill".into(), vec![4]),
+    ]);
+    let tiles = pictures.tiles(&placed, &mut artwork, true, true);
+    assert_eq!(tiles, BTreeMap::from([("paper".into(), jpeg.to_vec()), ("wood".into(), vec![3])]));
+    assert_eq!(artwork, BTreeMap::from([("fill".into(), vec![4])]));
+    assert_eq!(pictures.tiles(&placed, &mut artwork, true, false).len(), 1);
+    assert!(pictures.tiles(&placed, &mut artwork, false, false).is_empty());
+}
+
 fn surface_picture(v: Data<'_>) -> Result<Option<TileReference>> {
     let at = 59 + 2 * v.int(55)? + 77;
     let n = v.int(at)?;
@@ -194,6 +276,9 @@ impl Project<'_> {
         source: &Path,
     ) -> Result<(SurfacePictures, openarchistudio_core::engine::PlacedParts, object_tiles::Pictures)> {
         let mut tiles = object_tiles::Pictures::new();
+        for &(id, why) in &self.db.archive_issues {
+            self.report.partial(id, why);
+        }
         let mut requests: BTreeMap<String, Vec<(Id, String)>> = BTreeMap::new();
         for &id in self.db.ids("fill-definition") {
             self.progress.check()?;
@@ -260,7 +345,7 @@ impl Project<'_> {
         }
         if !requests.is_empty() || !tables.is_empty() {
             let mut local = BTreeMap::new();
-            let mut embedded_names = HashSet::new();
+            let mut pictures = LibraryPictures::default();
             let mut embedded_complete = true;
             let mut parts = Vec::new();
             for &id in self.db.ids("library-entry") {
@@ -270,7 +355,7 @@ impl Project<'_> {
                         if let Some((name, ext)) = leaf.rsplit_once('.')
                             && matches!(ext.to_ascii_lowercase().as_str(), "tif" | "tiff" | "jpg" | "jpeg" | "png" | "bmp")
                         {
-                            embedded_names.insert(name.to_lowercase());
+                            pictures.add(name, ext, payload);
                             if !ext.eq_ignore_ascii_case("bmp") && requests.contains_key(&name.to_lowercase()) {
                                 local.entry(name.to_lowercase()).or_insert(payload);
                             }
@@ -294,19 +379,7 @@ impl Project<'_> {
                         self.progress.cancelled()
                     })?;
                 placed = converted;
-                // Every local tile must identify a unique source. Reserve the
-                // original decode budget for project surfaces and page fills.
-                let extra: Vec<_> = artwork.keys().filter(|s| s.starts_with("\0tile:")).cloned().collect();
-                for key in extra {
-                    if let Some(data) = artwork.remove(&key)
-                        && complete
-                        && embedded_complete
-                        && let Some(name) = key.strip_prefix("\0tile:")
-                        && !embedded_names.contains(name)
-                    {
-                        tiles.insert(name.to_owned(), data);
-                    }
-                }
+                tiles = pictures.tiles(&placed, &mut artwork, embedded_complete, complete);
                 artwork
             } else {
                 BTreeMap::new()

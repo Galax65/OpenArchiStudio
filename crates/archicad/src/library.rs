@@ -1,4 +1,4 @@
-//! A PLN used as a selection filter for a separate, local object library.
+//! An Archicad project used as a selection filter for a separate, local object library.
 //! A record link is only a candidate, never approval to replace model geometry.
 use super::*;
 use openarchistudio_core::engine::ObjectReader;
@@ -205,12 +205,13 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     if settings.get("pln_openings").is_some() {
         return Err("opening context comes from the selected project".into());
     }
-    let mut projects = paths.iter().filter(|p| is_pln(p));
+    let mut projects = paths.iter().filter(|p| is_archicad_project(p));
     let Some(project) = projects.next() else { return reader(paths, settings, cancelled) };
     if projects.next().is_some() {
-        return Err("select one PLN at a time".into());
+        return Err("select one Archicad project or archive at a time".into());
     }
-    let sources = paths.iter().filter(|p| !is_pln(p)).cloned().collect::<Vec<_>>();
+    let format = if project.extension().is_some_and(|s| s.eq_ignore_ascii_case("pla")) { "PLA" } else { "PLN" };
+    let sources = paths.iter().filter(|p| !is_archicad_project(p)).cloned().collect::<Vec<_>>();
     if cancelled() {
         return Err("cancelled".into());
     }
@@ -258,7 +259,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     drop(db);
     let mut filter = settings.clone();
     if !(filter.is_null() || filter.is_object()) || filter.get("guids").is_some() {
-        return Err("use settings.guids only without a PLN selection".into());
+        return Err("use settings.guids only without an Archicad project or archive selection".into());
     }
     filter["guids"] = json!(references.keys().map(|(id, ..)| id).collect::<std::collections::BTreeSet<_>>());
     if !openings.is_empty() {
@@ -317,7 +318,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
             row["issues"]
                 .as_array_mut()
                 .ok_or("missing issues")?
-                .push(json!(format!("PLN revision not confirmed for {other} of {count} placements. Compare the library versions.")));
+                .push(json!(format!("{format} revision not confirmed for {other} of {count} placements. Compare the library versions.")));
             if row["status"] == "converted" {
                 row["status"] = json!("partial");
             }
@@ -331,7 +332,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
                 row["issues"]
                     .as_array_mut()
                     .ok_or("missing issues")?
-                    .push(json!("Different PLN opening placements. Only shared values are used for preview."));
+                    .push(json!(format!("Different {format} opening placements. Only shared values are used for preview.")));
                 if row["status"] == "converted" {
                     row["status"] = json!("partial");
                 }
@@ -345,7 +346,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
         selected.push(row);
     }
     for (reason, count) in &missing {
-        selected.push(json!({"path":format!("PLN/{reason}"),"status":"unsupported","placements":count,"issues":["No unique external definition. Keep the existing project geometry."]}));
+        selected.push(json!({"path":format!("{format}/{reason}"),"status":"unsupported","placements":count,"issues":["No unique external definition. Keep the existing project geometry."]}));
     }
     *rows = selected;
     report["project"] = json!({"placements":total,"linked":matched,"exact_revisions":exact,

@@ -2030,7 +2030,7 @@ const CURTAIN_TOOL: &str = msg!("Curtain Wall");
 
 fn open_extensions() -> Vec<&'static str> {
     let mut extensions = openarchistudio_core::files::MODELS.to_vec();
-    extensions.push("pln");
+    extensions.extend(files::ARCHICAD_PROJECTS);
     extensions
 }
 
@@ -5415,7 +5415,7 @@ impl BimApp {
 
     /// Open a project, or import a supported exchange file.
     pub(crate) fn open_path(&mut self, path: &Path) -> bool {
-        if files::is_pln(path) {
+        if files::is_archicad_project(path) {
             return self.open_in_background(path, false);
         }
         // An object opens in its own document, the project left as it is.
@@ -5624,8 +5624,8 @@ impl BimApp {
             }
             Pending::Open => {
                 let dialog = rfd::AsyncFileDialog::new()
-                    .add_filter("OpenArchiStudio, Archicad PLN, IFC", &open_extensions())
-                    .add_filter("Archicad PLN", &["pln"]);
+                    .add_filter("OpenArchiStudio, Archicad PLN/PLA, IFC", &open_extensions())
+                    .add_filter("Archicad PLN/PLA", &files::ARCHICAD_PROJECTS);
                 self.ask_file(ctx, dialog, false, |app, path| {
                     app.open_path(&path);
                 });
@@ -5929,8 +5929,8 @@ impl BimApp {
         if !self.object_doc() {
             SubMenuButton::new(t(msg!("External Data"))).ui(ui, |ui| self.drawing_manager_menu(ui));
         }
-        if !self.object_doc() && item(ui, msg!("Import PLN into Project…"), None) {
-            self.import_pln_dialog(ctx);
+        if !self.object_doc() && item(ui, msg!("Import PLN/PLA into Project…"), None) {
+            self.import_archicad_dialog(ctx);
         }
         // On an object tab, Save and Save As are the object document's, and say so: the project is never saved from there.
         let save_as = Some(KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S));
@@ -6705,9 +6705,9 @@ impl BimApp {
             if big_button(ui, Icon::ImportCad, "Import IFC", self.opening_busy(), tip).clicked() {
                 self.import_ifc_dialog(ui.ctx());
             }
-            let tip = msg!("Insert the elements of an Archicad PLN file into this project. Undo removes the import.");
-            if big_button(ui, Icon::ImportCad, msg!("Import PLN"), self.opening_busy(), tip).clicked() {
-                self.import_pln_dialog(ui.ctx());
+            let tip = msg!("Insert the elements of an Archicad PLN or PLA file into this project. Undo removes the import.");
+            if big_button(ui, Icon::ImportCad, msg!("Import PLN/PLA"), self.opening_busy(), tip).clicked() {
+                self.import_archicad_dialog(ui.ctx());
             }
             let tip = msg!(
                 "Image: a PNG, JPEG or WebP picture placed under the model in the plans of this plan's level, moved and sized as an element"

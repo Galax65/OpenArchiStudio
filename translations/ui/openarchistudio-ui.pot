@@ -4497,7 +4497,7 @@ msgid "Choose a unique pen set name"
 msgstr ""
 
 #: crates/ui-egui/src/opening.rs
-msgid "Choose an Archicad .pln file."
+msgid "Choose an Archicad .pln or .pla file."
 msgstr ""
 
 #: crates/ui-rune/src/object/tools/click.rs
@@ -10643,7 +10643,7 @@ msgid "Filter Selection"
 msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs
-msgid "Filter by PLN…"
+msgid "Filter by PLN/PLA…"
 msgstr ""
 
 #: crates/ui-egui/src/filter.rs
@@ -13039,11 +13039,11 @@ msgid "Import PDF…"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
-msgid "Import PLN"
+msgid "Import PLN/PLA"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
-msgid "Import PLN into Project…"
+msgid "Import PLN/PLA into Project…"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -13376,7 +13376,7 @@ msgid "Insert symbol"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
-msgid "Insert the elements of an Archicad PLN file into this project. Undo removes the import."
+msgid "Insert the elements of an Archicad PLN or PLA file into this project. Undo removes the import."
 msgstr ""
 
 #: crates/ui-egui/src/dimtypes.rs
@@ -19082,7 +19082,7 @@ msgid "PDFs"
 msgstr ""
 
 #: crates/ui-egui/src/opening.rs
-msgid "PLN import requires a local project."
+msgid "PLN/PLA import requires a local project."
 msgstr ""
 
 #: crates/parametric/src/fixtures.rs

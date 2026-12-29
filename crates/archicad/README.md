@@ -1,6 +1,13 @@
-# Native Archicad PLN import
+# Native Archicad PLN and PLA import
 
-OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project records offline. Choose **Open…** (Ctrl+O) and select the PLN to start a new unsaved project, or **File → Import PLN into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
+OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project records offline. Choose **Open…** (Ctrl+O) and select a PLN or PLA to start a new unsaved project, or **File → Import PLN/PLA into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
+
+| Input | Supported | Limits |
+|---|---|---|
+| PLN and PLA | Project records share the same ROF reader and editing commands. A library scan can use either file to select referenced parts from a separate library. | A scan of external libraries alone does not measure archive coverage. |
+| PLA library | Active archive entries with a verified binary GSM header are matched by the part's own identity and revision. | Each decoded archive record is limited to 128 MiB. Standalone GDL scripts are reported separately and are never executed. |
+| PLA pictures | The reader checks the entry name, media type, envelope and payload before admitting JPEG, PNG and little-endian TIFF pictures for supported materials. | Image decoding and texture budgets still apply. Only supported JPEG mappings can supply GDL tiles. |
+| GDL | The [object guide](../../tools/object-library/README.md) describes the input selection report, live controls in each view and retained plan points. | An uninterrupted preview does not establish that every input remains editable. |
 
 ## Compatibility
 
@@ -48,7 +55,7 @@ OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project reco
 - `schedules.rs`, `catalogues.rs` and `report_fields.rs` bind source definitions, field keys, labels and predicates to model schedules. Check the original column list under `browser.source_reports` when a property is missing. Unsupported predicates remain named report entries without fabricated rows. A live table does not imply identical grouping, formatting or quantities.
 - Surface schedules use the faces of the current solids, paint assignments and a project layer combination to subtract opposed coplanar contact patches. Contact across an intersection, a missing part or a complicated cut can still differ from the source. Keep material indices separate from surface indices. Component roles distinguish shells from objects and standalone openings.
 - `properties.rs` reads typed project properties and resolves classification item GUIDs. Availability is evaluated against current assignments on each edit. A default is distinct from an explicitly assigned value. The supported text, number and integer definitions do not cover all enumeration, unit or expression variants.
-- `views.rs` resolves the stored vertex ID in the slab contour table before a 3D witness is bound to the current sketch. Deleted vertices on an otherwise live host are kept as detached references. Resolving a dimension moves its witness with the sketch. Do not infer reassignment from proximity to a neighbouring slab.
+- `views.rs` resolves the stored vertex ID in the slab contour table before a 3D witness is bound to the current sketch. Deleted vertices on an otherwise live host are kept as detached references. A corner with two unambiguous edges records both edge IDs and the end of each edge. If the first edge is replaced, the witness follows the surviving edge. If both disappear, drawing skips that span and retains the original references for undo. Do not infer reassignment from proximity to a neighbouring slab.
 - `lighting.rs` estimates diffuse response for selected document surfaces from matched face directions. It does not import the displayed faces as replacement geometry. Dimension witnesses can follow a persistent sketch vertex or object frame. Detached spans stay in the model and in the import report.
 
 Some external libraries, script behaviour and texture mappings remain unresolved. A successful read does not guarantee complete geometry or compatibility with other versions.

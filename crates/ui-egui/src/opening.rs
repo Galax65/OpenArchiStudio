@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Context, Id, ProgressBar, RichText};
 use openarchistudio_core::engine::Session;
+use openarchistudio_core::files;
 use openarchistudio_core::model::Model;
 use openarchistudio_core::progress::{CANCELLED, Progress};
 use openarchistudio_i18n::msg;
@@ -39,7 +40,7 @@ pub(crate) enum Then {
     Open { template: bool },
     /// Link Model: `link`, positioned `by` (`location` for shared coordinates).
     Link { by: &'static str, location: String },
-    /// Import IFC or PLN into the current project (`insert`).
+    /// Import IFC or an Archicad project into the current project (`insert`).
     Import,
 }
 
@@ -64,12 +65,12 @@ pub(crate) struct Opening {
 }
 
 impl BimApp {
-    /// Insert into the current project. Opening a PLN uses the regular project dialog.
-    pub(crate) fn import_pln_dialog(&mut self, ctx: &Context) {
-        let dialog = rfd::AsyncFileDialog::new().add_filter("Archicad PLN", &["pln"]);
+    /// Insert into the current project. Opening a project uses the regular project dialog.
+    pub(crate) fn import_archicad_dialog(&mut self, ctx: &Context) {
+        let dialog = rfd::AsyncFileDialog::new().add_filter("Archicad PLN/PLA", &files::ARCHICAD_PROJECTS);
         self.ask_file(ctx, dialog, false, |app, path| {
-            if !openarchistudio_core::files::is_pln(&path) {
-                app.status = Status { text: t(msg!("Choose an Archicad .pln file.")).into(), error: true };
+            if !files::is_archicad_project(&path) {
+                app.status = Status { text: t(msg!("Choose an Archicad .pln or .pla file.")).into(), error: true };
             } else {
                 app.read_in_background(&path, Then::Import);
             }
@@ -97,17 +98,17 @@ impl BimApp {
         let progress = Arc::new(Progress::new());
         let (send, answer) = channel();
         let (to, watched, dwg) = (path.to_path_buf(), Arc::clone(&progress), self.session.dwg.clone());
-        // Opening and importing a PLN both resolve library textures on this worker.
+        // Opening and importing an Archicad project both resolve library textures on this worker.
         let (library_reader, project_reader) = (self.session.library_reader, self.session.project_reader);
         let index_dir = self.session.index_dir.clone();
-        if openarchistudio_core::files::is_pln(path) && matches!(self.cowork, Some(crate::cowork::Live::Guest(_))) {
-            self.status = Status { text: t(msg!("PLN import requires a local project.")).into(), error: true };
+        if files::is_archicad_project(path) && matches!(self.cowork, Some(crate::cowork::Live::Guest(_))) {
+            self.status = Status { text: t(msg!("PLN/PLA import requires a local project.")).into(), error: true };
             return false;
         }
         let template = match then {
             Then::Open { template } => template,
             // Keep the conversion notes for an import as well as an open.
-            Then::Import if openarchistudio_core::files::is_pln(path) => false,
+            Then::Import if files::is_archicad_project(path) => false,
             // Read as the command reads it (its own links not followed), and handed to it.
             Then::Link { .. } | Then::Import => {
                 let spawned = std::thread::Builder::new().name("read".into()).spawn(move || {
@@ -181,16 +182,16 @@ impl BimApp {
                 if reply["left_out_count"].as_u64().unwrap_or(0) > 0 {
                     self.session.incomplete_source = Some(path.clone());
                 }
-                if openarchistudio_core::files::is_pln(&path) {
+                if files::is_archicad_project(&path) {
                     self.session.mark_unsaved();
                 }
                 self.status = Status::default();
                 self.opened(&path, &reply);
                 self.prepare_default_3d = matches!(self.sheet, crate::Sheet::Plan(_));
-                if openarchistudio_core::files::is_pln(&path) {
+                if files::is_archicad_project(&path) {
                     self.open_3d(None);
                     self.status.text = tf("Opened {} as a new project. Save as .arch to keep it.", &[&file]);
-                    self.pln_notes(&reply);
+                    self.archicad_notes(&reply);
                 }
             }
             // The command takes the model read; what it didn't take is let go.
@@ -202,7 +203,7 @@ impl BimApp {
             (Ok((model, _, reply)), Then::Import) => {
                 self.session.ready = Some((path.clone(), model));
                 if self.insert_project(&path) {
-                    self.pln_notes(&reply);
+                    self.archicad_notes(&reply);
                 }
                 self.session.ready = None;
             }
@@ -210,7 +211,7 @@ impl BimApp {
                 self.status = Status { text: tf("Reading {} was cancelled; the project stays as it was.", &[&file]), error: false };
             }
             (Err(e), Then::Open { .. }) => {
-                if openarchistudio_core::files::is_pln(&path) {
+                if files::is_archicad_project(&path) {
                     self.status = Status { text: tf("Couldn't read {}: {}", &[&file, &e]), error: true };
                     self.forget_recent_if_gone(&path);
                 } else {
@@ -222,7 +223,7 @@ impl BimApp {
         }
     }
 
-    fn pln_notes(&mut self, reply: &Value) {
+    fn archicad_notes(&mut self, reply: &Value) {
         if let Some(fonts) = reply["compatibility"]["missing_fonts"].as_object() {
             for (name, substitute) in fonts {
                 if let Some(face) = substitute.as_str() {
@@ -254,7 +255,7 @@ impl BimApp {
         let seconds = job.since.elapsed().as_secs();
         let mut cancel = false;
         let (title, doing) = match job.then {
-            Then::Open { .. } if openarchistudio_core::files::is_pln(&job.path) => (msg!("Importing"), msg!("Importing {}")),
+            Then::Open { .. } if files::is_archicad_project(&job.path) => (msg!("Importing"), msg!("Importing {}")),
             Then::Open { .. } => (msg!("Opening"), msg!("Opening {}")),
             Then::Link { .. } => (msg!("Linking"), msg!("Linking {}")),
             Then::Import => (msg!("Importing"), msg!("Importing {}")),

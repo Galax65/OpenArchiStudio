@@ -252,7 +252,7 @@ fn a_file_the_window_does_not_open_is_left_alone_with_no_question() {
     app.open_requested(&[a.clone(), dir.0.join("photo.png")]);
     assert_eq!(app.guard.asking, Some(Pending::OpenPath(a)));
     assert_eq!(app.answer_unsaved(Choice::Cancel), Next::Nothing);
-    for name in ["HOUSE.IFC", "MODEL.PLN", "plan.barch", "A.Arch", "tpl.tarch"] {
+    for name in ["HOUSE.IFC", "MODEL.PLN", "archive.PlA", "plan.barch", "A.Arch", "tpl.tarch"] {
         app.open_requested(&[dir.0.join(name)]);
         assert_eq!(app.guard.asking, Some(Pending::OpenPath(dir.0.join(name))), "{name}");
         assert_eq!(app.answer_unsaved(Choice::Cancel), Next::Nothing);

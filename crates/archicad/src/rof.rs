@@ -164,10 +164,11 @@ fn group(
 
 fn payload(
     x: Data<'_>,
+    archived: bool,
     remaining: &mut usize,
     budget: &openarchistudio_core::memory::Budget,
     check: &dyn Fn() -> Result<()>,
-) -> Result<Vec<u8>> {
+) -> Result<Option<Vec<u8>>> {
     let kind = x.byte(10)?;
     let (len, start) = if x.byte(9)? & 15 < 7 { (x.short(27)?, 29) } else { (x.int(27)?, 31) };
     let (size, at) = if kind == 132 { (len, start + 4) } else { (x.int(start)?, start + 8) };
@@ -181,8 +182,13 @@ fn payload(
         },
         "invalid payload encoding or expansion",
     )?;
-    *remaining -= size;
     let src = x.bytes(at, len)?;
+    // A project may carry an entire library. Bound each file before
+    // reserving its decoded buffer, in addition to the project budgets.
+    if archived && size > 128 << 20 {
+        return Ok(None);
+    }
+    *remaining -= size;
     let mut out = Vec::new();
     reserve(&mut out, size, budget)?;
     match kind {
@@ -209,7 +215,7 @@ fn payload(
         _ => return Err(format!("unsupported encoding {kind}")),
     }
     require(out.len() == size, "payload length")?;
-    Ok(out)
+    Ok(Some(out))
 }
 
 pub(super) fn role(id: Id) -> Option<&'static str> {
@@ -406,6 +412,7 @@ pub(super) struct Records {
     objects: HashMap<Id, (&'static str, Vec<u8>)>,
     groups: HashMap<&'static str, Group>,
     pub classes: std::collections::BTreeMap<Id, usize>,
+    pub archive_issues: Vec<(Id, &'static str)>,
 }
 impl Records {
     pub fn ids(&self, kind: &str) -> &[Id] {
@@ -614,7 +621,7 @@ fn polygonal_opening_context_uses_the_hosting_axis_depth() {
     put(&mut door, 123, 1.);
     put(&mut door, 131, 2.);
     put(&mut door, 255, 1.);
-    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
+    let mut db = Records::default();
     for (id, kind, bytes) in [(wall_id, "wall", wall), (door_id, "door", door), (part_id, "part", Vec::new())] {
         db.groups.entry(kind).or_default().push(id);
         db.objects.insert(id, (kind, bytes));
@@ -649,7 +656,7 @@ fn polygonal_opening_context_measures_each_insert_independently_of_link_order() 
     for (i, x) in [0., 0., 4., 0., 4., 0.5, 2., 0.5, 2., 0.3, 0., 0.3, 0., 0.].into_iter().enumerate() {
         put(&mut profile, at + 277 + i * 8, x);
     }
-    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
+    let mut db = Records::default();
     db.objects.insert(wall, ("wall", profile));
     db.groups.entry("wall").or_default().push(wall);
     db.objects.insert(part, ("part", Vec::new()));
@@ -841,7 +848,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     let mut remaining = expanded;
     let mut retained = budget.left().unwrap_or(u64::MAX);
     let mut seen = HashSet::new();
-    let mut db = Records { objects: HashMap::new(), groups: HashMap::new(), classes: Default::default() };
+    let mut db = Records::default();
     progress.phase(openarchistudio_i18n::ui_msg!("Reading elements"), rows.len() as u64, 3, 20);
     for (i, size, tag, expected) in rows {
         require(i >= pos, "overlapping allocations")?;
@@ -867,16 +874,27 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
             let guid = raw.id(11)?;
             require(seen.insert(guid), "invalid or duplicate object id")?;
             let class = classes.id(ty * 16)?;
-            let mut data = payload(raw, &mut remaining, &budget, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?;
+            let archived = class == super::embedded::ARCHIVED;
+            if archived && (raw.byte(8)? != 1 || guid == 0) {
+                continue;
+            }
+            let Some(mut data) =
+                payload(raw, archived, &mut remaining, &budget, &check).map_err(|e| format!("PLN record {guid:032x}: {e}"))?
+            else {
+                db.archive_issues.push((guid, "archive library entry exceeds 128 MiB"));
+                continue;
+            };
             require(Data(&data).id(0)? == class, "class mismatch")?;
             *db.classes.entry(class).or_default() += 1;
             if let Some(kind) = role(class) {
-                // Retain archive scripts for the existing library path, not unrelated
-                // MIME payloads. Keep malformed records for per-object diagnostics.
-                if class == super::embedded::ARCHIVED
-                    && (raw.byte(8)? != 1 || guid == 0 || matches!(super::embedded::file(Data(&data)), Ok(None)))
-                {
-                    continue;
+                // Keep binary parts and pictures for the ordinary library
+                // reader. Standalone scripts do not define a placeable part.
+                if archived && let Ok(asset) = super::embedded::file(Data(&data)) {
+                    let Some((leaf, _)) = asset else { continue };
+                    if leaf.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gdl")) {
+                        db.archive_issues.push((guid, "standalone archive GDL script was not evaluated"));
+                        continue;
+                    }
                 }
                 retained = retained.checked_sub(data.len() as u64).ok_or("PLN: decoded data exceeds available memory")?;
                 element_fields(kind, &mut data)?;

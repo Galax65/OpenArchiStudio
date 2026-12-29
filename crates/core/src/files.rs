@@ -27,6 +27,9 @@ pub const PROJECTS: [&str; 3] = [PROJECT, TEMPLATE, BACKUP];
 /// Native models and IFC files offered by the project and link dialogs.
 pub const MODELS: [&str; 4] = [PROJECT, TEMPLATE, BACKUP, "ifc"];
 
+/// Read-only imports. Neither format is offered by Save As or Link Model.
+pub const ARCHICAD_PROJECTS: [&str; 2] = ["pln", "pla"];
+
 /// What Save As offers: a project or a template.
 pub const SAVED: [&str; 2] = [PROJECT, TEMPLATE];
 
@@ -60,15 +63,15 @@ pub fn is_project(path: &Path) -> bool {
 }
 
 /// Another program's project, read as a new one (`engine::ProjectReader`).
-pub fn is_pln(path: &Path) -> bool {
-    has(path, &["pln"])
+pub fn is_archicad_project(path: &Path) -> bool {
+    has(path, &ARCHICAD_PROJECTS)
 }
 
 pub(crate) fn check_model(path: &Path) -> Result<(), String> {
-    if has(path, &MODELS) || is_pln(path) {
+    if has(path, &MODELS) || is_archicad_project(path) {
         Ok(())
     } else {
-        Err(format!("{}: expected .arch, .tarch, .barch, .pln or .ifc", path.display()))
+        Err(format!("{}: expected .arch, .tarch, .barch, .pln, .pla or .ifc", path.display()))
     }
 }
 

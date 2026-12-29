@@ -197,7 +197,7 @@ impl App {
 /// Accept native documents, IFC and Archicad projects handed to the window.
 fn openable(path: &Path) -> bool {
     let named = |ext: &str| path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    files::is_project(path) || files::is_object(path) || named("ifc") || named("pln")
+    files::is_project(path) || files::is_object(path) || named("ifc") || files::is_archicad_project(path)
 }
 
 #[cfg(test)]

@@ -18,13 +18,13 @@ use serde_json::{Value, json};
 
 const USAGE: &str = "USAGE:
   openarchistudio-cli run [FILE] [--sample | --highrise] [--cmd 'ID {json}']… [--script FILE]… [--save PATH]…
-      Open an .arch project, import .ifc or .pln, or start empty. In order, build the sample house, run
+      Open an .arch project, import .ifc, .pln or .pla, or start empty. In order, build the sample house, run
       commands and scripts (one `ID {json}` per line), save. --save writes by extension:
       .arch (the project; .tarch a template, which open starts a new project from), .ifc (IFC4), .glb (the 3D view's scene as glTF), .svg or .png (the lowest level's plan).
       Scripts may name a line `@name = ID {json}`; later values use `@name`, `$last`, `$-2` or a field such as `@walls.ids.0`.
       --highrise builds an original 20-storey performance sample (about 10,000 elements).
       Use library_scan and library_import for object libraries, object_place and object_edit for placements.
-  openarchistudio-cli info FILE         levels, element counts, types and warnings of a project, Archicad PLN or IFC file
+  openarchistudio-cli info FILE         levels, element counts, types and warnings of a project, Archicad PLN/PLA or IFC file
   openarchistudio-cli convert IN OUT    a project or IFC file to .ifc, .glb, .svg, .png or .arch
   openarchistudio-cli commands          every command and its parameters
   openarchistudio-cli central probe FOLDER

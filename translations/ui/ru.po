@@ -4497,8 +4497,8 @@ msgid "Choose a unique pen set name"
 msgstr "Введите уникальное имя набора перьев"
 
 #: crates/ui-egui/src/opening.rs
-msgid "Choose an Archicad .pln file."
-msgstr "Выберите файл Archicad с расширением .pln."
+msgid "Choose an Archicad .pln or .pla file."
+msgstr "Выберите файл Archicad с расширением .pln или .pla."
 
 #: crates/ui-rune/src/object/tools/click.rs
 msgid "Choose an object plane under Work Plane > Set."
@@ -10643,8 +10643,8 @@ msgid "Filter Selection"
 msgstr "Фильтр выбора"
 
 #: crates/ui-egui/src/objects/import.rs
-msgid "Filter by PLN…"
-msgstr "Фильтр по PLN…"
+msgid "Filter by PLN/PLA…"
+msgstr "Фильтр по PLN/PLA…"
 
 #: crates/ui-egui/src/filter.rs
 #: crates/ui-egui/src/properties.rs
@@ -13039,12 +13039,12 @@ msgid "Import PDF…"
 msgstr "Импорт PDF…"
 
 #: crates/ui-egui/src/lib.rs
-msgid "Import PLN"
-msgstr "Импорт PLN"
+msgid "Import PLN/PLA"
+msgstr "Импорт PLN/PLA"
 
 #: crates/ui-egui/src/lib.rs
-msgid "Import PLN into Project…"
-msgstr "Импортировать PLN в проект…"
+msgid "Import PLN/PLA into Project…"
+msgstr "Импортировать PLN/PLA в проект…"
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/parameters.rs
@@ -13376,8 +13376,8 @@ msgid "Insert symbol"
 msgstr "Вставить символ"
 
 #: crates/ui-egui/src/lib.rs
-msgid "Insert the elements of an Archicad PLN file into this project. Undo removes the import."
-msgstr "Вставить элементы из PLN в текущий проект. Импорт можно отменить одним действием."
+msgid "Insert the elements of an Archicad PLN or PLA file into this project. Undo removes the import."
+msgstr "Вставить элементы из PLN/PLA в текущий проект. Импорт можно отменить одним действием."
 
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Insert value"
@@ -19082,8 +19082,8 @@ msgid "PDFs"
 msgstr "Файлы PDF"
 
 #: crates/ui-egui/src/opening.rs
-msgid "PLN import requires a local project."
-msgstr "Для импорта PLN откройте локальный проект."
+msgid "PLN/PLA import requires a local project."
+msgstr "Для импорта PLN/PLA откройте локальный проект."
 
 #: crates/parametric/src/fixtures.rs
 msgid "PVC"

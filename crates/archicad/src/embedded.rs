@@ -1,4 +1,4 @@
-//! AC27 embedded library records. Treat every path component as data.
+//! Embedded and archived library records. Treat every path component as data.
 //! Pictures and library parts are read from their bounded payloads in memory.
 use super::{Data, Result, require};
 
@@ -49,21 +49,37 @@ fn archived<'a>(record: Data<'a>) -> Result<Option<(String, &'a [u8])>> {
     require(frame.bytes(0, 5)? == [1, 0, 3, 0, 0], "archive asset version")?;
     let mut fields = Data(&frame.0[5..]);
     let leaf = field(&mut fields)?;
-    if field(&mut fields)? != "model/vnd.gs-gdl" {
+    let mime = field(&mut fields)?;
+    if !matches!(mime.as_str(), "model/vnd.gs-gdl" | "gs/gdl" | "image/png" | "image/jpeg" | "image/tiff") {
         return Ok(None);
     }
-    require(
-        !leaf.contains(['/', '\\', ':'])
-            && !leaf.chars().any(char::is_control)
-            && leaf.rsplit_once('.').is_some_and(|(stem, ext)| !stem.trim().is_empty() && ext.eq_ignore_ascii_case("gsm")),
-        "archive GSM name",
-    )?;
-    require(fields.bytes(0, 8)? == b"MYSGCASG", "archive GSM envelope")?;
+    let (stem, ext) = leaf.rsplit_once('.').ok_or("archive asset extension")?;
+    require(!leaf.contains(['/', '\\', ':']) && !leaf.chars().any(char::is_control) && !stem.trim().is_empty(), "archive asset name")?;
+    let envelope = fields.bytes(0, 8)?;
     let n = fields.int(28)?;
-    require(n >= 128 && n == fields.0.len() - 32, "archive GSM extent")?;
+    require(n > 0 && n == fields.0.len() - 32, "archive asset extent")?;
     let part = Data(&fields.0[32..]);
+    let ext = ext.to_ascii_lowercase();
+    if mime == "gs/gdl" {
+        // Standalone library scripts are reported separately. The envelope
+        // alone cannot distinguish them from binary parts.
+        require(ext == "gdl" && envelope == b"\0\0\0\0CASG", "archive script envelope")?;
+        return Ok(Some((leaf, part.0)));
+    }
+    if mime != "model/vnd.gs-gdl" {
+        let valid = match (mime.as_str(), ext.as_str()) {
+            ("image/png", "png") => part.0.starts_with(b"\x89PNG\r\n\x1a\n"),
+            ("image/jpeg", "jpg" | "jpeg") => part.0.starts_with(b"\xff\xd8\xff"),
+            ("image/tiff", "tif" | "tiff") => part.0.starts_with(b"II*\0"),
+            _ => false,
+        };
+        require(envelope == [0; 8] && valid, "archive picture envelope")?;
+        return Ok(Some((leaf, part.0)));
+    }
+    require(ext == "gsm" && n >= 128, "archive GSM name or size")?;
+    require(matches!(envelope, b"MYSGCASG" | b"\0\0\0\0CASG"), "archive GSM envelope")?;
     require(
-        part.bytes(0, 4)? == b"WW.\0"
+        matches!(part.bytes(0, 4)?, b"WW-\0" | b"WW.\0")
             && part.bytes(40, 3)? == b"MYS"
             && matches!(part.0[43], b'D' | b'G' | b'M' | b'R' | b'W')
             && (part.bytes(44, 4)? == b"CASG" || part.int(44)? == 0)
@@ -82,7 +98,7 @@ fn archived<'a>(record: Data<'a>) -> Result<Option<(String, &'a [u8])>> {
 mod archive_tests {
     use super::*;
 
-    fn asset(name: &str, mime: &str) -> Vec<u8> {
+    fn framed(name: &str, mime: &str, envelope: &[u8; 8], payload: &[u8]) -> Vec<u8> {
         let mut bytes = ARCHIVED.to_be_bytes().to_vec();
         bytes.resize(39, 0);
         bytes.extend([1, 0, 3, 0, 0]);
@@ -91,9 +107,16 @@ mod archive_tests {
             bytes.extend((s.encode_utf16().count() as u32).to_le_bytes());
             bytes.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
         }
-        bytes.extend(b"MYSGCASG");
+        bytes.extend(envelope);
         bytes.extend([0; 20]);
-        bytes.extend(160u32.to_le_bytes());
+        bytes.extend((payload.len() as u32).to_le_bytes());
+        bytes.extend(payload);
+        let len = (bytes.len() - 39) as u32;
+        bytes[35..39].copy_from_slice(&len.to_le_bytes());
+        bytes
+    }
+
+    fn asset(name: &str, mime: &str) -> Vec<u8> {
         let mut part = [0; 160];
         part[..4].copy_from_slice(b"WW.\0");
         part[36] = 1;
@@ -105,10 +128,49 @@ mod archive_tests {
         part[128..132].copy_from_slice(b"CSED");
         part[132] = 144;
         part[136] = 16;
-        bytes.extend(part);
-        let len = (bytes.len() - 39) as u32;
-        bytes[35..39].copy_from_slice(&len.to_le_bytes());
-        bytes
+        framed(name, mime, b"MYSGCASG", &part)
+    }
+
+    #[test]
+    fn archive_gsm_uses_the_inner_type_when_the_outer_type_is_empty() {
+        let source = asset("part.gsm", "model/vnd.gs-gdl");
+        let mut part = source[source.len() - 160..].to_vec();
+        part[2] = 45;
+        part[40..44].copy_from_slice(b"MYSG");
+        let frame = |part: &[u8]| framed("part.gsm", "model/vnd.gs-gdl", b"\0\0\0\0CASG", part);
+        let record = frame(&part);
+        assert_eq!(file(Data(&record)).unwrap().unwrap().1, part);
+        part[40] = 0;
+        assert!(file(Data(&frame(&part))).is_err());
+        assert!(file(Data(&frame(b"plain text"))).is_err());
+        assert!(file(Data(&framed("part.gsm", "model/vnd.gs-gdl", &[0; 8], &source[source.len() - 160..]))).is_err());
+        let text = framed("plain.gdl", "gs/gdl", b"\0\0\0\0CASG", b"plain text");
+        assert_eq!(file(Data(&text)).unwrap().unwrap().0, "plain.gdl");
+        assert!(file(Data(&framed("plain.gsm", "gs/gdl", b"\0\0\0\0CASG", b"plain text"))).is_err());
+    }
+
+    #[test]
+    fn archive_pictures_check_the_frame_name_type_and_payload_together() {
+        let png = tiny_skia::Pixmap::new(2, 1).unwrap().encode_png().unwrap();
+        for (name, mime, data) in [
+            ("Panel.PNG", "image/png", &png[..]),
+            ("finish.tif", "image/tiff", b"II*\0\x08\0\0\0"),
+            ("finish.jpg", "image/jpeg", b"\xff\xd8\xff\xe0"),
+        ] {
+            let mut record = framed(name, mime, &[0; 8], data);
+            record.extend([11; 40]);
+            let (leaf, payload) = file(Data(&record)).unwrap().unwrap();
+            assert_eq!(leaf, name);
+            assert_eq!(payload, data);
+            assert!(file(Data(&framed(name, mime, &[0; 8], b"other"))).is_err());
+            assert!(file(Data(&framed(name, mime, b"MYSGCASG", data))).is_err());
+        }
+        let record = framed("Panel.PNG", "image/png", &[0; 8], &png);
+        let (name, data) = file(Data(&record)).unwrap().unwrap();
+        assert!(picture(&name, data, 32).is_ok());
+        for name in ["../Panel.PNG", "Panel.gsm", "Panel.jpg", ".png"] {
+            assert!(file(Data(&framed(name, "image/png", &[0; 8], &png))).is_err());
+        }
     }
 
     #[test]

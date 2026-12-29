@@ -93,11 +93,14 @@ fn native_files_open_from_the_dialog_and_the_system_without_rewriting_them() {
 #[test]
 fn the_open_and_link_dialogs_list_the_native_project_and_object_extensions() {
     let open = open_extensions();
-    for e in ["arch", "tarch", "barch", "ifc", "pln"] {
+    for e in ["arch", "tarch", "barch", "ifc", "pln", "pla"] {
         assert!(open.contains(&e), "File > Open lists .{e}: {open:?}");
     }
     assert_eq!(open[0], "arch", "the project's own comes first");
     let link = crate::links::link_extensions();
+    for e in files::ARCHICAD_PROJECTS {
+        assert!(!link.contains(&e) && !files::SAVED.contains(&e), ".{e} is import only");
+    }
     for e in ["arch", "tarch", "ifc"] {
         assert!(link.contains(&e), "Link Model lists .{e}: {link:?}");
     }

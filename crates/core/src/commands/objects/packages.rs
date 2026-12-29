@@ -309,8 +309,8 @@ pub fn write(
         &["paths", "directory", "settings", "allow_partial", "allow_static", "max_objects", "max_bytes", "origin", "license"],
     )?;
     let paths: Vec<PathBuf> = serde_json::from_value(params["paths"].clone()).map_err(|_| "expected library source paths")?;
-    if paths.is_empty() || paths.len() > 256 || paths.iter().any(|p| crate::files::is_pln(p)) {
-        return Err("choose 1 to 256 library files or folders without a PLN filter".into());
+    if paths.is_empty() || paths.len() > 256 || paths.iter().any(|p| crate::files::is_archicad_project(p)) {
+        return Err("choose 1 to 256 library files or folders without a PLN/PLA filter".into());
     }
     let partial = flag(COMMAND, params, "allow_partial")?;
     let snapshots = flag(COMMAND, params, "allow_static")?;

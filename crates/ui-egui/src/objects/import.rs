@@ -131,7 +131,8 @@ impl Files {
         let scripts = self.paths.iter().filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("gdl"))).count();
         let external = scripts > 0
             || self.paths.iter().any(|p| {
-                p.extension().is_none_or(|s| ["xml", "lcf", "gsm", "libpack", "pln", "hsf"].iter().any(|ext| s.eq_ignore_ascii_case(ext)))
+                files::is_archicad_project(p)
+                    || p.extension().is_none_or(|s| ["xml", "lcf", "gsm", "libpack", "hsf"].iter().any(|ext| s.eq_ignore_ascii_case(ext)))
             });
         if !external {
             return;
@@ -420,7 +421,7 @@ fn opening_notes(entry: &Value) -> Vec<String> {
     let mut notes = Vec::new();
     for host in groups.iter().take(16) {
         let kind = if host["kind"] == "window" { t("Window") } else { t("Door") };
-        let mut parts = vec![format!("PLN · {kind} × {}", host["placements"])];
+        let mut parts = vec![format!("Archicad · {kind} × {}", host["placements"])];
         if let (Some(w), Some(h)) = (host["width_mm"].as_f64(), host["height_mm"].as_f64()) {
             parts.push(format!("{w} × {h} {}", t("mm")));
         }
@@ -443,7 +444,7 @@ fn prepare(source: Source, m: &Model, cancel: &AtomicBool) -> Reply {
         Source::Files(reader, files) => {
             let stop = || cancel.load(Ordering::Relaxed);
             // A project says which parts it places. Without one, a large library is listed first.
-            if !files.paths.iter().any(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("pln"))) {
+            if !files.paths.iter().any(|p| files::is_archicad_project(p)) {
                 let list = reader(&files.paths, &json!({"index":true}), &stop)?;
                 let named = |row: &&Value| row["guid"].as_str().is_some_and(|id| !id.is_empty());
                 let entries = list["entries"].as_array().map_or(&[][..], Vec::as_slice);
@@ -505,7 +506,7 @@ fn rows_of(mut report: Value, m: &Model, cancel: &AtomicBool) -> Reply {
         }
         let placements = entry["placements"].as_u64().unwrap_or_default();
         if placements > 0 {
-            notes.push(format!("PLN · {placements} {}", t(msg!("Linked objects"))));
+            notes.push(format!("Archicad · {placements} {}", t(msg!("Linked objects"))));
         }
         let mut exists = false;
         if let Some(validation) = validation {
@@ -578,7 +579,7 @@ fn placement_summary(rows: &[Row]) -> String {
     if total == 0 {
         return String::new();
     }
-    let mut parts = vec![format!("PLN · {total}")];
+    let mut parts = vec![format!("Archicad · {total}")];
     for (status, title) in [
         ("converted", msg!("Ready to import")),
         ("partial", msg!("Partial transfer")),
@@ -599,11 +600,9 @@ impl BimApp {
         if folder {
             self.ask_folder(ctx, dialog, |app, path| app.read_library(vec![path]));
         } else {
-            self.ask_files(
-                ctx,
-                dialog.add_filter(t(msg!("Object Library")), &["oaslib", "oas", "pln", "gsm", "lcf", "libpack", "xml", "gdl"]),
-                |app, paths| app.read_library(paths),
-            );
+            let mut extensions = vec!["oaslib", "oas", "gsm", "lcf", "libpack", "xml", "gdl"];
+            extensions.extend(files::ARCHICAD_PROJECTS);
+            self.ask_files(ctx, dialog.add_filter(t(msg!("Object Library")), &extensions), |app, paths| app.read_library(paths));
         }
     }
 
@@ -721,7 +720,7 @@ impl BimApp {
         let stream = self.session.object_stream.filter(|_| {
             panel.result.is_none()
                 && panel.reading.is_none()
-                && panel.files.as_ref().is_some_and(|files| !files.paths.iter().any(|p| openarchistudio_core::files::is_pln(p)))
+                && panel.files.as_ref().is_some_and(|files| !files.paths.iter().any(|p| files::is_archicad_project(p)))
         });
         let r = popup::Modal::new(UiId::new("library-import"), t(msg!("Import Object Library"))).width(855.).show(ctx, |ui| {
             popup::body(ui, |ui| {
@@ -1087,8 +1086,9 @@ impl BimApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button(t(msg!("Filter by PLN…"))).clicked() {
-                        self.ask_file(ctx, rfd::AsyncFileDialog::new().add_filter("PLN", &["pln"]), false, |app, path| {
+                    if ui.button(t(msg!("Filter by PLN/PLA…"))).clicked() {
+                        let dialog = rfd::AsyncFileDialog::new().add_filter("Archicad PLN/PLA", &files::ARCHICAD_PROJECTS);
+                        self.ask_file(ctx, dialog, false, |app, path| {
                             if let Some(panel) = app.ac.objects.sources.as_mut() {
                                 panel.project = Some(path);
                             }

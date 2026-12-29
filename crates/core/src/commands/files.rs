@@ -116,8 +116,8 @@ pub(crate) fn open_at(s: &mut Session, file: &Path, discard_current: bool, p: &V
     }
     let reply = open_file(s, &params)?;
     let mut reply = with_links(s, reply);
-    // The baseline follows reloaded links. A read-only PLN starts an unsaved project.
-    if crate::files::is_pln(file) {
+    // The baseline follows reloaded links. A read-only import starts an unsaved project.
+    if crate::files::is_archicad_project(file) {
         s.mark_unsaved();
     } else {
         s.mark_saved();
@@ -218,6 +218,19 @@ pub(super) fn ifc_survey(_s: &mut Session, p: &Value) -> R {
     Ok(crate::survey::of(&file, &bytes))
 }
 
+fn read_archicad(s: &Session, path: &Path, command: &str) -> Result<(Arc<Model>, Value), String> {
+    let read = s.project_reader.ok_or_else(|| bad(command, "this build has no Archicad project reader"))?;
+    let imported = read(path, s.progress.clone().unwrap_or_default(), s.library_reader)?;
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for element in imported.model.elements.values() {
+        *counts.entry(element.category()).or_default() += 1;
+    }
+    let reply = json!({"path": path, "name": imported.model.name, "format": ext(path).to_ascii_uppercase(), "elements": counts,
+        "proxies": imported.proxies, "skipped_drawings": imported.skipped_drawings,
+        "skipped_elements": imported.skipped_elements, "compatibility": imported.compatibility});
+    Ok((imported.model, reply))
+}
+
 /// `open`, but for what its links read.
 pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     let c = "open";
@@ -232,17 +245,9 @@ pub(super) fn open_file(s: &mut Session, p: &Value) -> R {
     } || ext(&path) == crate::files::TEMPLATE;
     let size = std::fs::metadata(&path).map_err(|e| bad(c, format!("{}: {e}", path.display())))?.len();
     let ifc = ext(&path) == "ifc";
-    if crate::files::is_pln(&path) {
-        let read = s.project_reader.ok_or_else(|| bad(c, "this build has no PLN reader"))?;
-        let imported = read(&path, s.progress.clone().unwrap_or_default(), s.library_reader)?;
-        let mut counts = BTreeMap::<&str, usize>::new();
-        for element in imported.model.elements.values() {
-            *counts.entry(element.category()).or_default() += 1;
-        }
-        let reply = json!({"path": path, "name": imported.model.name, "format": "PLN", "elements": counts,
-            "proxies": imported.proxies, "skipped_drawings": imported.skipped_drawings,
-            "skipped_elements": imported.skipped_elements, "compatibility": imported.compatibility});
-        s.reset_shared(imported.model, None);
+    if crate::files::is_archicad_project(&path) {
+        let (model, reply) = read_archicad(s, &path, c)?;
+        s.reset_shared(model, None);
         return Ok(reply);
     }
     // Held to the memory the machine has free, where the app measures it; else to a fixed size.
@@ -610,7 +615,15 @@ pub(super) fn insert_from(s: &mut Session, p: &Value) -> R {
     // Read as `open` reads it, in a session of its own, or already read on another thread.
     let mut sources = crate::central::folder::files::ImportSources::default();
     let at = sources.source(s, &path)?;
-    let other = read_for(s, at).map_err(|e| bad(c, e))?;
+    // The desktop hands us its background result. A local command can also
+    // request this import directly, without enabling external readers for links.
+    let (other, report) =
+        if crate::files::is_archicad_project(&at) && s.central_root.is_none() && s.ready.as_ref().is_none_or(|(path, _)| path != &at) {
+            let (model, report) = read_archicad(s, &at, c)?;
+            (model, Some(report))
+        } else {
+            (read_for(s, at).map_err(|e| bad(c, e))?, None)
+        };
     let ids: Vec<Id> = match p.get("ids") {
         v if absent(v) => Vec::new(),
         Some(_) => ids_param(c, &other, p)?,
@@ -623,7 +636,12 @@ pub(super) fn insert_from(s: &mut Session, p: &Value) -> R {
     };
     let made = crate::insert::insert_with(s.model_mut(), &other, &ids, &same).map_err(|e| bad(c, e))?;
     let there: BTreeMap<String, Id> = made.ids.iter().map(|(a, b)| (a.to_string(), *b)).collect();
-    Ok(json!({"ids": there, "copies": made.copies, "library": made.library, "left_out": made.left_out, "parameters": made.parameters}))
+    let mut reply =
+        json!({"ids": there, "copies": made.copies, "library": made.library, "left_out": made.left_out, "parameters": made.parameters});
+    if let Some(report) = report {
+        reply["source"] = report;
+    }
+    Ok(reply)
 }
 
 /// The project a link's `path` names, read as `open` reads it: its own links are not followed.
@@ -992,8 +1010,8 @@ pub(crate) fn save_at(s: &mut Session, file: Option<&Path>, p: &Value) -> R {
         }
     }
     let format = ext(&path);
-    if format == "pln" {
-        return Err(bad(c, "Archicad PLN is read-only. Save the project as an .arch file."));
+    if crate::files::is_archicad_project(&path) {
+        return Err(bad(c, "Archicad PLN and PLA files are read-only. Save the project as an .arch file."));
     }
     let options = crate::export::Options { ifc_origin: ifc_origin(c, p)?, ..Default::default() };
     if format == "ifc" {
@@ -1354,6 +1372,43 @@ pub(super) fn tower(s: &mut Session, p: &Value) -> R {
     let elements = model.elements.len();
     s.reset(model, None);
     Ok(json!({"storeys": storeys, "elements": elements}))
+}
+
+#[cfg(test)]
+#[test]
+fn archicad_project_extensions_open_unsaved_and_insert_without_writing_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, format) in [("House.PLN", "PLN"), ("Home.PlA", "PLA")] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, b"source").unwrap();
+        let params = json!({"path": path});
+        let mut s = Session::new();
+        s.project_reader = Some(|_, _, _| {
+            let mut source = Session::new();
+            source.execute("wall", &json!({"points":[[0, 0], [4000, 0]]}))?;
+            Ok(crate::engine::Imported {
+                model: source.model,
+                proxies: 0,
+                skipped_drawings: 1,
+                skipped_elements: 0,
+                compatibility: json!({"drawing":"missing"}),
+            })
+        });
+        let opened = s.execute("open", &params).unwrap();
+        assert_eq!(opened["format"], format);
+        assert_eq!(opened["elements"]["wall"], 1);
+        assert!(s.path.is_none() && s.dirty());
+        assert!(s.execute("save", &params).unwrap_err().contains("read-only"));
+        let mut into = Session::new();
+        into.project_reader = s.project_reader;
+        let inserted = into.execute("insert", &params).unwrap();
+        assert_eq!(inserted["source"]["format"], format);
+        assert_eq!(inserted["source"]["compatibility"], opened["compatibility"]);
+        assert_eq!(into.model.elements.values().filter(|e| e.category() == "wall").count(), 1);
+        into.execute("undo", &json!({})).unwrap();
+        assert!(!into.model.elements.values().any(|e| e.category() == "wall"));
+        assert_eq!(std::fs::read(path).unwrap(), b"source");
+    }
 }
 
 #[cfg(test)]

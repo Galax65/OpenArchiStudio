@@ -88,7 +88,8 @@ pub(super) fn tile_pictures<'a>(
     if (1..=64).contains(&wanted.len()) { pictures(paths, &wanted, true, cancelled) } else { Ok(Pictures::new()) }
 }
 
-fn tile_names<'a>(rows: impl Iterator<Item = &'a serde_json::Value>) -> BTreeSet<String> {
+/// Picture names used by surface choices. More than 64 means the whole batch is over budget.
+pub fn tile_names<'a>(rows: impl Iterator<Item = &'a serde_json::Value>) -> BTreeSet<String> {
     let mut wanted = BTreeSet::new();
     'rows: for row in rows {
         for group in row["surface_tiles"].as_array().into_iter().flatten() {
