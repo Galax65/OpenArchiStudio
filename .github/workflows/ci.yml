@@ -1,5 +1,5 @@
 # What a pull request has to pass: the three checks CLAUDE.md asks for before anything is finished, on the three systems the app
-# ships for (the release workflow tests on all three too, but only once a tag is pushed, which is late to find a Windows or macOS break).
+# ships for. Release packaging also exercises all three systems after merging dev into main.
 # It runs for pull requests from forks as well, with a read-only token and no secrets: `pull_request`, never `pull_request_target`.
 # A first-time contributor's run waits for a maintainer's approval on GitHub's side (Actions > the run > Approve and run).
 name: CI
@@ -186,7 +186,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: shellcheck
-        run: find packaging -name '*.sh' -print0 | xargs -0 shellcheck
+        run: |
+          find packaging -name '*.sh' -print0 | xargs -0 shellcheck
+          shellcheck ci/package-version.sh
 
       # ci/fast-build.toml names the workspace's crates one by one (see its header): a new crate not named there keeps its debug info.
       - name: Build config names every crate

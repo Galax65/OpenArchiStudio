@@ -1,5 +1,5 @@
-# The installers: on a version tag (v0.1.0) each platform's job tests and packages OpenArchiStudio, and the
-# last job publishes them all as that tag's release; run by hand, they stay as the run's artifacts.
+# Each dev push builds the portable editor and CLI. Merging dev into main
+# tests and publishes all packages. Manual runs only produce artifacts.
 #   Windows  openarchistudio-<version>-windows-x64.msi
 #   Linux    openarchistudio-<version>-linux-<x86_64|aarch64>.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
 #            openarchistudio-<version>-linux-riscv64.{deb,rpm,tar.gz}
@@ -11,18 +11,46 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [dev]
+  pull_request:
+    branches: [main]
+    types: [closed]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Serialize stable version allocation through publication. Each dev build
+# keeps its own artifact even if a newer push overtakes it.
+concurrency:
+  group: release-${{ github.event.pull_request.merged && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'stable' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged && github.head_ref == 'dev' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: bash ci/package-version.sh next
+
   windows:
-    name: Windows installer
+    name: Windows x64
+    needs: prepare
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       - name: Rust
         run: rustup update stable && rustup default stable
@@ -30,15 +58,22 @@ jobs:
       # As in ci.yml: the plugin tests load the guest SDK's sample module, which is not in the repository, and fail in CI
       # without it.
       - name: Sample plugin
+        if: github.event_name != 'push'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --manifest-path crates/plugin/tests/sample-plugin/Cargo.toml --target wasm32-unknown-unknown --release
 
       - name: Test
+        if: github.event_name != 'push'
         run: cargo test --workspace
 
-      # The C runtime linked in, as CADCraft does, so the exes run on a Windows without the Visual C++
-      # redistributable. Scoped to the target, so build scripts and proc macros are left as they are.
+      - uses: Swatinem/rust-cache@v2
+        if: github.event_name == 'push'
+        with:
+          key: portable-msvc
+          cache-on-failure: false
+
+      # Link the C runtime into the shipped programs so they run without the Visual C++ redistributable.
       - name: Build
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
@@ -60,6 +95,7 @@ jobs:
           }
 
       - name: Installer
+        if: github.event_name != 'push'
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
@@ -77,6 +113,7 @@ jobs:
       # Installs the MSI to a folder of the user's choosing, upgrades it with a rebuild (another product code, the same
       # upgrade code) and removes it: the folder has to survive the upgrade, as it must when an update runs the installer.
       - name: Install elsewhere
+        if: github.event_name != 'push'
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
@@ -95,11 +132,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: openarchistudio-windows-x64
+          if-no-files-found: error
           path: |
             ${{ env.MSI }}
             ${{ env.PORTABLE }}
 
   linux:
+    needs: prepare
+    if: github.event_name != 'push'
     name: Linux ${{ matrix.arch }}
     # The oldest Ubuntu runner, so the binaries need glibc 2.35 at most and run on the distros after it.
     runs-on: ${{ matrix.runner }}
@@ -111,6 +151,11 @@ jobs:
           - { arch: aarch64, runner: ubuntu-22.04-arm, deb: arm64 }
     steps:
       - uses: actions/checkout@v4
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       # The workspace's debug builds and test binaries filled the runner's disk on 2026-12-08 ("No space left on device").
       # These preinstalled SDKs are not used here.
@@ -168,7 +213,7 @@ jobs:
   # AppImage, the deb and the rpm.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
-    needs: linux
+    needs: [prepare, linux]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -178,6 +223,11 @@ jobs:
           - { arch: aarch64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v4
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       - uses: actions/download-artifact@v4
         with:
@@ -204,7 +254,7 @@ jobs:
 
   arch:
     name: Arch ${{ matrix.arch }}
-    needs: linux
+    needs: [prepare, linux]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -212,6 +262,11 @@ jobs:
         arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@v4
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       - uses: actions/download-artifact@v4
         with:
@@ -237,12 +292,19 @@ jobs:
           if-no-files-found: error
 
   linux-riscv64:
+    needs: prepare
+    if: github.event_name != 'push'
     name: Linux riscv64
     # Cross-built on Ubuntu 24.04, whose ports archive has the riscv64 libraries to build against: the
     # packages need glibc 2.39 or later. No AppImage: appimagetool has no riscv64 runtime.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       - name: Tools
         timeout-minutes: 30
@@ -293,10 +355,17 @@ jobs:
           if-no-files-found: error
 
   macos:
+    needs: prepare
+    if: github.event_name != 'push'
     name: macOS universal
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
       - name: Rust
         run: |
@@ -339,12 +408,64 @@ jobs:
         if: always()
         run: if [ -n "${MACOS_KEYCHAIN:-}" ]; then security delete-keychain "$MACOS_KEYCHAIN" || true; fi
 
+  preview:
+    name: Publish dev preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: [prepare, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-dev-preview
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openarchistudio-windows-x64
+          path: dist
+      - name: Update the rolling pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          tag=dev-latest
+          zip="openarchistudio-$VERSION-windows-x64-portable.zip"
+          test -s "$zip"
+          sha256sum "$zip" > "$zip.sha256"
+          head=$(gh api "$repo/git/ref/heads/dev" --jq .object.sha)
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on dev. Keeping this run's artifact only."
+            exit 0
+          fi
+          title="OpenArchiStudio $VERSION"
+          notes="Windows x64 portable editor and CLI from $GITHUB_SHA. Extract the archive and run OpenArchiStudio.exe. This testing build is outside the stable update channel."
+          export GH_REPO="$GITHUB_REPOSITORY"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" = true
+            # Upload first. Retire only older preview files, after both new assets are present.
+            gh release upload "$tag" "$zip" "$zip.sha256" --clobber
+            gh api -X PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
+            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
+            gh release view "$tag" --json assets --jq '.assets[].name' |
+              while read -r old; do
+                if [[ $old == openarchistudio-*-dev.*-windows-x64-portable.zip* && $old != "$zip" && $old != "$zip.sha256" ]]; then
+                  gh release delete-asset "$tag" "$old" --yes
+                fi
+              done
+          else
+            gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" \
+              --title "$title" --notes "$notes" --prerelease --latest=false
+          fi
+
   release:
     name: Release
     permissions:
       contents: write
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [windows, linux, flatpak, arch, linux-riscv64, macos]
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [prepare, windows, linux, flatpak, arch, linux-riscv64, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -358,9 +479,7 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        # A tag with a suffix (v1.0.0-pre.1) is marked as a pre-release, so the updater, which asks for the latest release, does
-        # not offer it to people on a stable one.
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags=(--prerelease); fi
-          gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" --title "OpenArchiStudio ${{ github.ref_name }}" --generate-notes "${flags[@]}"
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OpenArchiStudio $VERSION" --generate-notes --latest

@@ -59,7 +59,7 @@ fn links_cannot_escape_through_another_directory_or_a_symlink() {
     let other = tempfile::tempdir().unwrap();
     let folder = Folder::create_at(root.path(), (*Session::new().model).clone()).unwrap();
     let out = other.path().join("private.arch");
-    fs::write(&out, openarchistudio_core::central::folder::snapshot::encode(&Session::new().model).unwrap()).unwrap();
+    Session::new().execute("save", &json!({"path":out})).unwrap();
     symlink(&out, root.path().join("links/shortcut.arch")).unwrap();
     let mut replica = Replica::join_folder(&folder, "author").unwrap();
     assert!(replica.run("link", &json!({"path":"links/shortcut.arch"})).is_err());

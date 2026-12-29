@@ -1,6 +1,22 @@
 # Packages
 
-Moved from the root `CLAUDE.md`, word for word: the root keeps the rules and the map, and this file is read when the area is touched.
+## Build channels
+
+Push changes to `dev`. Each push builds its tip on a GitHub-hosted Windows runner. The runner extracts the portable x64
+ZIP and runs the editor and CLI. Each run keeps its artifact. Only the current branch tip updates the
+[dev pre-release](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) and its SHA-256 file.
+Use that page as the permanent link. The versioned filenames change. Stable clients ignore pre-releases.
+
+Merge a pull request from this repository's `dev` into `main` to test and package the merged revision for all platforms.
+Only after all packages pass does Release create a stable tag and publish the installers. A direct push to `main`, an
+unmerged pull request and a manual Release run never publish. A manual run builds all packages as artifacts.
+Re-run failed jobs on the original merge to retry an interrupted build.
+
+The numeric workspace version in `Cargo.toml` is the minimum release version. If a stable tag already reaches it, the
+next version increases the highest stable patch by one. Raise the minimum for a new minor or major series. Preview
+versions append `-dev.<run number>`. The runner updates the manifest and lockfile only in its checkout.
+
+## Platform packages
 
 - Packages: `packaging/linux/package.sh` writes the AppImage, deb, rpm and tarball into `dist/release` (build on Ubuntu
   22.04, as CI does, so they run on its glibc and later; riscv64 is cross-built on 24.04, deb, rpm and tarball only, as the
