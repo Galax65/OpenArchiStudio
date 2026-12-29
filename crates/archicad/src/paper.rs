@@ -130,15 +130,20 @@ impl Project<'_> {
                 let fill = if v.byte(shift + 383)? == 1 { ink.slab_pen(v, at)? } else { None };
                 Ok((contour, fill))
             };
-            match parse() {
+            let result = parse();
+            let m = self.session.model_mut();
+            // The import initially limits each slab to its own storey.
+            // Later, a saved manual visibility range can override this.
+            let symbol = m.project_layers.symbols.entry(guid).or_insert_with(|| openarchistudio_core::project_layers::PlanSymbol {
+                stories: openarchistudio_core::project_layers::Stories::Home,
+                ..Default::default()
+            });
+            match result {
                 Ok((contour, fill)) => {
-                    let book = &mut self.session.model_mut().pen_sets;
                     if let Some(n) = contour {
-                        book.outlines.insert(guid, n);
+                        m.pen_sets.outlines.insert(guid, n);
                     }
-                    if let Some(n) = fill {
-                        book.numbers.insert(guid, n);
-                    }
+                    symbol.fill_pen = fill;
                 }
                 Err(e) => self.report.partial(id, &e),
             }
@@ -388,6 +393,7 @@ impl Project<'_> {
         for (_, element) in m.elements.iter_mut() {
             if let openarchistudio_core::model::Element::Schedule(sc) = element
                 && let Some(index) = &mut sc.sheet_index
+                && !index.sheets.is_empty()
             {
                 index.folder = folders
                     .iter()

@@ -234,6 +234,7 @@ impl Project<'_> {
             ("shell", 118),
             ("opening", 110),
             ("window", 207),
+            ("skylight", 203),
             ("door", 207),
         ] {
             for &id in db.ids(role) {

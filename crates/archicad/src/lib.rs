@@ -30,6 +30,7 @@ mod roofs;
 mod schedules;
 mod selection_groups;
 mod shells;
+mod skylights;
 mod solids;
 mod source_parameters;
 mod stair_components;
@@ -89,11 +90,10 @@ fn round(x: f64) -> f64 {
 
 /// Match the physical eave loop to the bearing polygon by direction
 /// and signed distance. Its first vertex need not be the same.
-fn eave_loop(v: Data<'_>, pivots: &[[f64; 2]], offsets: &[f64]) -> Result<Vec<[f64; 2]>> {
+fn eave_loop(v: Data<'_>, at: usize, pivots: &[[f64; 2]], offsets: &[f64]) -> Result<Vec<[f64; 2]>> {
     use openarchistudio_core::geom::{self, P2};
 
     let n = pivots.len();
-    let at = 651 + 712 * n;
     require(v.int(at)? == n + 1 && v.int(at + 8)? == 1, "roof eave contour")?;
     let mut rim = (0..=n).map(|i| v.point::<2>(at + 28 + i * 16)).collect::<Result<Vec<_>>>()?;
     require(rim.pop() == rim.first().copied(), "open eave contour")?;
@@ -199,6 +199,8 @@ struct Project<'a> {
     floor_styles: HashMap<Id, (usize, usize)>,
     objects: ObjectDefinitions,
     library: library_objects::LibraryObjects,
+    /// Additional native views for the parallel runs of a stepped section.
+    section_steps: HashMap<openarchistudio_core::ids::Guid, Vec<openarchistudio_core::ids::Guid>>,
     skipped_drawings: usize,
     report: Compatibility,
 }
@@ -404,9 +406,10 @@ fn hosting_axis(db: &Records, v: Data<'_>, at: usize) -> Result<HostingAxis> {
     let mut positions = Vec::new();
     for id in db.many(v, "door").into_iter().chain(db.many(v, "window")) {
         let d = db.get(id);
-        let [x, y] = d.point(255)?;
+        let at = openings::station_at(d)?;
+        let [x, y] = d.point(at + 8)?;
         let p = P2(x, y);
-        let n = P2(d.number(271)?, d.number(279)?);
+        let n = P2(d.number(at + 24)?, d.number(at + 32)?);
         require((n.length() - 1.).abs() < 1e-5, "opening normal")?;
         let (start, normal) = *basis.get_or_insert((p, n.unit()));
         require(normal.cross(n).abs() < 1e-5 && (p - start).dot(normal).abs() < 0.1, "multiple hosting planes")?;
@@ -660,14 +663,29 @@ impl<'a> Project<'a> {
             floor_styles: HashMap::new(),
             objects,
             library: Default::default(),
+            section_steps: HashMap::new(),
             skipped_drawings: 0,
             report: Compatibility::default(),
         })
     }
     fn build(&mut self, source: &Path) -> Result<()> {
         let db = self.db;
-        let kinds =
-            ["wall", "floor", "stair", "railing", "roof", "multi-roof", "column", "morph", "shell", "beam", "window", "door", "opening"];
+        let kinds = [
+            "wall",
+            "floor",
+            "stair",
+            "railing",
+            "roof",
+            "multi-roof",
+            "column",
+            "morph",
+            "shell",
+            "beam",
+            "window",
+            "door",
+            "opening",
+            "skylight",
+        ];
         let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.phase(
             openarchistudio_i18n::ui_msg!("Building model geometry"),
@@ -680,16 +698,17 @@ impl<'a> Project<'a> {
         self.line_types()?;
         // Each photo and drawing-data record may still supply a picture
         // when we load the sheets. Optional object surfaces come last.
+        let coat = |id| if db.is(id, "skylight") { None } else { objects::coat(db.get(id)) };
         let pending = object_tiles::prepare(
             &self.session.model,
             &mut placed,
             tiles,
             db.ids("photo").len() + db.ids("drawing-data").len(),
             &mut self.report,
-            |id| objects::coat(db.get(id)),
+            coat,
             || self.progress.check(),
         )?;
-        self.library = library_objects::LibraryObjects::new(placed, |id| objects::coat(db.get(id)));
+        self.library = library_objects::LibraryObjects::new(placed, coat);
         self.objects()?;
         if pending.has_surfaces() {
             pending.install(self.session.model_mut(), &self.objects);
@@ -708,6 +727,8 @@ impl<'a> Project<'a> {
                 let v = db.get(id);
                 let result = if kind == "opening" {
                     self.wall_cut(id, v)
+                } else if kind == "skylight" {
+                    self.skylight(id, v)
                 } else {
                     let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
                     self.element(kind, id, v, floor)
@@ -979,36 +1000,8 @@ impl<'a> Project<'a> {
                 (self.base(v, shift + 187)?, vec![thickness])
             }
             "multi-roof" => {
-                require(v.int(390)? == 5 && v.int(398)? == 1, "multi-roof contour")?;
-                let pts = (0..5).map(|i| v.point::<2>(418 + i * 16)).collect::<Result<Vec<_>>>()?;
-                require(pts[0] == pts[4], "open roof contour")?;
-                let mut gables = Vec::new();
-                let mut slopes = [0.; 4];
-                let mut offsets = [0.; 4];
-                let mut pitch = None;
-                for (i, slope) in slopes.iter_mut().enumerate() {
-                    let at = 626 + 712 * i;
-                    require(v.short(at - 2)? == 5, "multi-roof edge block")?;
-                    let angle = v.number(at)?;
-                    offsets[i] = v.mm(at + 33)?;
-                    if (angle - 90.).abs() < 1e-6 {
-                        gables.push(i);
-                    } else {
-                        require(angle > 0. && angle < 90., "unsupported roof pitch")?;
-                        *slope = angle;
-                        pitch = Some(angle);
-                    }
-                }
-                let pitch = pitch.ok_or("missing pitched roof edge")?;
-                p = json!({"level":level,"boundary":pts[..4],"offset":v.mm(340)?,"slope":pitch,"slopes":slopes,"gables":gables});
-                match eave_loop(v, &pts[..4], &offsets) {
-                    Ok(rim) => {
-                        p["boundary"] = json!(rim);
-                        p["pivot_offsets"] = json!(offsets);
-                    }
-                    Err(reason) => self.report.partial(id, &reason),
-                }
-                (self.base(v, 189)?, vec![v.mm(141)?])
+                let roof = roofs::read_multi(v, &mut p, &mut finishes, |reason| self.report.partial(id, reason))?;
+                (self.base(v, roof.material_at)?, vec![roof.thickness])
             }
             "roof" => {
                 let plane = roofs::read(v, &mut p, &mut finishes)?;

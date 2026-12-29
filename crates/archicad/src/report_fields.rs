@@ -7,6 +7,9 @@ pub(super) struct Columns {
     pub title_at: usize,
     pub title: String,
     pub fields: Vec<(Id, SourceColumn)>,
+    /// Positions for page-format attributes and the section after the column tree.
+    pub headings: Vec<usize>,
+    pub end: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -80,15 +83,18 @@ pub(super) fn read(b: Data<'_>) -> Result<Columns> {
     let count = b.short(end + layout.count)?;
     require(count > 0 && count <= MAX_FIELDS, "invalid schedule column count")?;
     let mut fields = Vec::new();
+    let mut headings = Vec::new();
     let mut leaves = 0;
     while leaves < count {
         require(fields.len() < MAX_FIELDS * 2, "too many nested headings")?;
-        let (_, next, key, field) = record(b, end + layout.next, layout)?;
+        let heading = end + layout.next;
+        let (_, next, key, field) = record(b, heading, layout)?;
         if key != 0 || !field.name.is_empty() || field.code != 0 {
             leaves += 1;
         }
         fields.push((key, field));
+        headings.push(heading);
         end = next;
     }
-    Ok(Columns { title_at, title: title.heading, fields })
+    Ok(Columns { title_at, title: title.heading, fields, headings, end })
 }

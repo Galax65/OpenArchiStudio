@@ -1071,6 +1071,10 @@ impl Step {
         if let Some(result) = self.finished(model, id, at, &[], Some(materials)) {
             return result;
         }
+        // A symbolic object can have no model geometry. A representation with no items is invalid.
+        if pieces.is_empty() {
+            return Shape(None);
+        }
         let surface_model = self.schema == Schema::Ifc2x3 && pieces.iter().any(|p| p.surface);
         let mut items = Vec::new();
         for piece in pieces {
@@ -1947,6 +1951,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     let mut spaces: BTreeMap<Guid, Vec<u64>> = BTreeMap::new();
     // Each element's own entity, for what it holds of the project's parameters.
     let mut products: BTreeMap<Id, u64> = BTreeMap::new();
+    let mut skylights = BTreeSet::new();
     // The project's information is the project, for its values of the project's parameters.
     if let Some((id, _)) = info {
         products.insert(id, project);
@@ -2527,7 +2532,18 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let object = object_type.map_or_else(|| name.clone(), |o| s(&o));
                 // What follows its tag, as IFC4 has its class: its predefined type, and what comes round it.
                 let class = classes::class(&entity);
-                let tail = class.map_or_else(|| format!(",{kind}"), |c| classes::fill(c.1, &kind));
+                let mut tail = class.map_or_else(|| format!(",{kind}"), |c| classes::fill(c.1, &kind));
+                if entity == "IFCWINDOW" && kind == ".SKYLIGHT." {
+                    skylights.insert(id);
+                    // A roof window's nominal length follows the slope, the component's local Y.
+                    if let Ok(values) = f.values(&cp.type_name, &cp.params) {
+                        let dimension = |name: &str| match values.get(name) {
+                            Some(crate::object::Val::Number(n)) if *n > 0. => real(*n),
+                            _ => "$".to_string(),
+                        };
+                        tail = format!(",{},{},{kind},$,$", dimension("Depth"), dimension("Width"));
+                    }
+                }
                 let ent = w.add(format!("{entity}({},$,{name},$,{object},#{at},{shape},'{id}'{tail})", w.guid(ELEMENT, id)));
                 contained.entry(cp.level).or_default().push(ent);
                 // Also in the room its object's room calculation point (else its insertion point) is in.
@@ -3057,8 +3073,15 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             let opening =
                 w.add(format!("IFCOPENINGELEMENT({},$,'Opening',$,$,#{o_at},#{shape},'{by}',.OPENING.)", w.guid(FACE_OPENING, key)));
             w.add(format!("IFCRELVOIDSELEMENT({},$,$,$,#{ent},#{opening})", w.guid(FACE_VOIDS, key)));
+            if matches!(e, Element::Roof(_))
+                && skylights.contains(&by)
+                && let Some(fill) = products.get(&by)
+            {
+                w.add(format!("IFCRELFILLSELEMENT({},$,$,$,#{opening},#{fill})", w.guid(FILLS, by)));
+            }
         }
     }
+    let mut unfilled = BTreeSet::new();
     for (&id, e) in &m.elements {
         let (Element::Door(o) | Element::Window(o)) = e else { continue };
         let (Some(t), Some(wl), Some(&(wall, wall_at))) =
@@ -3101,8 +3124,33 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'{role}',{},({}))", w.body, w.meshed(), refs(&items)));
             (w.place(Some(at), (t.width / 2.0, across, 0.0), None), w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")))
         };
-        let opening = w.add(format!("IFCOPENINGELEMENT({},$,'Opening',$,$,#{opening_at},#{shape},$,.OPENING.)", w.guid(OPENING, id)));
+        // A hosted object can model just a cut. Its identity belongs to the opening itself.
+        // Ordinary project types have no local object, and still get their standard panel.
+        let local = m.opening_local(e);
+        let cut_only = !voids.is_empty() && local.as_ref().is_some_and(|(pieces, _)| pieces.is_empty()) && !m.solid_target(id);
+        let (key, tag) = if cut_only { (ELEMENT, s(&o.mark)) } else { (OPENING, "$".into()) };
+        // A cut entering just one of the two parallel wall faces is a recess.
+        // Measure the actual void, including reflections and the object's own origin.
+        let mut kind = ".OPENING.";
+        if cut_only && wl.arc == 0. && wl.slant == 0. && wl.plan_profile.is_empty() {
+            let half = thick / 2.;
+            let (lo, hi) = voids
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|p| p[1] + across)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| (lo.min(y), hi.max(y)));
+            if (lo <= -half && hi > -half && hi < half - 0.001) || (hi >= half && lo < half && lo > -half + 0.001) {
+                kind = ".RECESS.";
+            }
+        }
+        let opening = w.add(format!("IFCOPENINGELEMENT({},$,'Opening',$,$,#{opening_at},#{shape},{tag},{kind})", w.guid(key, id)));
         w.add(format!("IFCRELVOIDSELEMENT({},$,$,$,#{wall},#{opening})", w.guid(VOIDS, id)));
+        if cut_only {
+            unfilled.insert(id);
+            products.insert(id, opening);
+            continue;
+        }
         // The door or window itself: a 50 mm panel centred in the wall; of an object, its forms as a component's are,
         // face sets in their materials' colours, standing at the middle of the opening.
         // In a slanted wall, across it where the wall has leant to: a slanted one at each height, a vertical one halfway up.
@@ -3111,7 +3159,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             [p[0], p[1] + rate * (sill + up), p[2]]
         };
         let mut made_of: Vec<u64> = Vec::new();
-        let (fill_at, shape) = match m.opening_local(e) {
+        let (fill_at, shape) = match local {
             Some((mut pieces, _)) => {
                 for p in pieces.iter_mut().flat_map(|piece| piece.tris.iter_mut().flatten()) {
                     *p = leaning(*p);
@@ -3342,6 +3390,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     // Each element's values of the project's parameters: in the set its parameter names for its category, else a property set
     // of its own, `Project Parameters`; lengths in the file's millimetres. A classification's codes go as references: a table's
     // first (`classify`), then those of a parameter's own classification that no table wrote.
+    let common_for = |id, e: &Element| if unfilled.contains(&id) { Some("Pset_OpeningElementCommon") } else { common_pset(e) };
     let by_tables = classify(&mut w, m, &products);
     let mut classified: BTreeMap<(&str, &str), Vec<u64>> = BTreeMap::new();
     for (&id, &ent) in &products {
@@ -3384,7 +3433,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             };
             sets.entry(set).or_default().push(w.add(format!("IFCPROPERTYSINGLEVALUE({},$,{value},$)", s(name))));
         }
-        let common = common_pset(e);
+        let common = common_for(id, e);
         for (set, props) in sets {
             if set == PARAMETERS {
                 w.define(ent, PARAMETERS, &props, (PROPERTIES, DEFINES), id);
@@ -3442,7 +3491,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     if phasing::any(m) {
         for (&id, &ent) in &products {
             let Some(e) = m.elements.get(id) else { continue };
-            let Some(pset) = common_pset(e) else { continue };
+            let Some(pset) = common_for(id, e) else { continue };
             let curtain = matches!(e, Element::Wall(wl) if crate::curtain::pattern(m, wl).is_some());
             let pset = if curtain { "Pset_CurtainWallCommon" } else { pset };
             let Some(status) = ifc_status(m, e) else { continue };
@@ -3550,6 +3599,63 @@ mod tests {
     #[test]
     fn reals_always_carry_a_decimal_point() {
         assert_eq!([real(1500.0), real(0.00001), real(-0.0), real(-200.5), real(f64::NAN)], ["1500.", "0.00001", "0.", "-200.5", "0."]);
+    }
+
+    #[test]
+    fn ifc_unfilled_host_void_keeps_its_identity_beside_a_filled_window() {
+        use serde_json::{from_value, json};
+        let mut m = Model::new("Service openings");
+        let wall = from_value(json!({
+            "type":"Generic - 200mm", "level":m.guid(100000), "start":[0,0], "end":[7200,0], "height":3000
+        }))
+        .unwrap();
+        let wall = m.insert(Element::Wall(wall));
+        let host = m.guid(wall);
+        let mut window = json!({
+            "category":"window", "types":{"Base":{}},
+            "parameters":[{"name":"Width","value":960},{"name":"Height","value":1100},{"name":"Sill Height","value":850}],
+            "forms":[{"plane":"xz","void":true,"cuts":"host","profile":[[-480,0],[480,0],[480,1100],[-480,1100]],"from":-180,"to":180}],
+            "symbols":[{"line":[[-480,0],[480,0]]}]
+        });
+        let mut recess = window.clone();
+        recess["forms"][0]["from"] = json!(35);
+        m.objects.insert("Shelf".into(), from_value(recess).unwrap());
+        m.objects.insert("Passage".into(), from_value(window.clone()).unwrap());
+        window["forms"].as_array_mut().unwrap().push(json!({
+            "plane":"xz","profile":[[-480,0],[480,0],[480,1100],[-480,1100]],"from":-15,"to":15
+        }));
+        m.objects.insert("Pane".into(), from_value(window).unwrap());
+        let place = |object, offset, mark| {
+            Element::Window(
+                from_value(json!({
+                    "object":object, "variant":"Base", "host":host, "offset":offset, "sill":850, "mark":mark
+                }))
+                .unwrap(),
+            )
+        };
+        let bare = m.insert(place("Passage", 1200, "V-1"));
+        let niche = m.insert(place("Shelf", 2800, "V-2"));
+        let pane = m.insert(place("Pane", 4200, "W-1"));
+        let door = m.insert(Element::Door(from_value(json!({"variant":"Single 900 x 2100","host":host,"offset":5700})).unwrap()));
+        let own = |id| compress(m.guid(id).as_u128());
+        for schema in [Schema::Ifc4, Schema::Ifc2x3] {
+            let text = export_as(&m, Origin::Internal, schema);
+            assert_eq!(text.matches("IFCOPENINGELEMENT(").count(), 4);
+            assert_eq!(text.matches("IFCRELVOIDSELEMENT(").count(), 4);
+            assert_eq!(text.matches("IFCRELFILLSELEMENT(").count(), 2);
+            assert_eq!(text.matches("IFCWINDOW(").count(), 1);
+            assert_eq!(text.matches("IFCDOOR(").count(), 1);
+            let opening = text.lines().find(|line| line.contains(&format!("IFCOPENINGELEMENT('{}'", own(bare)))).unwrap();
+            assert!(opening.contains("'V-1'"));
+            if schema == Schema::Ifc4 {
+                assert!(opening.contains(".OPENING."));
+                let shelf = text.lines().find(|line| line.contains(&format!("IFCOPENINGELEMENT('{}'", own(niche)))).unwrap();
+                assert!(shelf.contains(".RECESS."));
+            }
+            assert!(text.contains(&format!("IFCWINDOW('{}'", own(pane))));
+            assert!(text.contains(&format!("IFCDOOR('{}'", own(door))));
+            assert!(!text.lines().any(|line| line.contains("IFCSHAPEREPRESENTATION(") && line.ends_with(",());")));
+        }
     }
 
     #[test]

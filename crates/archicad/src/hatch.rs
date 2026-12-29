@@ -52,10 +52,12 @@ fn pattern(v: Data<'_>) -> Result<(usize, String, FillPattern, bool)> {
             require(i == end, "vector fill length")?;
         }
         1 => {
-            let (lines, arcs, polygons) = (v.int(at + 78)?, v.int(at + 82)?, v.int(at + 86)?);
-            require(v.int(at + 74)? == 0 && lines + arcs * 32 <= 8192 && polygons <= 256, "symbol fill size")?;
+            let (points, lines, arcs, polygons) = (v.int(at + 74)?, v.int(at + 78)?, v.int(at + 82)?, v.int(at + 86)?);
+            require(points <= 8192 && lines + arcs * 32 <= 8192 && polygons <= 256, "symbol fill size")?;
             let mut segments = Vec::new();
-            let mut i = at + 90;
+            // Hotspots locate the motif but have no stroke of their own.
+            v.bytes(at + 90, 16 * points)?;
+            let mut i = at + 90 + 16 * points;
             for _ in 0..lines {
                 segments.push([point(i)?, point(i + 16)?]);
                 i += 32;
@@ -78,19 +80,29 @@ fn pattern(v: Data<'_>) -> Result<(usize, String, FillPattern, bool)> {
                 i += 40;
             }
             approximate = arcs + polygons > 0;
-            for _ in 0..polygons {
-                let (size, n) = (v.int(i)?, v.int(i + 4)?);
-                require(
-                    (4..=8192).contains(&n) && segments.len() + n <= 8192 && v.int(i + 8)? == 1 && size >= 32 + 16 * n,
-                    "symbol polygon",
-                )?;
-                let mut last = point(i + 36)?;
-                for j in 1..n {
-                    let next = point(i + 36 + 16 * j)?;
-                    segments.push([last, next]);
-                    last = next;
+            if polygons > 0 {
+                // A single byte count covers the entire array of polygons.
+                let size = v.int(i)?;
+                i += 4;
+                v.bytes(i, size)?;
+                let end = i + size;
+                for _ in 0..polygons {
+                    let n = v.int(i)?;
+                    require(
+                        (4..=8192).contains(&n) && segments.len() + n - 1 <= 8192 && v.int(i + 4)? == 1 && v.int(i + 8)? == 0,
+                        "symbol polygon",
+                    )?;
+                    let limits = i + 32 + n * 16;
+                    require(limits + 8 <= end && v.int(limits)? == 0 && v.int(limits + 4)? == n, "symbol polygon extent")?;
+                    let mut last = point(i + 32)?;
+                    for j in 1..n {
+                        let next = point(i + 32 + 16 * j)?;
+                        segments.push([last, next]);
+                        last = next;
+                    }
+                    i = limits + 8;
                 }
-                i += 4 + size;
+                require(i == end, "symbol polygon length")?;
             }
             p.tile = Some(SymbolTile { axes: [point(at + 32)?, point(at + 48)?], segments });
         }
@@ -109,6 +121,40 @@ fn pattern(v: Data<'_>) -> Result<(usize, String, FillPattern, bool)> {
     }
     p.check(&name)?;
     Ok((index, name, p, approximate))
+}
+
+#[test]
+fn symbol_hotspots_and_multiple_polygons_keep_their_own_boundaries() {
+    let at = 96;
+    let mut v = vec![0; at + 90];
+    v[55] = 1;
+    v[59] = b'X';
+    v[61 + 2] = 8;
+    v[at + 64] = 1;
+    v[at + 74] = 1;
+    v[at + 86] = 2;
+    for offset in [8, 16, 32, 56] {
+        v[at + offset..at + offset + 8].copy_from_slice(&1f64.to_le_bytes());
+    }
+    v.extend([0; 16]);
+    let size = v.len();
+    v.extend(208u32.to_le_bytes());
+    for x in [0., 0.5f64] {
+        v.extend(4u32.to_le_bytes());
+        v.extend(1u32.to_le_bytes());
+        v.extend([0; 24]);
+        v.extend([x, 0., x + 0.2, 0., x, 0.3, x, 0.].into_iter().flat_map(f64::to_le_bytes));
+        v.extend(0u32.to_le_bytes());
+        v.extend(4u32.to_le_bytes());
+    }
+    let (_, _, fill, partial) = pattern(Data(&v)).unwrap();
+    let tile = fill.tile.unwrap();
+    assert!(partial);
+    assert_eq!(tile.segments.len(), 6);
+    assert_eq!(tile.segments[0], [P2(0., 0.), P2(200., 0.)]);
+    assert_eq!(tile.segments[3][0], P2(500., 0.));
+    v[size] -= 1;
+    assert!(pattern(Data(&v)).is_err());
 }
 
 // Never derive a filesystem path from a name embedded in a PLN. Local
@@ -333,6 +379,12 @@ impl Project<'_> {
         };
         for (id, part) in self.placed_parts()? {
             wanted(id, part, Value::Null);
+        }
+        for &id in db.ids("skylight") {
+            self.progress.check()?;
+            if let Ok(part) = db.link(db.get(id), "part") {
+                wanted(id, part, Value::Null);
+            }
         }
         let mut hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
         for kind in ["door", "window"] {
@@ -570,11 +622,12 @@ struct Area {
     background: Option<u8>,
     foreground: Option<u8>,
     outline_style: usize,
-    pen: u8,
+    pen: Option<u8>,
     color: [u8; 3],
     rings: Vec<Vec<P2>>,
     edges: Vec<SketchLine>,
     solid: bool,
+    masking: bool,
     curved: bool,
     outline: Option<u8>,
 }
@@ -588,8 +641,18 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     let style = ends + 142 + 8 * n + 16 * loops;
     let pattern = v.int(style - 4)?;
     let bits = ink.patterns.get(&pattern).ok_or("fill definition")?;
-    let pen = v.short(if *bits == [0; 8] { style + 4 } else { style })?;
-    let color = *ink.colors.get(&pen).ok_or("fill pen")?;
+    let front = v.short(style)?;
+    let back = v.short(style + 4)?;
+    let index = if *bits == [0; 8] { back } else { front };
+    // API_PrimHatchBorder uses 1008 for direct RGB. The foreground
+    // triplet precedes the contour pen. It must not be remapped by
+    // a sheet's pen set or narrowed to an unrelated palette entry.
+    let (pen, color) = if index == 1008 && *bits != [0; 8] {
+        let rgb = v.bytes(style - 21, 3)?;
+        (None, [rgb[0], rgb[1], rgb[2]])
+    } else {
+        (Some(u8::try_from(index).map_err(|_| "fill pen")?), *ink.colors.get(&index).ok_or("fill pen")?)
+    };
     let mut sweeps = HashMap::new();
     for i in 0..curves {
         let p = arc + 16 * i;
@@ -603,15 +666,16 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     let mut area = Area {
         pattern,
         bits: *bits,
-        foreground: u8::try_from(v.short(style)?).ok().filter(|n| *n > 0),
-        background: u8::try_from(v.short(style + 4)?).ok().filter(|n| *n > 0),
+        foreground: u8::try_from(front).ok().filter(|n| *n > 0),
+        background: u8::try_from(back).ok().filter(|n| *n > 0),
         outline_style: v.int(style - 12)?,
         outline,
-        pen: pen as u8,
+        pen,
         rings: Vec::new(),
         edges: Vec::new(),
         color,
         solid: *bits == [255; 8] || *bits == [0; 8],
+        masking: back == u16::MAX as usize,
         curved: curves > 0,
     };
     let mut first = 0;
@@ -634,6 +698,39 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     }
     require(first == n && sweeps.is_empty(), "unused paper fill vertices")?;
     Ok(area)
+}
+
+#[test]
+fn direct_hatch_rgb_is_not_a_palette_index_and_keeps_the_contour_pen() {
+    let start = 245;
+    let end = start + 4 * 16;
+    let style = end + 142 + 4 * 8 + 16;
+    let mut bytes = vec![0; style + 18];
+    bytes[start - 28] = 4;
+    bytes[start - 20] = 1;
+    bytes[start + 16..start + 24].copy_from_slice(&2f64.to_le_bytes());
+    bytes[start + 40..start + 48].copy_from_slice(&3f64.to_le_bytes());
+    bytes[end + 4] = 4;
+    bytes[style - 21..style - 18].copy_from_slice(&[65, 107, 213]);
+    bytes[style - 18] = 12;
+    bytes[style - 4] = 5;
+    bytes[style..style + 2].copy_from_slice(&1008u16.to_le_bytes());
+    bytes[style + 17] = 1;
+    let mut ink = Ink::default();
+    ink.patterns.insert(5, [255; 8]);
+    ink.colors.insert(9, [1, 2, 3]);
+    let direct = area(Data(&bytes), &ink).unwrap();
+    assert_eq!(direct.color, [65, 107, 213]);
+    assert_eq!((direct.foreground, direct.pen, direct.outline), (None, None, Some(12)));
+    assert!(!direct.masking);
+    bytes[style..style + 2].copy_from_slice(&9u16.to_le_bytes());
+    bytes[style + 4..style + 6].copy_from_slice(&u16::MAX.to_le_bytes());
+    let indexed = area(Data(&bytes), &ink).unwrap();
+    assert_eq!(indexed.color, [1, 2, 3]);
+    assert_eq!((indexed.foreground, indexed.pen, indexed.background), (Some(9), Some(9), None));
+    assert!(indexed.masking);
+    bytes[style..style + 2].copy_from_slice(&1007u16.to_le_bytes());
+    assert!(area(Data(&bytes), &ink).is_err());
 }
 impl Project<'_> {
     pub(super) fn paper_fills(&mut self, owner: Id, ink: &mut Ink, symbols: Option<&mut Vec<Value>>) -> Result<()> {
@@ -661,7 +758,9 @@ impl Project<'_> {
                         "unsupported master fill outline",
                     )?;
                     symbols.push(json!({"fill":{"rings":a.rings,"type":openarchistudio_core::fills::SOLID_BLACK},"color":a.color,"guid":native_guid(id)}));
-                    self.session.model_mut().pen_sets.numbers.insert(native_guid(id), a.pen);
+                    if let Some(pen) = a.pen {
+                        self.session.model_mut().pen_sets.numbers.insert(native_guid(id), pen);
+                    }
                 } else {
                     let m = self.session.model_mut();
                     let mut name = format!("Fill {} #{:02x}{:02x}{:02x}", a.pattern, a.color[0], a.color[1], a.color[2]);
@@ -671,7 +770,10 @@ impl Project<'_> {
                         .clone();
                     let fill = self.fill_names.get(&a.pattern);
                     if let Some(key) = fill {
-                        name = format!("{} · {}", key, a.foreground.unwrap_or(a.pen));
+                        name = match a.foreground.or(a.pen) {
+                            Some(index) => format!("{key} · {index}"),
+                            None => format!("{key} · #{:02x}{:02x}{:02x}", a.color[0], a.color[1], a.color[2]),
+                        };
                         base.foreground = Some(key.clone());
                     } else if !a.solid {
                         // Approximate screen percentages with editable paper hatching.
@@ -687,6 +789,10 @@ impl Project<'_> {
                             .entry(key.clone())
                             .or_insert_with(|| openarchistudio_core::fills::FillPattern { lines: vec![line], ..Default::default() });
                         base.foreground = Some(key);
+                    }
+                    if a.masking {
+                        name.push_str(" · -1");
+                        base.masking = true;
                     }
                     m.region_types
                         .entry(name.clone())

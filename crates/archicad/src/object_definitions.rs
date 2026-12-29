@@ -10,6 +10,11 @@ pub(super) struct Params {
 }
 
 impl Params {
+    #[cfg(test)]
+    pub fn from_numbers<const N: usize>(values: [(&str, f64); N]) -> Self {
+        Self { fields: values.into_iter().map(|(k, v)| (k.into(), v)).collect(), ..Self::default() }
+    }
+
     pub fn get(&self, key: &str) -> f64 {
         self.fields.get(key).copied().unwrap_or_default()
     }
@@ -88,7 +93,11 @@ impl Params {
                 }
                 2..=4 => {
                     let x = v.real(at - 8)?;
-                    if !(0.0..1e5).contains(&x) {
+                    // Connector positions are signed local coordinates. Discarding
+                    // either side loses the centre of a wall-mounted appliance.
+                    let signed = code == 2 && (key.starts_with("conposx_") || key.starts_with("conposy_"));
+                    let range = if signed { -1e5..1e5 } else { 0.0..1e5 };
+                    if !range.contains(&x) {
                         continue;
                     }
                     if key == "gs_list_glassarea" {
@@ -179,6 +188,8 @@ impl ObjectDefinitions {
                     }
                     "PaneCount" => Some(("pane_count", "Число полей", 2, MAX_BARS)),
                     "GuardBars" => Some(("guard_bars", "Число прутков в секции", 1, super::objects::MAX_GUARD_BARS)),
+                    "ChairsAlongWidth" => Some(("chairs_across", "Число стульев вдоль ширины", 1, super::objects::MAX_ROW_CHAIRS)),
+                    "ChairsAlongDepth" => Some(("chairs_along", "Число стульев вдоль глубины", 1, super::objects::MAX_ROW_CHAIRS)),
                     _ => None,
                 };
                 if let Some((id, label, min, max)) = count {
@@ -243,11 +254,11 @@ impl ObjectDefinitions {
             if on_face {
                 def["options"] = json!({"work_plane_based":true,"always_vertical":true});
             }
-            if let Some(guid) = source {
-                // Keep the reconstructed object separate from an editable source.
-                // Two unrelated parts with the same shape must never be merged.
-                def["library_id"] = json!(format!("pln.{guid}.{}", openarchistudio_oas::revision(&structure)));
-            }
+            // A standalone cut has no library part GUID. It still needs an
+            // object identity for local sizes. The schema includes the source,
+            // host kind and geometry, but never the first placement's sizes.
+            let origin = source.as_deref().unwrap_or("shape");
+            def["library_id"] = json!(format!("pln.{origin}.{}", openarchistudio_oas::revision(&structure)));
             self.definitions.push(def);
             self.definitions.len() - 1
         });
@@ -271,8 +282,18 @@ impl ObjectDefinitions {
         values: BTreeMap<String, Value>,
         instance: (&'static str, Id, Value),
     ) {
+        self.place_named(part, format!("translation {translation}"), definition, values, instance);
+    }
+
+    pub fn place_named(
+        &mut self,
+        part: Option<String>,
+        key: String,
+        definition: &Value,
+        values: BTreeMap<String, Value>,
+        instance: (&'static str, Id, Value),
+    ) {
         let label = definition["name"].as_str().unwrap_or("Object");
-        let key = format!("translation {translation}");
         let index = *self.shapes.entry(key).or_insert_with(|| {
             let mut name = label.to_owned();
             let mut n = 1;
@@ -395,4 +416,30 @@ fn reconstructed_components_store_different_settings_on_instances() {
     assert_eq!(objects.instances[0].item, objects.instances[1].item);
     assert!(objects.instances[0].local.is_empty());
     assert_eq!(json!(objects.instances[1].local), json!({"Width":900,"PaneCount":3}));
+}
+
+#[test]
+fn reconstructed_components_without_a_part_keep_their_own_depth() {
+    let mut objects = ObjectDefinitions::default();
+    for (id, x, depth) in [(0x1e0f6f952e194e9db690000000000101, 0, 100), (0x1e0f6f952e194e9db690000000000102, 2000, 175)] {
+        let shape = Shape {
+            dims: json!({"Width":600,"Height":800,"Depth":depth}),
+            forms: vec![json!({"profile":[[0,0],["Width",0],["Width","Depth"],[0,"Depth"]],"from":0,"to":"Height"})],
+            ..Default::default()
+        };
+        objects.register("generic", "Plinth", shape, Some((id, json!({"at":[x,0]}))));
+    }
+    assert_eq!(objects.definitions.len(), 1);
+    let mut session = Session::new();
+    let mut report = Compatibility::default();
+    objects.install(&mut session, &Progress::new(), &mut report).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let ids = session.model.rare("component");
+    assert_eq!(ids.len(), 2);
+    let local = |i| session.model.elements.get(i).unwrap().params().unwrap().get("Depth").and_then(Value::as_f64);
+    assert_eq!([local(ids[0]), local(ids[1])], [None, Some(175.)]);
+    // As in read(), assign library identities once all objects are installed.
+    session.model_mut().resolve();
+    super::sync_attributes(session.model_mut());
+    session.model.check().unwrap();
 }

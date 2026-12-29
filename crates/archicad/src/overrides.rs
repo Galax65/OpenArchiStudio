@@ -77,7 +77,7 @@ fn renovation_filter(v: Data<'_>, id: Id) -> Result<(String, openarchistudio_cor
     Ok((name, openarchistudio_core::phasing::PhaseFilter::from_codes(codes, options)?))
 }
 
-fn zone(v: Data<'_>, id: Id) -> Result<(String, [u8; 3], ZoneType)> {
+pub(super) fn zone(v: Data<'_>, id: Id) -> Result<(String, [u8; 3], ZoneType)> {
     let name = v.text(55)?;
     require(!name.trim().is_empty(), "empty zone category")?;
     let p = 59 + 2 * v.int(55)?;
@@ -106,12 +106,14 @@ fn zone(v: Data<'_>, id: Id) -> Result<(String, [u8; 3], ZoneType)> {
     ))
 }
 
+// Positions in the rule tail are relative to the surface scope. The
+// preceding fill and surface can each use indexed or direct colours.
 fn criteria(b: Data<'_>) -> Result<Vec<Criterion>> {
-    require(b.int(103)? == 1 && b.int(77)? == 1, "unsupported graphic criterion group")?;
-    let count = b.int(129)?;
+    require(b.int(48)? == 1 && b.int(22)? == 1, "unsupported graphic criterion group")?;
+    let count = b.int(74)?;
     require((1..=64).contains(&count), "graphic criteria count")?;
     let mut out = Vec::new();
-    let mut start = 133;
+    let mut start = 78;
     for _ in 0..count {
         let size = b.int(start + 14)?;
         require(b.bytes(start, 8)? == [88, 106, 53, 93, 23, 185, 30, 160] && matches!(size, 42 | 60), "unsupported graphic criterion")?;
@@ -155,15 +157,76 @@ fn criteria(b: Data<'_>) -> Result<Vec<Criterion>> {
     Ok(out)
 }
 
+struct RuleColours<'a> {
+    background: Option<Ink>,
+    scope_at: usize,
+    surface_at: usize,
+    direct_surface: bool,
+    tail: Data<'a>,
+}
+
+fn rule_colours(b: Data<'_>) -> Result<RuleColours<'_>> {
+    let (ink, scope_at) = match b.byte(39)? {
+        0 => {
+            let n = b.short(40)? as i16;
+            require(b.byte(38)? == 0 || (-1..=255).contains(&n) || n == 1001, "graphic pen index")?;
+            (if n == 1001 { Ink::Category } else { Ink::Pen(n) }, 42)
+        }
+        1 => {
+            let channel = |at| b.short(at).map(|v| ((v + 128) / 257) as u8);
+            (Ink::Color([channel(40)?, channel(42)?, channel(44)?]), 46)
+        }
+        _ => return Err("unsupported graphic background".into()),
+    };
+    let surface_at = scope_at + 5;
+    let (direct_surface, end) = match b.byte(surface_at + 1)? {
+        0 => (false, surface_at + 8),
+        1 => (true, surface_at + 6),
+        _ => return Err("unsupported graphic surface".into()),
+    };
+    Ok(RuleColours {
+        background: (b.byte(38)? != 0).then_some(ink),
+        scope_at,
+        surface_at,
+        direct_surface,
+        tail: Data(b.0.get(end..).ok_or("short graphic surface")?),
+    })
+}
+
+#[test]
+fn graphic_rgb_keeps_the_following_scopes_and_criteria_aligned() {
+    let mut bytes = vec![0; 38];
+    bytes.extend([1, 1, 0, 0, 0x80, 0x80, 0xff, 0xff]);
+    bytes.extend([1, 0, 1, 3, 0]);
+    bytes.extend([1, 1, 0, 128, 255, 125]);
+    bytes.extend([0, 1, 1, 0]);
+    let rgb = rule_colours(Data(&bytes)).unwrap();
+    assert_eq!(rgb.background, Some(Ink::Color([0, 128, 255])));
+    assert!(rgb.direct_surface);
+    assert_eq!(rgb.tail.0, &[0, 1, 1, 0]);
+    let mut normal = vec![0; 55];
+    normal[38] = 1;
+    normal[40..42].copy_from_slice(&(-1i16).to_le_bytes());
+    normal.extend([1, 0, 0, 0]);
+    let indexed = rule_colours(Data(&normal)).unwrap();
+    assert_eq!(indexed.background, Some(Ink::Pen(-1)));
+    assert_eq!(indexed.tail.0, &[1, 0, 0, 0]);
+    normal[39] = 2;
+    assert!(rule_colours(Data(&normal)).is_err());
+}
+
 impl Project<'_> {
-    fn graphic_rule(&self, id: Id) -> Result<Rule> {
+    fn graphic_rule(&mut self, id: Id) -> Result<Rule> {
         let v = self.db.get(id);
         let name = v.text(49)?;
         let b = Data(v.0.get(53 + 2 * v.int(49)?..).ok_or("graphic rule header")?);
         require(b.short(0)? == 3 && b.short(2)? == 3, "unsupported graphic rule style")?;
         let scope =
             |i: usize| -> Result<Scope> { Ok(Scope { cut: b.byte(i)? != 0, cover: b.byte(i + 1)? != 0, drafting: b.byte(i + 2)? != 0 }) };
-        let surfaces = |i: usize| -> Result<Scope> { Ok(Scope { cut: b.byte(i)? != 0, cover: b.byte(i + 1)? != 0, drafting: false }) };
+        let colours = rule_colours(b)?;
+        let tail = colours.tail;
+        let surfaces =
+            |i: usize| -> Result<Scope> { Ok(Scope { cut: tail.byte(i)? != 0, cover: tail.byte(i + 1)? != 0, drafting: false }) };
         let ink = |flag, pos, min| -> Result<Option<Ink>> {
             if b.byte(flag)? == 0 {
                 return Ok(None);
@@ -181,19 +244,19 @@ impl Project<'_> {
             }
             Ok(Some(map.get(&b.int(pos)?).ok_or("unresolved graphic attribute")?.clone()))
         };
-        let tests = criteria(b);
-        let status_at = match b.int(147) {
-            Ok(42) => 235,
-            Ok(60) => 253,
+        let tests = criteria(tail);
+        let status_at = match tail.int(92) {
+            Ok(42) => 180,
+            Ok(60) => 198,
             _ => 0,
         };
-        let renovation = status_at != 0 && b.int(103)? == 2 && b.id(status_at) == Ok(0x6140f19c9c6ebe45bd8fd3bcf59d218e);
+        let renovation = status_at != 0 && tail.int(48)? == 2 && tail.id(status_at) == Ok(0x6140f19c9c6ebe45bd8fd3bcf59d218e);
         // Resolve the project's own enumeration. Do not equate an
         // unassigned source element with an existing native element.
         let mut criteria = tests.clone().unwrap_or_default();
         if renovation {
             use openarchistudio_core::phasing::Status;
-            let option = b.id(status_at + 51)?;
+            let option = tail.id(status_at + 51)?;
             if self.db.is(option, "status-option")
                 && let Ok(owner) = self.db.link(self.db.get(option), "status-enumeration")
                 && let Some((ids, _)) = status_table(self.db, owner)
@@ -206,7 +269,15 @@ impl Project<'_> {
             }
         }
         let pattern_scope = scope(25)?;
-        let hide_dividers = b.byte(61)? == 0 && b.byte(18)? != 0 && pattern_scope.cut;
+        let hide_dividers = tail.byte(6)? == 0 && b.byte(18)? != 0 && pattern_scope.cut;
+        let surface = if colours.direct_surface {
+            if b.byte(colours.surface_at)? != 0 {
+                self.report.partial(id, "direct surface colour without a material reference");
+            }
+            None
+        } else {
+            attr(colours.surface_at, colours.surface_at + 4, &self.surfaces)?
+        };
         Ok(Rule {
             name,
             source: Some(native_guid(id)),
@@ -217,17 +288,17 @@ impl Project<'_> {
             properties: None,
             line: attr(4, 7, &self.line_types)?,
             pen: ink(13, 14, 1)?,
-            color_only: b.byte(57)? == 0,
+            color_only: tail.byte(2)? == 0,
             pattern: attr(18, 21, &self.fill_names)?,
             pattern_scope,
             foreground: ink(30, 31, 1)?,
             foreground_scope: scope(33)?,
-            background: ink(38, 40, -1)?,
-            background_scope: scope(42)?,
-            surface: attr(47, 51, &self.surfaces)?,
-            surface_scope: surfaces(55)?,
-            hide_contours: b.byte(58)? != 0,
-            contour_scope: surfaces(59)?,
+            background: colours.background,
+            background_scope: scope(colours.scope_at)?,
+            surface,
+            surface_scope: surfaces(0)?,
+            hide_contours: tail.byte(3)? != 0,
+            contour_scope: surfaces(4)?,
             hide_dividers,
         })
     }

@@ -89,7 +89,7 @@ impl Project<'_> {
     pub(super) fn source_parameters(&mut self) -> Result<()> {
         let mut book = Source::default();
         let mut mapped = HashMap::new();
-        for kind in ["object", "door", "window"] {
+        for kind in ["object", "door", "window", "skylight"] {
             for &id in self.db.ids(kind) {
                 self.progress.check()?;
                 let key = native_guid(id);

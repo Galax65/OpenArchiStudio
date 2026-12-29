@@ -5,14 +5,16 @@ use object_definitions::Shape;
 use std::f64::consts::TAU;
 
 mod armchair;
+mod dining;
 mod folding;
 mod return_stair;
 
 pub(super) const MAX_GUARD_BARS: usize = 16;
+pub(super) const MAX_ROW_CHAIRS: usize = 32;
 
 // A save can discard an object's generated bounding rectangle. Recover a
-// placement only when other instances of this very revision agree on its
-// local insertion point. Normalize the reflection before comparing anchors.
+// placement from other instances only when this very revision agrees on
+// its local insertion point. Normalize the reflection before comparing anchors.
 type Anchors = HashMap<(Id, Id, bool), Option<[i8; 2]>>;
 
 fn bounds_record(v: Data<'_>, x: f64, y: f64) -> Result<[f64; 4]> {
@@ -47,6 +49,102 @@ fn anchors(db: &Records) -> Anchors {
         }
     }
     anchors
+}
+
+// For supported reconstructions the insertion can be fixed by the input
+// geometry itself. Never override a footprint or conflicting observations
+// of the same revision with an inferred anchor.
+fn input_anchor(p: &Params, width: f64, depth: f64) -> Option<[i8; 2]> {
+    let [a, b] = ["a", "b"].map(|k| p.get(k));
+    let close = |x: f64, y: f64| (x - y).abs() < 0.001;
+    if !(a > 1. && b > 1. && close(1000. * width, a) && close(1000. * depth, b)) {
+        return None;
+    }
+    if dining::Set::read(p).is_some() {
+        return Some([0, 0]);
+    }
+    if p.get("ifc_subtype") != 33. {
+        return None;
+    }
+    let [x, y] = ["conposx_1", "conposy_1"].map(|k| p.get(k));
+    let inside = x > 0. && x < a && y > 0. && y < b;
+    match p.get("ifc_predefinedtype") {
+        // A tray with the slope point halfway across each dimension.
+        4. if inside && p.get("dep") > 0. && !p.has("icabintype") && close(2. * p.get("xsl"), a) && close(2. * p.get("ysl"), b) => {
+            Some([1, 1])
+        }
+        // A freestanding tub with its drain on the longitudinal centreline.
+        1. if inside
+            && p.get("gs_bathtub_form_m") > 0.
+            && p.get("leg_height") > 0.
+            && close(p.get("footing_height"), p.get("zzyzx"))
+            && close(2. * y, b) =>
+        {
+            Some([1, 1])
+        }
+        // A cabinet with two symmetric supplies and a centred rear drain.
+        9. if p.has("gs_cabinet_mat")
+            && p.get("toe_h") > 0.
+            && x > 0.
+            && x < a
+            && close(x + p.get("conposx_2"), a)
+            && close(2. * p.get("conposx_3"), a)
+            && ["conposy_1", "conposy_2", "conposy_3"].iter().all(|k| close(p.get(k), b)) =>
+        {
+            Some([1, 1])
+        }
+        // A wall-hung basin has its rear at y=0, centred on the two
+        // connections. The drain lies in front of that line at negative y.
+        9. if p.has("gs_basin_mat")
+            && close(2. * p.get("a2"), a)
+            && x < 0.
+            && x > -a / 2.
+            && close(x + p.get("conposx_2"), 0.)
+            && p.has("conposy_1")
+            && p.has("conposy_2")
+            && close(y, 0.)
+            && close(p.get("conposy_2"), 0.)
+            && (-b..0.).contains(&p.get("conposy_3")) =>
+        {
+            Some([0, -1])
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn reconstructed_fixtures_need_consistent_local_connections_for_their_anchor() {
+    let basin = |left| {
+        Params::from_numbers([
+            ("a", 740.),
+            ("b", 410.),
+            ("a2", 370.),
+            ("gs_basin_mat", 3.),
+            ("ifc_subtype", 33.),
+            ("ifc_predefinedtype", 9.),
+            ("conposx_1", left),
+            ("conposx_2", 75.),
+            ("conposy_1", 0.),
+            ("conposy_2", 0.),
+            ("conposy_3", -180.),
+        ])
+    };
+    assert_eq!(input_anchor(&basin(-75.), 0.74, 0.41), Some([0, -1]));
+    assert!(input_anchor(&basin(-73.), 0.74, 0.41).is_none());
+    assert!(input_anchor(&basin(-75.), 0.74, 0.42).is_none());
+    let tray = Params::from_numbers([
+        ("a", 1250.),
+        ("b", 950.),
+        ("dep", 60.),
+        ("ifc_subtype", 33.),
+        ("ifc_predefinedtype", 4.),
+        ("xsl", 625.),
+        ("ysl", 475.),
+        ("conposx_1", 260.),
+        ("conposy_1", 160.),
+    ]);
+    assert_eq!(input_anchor(&tray, 1.25, 0.95), Some([1, 1]));
+    assert!(input_anchor(&tray, 0.95, 1.25).is_none());
 }
 
 // The surface a placement has all over, in place of its parts' own.
@@ -198,12 +296,12 @@ impl Project<'_> {
                 let [x, y, a, z, w, mut d] =
                     [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
                 let [l, r, b, t] = if db.many(v, "bounds").is_empty() {
-                    let [u, j] = known
-                        .get_or_init(|| anchors(db))
-                        .get(&anchor_id(db.get(*part), w)?)
-                        .copied()
-                        .flatten()
-                        .ok_or("no verified insertion anchor")?;
+                    let previous = known.get_or_init(|| anchors(db)).get(&anchor_id(db.get(*part), w)?);
+                    let [u, j] = match previous {
+                        Some(anchor) => *anchor,
+                        None => input_anchor(&p, w, d),
+                    }
+                    .ok_or("no verified insertion anchor")?;
                     let width = if w.abs() < 1e-8 { d } else { w };
                     let dx = f64::from(u) * width * if v.byte(124)? == 0 { 0.5 } else { -0.5 };
                     let dy = f64::from(j) * d * 0.5;
@@ -247,20 +345,23 @@ impl Project<'_> {
                 let span = if angle == 0. && !mirrored { (y - b) * 1000. } else { 0. };
                 Ok((item, round(w * 1000.), round(d * 1000.), h, span))
             };
-            let Ok((item, w, d, h, span)) = placement() else {
-                self.report.skip("object", id, "unverified placement or dimensions");
-                // Retain a size type without inventing a position.
-                let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
-                if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
-                    let mut shape = Shape {
-                        source: library::main_guid(db.get(*part)),
-                        dims: json!({"Width":w,"Depth":d,"Height":h}),
-                        ..Shape::default()
-                    };
-                    shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
-                    self.objects.register("generic", "Габарит", shape, None);
+            let (item, w, d, h, span) = match placement() {
+                Ok(value) => value,
+                Err(why) => {
+                    self.report.skip("object", id, &why);
+                    // Retain a size type without inventing a position.
+                    let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
+                    if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
+                        let mut shape = Shape {
+                            source: library::main_guid(db.get(*part)),
+                            dims: json!({"Width":w,"Depth":d,"Height":h}),
+                            ..Shape::default()
+                        };
+                        shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
+                        self.objects.register("generic", "Габарит", shape, None);
+                    }
+                    continue;
                 }
-                continue;
             };
             let shape =
                 Shape { source: library::main_guid(db.get(*part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
@@ -537,6 +638,10 @@ impl Object<'_> {
         }
         if p.get("gs_bed_height") > 0. {
             return ("furniture", self.bed());
+        }
+        if let Some(set) = dining::Set::read(p) {
+            set.build(self);
+            return ("furniture", "Обеденная группа");
         }
         if p.get("gs_seat_height") > 0. && p.has("gs_seat_mat") {
             return ("furniture", self.seat());

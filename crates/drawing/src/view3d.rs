@@ -963,6 +963,17 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                 })
                 .collect()
         }
+        // Separate eave bearings can put a slope's upper and lower ridges
+        // at different stations. A single layer fills each resulting prism
+        // exactly, including where an attached wall has trimmed it.
+        Solid::Prism { owner, color, tex, ring, bottom, top, curve, part, vis }
+            if let Some(Element::Roof(r)) = m.elements.get(owner)
+                && !r.pivot_offsets.is_empty()
+                && let [l] = layers =>
+        {
+            let (color, tex) = (colour(l, color), over(surface(l), tex));
+            vec![(Solid::Prism { owner, color, tex, ring, bottom, top, curve, part, vis }, Some(0))]
+        }
         // A wall's piece a door's or a window's voids cut, or a lofted wall's (slanted, or joined to a slanted one at an end):
         // each layer the part of it between two of the wall's boundaries, as a prism's are; a lofted wall's leaning with its
         // faces as it rises and run on past its ends, which move as it does ([`walls::slant::layer_slab`]). Should cutting
@@ -5285,6 +5296,45 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roof_bearings_keep_the_layer_on_both_slopes_and_paint_only_the_soffit() {
+        use crate::model::{Material, Roof, RoofType};
+        use serde_json::json;
+
+        let mut m = Model::new("Barn");
+        m.materials.insert("Slate".into(), Material { color: [72, 81, 103], ..Default::default() });
+        m.materials.insert("Lining".into(), Material { color: [225, 209, 147], ..Default::default() });
+        let layer = Layer { material: "Slate".into(), thickness: 120., ..Default::default() };
+        m.types.roof.insert("Fold".into(), RoofType { thickness: 120., layers: vec![layer], framing: None });
+        let mut roof: Roof = serde_json::from_value(json!({
+            "type":"Fold", "level":m.guid(m.levels()[0].0),
+            "boundary":[[0,0],[7000,0],[7000,4000],[0,4000]],
+            "slope":25, "slopes":[25,0,40,0], "gables":[1,3], "pivot_offsets":[300,150,200,150]
+        }))
+        .unwrap();
+        roof.params.insert(paint::KEY.into(), json!({"bottom":"Lining"}));
+        let id = m.insert(Element::Roof(roof));
+        let scene = Scene::new(&m);
+        let mut seen = [false; 3];
+        for (i, t) in scene.tris.iter().enumerate().filter(|(_, t)| t.owner == id) {
+            match scene.faces.get(i) {
+                Some("top") => {
+                    assert_eq!(t.color, Rgb(72, 81, 103));
+                    assert_eq!(finish_of(&m, t.tex), Some("Slate"));
+                    let n = cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0]));
+                    seen[usize::from(n[1] > 0.)] = true;
+                }
+                Some("bottom") => {
+                    assert_eq!(t.color, Rgb(225, 209, 147));
+                    assert_eq!(finish_of(&m, t.tex), Some("Lining"));
+                    seen[2] = true;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(seen, [true; 3]);
+    }
 
     #[test]
     fn part_shadow_only_the_requested_form_casts_and_the_receiver_can_opt_out() {

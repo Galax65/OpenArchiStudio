@@ -174,10 +174,11 @@ impl Project<'_> {
                 if source.layers.is_empty() {
                     source.layers = c.combinations[&key].name.clone();
                 }
-                match m.elements.get_mut(source.id) {
-                    Some(openarchistudio_core::model::Element::PlanView(p)) => p.graphics.layer_combination = key,
-                    Some(openarchistudio_core::model::Element::View3D(v)) => v.graphics.layer_combination = key,
-                    _ => {}
+                let steps = self.section_steps.get(&source.id).into_iter().flatten().copied();
+                for id in std::iter::once(source.id).chain(steps) {
+                    if let Some(graphics) = m.elements.get_mut(id).and_then(openarchistudio_core::graphics::graphics_mut) {
+                        graphics.layer_combination = key;
+                    }
                 }
             }
         }
@@ -223,6 +224,7 @@ impl Project<'_> {
             ("multi-roof", 102),
             ("railing", 86),
             ("opening", 90),
+            ("zone", 86),
             ("label", 86),
             ("floor", 90),
             ("beam", 630),

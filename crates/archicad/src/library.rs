@@ -135,10 +135,12 @@ impl HostIndex {
     fn opening(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
         let owner = db.get(insert);
         let mut data = json!({"kind":kind});
-        // The built-in reveal is distinct from the frame inset at 295
+        // The built-in reveal is distinct from the frame inset
         // and from the library part's own scripted cut. Preserve dormant
         // dimensions too: only the explicit switch selects this feature.
-        if let (Ok([head, sill, left, right]), Ok(on @ 0..=1)) = (owner.point(303), owner.byte(335)) {
+        if let Ok(at) = openings::station_at(owner)
+            && let (Ok([head, sill, left, right]), Ok(on @ 0..=1)) = (owner.point(at + 56), owner.byte(at + 88))
+        {
             data["built_in_reveal"] = json!({
                 "enabled": on != 0, "head_mm": head, "sill_mm": sill, "left_mm": left, "right_mm": right,
             });
@@ -182,7 +184,7 @@ impl HostIndex {
             && let Some(storeys) = &self.storeys
             && let (Ok(floor), Ok(base)) = (storeys.elevation(db, owner), storeys.elevation(db, wall))
             && let Ok(offset) = wall_start(wall).and_then(|at| wall.mm(at + 161))
-            && let Ok(sill) = openings::sill(owner, floor, base + offset)
+            && let Ok((sill, _)) = openings::sill(owner, floor, base + offset)
         {
             data["sill_mm"] = json!(sill);
         }
@@ -193,7 +195,7 @@ impl HostIndex {
     pub(super) fn placed(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
         let mut data = self.opening(db, insert, part, kind);
         let owner = db.get(insert);
-        if let Ok(reveal) = owner.mm(295) {
+        if let Ok(reveal) = openings::station_at(owner).and_then(|at| owner.mm(at + 48)) {
             data["reveal_mm"] = json!(reveal);
         }
         if let (Ok(side), Ok(from), Ok(framed)) = (owner.byte(119), owner.byte(120), openings::framed(owner)) {
@@ -231,7 +233,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
     let mut references = BTreeMap::new();
     let mut missing = BTreeMap::new();
     let mut total = 0usize;
-    for kind in ["object", "door", "window"] {
+    for kind in ["object", "door", "window", "skylight"] {
         for &id in db.ids(kind) {
             if cancelled() {
                 return Err("cancelled".into());
@@ -253,7 +255,7 @@ pub fn source_report(reader: ObjectReader, paths: &[PathBuf], settings: &Value, 
             };
             let original = guid(source, 67).unwrap_or_default();
             let revision = loaded_revision(&db, owner, source).unwrap_or_default();
-            if kind != "object" {
+            if matches!(kind, "door" | "window") {
                 opening_count += 1;
                 let data = hosts.opening(&db, id, *part, kind);
                 with_wall += usize::from(data.get("wall_thickness_mm").is_some());

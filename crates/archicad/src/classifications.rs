@@ -20,7 +20,7 @@ fn system(v: Data<'_>) -> Result<(String, String)> {
 
 // Classification titles may contain punctuation and edition numbers. Only
 // the parameter used by expressions has to be a valid native identifier.
-fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+pub(super) fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
     let mut name = base.to_owned();
     for i in 2.. {
         if !taken(&name) {

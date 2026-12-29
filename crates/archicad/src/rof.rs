@@ -268,6 +268,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x77c780f02e1ddf4091b4c6169b14e516 => "navigator-data",
         0xb6524e7ff2b9c541866844dc0c515ad9 => "shell",
         0x79aa46679874ea4bbad8191cdad31d05 => "opening",
+        0x6ef0a954293e304888803cf85eb0ad27 => "skylight",
         0xbae7ba61e451214c83c91d52c0d9c3b9 => "wall-frame",
         0x99090647a4070c4a9ce88f5ec70d87fb => "multi-roof",
         0x1ae65a4c17af854b93e0005c987d5f5b => "railing",
@@ -300,6 +301,9 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x10b74ffbc8089546a420a4c142e04d33 => "elevation-db",
         0x4ffc827e1f9320499e4dfccc8e879ac9 => "elevation-source",
         0xeafd54c11685674797edc1d7538a339d => "elevation-item",
+        0xdd5545b08fa98847bdb1c4a0f7dcf754 => "section",
+        0x509ae4f923d3a845bd880d6b82e6aa7a => "section-db",
+        0xe8a778d0d06e2b458cb7189d702d0660 => "section-source",
         0xf7e137d2bc4d544e8cce9f1c3c7d2a8c => "interior-elevation",
         0xdb598755ea6a804bb47ffcd070b825cd => "picture",
         0x0d8e607a2b901d468cd9b63016765787 => "graphic-combination",
@@ -329,6 +333,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x0e4ce346847e0d49adcfbc13605e2224 => "list-definition",
         0xea2d06e2fbcfe6488b07a0eefac20d71 => "project-fields",
         0x313297c1cebd0d418ab87d628b449087 => "zone-category",
+        0x2e33d03ae2ef1a4992a65b14bfdd7229 => "zone",
         0x93a4ef5691439649a0561f18c2e4efdf | super::embedded::ARCHIVED => "library-entry",
         0xe02affd5ddebb549a850b5cfe9e0b438 => "surface",
         0x9b5e0c2b5e608f4baaaecc166f03bee5 => "building",
@@ -665,6 +670,122 @@ fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projectio
 }
 
 #[test]
+fn saved_sections_use_the_depth_line_and_split_stepped_sheet_frames() {
+    use openarchistudio_core::{
+        geom::P2,
+        model::{Element, Sheet},
+    };
+
+    let mut db = Records::default();
+    let key = |n| Id::from_be_bytes([n; 16]);
+    let mut add = |n, kind, mut bytes: Vec<u8>, links: &[u8]| {
+        bytes.extend(links.iter().flat_map(|&id| key(id).to_be_bytes()));
+        db.groups.entry(kind).or_default().push(key(n));
+        db.objects.insert(key(n), (kind, bytes));
+    };
+    let text = |offset, value: &str| {
+        let mut bytes = vec![0; offset];
+        bytes.extend((value.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes
+    };
+    let number = |bytes: &mut [u8], at: usize, n: f64| bytes[at..at + 8].copy_from_slice(&n.to_le_bytes());
+    add(1, "database", text(49, "Ground"), &[]);
+    add(2, "story", text(64, "Ground"), &[1]);
+    add(3, "storeys", text(62, "Ground"), &[]);
+    let mut scale = vec![0; 51];
+    scale[47] = 100;
+    add(4, "view-scale", scale, &[]);
+    add(5, "view-layers", text(53, "Cuts"), &[]);
+    let mut layers = text(59, "Cuts");
+    layers.extend([0; 43]);
+    layers[73] = 20;
+    add(6, "layer-combination", layers, &[]);
+    add(7, "view-options", Vec::new(), &[4, 5]);
+    for (i, stepped) in [(20, false), (40, true)] {
+        let mut plane = vec![0; 250];
+        for at in [108, 118, 124, 130, 140] {
+            plane[at] = 1;
+        }
+        number(&mut plane, 155, 4.);
+        number(&mut plane, 163, -1.);
+        let mut line = |values: &[f64]| {
+            plane.extend(1u16.to_le_bytes());
+            plane.extend((values.len() as u32 / 2).to_le_bytes());
+            plane.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+        };
+        if stepped {
+            line(&[4., -2., 7., -2., 7., -1., 9., -1.]);
+            line(&[4., 0., 9., 0.]);
+            line(&[4., 3., 9., 3.]);
+        } else {
+            line(&[9., -2., 4., -2.]);
+            line(&[9., 0., 4., 0.]);
+            line(&[9., 3., 4., 3.]);
+        }
+        add(i, "section", Vec::new(), &[]);
+        add(i + 1, "interior-plane", plane, &[i]);
+        add(i + 2, "section-db", text(69, "B"), &[i + 1]);
+        add(i + 3, "section-source", Vec::new(), &[i + 2]);
+        add(i + 4, "view-source", Vec::new(), &[i + 3, 7]);
+        add(i + 5, "saved-view", text(63, "Workshop"), &[i + 4]);
+    }
+
+    // At double magnification the drawing at 1:100 occupies 120 mm for
+    // 6 m, from station 3.5 m to 9.5 m. The step is at station 7 m.
+    let mut drawing = vec![0; 596];
+    for at in [177, 289] {
+        drawing[at] = 5;
+    }
+    drawing[295] = 6;
+    for at in [185, 416, 464, 500, 506, 512, 522] {
+        drawing[at] = 1;
+    }
+    for (at, v) in [(120, 0.01), (128, 0.08), (145, 0.08), (153, 0.06), (161, 0.2), (169, 0.18), (432, 2.), (588, 0.01)] {
+        number(&mut drawing, at, v);
+    }
+    add(60, "drawing-source", vec![0; 50], &[45]);
+    add(61, "linked-drawing", Vec::new(), &[60]);
+    add(62, "drawing", drawing, &[61]);
+    add(63, "drawref", Vec::new(), &[62]);
+    let progress = Progress::new();
+    let mut project = super::Project::new(&db, &progress).unwrap();
+    project.saved_views().unwrap();
+    let sheet = Sheet { name: "Study".into(), number: "01".into(), size: "A3".into(), ..Sheet::default() };
+    project.add_paper_element(key(64), Element::Sheet(sheet)).unwrap();
+    assert!(project.linked_drawing(key(64), key(63)).unwrap());
+    project.project_layers().unwrap();
+    let guid = |id| super::native_guid(key(id));
+    let m = &project.session.model;
+    let straight = m.section(guid(25)).unwrap();
+    assert_eq!((straight.start, straight.end), (P2(4000., -2000.), P2(9000., -2000.)));
+    assert_eq!((straight.depth, straight.crop), (Some(5000.), Some([-1000., 4000.])));
+    assert!(!project.section_steps.contains_key(&guid(25)));
+    let other = project.section_steps[&guid(45)][0];
+    assert_eq!(m.section(other).unwrap().depth, Some(4000.));
+    for id in [guid(25), guid(45), other] {
+        let g = &m.section(id).unwrap().graphics;
+        assert_eq!((g.scale, g.layer_combination), (Some(100.), 25));
+    }
+    let source = m.browser.sources.iter().find(|s| s.id == guid(45)).unwrap();
+    assert_eq!(source.source, guid(40));
+    assert_eq!(source.placements[0].frame, [P2(80., 60.), P2(200., 180.)]);
+    let Some(Element::Viewport(first)) = m.elements.get(guid(62)) else { panic!("missing section drawing") };
+    assert_eq!((first.view, first.at, first.scale), (guid(45), P2(115., 120.), 50.));
+    assert_eq!(first.crop, Some([P2(-500., -1000.), P2(3000., 5000.)]));
+    let next = m
+        .elements
+        .values()
+        .find_map(|e| match e {
+            Element::Viewport(v) if v.view == other => Some(v),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((next.at, next.scale), (P2(175., 120.), 50.));
+    assert_eq!(next.crop, Some([P2(0., -1000.), P2(2500., 5000.)]));
+}
+
+#[test]
 fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let mut db = Records::default();
     let key = |n| Id::from_be_bytes([n; 16]);
@@ -784,6 +905,7 @@ fn polygonal_opening_context_uses_the_hosting_axis_depth() {
     }
     put(&mut door, 123, 1.);
     put(&mut door, 131, 2.);
+    door[207] = 6;
     put(&mut door, 255, 1.);
     let mut db = Records::default();
     for (id, kind, bytes) in [(wall_id, "wall", wall), (door_id, "door", door), (part_id, "part", Vec::new())] {
@@ -832,6 +954,11 @@ fn polygonal_opening_context_measures_each_insert_independently_of_link_order() 
             put(&mut door, field, value);
         }
         door[335] = u8::from(id == first);
+        door[207] = 6;
+        if id == second {
+            door[207] = 8;
+            door.splice(211..211, [b'B', 0, b'2', 0]);
+        }
         db.groups.entry("door").or_default().push(id);
         db.objects.insert(id, ("door", door));
     }
@@ -869,7 +996,7 @@ fn element_fields(kind: &str, data: &mut Vec<u8>) -> Result<()> {
         "profile" | "circle-profile" => (39, 5, 3, false),
         "line-marker" | "witness-position" => (41, 3, 3, false),
         "selection-group" | "interior-plane" => (43, 4, 4, false),
-        "interior-elevation" | "elevation" => (45, 5, 5, false),
+        "interior-elevation" | "elevation" | "section" => (45, 5, 5, false),
         "drawing" | "hatch" | "document-element" | "witness-text" | "note" | "label" | "picture" => (47, 6, 6, false),
         "dimension" => (49, 7, 6, false),
         "border" | "arc" => (49, 7, 7, false),
@@ -909,7 +1036,7 @@ fn element_fields(kind: &str, data: &mut Vec<u8>) -> Result<()> {
         "column" => (623, 4),
         "colseg" => (164, 4),
         "opening" => (170, 4),
-        "door" | "window" => (348, 4),
+        "door" | "window" => (super::openings::station_at(Data(data))? + 101, 4),
         "witness" => (158, 18),
         "dimension" => (357, 1),
         _ => return Ok(()),

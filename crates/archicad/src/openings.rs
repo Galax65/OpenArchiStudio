@@ -87,23 +87,35 @@ impl SteppedReveal {
     }
 }
 
-pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<f64> {
-    // A zero storey-relative height is meaningful. Bytes 255..271
-    // are the insertion point for a polygonal host, not a sill height.
-    let z = v.mm(287)?;
-    match v.byte(336)? {
-        0 => Ok(z),
-        2 => Ok(round(z + floor - host_floor)),
+/// The station along the host follows the opening's variable-length
+/// UTF-16 element ID and 24 bytes of attributes. All placement fields,
+/// including the reveal and the height datum, move with that ID.
+pub(super) fn station_at(v: Data<'_>) -> Result<usize> {
+    let len = v.int(207)?;
+    require(len <= 65536, "opening id length")?;
+    let at = 211 + 2 * len + 24;
+    v.bytes(at, 8)?;
+    Ok(at)
+}
+
+/// A zero storey-relative height is meaningful. The XY insertion and
+/// normal for a polygonal host precede the sill in the same record.
+pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<(f64, Option<f64>)> {
+    let at = station_at(v)?;
+    let z = v.mm(at + 40)?;
+    match v.byte(at + 89)? {
+        0 => Ok((z, None)),
+        2 => Ok((round(z + floor - host_floor), Some(z))),
         _ => Err("unsupported opening height reference".into()),
     }
 }
 
 /// The database link identifies the reference storey. A wall may begin on a different one.
 fn place_sill(item: &mut Value, v: Data<'_>, datum: &Level, base: f64) -> Result<f64> {
-    let relative = sill(v, datum.elevation, base)?;
+    let (relative, anchor) = sill(v, datum.elevation, base)?;
     item["sill"] = json!(relative);
-    if v.byte(336)? == 2 {
-        item["sill_anchor"] = json!({"level":native_guid(datum.source),"offset":v.mm(287)?});
+    if let Some(offset) = anchor {
+        item["sill_anchor"] = json!({"level":native_guid(datum.source),"offset":offset});
     }
     Ok(relative)
 }
@@ -113,6 +125,7 @@ fn sill_anchor_uses_the_linked_storey_even_at_zero_offset() {
     let mut bytes = [0u8; 337];
     let datum = Level { source: 43, name: "Mezzanine".into(), elevation: 4600. };
     let mut item = json!({});
+    bytes[207] = 6;
     bytes[336] = 2;
     assert_eq!(place_sill(&mut item, Data(&bytes), &datum, 5100.).unwrap(), -500.);
     assert_eq!(item["sill_anchor"], json!({"level":native_guid(43),"offset":0.0}));
@@ -125,6 +138,31 @@ fn sill_anchor_uses_the_linked_storey_even_at_zero_offset() {
     assert!(relative.get("sill_anchor").is_none());
     bytes[336] = 1;
     assert!(place_sill(&mut relative, Data(&bytes), &datum, 5100.).is_err());
+}
+
+#[test]
+fn opening_station_and_sill_follow_the_utf16_element_id() {
+    let datum = Level { source: 53, name: "Gallery".into(), elevation: 3800. };
+    for label in ["", "W3", "🪟 Bay north"] {
+        let mut bytes = vec![0; 207];
+        bytes.extend((label.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(label.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes.extend([0; 24]);
+        bytes.extend(2.375_f64.to_le_bytes());
+        bytes.extend([0; 32]);
+        bytes.extend((-0.125_f64).to_le_bytes());
+        bytes.extend([0; 41]);
+        bytes.push(2);
+        let v = Data(&bytes);
+        let mut item = json!({});
+        assert_eq!(v.mm(station_at(v).unwrap()).unwrap(), 2375.);
+        assert_eq!(place_sill(&mut item, v, &datum, 3760.).unwrap(), -85.);
+        assert_eq!(item["sill_anchor"], json!({"level":native_guid(53),"offset":-125.}));
+        bytes.pop();
+        assert!(sill(Data(&bytes), datum.elevation, 3760.).is_err());
+        bytes[207..211].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(station_at(Data(&bytes)).is_err());
+    }
 }
 
 /// Whether the part says how thick its frame is. One measured from the face opposite to the one it opens to is set
@@ -140,12 +178,13 @@ impl Project<'_> {
         let wall_id = self.db.link(v, "wall")?;
         let host = self.walls.get(&wall_id).ok_or("missing host wall")?;
         let [width, height] = v.point(123)?;
+        let at = station_at(v)?;
         let offset = if let Some(&station) = host.offsets.get(&id) {
             station
         } else if host.reversed {
-            host.length - v.mm(247)?
+            host.length - v.mm(at)?
         } else {
-            v.mm(247)?
+            v.mm(at)?
         };
         require(width > 0. && height > 0., "opening size")?;
         let window = kind == "window";
@@ -195,7 +234,7 @@ impl Project<'_> {
             Ok(label)
         } else {
             let from_back = v.byte(119)? == v.byte(120)?;
-            s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(295)?);
+            s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(at + 48)?);
             self.panels(&mut s, p, window, width, height, host.surface)
         };
         let name = match result {

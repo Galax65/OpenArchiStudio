@@ -1,4 +1,8 @@
 //! AC27 and AC30 public view definitions and references from live paper drawings.
+mod index;
+mod rooms;
+mod sections;
+
 use super::*;
 use openarchistudio_core::{
     browser::{Folder, Item, SourcePlacement, SourceView},
@@ -10,11 +14,11 @@ use openarchistudio_core::{
 /// the table. Use the actual upper left corner for the live grid when
 /// the source origin or the full column width identifies it exactly.
 /// Keep the original frame untouched in the source placement.
-fn index_frame(mut frame: [P2; 2], origin: P2, widths: [f64; 2]) -> [P2; 2] {
+fn index_frame(mut frame: [P2; 2], origin: P2, widths: &[f64]) -> [P2; 2] {
     const PAD: f64 = 0.01;
     let close = |v: f64| (v - PAD).abs() < 1e-6;
     let width = frame[1].0 - frame[0].0;
-    let step = widths[0] + widths[1] + 2.;
+    let step = widths.iter().sum::<f64>() + 2.;
     let n = ((width + 2.) / step).round();
     if width > 2. * PAD && (close(origin.0 - frame[0].0) || (n >= 1. && close((width + 2. - n * step) * 0.5))) {
         frame[0].0 += PAD;
@@ -28,10 +32,10 @@ fn index_frame(mut frame: [P2; 2], origin: P2, widths: [f64; 2]) -> [P2; 2] {
 #[test]
 fn sheet_index_frame_recognises_only_measured_clipping_allowances() {
     let a = [P2(10., 20.), P2(112.02, 120.)];
-    assert_eq!(index_frame(a, P2(61.01, 70.), [10., 40.]), [P2(10.01, 20.), a[1]]);
+    assert_eq!(index_frame(a, P2(61.01, 70.), &[10., 40.]), [P2(10.01, 20.), a[1]]);
     let b = [P2(-0.01, -50.), P2(88., 0.01)];
-    assert_eq!(index_frame(b, P2(0., 0.), [10., 40.]), [P2(0., -50.), P2(88., 0.)]);
-    assert_eq!(index_frame(b, P2(2., 3.), [10., 40.]), b);
+    assert_eq!(index_frame(b, P2(0., 0.), &[10., 40.]), [P2(0., -50.), P2(88., 0.)]);
+    assert_eq!(index_frame(b, P2(2., 3.), &[10., 40.]), b);
 }
 
 fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
@@ -50,6 +54,77 @@ fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
         u[i] = -factor * angle.sin();
     }
     Ok([r, u])
+}
+
+#[derive(Debug, PartialEq)]
+enum DocumentSelection {
+    All,
+    Explicit(usize),
+    Projected,
+}
+
+// The element selection and the 3D filter have different headers. Keep
+// the explicit list intact, including references to missing elements.
+fn document_layout(v: Data<'_>) -> Result<(usize, usize, DocumentSelection)> {
+    let count = v.int(510)?;
+    let (origin, selection) = if count <= v.0.len() / 16 && matches!(v.0.len().checked_sub(726 + count * 16), Some(305 | 309)) {
+        let selection = if v.byte(508)? == 1 { DocumentSelection::Explicit(count) } else { DocumentSelection::All };
+        (726 + count * 16, selection)
+    } else {
+        // The first GUID array lists element classes. The filter also
+        // stores a marquee polygon and an independent list of references.
+        // Neither array tells us which elements the document actually drew.
+        let classes = v.int(66)?;
+        require(v.short(42)? == 5 && v.short(44)? == 3 && v.short(64)? == 1 && (1..=1024).contains(&classes), "unknown document filter")?;
+        let at = 70 + 16 * classes;
+        require(v.short(at)? == 2 && v.short(at + 2)? == 1 && v.int(at + 4)? == 0 && v.short(at + 8)? == 1, "unknown document marquee")?;
+        let points = v.int(at + 10)?;
+        require((3..=65536).contains(&points), "document marquee size")?;
+        let refs = at + 14 + 16 * points + 88;
+        let n = v.int(refs + 2)?;
+        require(v.short(refs)? == 1 && n <= v.0.len() / 16, "document filter extent")?;
+        let origin = refs + 6 + 16 * n + 128;
+        require(v.short(origin - 111)? == 3 && v.short(origin - 109)? == 1, "unknown document camera")?;
+        (origin, DocumentSelection::Projected)
+    };
+    // Both additional words in version 4 follow the projection axes.
+    let extra = match v.short(origin + 134)? {
+        3 => 0,
+        4 => 4,
+        _ => return Err("unsupported projection options".into()),
+    };
+    require(v.0.len() == origin + 305 + extra, "unknown projection layout")?;
+    Ok((origin, extra, selection))
+}
+
+#[test]
+fn document_filter_keeps_the_projection_after_the_marquee_separate_from_explicit_selection() {
+    let mut list = vec![0; 726 + 16 + 309];
+    list[508] = 1;
+    list[510] = 1;
+    list[742 + 134] = 4;
+    assert_eq!(document_layout(Data(&list)).unwrap(), (742, 4, DocumentSelection::Explicit(1)));
+    list[508] = 0;
+    assert_eq!(document_layout(Data(&list)).unwrap().2, DocumentSelection::All);
+
+    let mut filter = vec![0; 70 + 3 * 16];
+    filter[42] = 5;
+    filter[44] = 3;
+    filter[64] = 1;
+    filter[66] = 3;
+    filter.extend([2, 0, 1, 0, 0, 0, 0, 0, 1, 0, 5, 0, 0, 0]);
+    filter.extend([0; 5 * 16 + 88]);
+    let refs = filter.len();
+    filter.extend([1, 0, 3, 0, 0, 0]);
+    filter.extend([0; 3 * 16 + 128]);
+    let origin = filter.len();
+    filter[origin - 111] = 3;
+    filter[origin - 109] = 1;
+    filter.extend([0; 305]);
+    filter[origin + 134] = 3;
+    assert_eq!(document_layout(Data(&filter)).unwrap(), (origin, 0, DocumentSelection::Projected));
+    filter[refs + 2] += 1;
+    assert!(document_layout(Data(&filter)).is_err());
 }
 
 // A projection stores both a camera and parallel axes. Only its mode says
@@ -176,6 +251,41 @@ impl<'a> DrawingPosition<'a> {
     }
 }
 
+/// A four-sided drawing can also be skewed. Only the entire axis-aligned
+/// rectangle is already represented by the source crop.
+fn drawing_polygon(v: Data<'_>, frame: [P2; 2], n: usize) -> Result<Vec<P2>> {
+    require((4..=129).contains(&n) && v.point::<2>(205)? == v.point::<2>(205 + 16 * (n - 1))?, "unsupported drawing polygon")?;
+    let P2(w, h) = frame[1] - frame[0];
+    let mut polygon = Vec::with_capacity(n - 1);
+    for i in 0..n - 1 {
+        let [x, y] = v.point(205 + 16 * i)?;
+        polygon.push(P2((x - frame[0].0) / w, (y - frame[0].1) / h));
+    }
+    if polygon.len() == 4
+        && polygon.iter().all(|p| (p.0 == 0. || p.0 == 1.) && (p.1 == 0. || p.1 == 1.))
+        && openarchistudio_core::geom::area(&polygon).abs() == 1.
+    {
+        polygon.clear();
+    }
+    Ok(polygon)
+}
+
+#[test]
+fn plan_frames_use_the_actual_outline_instead_of_the_corner_count() {
+    let frame = [P2(-1000., 0.), P2(1000., 500.)];
+    let outline = |corners: &[[f64; 2]]| {
+        let mut bytes = vec![0; 205];
+        bytes.extend(corners.iter().flatten().flat_map(|x| x.to_le_bytes()));
+        drawing_polygon(Data(&bytes), frame, corners.len())
+    };
+    assert!(outline(&[[-1., 0.], [-1., 0.5], [1., 0.5], [1., 0.], [-1., 0.]]).unwrap().is_empty());
+    assert_eq!(
+        outline(&[[-1., 0.], [1., 0.], [0., 0.5], [-1., 0.5], [-1., 0.]]).unwrap(),
+        vec![P2(0., 0.), P2(1., 0.), P2(0.5, 1.), P2(0., 1.)]
+    );
+    assert!(outline(&[[-1., 0.], [1., 0.], [0., 0.5], [-1., 0.5]]).is_err());
+}
+
 #[test]
 fn drawing_position_follows_polygon_title_and_font_tables() {
     fn text(bytes: &mut Vec<u8>, s: &str) {
@@ -229,10 +339,11 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
     let mut name = node.text(63)?;
     let mut code = String::new();
     let mut level = None;
-    let (kind, base) = ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "projection-3d", "elevation-source"]
-        .into_iter()
-        .find_map(|k| db.link(source, k).ok().map(|b| (k, b)))
-        .ok_or("view source")?;
+    let (kind, base) =
+        ["story", "sheet-index", "document-3d", "interior-source", "worksheet", "projection-3d", "elevation-source", "section-source"]
+            .into_iter()
+            .find_map(|k| db.link(source, k).ok().map(|b| (k, b)))
+            .ok_or("view source")?;
     let v = db.get(base);
     let kind = if kind == "projection-3d" {
         match v.byte(56)? {
@@ -260,11 +371,11 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
             code = v.text(66 + 2 * v.int(60)?)?;
             v.text(60)?
         }
-        "elevation-source" => {
-            let owner = db.one(v, "elevation-db")?;
-            // Saved views and the project-map elevation share the marker's
-            // document, including dimensions, but have distinct view IDs.
-            document = db.link(db.one(owner, "interior-plane")?, "elevation")?;
+        "elevation-source" | "section-source" => {
+            let (database, marker) = if kind == "section-source" { ("section-db", "section") } else { ("elevation-db", "elevation") };
+            let owner = db.one(v, database)?;
+            // Saved views share the marker's document but keep their own IDs.
+            document = db.link(db.one(owner, "interior-plane")?, marker)?;
             code = owner.text(69 + 2 * owner.int(63)?)?;
             owner.text(63)?
         }
@@ -821,12 +932,10 @@ impl Project<'_> {
         let marker = db.link(plane, "elevation")?;
         let name = v.text(63)?;
         let code = v.text(69 + 2 * name.encode_utf16().count())?;
-        let end = after_font(plane, after_text(plane, 110)? + 6)?;
-        let start = end + 110 + if plane.short(43)? == 131 { 4 } else { 0 };
-        require(plane.int(start - 4)? == 2 && plane.int(start + 34)? == 2, "unsupported elevation contour")?;
-        let [x, y, a, z] = plane.point(start)?;
-        let [p, q, c, d] = plane.point(start + 38)?;
-        let [hi, lo] = plane.point(end + 9)?;
+        let lines = sections::Lines::read(plane)?;
+        let &[[x, y, a, z]] = lines.main.as_slice() else { return Err("unsupported elevation contour".into()) };
+        let [p, q, c, d] = lines.far;
+        let [lo, hi] = lines.crop;
         let elevation = Elevation::from_planes([x, y, a, z], [p, q, c, d], [lo, hi])?;
         let members: std::collections::BTreeSet<_> =
             db.many(v, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
@@ -1184,6 +1293,8 @@ impl Project<'_> {
 
     pub(super) fn saved_views(&mut self) -> Result<()> {
         let db = self.db;
+        let zones = rooms::Zones::import(self)?;
+        let schemes = schedules::schemes(db);
         let mut seen = HashSet::new();
         let mut folders = Vec::new();
         let mut sources = Vec::new();
@@ -1223,7 +1334,16 @@ impl Project<'_> {
                         Err(e) => self.report.skip("plan view", id, &e),
                     }
                 } else if data.kind == "sheet-index" {
-                    if let Err(e) = self.sheet_index(id, &data) {
+                    if db.get(base).bytes(72, 4).is_ok_and(|tag| tag == b"ELED") {
+                        let result = db
+                            .get(base)
+                            .id(56)
+                            .and_then(|key| schemes.get(&key).copied().ok_or_else(|| "missing schedule scheme".into()))
+                            .and_then(|scheme| zones.schedule(self, id, &data, scheme));
+                        if let Err(e) = result {
+                            self.report.skip("saved schedule", id, &e);
+                        }
+                    } else if let Err(e) = self.sheet_index(id, base, &data) {
                         self.report.skip("sheet index", id, &e);
                     }
                 } else if data.kind == "worksheet" {
@@ -1236,6 +1356,19 @@ impl Project<'_> {
                             self.report.partial(id, "vector worksheet with partial decoration");
                         }
                         Err(e) => self.report.skip("worksheet", id, &e),
+                    }
+                } else if data.kind == "section-source" {
+                    match self.section_view(id, &data, base) {
+                        Ok(()) => {
+                            rows.push(Item::View(data.id));
+                            if let Some(steps) = self.section_steps.get(&data.id) {
+                                rows.extend(steps.iter().copied().map(Item::View));
+                                self.report.partial(id, "stepped section split into parallel native sections with partial annotations");
+                            } else {
+                                self.report.partial(id, "saved section with partial graphics and annotations");
+                            }
+                        }
+                        Err(e) => self.report.skip("saved section", id, &e),
                     }
                 } else if data.kind == "elevation-source" {
                     let result = db.link(db.get(base), "elevation-db").and_then(|owner| self.project_elevation(owner, Some((id, &data))));
@@ -1307,55 +1440,6 @@ impl Project<'_> {
         Ok(())
     }
 
-    // Two-column sheet lists carry ordered sheet references. The title,
-    // field headings, column widths and text attributes precede the rows.
-    fn sheet_index(&mut self, id: Id, source: &SourceView) -> Result<()> {
-        use openarchistudio_core::schedule::{Field, SheetIndex};
-        let db = self.db;
-        let mut choices =
-            db.ids("index-definition").iter().map(|&g| db.get(g)).filter(|v| v.text(81).as_deref() == Ok(source.name.as_str()));
-        let v = choices.next().ok_or("missing index definition")?;
-        require(choices.next().is_none(), "ambiguous index definition")?;
-        let current = v.short(43)? == 131;
-        let shift = 2 * v.int(81)? + if current { 10 } else { 0 };
-        let mut font = v.text(shift + 494)?;
-        let font_units = v.int(shift + 494)?;
-        if let Some((name, _)) = font.split_once(" Кириллический") {
-            font = name.into();
-        }
-        let row = v.number(shift + 500 + 2 * font_units)?;
-        let size = v.number(shift + 484)?;
-        let title_at = shift + if current { 2013 } else { 2009 };
-        let title = v.text(title_at)?;
-        let header = if current { 160 } else { 144 };
-        let next = if current { 367 } else { 312 };
-        let number = title_at + header + next + 2 * v.int(title_at)?;
-        let first_source = number + header + 2 * v.int(number)?;
-        let name = first_source + next + 2 * v.int(first_source)?;
-        let heading = |at| v.text(at);
-        let width = |at| v.number(at + 12 + 2 * v.int(at)?);
-        let widths = [width(number)?, width(name)?];
-        let sheets: Vec<_> = db.many(v, "layout").into_iter().map(native_guid).collect();
-        let count_at = name + 2 * v.int(name)? + if current { 518 } else { 451 };
-        require(!sheets.is_empty() && sheets.len() == v.int(count_at)?, "unsupported project index columns or selection")?;
-        let fields = vec![
-            Field { name: "Number".into(), heading: Some(heading(number)?), ..Default::default() },
-            Field { name: "Name".into(), heading: Some(heading(name)?), ..Default::default() },
-        ];
-        let metrics = content::cell_metrics(&font);
-        let index = SheetIndex { title, font, size, metrics, row, widths, sheets, folder: None };
-        let sc = openarchistudio_core::model::Schedule {
-            name: source.name.clone(),
-            of: "sheet".into(),
-            fields,
-            sheet_index: Some(index),
-            ..Default::default()
-        };
-        self.add_paper_element(id, Element::Schedule(sc))?;
-        self.report.partial(id, "live sheet list with inferred column breaks");
-        Ok(())
-    }
-
     fn plan_view(&mut self, id: Id, data: &SourceView, floor: i32) -> Result<()> {
         let m = &self.session.model;
         let level = &self.levels.get(&floor).ok_or("missing storey")?.name;
@@ -1415,26 +1499,22 @@ impl Project<'_> {
         let db = self.db;
         let owner = db.one(db.get(base), "document-db")?;
         let settings = db.one(owner, "document-settings")?;
-        let count = settings.int(510)?;
-        let length = count.checked_mul(16).ok_or("selection size")?;
-        require(length <= settings.0.len(), "selection extent")?;
-        let origin = 726 + length;
-        // The visibility options have their own version. Both extra words
-        // are after the camera, so do not shift axes or lighting calibration.
-        let extra = match settings.short(origin + 134)? {
-            3 => 0,
-            4 => 4,
-            _ => return Err("unsupported projection options".into()),
-        };
-        require(settings.0.len() == origin + 305 + extra, "unknown projection layout")?;
-        let members = if settings.byte(508)? == 1 {
-            let mut ids = std::collections::BTreeSet::new();
-            for i in 0..count {
-                ids.insert(native_guid(settings.id(514 + 16 * i)?));
+        let (origin, extra, selection) = document_layout(settings)?;
+        let members = match selection {
+            DocumentSelection::All => None,
+            DocumentSelection::Explicit(count) => {
+                let mut ids = std::collections::BTreeSet::new();
+                for i in 0..count {
+                    ids.insert(native_guid(settings.id(514 + 16 * i)?));
+                }
+                Some(ids)
             }
-            Some(ids)
-        } else {
-            None
+            DocumentSelection::Projected => {
+                let ids: std::collections::BTreeSet<_> =
+                    db.many(owner, "document-element").into_iter().filter_map(|id| linked_model(db, db.get(id))).collect();
+                require(!ids.is_empty(), "no linked 3D document elements")?;
+                Some(ids)
+            }
         };
         let [r, u] = projection_axes(settings, origin)?;
         let azimuth = settings.number(origin - 107)?;
@@ -1450,6 +1530,9 @@ impl Project<'_> {
             Vec::new()
         };
         self.projected_view(id, src, [r, u], members, None)?;
+        if selection == DocumentSelection::Projected {
+            self.report.partial(id, "3D document membership restored from projected elements without full filter and clipping settings");
+        }
         if let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(id)) {
             let projection = &mut v.graphics.projection;
             // 2 = illuminated colour, 3 = native surface colour without lighting.
@@ -1551,13 +1634,12 @@ impl Project<'_> {
         info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });
         require(
             m.plan_view(source).is_some()
-                || matches!(m.elements.get(source), Some(Element::Schedule(_)))
+                || matches!(m.elements.get(source), Some(Element::Schedule(_) | Element::Section(_)))
                 || matches!(m.elements.get(source),Some(Element::View3D(v)) if v.document.is_some()),
             "missing live projection",
         )?;
-        let mut polygon = Vec::new();
         let n = v.int(177)?;
-        if v.int(181)? != 0 {
+        let polygon = if v.int(181)? != 0 {
             require(n == 5 && v.int(181)? == 4, "unsupported drawing arcs")?;
             let P2(w, h) = frame[1] - frame[0];
             for i in 0..4 {
@@ -1574,19 +1656,29 @@ impl Project<'_> {
                     "noncircular drawing arcs",
                 )?;
             }
-            polygon = openarchistudio_core::sheet::ellipse_frame();
-        } else if n != 5 {
-            require(n <= 129 && v.point::<2>(205)? == v.point::<2>(205 + 16 * (n - 1))?, "unsupported drawing polygon")?;
-            let P2(w, h) = frame[1] - frame[0];
-            for i in 0..n - 1 {
-                let [x, y] = v.point(205 + 16 * i)?;
-                polygon.push(P2((x - frame[0].0) / w, (y - frame[0].1) / h));
-            }
-        }
+            openarchistudio_core::sheet::ellipse_frame()
+        } else if n != 5 || m.plan_view(source).is_some() {
+            drawing_polygon(v, frame, n)?
+        } else {
+            Vec::new()
+        };
         require(angle == 0., "rotated plan frame")?;
         let frame = match m.elements.get(source) {
             Some(Element::Schedule(sc)) if scale == 1. && polygon.is_empty() => {
-                sc.sheet_index.as_ref().map_or(frame, |index| index_frame(frame, origin, index.widths))
+                sc.sheet_index.as_ref().map_or(frame, |index| {
+                    // A room list can start inside a larger paper frame. Its
+                    // saved origin, not the blank margin, locates the table.
+                    if sc.of == "room"
+                        && origin.0 >= frame[0].0
+                        && origin.1 <= frame[1].1
+                        && origin.1 > frame[0].1
+                        && origin.0 + index.widths.iter().sum::<f64>() <= frame[1].0 + 1e-6
+                    {
+                        [P2(origin.0, frame[0].1), P2(frame[1].0, origin.1)]
+                    } else {
+                        index_frame(frame, origin, &index.widths)
+                    }
+                })
             }
             _ => frame,
         };
@@ -1610,7 +1702,11 @@ impl Project<'_> {
             border: v.int(181)? != 0,
             anchor: 4,
         };
-        self.add_paper_element(id, Element::Viewport(vp))?;
+        if matches!(m.elements.get(source), Some(Element::Section(_))) {
+            self.section_drawing(id, vp, origin)?;
+        } else {
+            self.add_paper_element(id, Element::Viewport(vp))?;
+        }
         self.report.partial(id, "linked drawing with approximate view graphics");
         Ok(true)
     }
