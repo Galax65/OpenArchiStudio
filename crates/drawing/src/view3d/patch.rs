@@ -109,10 +109,13 @@ impl Scene {
         // The indices used by existing triangles survive appearance-only
         // edits. A change of catalogue, geometry settings or images still
         // takes the full path. Keep the patch relative to the original base.
+        // Undo can bring back the picture released by an appearance
+        // change. Both snapshots are already checked at this point.
+        let appearance = |old: &Model| after.finish_changes(old).or_else(|| old.finish_changes(after));
         let (mut changed, finishes) = match after.changed_since(before) {
             Changed::Ids(ids) => (ids, BTreeSet::new()),
             Changed::All => {
-                let Some(slots) = after.finish_changes(before) else { return Patched::Whole };
+                let Some(slots) = appearance(before) else { return Patched::Whole };
                 let Changed::Ids(ids) = after.elements.changed_since(&before.elements) else { return Patched::Whole };
                 (ids, slots)
             }
@@ -121,7 +124,7 @@ impl Scene {
         let mut owners = BTreeSet::new();
         let mut texture_only = false;
         let previous = if last.materials != after.materials {
-            let Some(slots) = after.finish_changes(last) else { return Patched::Whole };
+            let Some(slots) = appearance(last) else { return Patched::Whole };
             texture_only =
                 after.materials.values().zip(last.materials.values()).all(|(a, b)| a.color == b.color && a.transparency == b.transparency);
             for scene in std::iter::once(self.as_ref()).chain(self.under.iter().map(|u| u.scene.as_ref())) {

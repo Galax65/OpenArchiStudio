@@ -1596,8 +1596,13 @@ impl Orbit {
             return;
         }
         let Some(mesh) = self.mesh_kept().filter(|m| m.small_patch() == Some(false) && !self.hold_build) else { return };
+        // Navigation and placement already wake the view when they end.
+        // Don't compete with them for the GPU or poll an idle flight.
+        if self.fly.is_some() || self.drag.is_some() || self.placement_drag.is_some() {
+            return;
+        }
         let paused = self.patched_at.map_or(COMPACT, |t| t.elapsed());
-        if paused < COMPACT || self.drag.is_some() {
+        if paused < COMPACT {
             ctx.request_repaint_after(COMPACT.saturating_sub(paused).max(std::time::Duration::from_millis(100)));
             return;
         }

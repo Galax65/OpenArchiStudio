@@ -103,6 +103,14 @@ fn drawn_as_whole(s: &mut Session, edits: &[(&str, Value)], gpu: &mut Gpu) {
         };
         let patched = Arc::new(Mesh::patched(&base_mesh, &patch, &look, &|| false).unwrap().unwrap());
         let whole = Arc::new(Mesh::new(&Scene::for_look(&s.model, &look), &look).unwrap());
+        if *cmd == "material" {
+            // The desktop worker folds a large patch into a single scene
+            // after editing pauses. It must not restore old texture slots.
+            let settled = patch.update(&s.model, &s.model);
+            let mesh = Mesh::new(&settled, &look).unwrap();
+            assert_eq!(mesh.skins, whole.skins);
+            assert!(mesh.texels == whole.texels, "different pixels after the patch was folded in");
+        }
         let caps = look.section_box().map(|_| Arc::new(CapSource::new(&s.model).caps_in(&s.model, None, &look)));
         let picked = patch.spans.first().map(|s| s.id).or_else(|| s.model.elements.keys().next().copied()).unwrap();
         let tints = if n % 2 == 1 { vec![(picked, Rgb(58, 120, 224))] } else { Vec::new() };

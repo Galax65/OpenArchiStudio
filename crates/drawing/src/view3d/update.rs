@@ -55,8 +55,9 @@ impl Scene {
     /// [`Scene::update`], none when `cancelled`.
     pub fn update_cancellable(&self, before: &Model, after: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
         match self.made_since(before, after, cancelled) {
-            // A patch goes into what lies under it, with what the edit changed.
-            Made::Some(made) => self.under.as_ref().map_or(self, |u| &u.scene).spliced(after, made, cancelled),
+            // Merge into the underlying geometry, but keep the current
+            // patch's samplers. A material may have changed in the same slot.
+            Made::Some(made) => self.under.as_ref().map_or(self, |u| &u.scene).spliced(after, made, self.skins.clone(), cancelled),
             Made::Whole => Scene::new_among_cancellable(after, None, self.joins, cancelled),
             Made::Cancelled => None,
         }
@@ -99,8 +100,13 @@ impl Scene {
 
     /// This scene with `made`'s elements' triangles in place of theirs, and every element of `after` that isn't any more taken
     /// out.
-    fn spliced(&self, after: &Model, mut made: HashMap<Id, Vec<Tri>>, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
-        let mut skins = self.skins.clone();
+    fn spliced(
+        &self,
+        after: &Model,
+        mut made: HashMap<Id, Vec<Tri>>,
+        mut skins: Vec<Option<super::Sampler>>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Scene> {
         for own in made.values() {
             skins_for(after, &mut skins, own);
         }
