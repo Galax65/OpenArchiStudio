@@ -316,6 +316,9 @@ pub(super) fn translate(
                 ctx.projection = Projection::Never;
                 b.plan_points.clear();
                 b.projected_points.clear();
+                b.plan_valid_if.clear();
+                b.edge_valid_if = None;
+                b.ordered_plan = false;
             }
             let prior = b.needs.borrow().len();
             if let Err(e) = ctx.cases(b, entry, scripts, role, &inputs, 0) {
@@ -351,8 +354,12 @@ pub(super) fn translate(
             ctx.warn(&why);
         }
     }
-    if let Some(lines) =
-        b.data["symbols"].as_array_mut().filter(|v| v.len() > 64 && v.iter().filter(|m| m["text"].is_null()).take(65).count() > 64)
+    // Distinct polygon topologies can cross this threshold together even
+    // when no single plan does. Keep the original line sequence for the
+    // comparison of the active marks and all subsequent sizes.
+    if !b.ordered_plan
+        && let Some(lines) =
+            b.data["symbols"].as_array_mut().filter(|v| v.len() > 64 && v.iter().filter(|m| m["text"].is_null()).take(65).count() > 64)
     {
         chain_lines(lines);
     }
@@ -951,6 +958,49 @@ impl Context<'_> {
         let origin = self.origins[usize::from(role == "2DSC")].clone();
         let prior = b.needs.borrow().len();
         let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
+        // Inheriting either of two coincident source edges can be harmless:
+        // the script may read only the points, or draw both tags alike.
+        // Compare both complete plans at this exact threshold. Never choose
+        // the appearance of an ambiguous source by insertion order.
+        if role == "2DSC" && b.size_trial && b.edge_choice.is_none() && why.ends_with("ambiguous inherited polygon edge") {
+            let stopped = self.drawn(b, marks);
+            let stopped_size = b.size;
+            let mut first: Option<Drawn> = None;
+            let exclusion = b.edge_valid_if.take();
+            for answer in [false, true] {
+                self.projection = before.clone();
+                b.size = base;
+                b.edge_choice = Some(answer);
+                b.edge_seen = false;
+                let result = self.cases(b, entry, scripts, role, inputs, 4);
+                b.edge_choice = None;
+                let seen = std::mem::take(&mut b.edge_seen);
+                let drawn = self.drawn(b, marks);
+                if let Some(prior) = &first
+                    && result.is_ok()
+                    && seen
+                    && prior.0[0] == drawn.0[0]
+                    && prior.1 == drawn.1
+                    && prior.0[1] != drawn.0[1]
+                    && let Some((name, test)) = exclusion.as_ref()
+                {
+                    let guard =
+                        if let Some(prev) = b.plan_valid_if.get(name) { limited(format!("and({prev},{test})"))? } else { test.clone() };
+                    b.plan_valid_if.insert(name.clone(), guard);
+                    self.projection = before;
+                    b.size = base;
+                    return Ok(());
+                }
+                if result.is_err() || !seen || first.as_ref().is_some_and(|prior| *prior != drawn) {
+                    b.size = stopped_size;
+                    self.redraw(b, stopped);
+                    return Err(why);
+                }
+                first = Some(drawn);
+            }
+            self.redraw(b, first.ok_or("missing polygon plan")?);
+            return Ok(());
+        }
         // A probe to complete a contour does not also need to resolve
         // later structural choices in every branch of the script.
         let polygon = why.ends_with("dynamic polygon resize count") || why.ends_with("conditional polygon operation");

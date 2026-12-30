@@ -512,6 +512,22 @@ pub(super) fn excluded_by_choices(shared: &Shared, guard: &Option<String>, test:
     false
 }
 
+/// Ordering a grid needs the sign of a separation, not its magnitude.
+/// Only accept disjoint ranges beyond the comparison tolerance. Overlap
+/// (even a single common endpoint) cannot prove order or coincidence.
+pub(super) fn interval_order(shared: &Shared, a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    let list = shared.list.borrow();
+    let mut terms = Terms { list: &list, incomplete: true, ..Default::default() };
+    let mut cases =
+        Cases { shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+    let (x, y) = (cases.node(a, 0)?, cases.node(b, 0)?);
+    let (left, right) = (cases.spans[x], cases.spans[y]);
+    if left.0 > left.1 || right.0 > right.1 {
+        return None;
+    }
+    Some(if apart("<", left, right)? == 1. { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater })
+}
+
 /// Two ends of a contour may separate only while a recess is deep
 /// enough to draw it. A conjunct bounds exactly its operand, never a
 /// similar expression or one arm of a disjunction. This proof only uses

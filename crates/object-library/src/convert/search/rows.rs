@@ -105,6 +105,25 @@ impl Compare<'_> {
         }
     }
 
+    /// A moving intersection may add copies belonging only to other
+    /// size intervals. Require all active marks in their original order.
+    /// The two drafts need not use the same local names for their guards.
+    fn ordered_symbols(&self, before: &Value, after: &Value) -> bool {
+        fn active(at: &At, symbols: &Value) -> Option<Vec<Value>> {
+            let mut take = Vec::new();
+            for symbol in symbols.as_array()? {
+                if at.visible(symbol)? {
+                    let mut visible = symbol.clone();
+                    visible.as_object_mut()?.remove("visible");
+                    take.push(visible);
+                }
+            }
+            Some(take)
+        }
+        let (Some(a), Some(b)) = (active(&self.old, before), active(&self.new, after)) else { return false };
+        a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| self.same(a, b))
+    }
+
     /// A translated shape has the same axes and angles, with every pivot
     /// translated with it. For a texture, the move places the map's origin.
     /// Earlier steps in that frame (stored last) do not move at all.
@@ -211,19 +230,48 @@ impl Compare<'_> {
     }
 }
 
+pub(super) fn same_geometry(part: &Part, before: &Found, after: &Found) -> bool {
+    let (Some(old), Some(new)) = (At::placement(part, before), At::placement(part, after)) else { return false };
+    let check = Compare { old, new, drafts: [&before.builder, &after.builder] };
+    let (a, b) = (&before.builder.data, &after.builder.data);
+    let (left, right) = (items(&a["forms"]), items(&b["forms"]));
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(x, y)| {
+            if x.get("allow_surface").is_none() && y["allow_surface"] == true {
+                // A variable extrusion can become a surface at zero thickness.
+                // This flag has no effect on a solid at the placed settings.
+                let Some((lo, hi)) = check.old.number(&x["from"]).zip(check.old.number(&x["to"])) else { return false };
+                if (hi - lo).abs() <= 1e-6 {
+                    return false;
+                }
+                let mut old = x.clone();
+                old["allow_surface"] = Value::Bool(true);
+                check.same(&old, y)
+            } else {
+                check.same(x, y)
+            }
+        })
+        && check.same(&a["symbols"], &b["symbols"])
+        && check.same(&a["plan_forms"], &b["plan_forms"])
+}
+
 pub(super) fn equivalent(part: &Part, before: &Found, after: &Found) -> bool {
     let (a, b) = (&before.builder.data, &after.builder.data);
     let (old, new) = (items(&a["forms"]), items(&b["forms"]));
-    if old.len() <= new.len()
-        || old.iter().any(|f| f.get("repeat").is_some())
-        || new.iter().all(|f| f.get("repeat").is_none())
-        || items(&a["symbols"]).len() != items(&b["symbols"]).len()
+    let ordered = after.builder.ordered_plan;
+    if old.iter().any(|f| f.get("repeat").is_some())
+        || !ordered
+            && (old.len() <= new.len()
+                || new.iter().all(|f| f.get("repeat").is_none())
+                || items(&a["symbols"]).len() != items(&b["symbols"]).len())
     {
         return false;
     }
     let (Some(old_at), Some(new_at)) = (At::placement(part, before), At::placement(part, after)) else { return false };
     let check = Compare { old: old_at, new: new_at, drafts: [&before.builder, &after.builder] };
-    check.covers(old, new).is_some() && check.same(&a["symbols"], &b["symbols"]) && check.same(&a["plan_forms"], &b["plan_forms"])
+    check.covers(old, new).is_some()
+        && check.same(&a["plan_forms"], &b["plan_forms"])
+        && if ordered { check.ordered_symbols(&a["symbols"], &b["symbols"]) } else { check.same(&a["symbols"], &b["symbols"]) }
 }
 
 #[test]

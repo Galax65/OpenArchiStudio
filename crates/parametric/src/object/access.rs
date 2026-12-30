@@ -155,6 +155,7 @@ impl Input {
         self.min_expr
             .iter_mut()
             .chain(&mut self.max_expr)
+            .chain(&mut self.valid_if)
             .chain(&mut self.locked)
             .chain(&mut self.hidden)
             .chain(self.controls.iter_mut().filter_map(|c| c.show.as_mut()))
@@ -165,7 +166,8 @@ impl Input {
         if self.controls.len() > 32 || self.controls.iter().any(|c| [&c.title, &c.group, &c.caption, &c.tooltip].into_iter().any(invalid)) {
             return Err("invalid input controls".into());
         }
-        let conditions = self.locked.iter().chain(&self.hidden).chain(self.controls.iter().filter_map(|c| c.show.as_ref()));
+        let conditions =
+            self.locked.iter().chain(&self.hidden).chain(&self.valid_if).chain(self.controls.iter().filter_map(|c| c.show.as_ref()));
         let limits = self.min_expr.iter().chain(&self.max_expr);
         for (what, condition) in conditions.map(|e| ("condition", e)).chain(limits.map(|e| ("bound", e))) {
             match condition {
@@ -319,6 +321,35 @@ impl ObjectDefinition {
         }
         Ok(())
     }
+}
+
+#[test]
+fn input_bounds_reject_an_exact_contact_without_losing_either_adjacent_range() {
+    use serde_json::json;
+    let mut def: ObjectDefinition = serde_json::from_value(json!({
+        "category":"generic","types":{"A":{}},
+        "parameters":[
+            {"name":"Rail","value":750,"input":{"id":"rail","min":400,"max":1000,"valid_if":"abs(Rail - Stop) > 0"}},
+            {"name":"Stop","value":700}
+        ],
+        "forms":[{"profile":[[0,0],[100,0],[100,20],[0,20]],"to":"Rail"}]
+    }))
+    .unwrap();
+    def.check(&|_| true).unwrap();
+    def.rename_parameter("Stop", "Break");
+    let def: ObjectDefinition = serde_json::from_value(serde_json::to_value(def).unwrap()).unwrap();
+    def.check(&|_| true).unwrap();
+    let values = |name: &str, x: f64| def.values_seeded("A", &BTreeMap::new(), DEFAULT_WALL, &[(name.into(), Val::Number(x))].into());
+    for x in [400., 699.99999999, 700.00000001, 1000.] {
+        values("Rail", x).unwrap();
+    }
+    assert!(values("Rail", 700.).unwrap_err().contains("invalid combination"));
+    assert!(values("Break", 750.).unwrap_err().contains("invalid combination"));
+    assert!(values("Rail", 1001.).is_err());
+    let mut invalid = json!(&def);
+    invalid["parameters"][0]["input"]["valid_if"] = json!("Missing");
+    let invalid: ObjectDefinition = serde_json::from_value(invalid).unwrap();
+    assert!(invalid.check(&|_| true).unwrap_err().contains("Missing"));
 }
 
 #[test]

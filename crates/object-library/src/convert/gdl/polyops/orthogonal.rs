@@ -3,6 +3,7 @@
 use super::*;
 use std::cmp::Ordering;
 
+mod order;
 mod triangle;
 
 type Point = [usize; 2];
@@ -29,9 +30,35 @@ fn compare(b: &Builder, a: &str, c: &str) -> Result<Ordering> {
     if let Some(delta) = algebra::together(a, -1., c) {
         return delta.partial_cmp(&0.).ok_or_else(|| "invalid polygon dimension".into());
     }
+    if let Some(order) = cases::interval_order(&b.shared, a, c) {
+        return Ok(order);
+    }
     let distance = reckon::Reckon(&b.shared).less(a, c)?;
     let delta = b.fixed::<f64>(&distance, "dynamic polygon vertex order")?;
     delta.partial_cmp(&0.).ok_or_else(|| "invalid polygon dimension".into())
+}
+
+#[test]
+fn polygon_scope_grid_orders_a_clamped_edge_without_freezing_its_coordinate() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let edge = "if((Span)<(0.8),0.8,Span)";
+    let points = ["0", "0", "0", edge, "0", "0", edge, "1", "0", "0", "1", "0"].map(str::to_owned);
+    let tags = ["1", "2", "3", "4"].map(str::to_owned);
+    let polygon = Polygon::read(&mut b, &points, 5, 0, &tags).unwrap();
+    let moved = polygon.offset(&mut b, 2, -0.1).unwrap();
+    assert_eq!(moved.infos(), tags);
+    for (span, expected) in [(0.3, 0.7), (1.3, 1.2)] {
+        let value =
+            openarchistudio_oas::formula::eval(&moved.vertices()[3], &mut |name| (name == "Span").then_some(span).ok_or_else(String::new))
+                .unwrap();
+        assert!((value - expected).abs() < 1e-10);
+    }
+    assert!(b.needs.borrow().is_empty());
+    assert_eq!(compare(&b, edge, edge), Ok(Ordering::Equal));
+    for other in ["0.8", "0.7999999999", "1", "Other"] {
+        assert!(compare(&b, edge, other).is_err(), "{other}");
+    }
 }
 
 fn charge(b: &mut Builder, steps: usize) -> Result<()> {
@@ -39,31 +66,39 @@ fn charge(b: &mut Builder, steps: usize) -> Result<()> {
     b.step()
 }
 
-struct Grid([Vec<String>; 2]);
+struct Grid([Vec<String>; 2], Option<order::Order>);
 
 impl Grid {
     fn new(b: &mut Builder, polygons: &[&Polygon]) -> Result<Self> {
+        Self::ordered(b, polygons, None)
+    }
+
+    fn ordered(b: &mut Builder, polygons: &[&Polygon], order: Option<order::Order>) -> Result<Self> {
         let n = polygons.iter().map(|poly| poly.points.len()).sum::<usize>();
         charge(b, n * n)?;
         let mut axes = [Vec::<String>::new(), Vec::new()];
         for point in polygons.iter().flat_map(|p| &p.points) {
-            for (values, coordinate) in axes.iter_mut().zip(point) {
+            for (axis, (values, coordinate)) in axes.iter_mut().zip(point).enumerate() {
+                let relation =
+                    |a: &str| order.as_ref().and_then(|o| o.compare(axis, a, coordinate)).map_or_else(|| compare(b, a, coordinate), Ok);
                 let mut i = 0;
-                while i < values.len() && compare(b, &values[i], coordinate)? == Ordering::Less {
+                while i < values.len() && relation(&values[i])? == Ordering::Less {
                     i += 1;
                 }
-                if i == values.len() || compare(b, &values[i], coordinate)? != Ordering::Equal {
+                if i == values.len() || relation(&values[i])? != Ordering::Equal {
                     values.insert(i, coordinate.clone());
                 }
             }
         }
-        Ok(Self(axes))
+        Ok(Self(axes, order))
     }
 
     fn ring(&self, b: &Builder, poly: &Polygon) -> Result<Vec<Point>> {
         let rank = |axis: usize, coordinate: &str| {
             for (i, value) in self.0[axis].iter().enumerate() {
-                if compare(b, value, coordinate)? == Ordering::Equal {
+                let relation =
+                    self.1.as_ref().and_then(|o| o.compare(axis, value, coordinate)).map_or_else(|| compare(b, value, coordinate), Ok)?;
+                if relation == Ordering::Equal {
                     return Ok(i);
                 }
             }
@@ -335,22 +370,43 @@ impl Polygon {
         if self.points.len() == 3 || other.points.len() == 3 {
             return Err("expected orthogonal polygon".into());
         }
-        let grid = Grid::new(b, &[self, other])?;
+        let prior = b.needs.borrow().len();
+        match Grid::new(b, &[self, other]) {
+            Ok(grid) => self.on_grid(b, other, subtract, grid),
+            Err(why) if !subtract && b.size_trial && !b.shared.structural && why == "dynamic polygon vertex order" => {
+                b.needs.borrow_mut().truncate(prior);
+                let (p, q) = (order::corners(self), order::corners(other));
+                let order = order::Order::new(b, &p, &q)?;
+                let grid = Grid::ordered(b, &[&p, &q], Some(order))?;
+                let result = p.on_grid(b, &q, false, grid)?;
+                b.needs.borrow_mut().truncate(prior);
+                b.ordered_plan = true;
+                Ok(result)
+            }
+            Err(why) => Err(why),
+        }
+    }
+
+    fn on_grid(&self, b: &mut Builder, other: &Self, subtract: bool, grid: Grid) -> Result<Vec<Self>> {
         let (a, c) = (grid.ring(b, self)?, grid.ring(b, other)?);
+        if grid.1.is_some() && (winding(&a)? < 0 || winding(&c)? < 0) {
+            return Err("invalid moving polygon winding".into());
+        }
         let (width, height) = (grid.0[0].len(), grid.0[1].len());
         charge(b, width * height * 2)?;
         let inside_a = interior(&a, width, height);
         let inside_c = interior(&c, width, height);
         let mut border = BTreeMap::new();
         let (first, second) = if subtract { (Side::Outside, Side::Cut) } else { (Side::Inside, Side::Inside) };
-        keep_edges(&mut border, &a, &self.marks, &inside_c, width, first)?;
-        keep_edges(&mut border, &c, &other.marks, &inside_a, width, second)?;
+        let mut tie = Tie { order: grid.1.as_ref(), b, pair: None };
+        keep_edges(&mut border, &a, &self.marks, &inside_c, width, first, &mut tie)?;
+        keep_edges(&mut border, &c, &other.marks, &inside_a, width, second, &mut tie)?;
         let mut polygons = Vec::new();
         while let Some(&first) = border.keys().next() {
             let mut corners = Vec::new();
             let mut point = first;
             loop {
-                let (next, mark) = border.remove(&point).ok_or("open polygon clip")?;
+                let (next, mark, _) = border.remove(&point).ok_or("open polygon clip")?;
                 corners.push((point, mark));
                 point = next;
                 if point == first {
@@ -402,7 +458,30 @@ fn interior(ring: &[Point], width: usize, height: usize) -> Vec<bool> {
     cells
 }
 
-type Border<'a> = BTreeMap<Point, (Point, &'a str)>;
+type Border<'a> = BTreeMap<Point, (Point, &'a str, usize)>;
+
+struct Tie<'a> {
+    order: Option<&'a order::Order>,
+    b: &'a mut Builder,
+    pair: Option<(usize, usize)>,
+}
+
+impl Tie<'_> {
+    fn second(&mut self, sources: (usize, usize)) -> Result<bool> {
+        // Several grid cells can split the same coincident pair. Separate
+        // pairs could choose independently; one replay cannot prove them.
+        if !self.order.is_some_and(|o| o.exact) || self.pair.is_some_and(|p| p != sources) || self.pair.is_none() && self.b.edge_seen {
+            return Err("ambiguous polygon boundary".into());
+        }
+        let Some(answer) = self.b.edge_choice else {
+            self.b.edge_valid_if = self.order.and_then(|o| o.valid_if.clone());
+            return Err("ambiguous inherited polygon edge".into());
+        };
+        self.b.edge_seen = true;
+        self.pair = Some(sources);
+        Ok(answer)
+    }
+}
 
 /// The interior of each input ring is to the left of its edges. For a
 /// subtraction the new edges run backwards along the cutter. Both adjacent
@@ -414,8 +493,16 @@ enum Side {
     Cut,
 }
 
-fn keep_edges<'a>(border: &mut Border<'a>, ring: &[Point], marks: &'a [String], inside: &[bool], width: usize, side: Side) -> Result<()> {
-    for ((mut p, q), mark) in edges(ring).zip(marks.iter().map(String::as_str)) {
+fn keep_edges<'a>(
+    border: &mut Border<'a>,
+    ring: &[Point],
+    marks: &'a [String],
+    inside: &[bool],
+    width: usize,
+    side: Side,
+    tie: &mut Tie<'_>,
+) -> Result<()> {
+    for (index, ((mut p, q), mark)) in edges(ring).zip(marks.iter().map(String::as_str)).enumerate() {
         let axis = usize::from(p[0] == q[0]);
         while p != q {
             let mut next = p;
@@ -436,11 +523,13 @@ fn keep_edges<'a>(border: &mut Border<'a>, ring: &[Point], marks: &'a [String], 
                 Side::Cut => left && adjacent(false).unwrap_or(false),
             };
             let (start, end) = if matches!(side, Side::Cut) { (next, p) } else { (p, next) };
-            if retain
-                && let Some(previous) = border.insert(start, (end, mark))
-                && previous != (end, mark)
-            {
-                return Err("ambiguous polygon boundary".into());
+            if retain && let Some(previous) = border.insert(start, (end, mark, index)) {
+                if previous.0 != end {
+                    return Err("ambiguous polygon boundary".into());
+                }
+                if previous.1 != mark && !tie.second((previous.2, index))? {
+                    border.insert(start, previous);
+                }
             }
             p = next;
         }

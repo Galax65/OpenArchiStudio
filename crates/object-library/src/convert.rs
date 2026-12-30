@@ -381,7 +381,11 @@ fn read(
             {
                 selected = next;
             }
-            if sizing {
+            let arrays = placed
+                && !part.is_opening()
+                && scripts.constants.keys().any(|key| key.starts_with("array:"))
+                && scripts.by_role.get("VLSC").is_some_and(|s| s.contains('['));
+            if sizing || arrays {
                 let compact = selected.builder.lettering.compact;
                 let retry = |held: BTreeSet<String>| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
@@ -729,6 +733,7 @@ fn read(
             let hole = part.is_opening() && !stopped.contains(&true);
             let size_trial = builder.size_trial;
             let size_sources = std::mem::take(&mut builder.size_sources);
+            let plan_valid_if = std::mem::take(&mut builder.plan_valid_if);
             let material_lists = std::mem::take(&mut builder.material_lists);
             builder.keep_plan_points(&mut issues);
             if !hole && !builder.has_geometry() && !held.is_empty() {
@@ -769,6 +774,17 @@ fn read(
                 return Err(format!("object exceeds the model limit of {MAX_INPUTS} parameters"));
             }
             dress(&mut def, &scripts, dimensions(part), &lists);
+            for (name, test) in plan_valid_if {
+                let field = def["parameters"]
+                    .as_array_mut()
+                    .and_then(|list| list.iter_mut().find(|p| p["name"] == name && p["formula"].is_null()))
+                    .ok_or("missing polygon driver")?;
+                if field["input"].is_null() {
+                    let raw = dimensions(part).into_iter().find(|(_, key)| *key == name).ok_or("missing polygon dimension")?.0;
+                    field["input"] = json!({"id":raw.to_lowercase()});
+                }
+                field["input"]["valid_if"] = json!(test);
+            }
             // Only the choices actually delivered to the editor constrain a surface switch.
             if !gdl::materials::covered(&def, &material_lists) && !issues.iter().any(|issue| issue == "material requires mapping") {
                 let end = issues.len() - usize::from(issues.last().is_some_and(|s| s == STATIC));
@@ -1450,6 +1466,13 @@ struct Builder {
     cuts: Vec<gdl::Cut>,
     /// A principal dimension was replaced with its initial value during selection.
     fixed_size: bool,
+    /// Full plan replay at changing polygon topology. A coincident edge
+    /// with conflicting metadata is only accepted after comparing both plans.
+    ordered_plan: bool,
+    edge_choice: Option<bool>,
+    edge_seen: bool,
+    edge_valid_if: Option<(String, String)>,
+    plan_valid_if: BTreeMap<String, String>,
     lettering: gdl::labels::Definitions,
     /// Optional snap references. They cannot decide which geometry or inputs fit.
     plan_points: Vec<Value>,
@@ -1518,6 +1541,11 @@ impl Builder {
             opening: false,
             cuts: vec![],
             fixed_size: false,
+            ordered_plan: false,
+            edge_choice: None,
+            edge_seen: false,
+            edge_valid_if: None,
+            plan_valid_if: BTreeMap::new(),
             lettering: Default::default(),
             plan_points: Vec::new(),
             projected_points: Vec::new(),

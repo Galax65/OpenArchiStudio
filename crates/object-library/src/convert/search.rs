@@ -557,7 +557,7 @@ pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found 
         return found;
     }
     let before = found.builder.used();
-    let sizes = ["Width", "Height"];
+    let sizes: &[&str] = if part.is_opening() { &["Width", "Height"] } else { &["Width", "Height", "Depth"] };
     if sizes.iter().all(|&name| before.contains(name)) {
         return found;
     }
@@ -568,13 +568,16 @@ pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found 
     }
     let b = &next.builder;
     let after = b.used();
-    let restored = sizes.into_iter().zip(&b.size_sources).any(|(name, source)| {
-        !before.contains(name) && (after.contains(name) || source.as_ref().is_some_and(|driver| after.contains(driver)))
+    let restored = sizes.iter().enumerate().any(|(i, &name)| {
+        let source = b.size_sources.get(i).and_then(Option::as_ref);
+        !before.contains(name) && (after.contains(name) || source.is_some_and(|driver| after.contains(driver)))
     });
     if restored
+        && (part.is_opening() || rows::same_geometry(part, &found, &next))
         && after.is_superset(&before)
         && keeps_plan(&found.builder, b)
-        && (!smaller(&found.builder, b) || keeps_view_controls(&found.builder, b) && rows::equivalent(part, &found, &next))
+        && ((!b.ordered_plan && !smaller(&found.builder, b))
+            || keeps_view_controls(&found.builder, b) && rows::equivalent(part, &found, &next))
     {
         next
     } else {

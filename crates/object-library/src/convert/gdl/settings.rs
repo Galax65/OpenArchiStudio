@@ -216,6 +216,58 @@ impl Context<'_> {
         Some((projected.into(), length, derived))
     }
 
+    /// Indexed assignments can depend on which dimension the user changed.
+    /// Run each such edit from the original parameter table. PARAMETERS takes
+    /// effect on the next interpretation, never while evaluating the script.
+    fn driven_cells(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        inputs: &Variables,
+        fixed: &Variables,
+    ) -> BTreeMap<String, String> {
+        let mut updates = BTreeMap::new();
+        let Some(part) = &entry.part else { return updates };
+        for (driver, input) in dimensions(part) {
+            if !inputs.contains_key(input) {
+                continue;
+            }
+            let edit = |vars: &Variables| {
+                let mut vars = vars.clone();
+                vars.insert(EDITING.into(), driver.to_owned());
+                vars
+            };
+            let placed = self.settings(b, entry, scripts, &edit(fixed));
+            if !placed.keys().any(|key| key.contains('[')) {
+                continue;
+            }
+            let live = self.settings(b, entry, scripts, &edit(inputs));
+            let mut cells = BTreeMap::new();
+            let mut inconsistent = BTreeSet::new();
+            for (key, value) in live {
+                let Some((table, _)) = key.split_once('[') else { continue };
+                if !b.shared.reads(vec![&value]).contains(input) {
+                    continue;
+                }
+                let before = scripts.constants.get(&key).and_then(|v| number_of(v));
+                let after = placed.get(&key).and_then(|v| number_of(v));
+                if !before.zip(after).is_some_and(|(x, y)| (x - y).abs() < 1e-9)
+                    || updates.get(&key).is_some_and(|previous| previous != &value)
+                {
+                    inconsistent.insert(table.to_owned());
+                    continue;
+                }
+                cells.insert(key, value);
+            }
+            // Keep a manually adjusted array intact, even if some of its
+            // entries happen to coincide with the computed positions.
+            cells.retain(|key, _| key.split_once('[').is_some_and(|(name, _)| !inconsistent.contains(name)));
+            updates.extend(cells);
+        }
+        updates
+    }
+
     /// The `inputs` of a part, those its parameter script works out from others as their formulas. Each has to come to the value
     /// the part has.
     pub(super) fn settle(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, inputs: &mut Variables) -> bool {
@@ -228,12 +280,17 @@ impl Context<'_> {
             return false;
         }
         let Some(part) = &entry.part else { return false };
-        let same = self.loaded.settled.borrow().clone();
+        let cells = b.size_trial && !b.opening && !delegated;
+        let mut updates = BTreeMap::new();
+        let same = if cells { None } else { self.loaded.settled.borrow().clone() };
         let same = same.unwrap_or_else(|| {
             let mut fixed = inputs.clone();
             let number = |kind: &str, x: f64| if kind == "length" { x / 1000. } else { x };
             fixed.values.extend(scripts.fields.iter().map(|(name, &(kind, x))| (name.clone(), number(kind, x).to_string())));
             fixed.values.extend(part.sizes_mm.iter().map(|(name, mm)| (name.to_lowercase(), (mm / 1000.).to_string())));
+            if cells {
+                updates = self.driven_cells(b, entry, scripts, inputs, &fixed);
+            }
             let live = (self.wall.clone(), self.frame_depth.clone());
             for (name, value) in &mut self.wall {
                 *value = super::super::host::known(part, name).unwrap_or(0.).to_string();
@@ -253,6 +310,13 @@ impl Context<'_> {
             self.loaded.settled.replace(Some(same.clone()));
             same
         });
+        if cells && updates.is_empty() {
+            return false;
+        }
+        if cells && same.is_empty() {
+            inputs.values.extend(updates);
+            return true;
+        }
         if same.is_empty() || delegated && !same.iter().any(|name| dimension(name)) {
             return false;
         }
@@ -331,8 +395,9 @@ impl Context<'_> {
                 }
             }
         }
-        let changed = !set.is_empty();
+        let changed = !set.is_empty() || !updates.is_empty();
         inputs.values.extend(set);
+        inputs.values.extend(updates);
         changed
     }
 }

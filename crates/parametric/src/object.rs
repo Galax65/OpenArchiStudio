@@ -736,6 +736,10 @@ pub struct Input {
     pub min_expr: Option<Expr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_expr: Option<Expr>,
+    /// A condition on the finished placement, including the resulting value
+    /// itself. An isolated invalid size need not narrow the whole interval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_if: Option<Expr>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Value>,
     /// What each of the choices is called, in their order, by language code as in `labels`.
@@ -3101,7 +3105,16 @@ impl ObjectDefinition {
         // Check the final placement, including inherited inputs whose limits
         // changed indirectly. An edit may change a limit and its value together.
         for p in &self.parameters {
-            if let Some(input) = p.input.as_ref().filter(|i| i.dynamic_range()) {
+            let Some(input) = p.input.as_ref() else { continue };
+            if let Some(test) = &input.valid_if
+                && number(test, &done, read).map_err(|why| format!("{}: valid_if: {why}", p.name))? == 0.
+            {
+                return Err(format!("invalid combination of inputs for {}", p.name));
+            }
+            // A nested instance supplies already typed values. These bypass
+            // read(), which normally enforces the static bounds.
+            let supplied = (input.min.is_some() || input.max.is_some()) && seeds.contains_key(&p.name);
+            if supplied || input.dynamic_range() {
                 let range = input.range(&done, read).map_err(|why| format!("{}: {why}", p.name))?;
                 let Some(&Val::Number(x)) = done.get(&p.name) else { return Err(format!("invalid range for {}", p.name)) };
                 range.check(&p.name, Some(x))?;

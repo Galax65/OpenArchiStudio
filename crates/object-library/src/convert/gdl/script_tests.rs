@@ -511,6 +511,68 @@ preparefunction h, "Store", "{id}", {n}, 1, {id}p, {id}e, 0, {id}m
 }
 
 #[test]
+fn polygon_scope_grid_replays_both_sides_of_a_stepped_intersection_and_their_exact_ties() {
+    use openarchistudio_oas::formula::eval;
+    let build = |consume: &str, initial: f64| -> Result<Builder> {
+        let moving = store_ring("opening", "lo,-2, hi,-2, hi,3, lo,3", "7,7,7,7", 4, 5);
+        let fixed = store_ring("step", "0,0, 2,0, 2,1, 1,1, 1,2, 0,2", "3,3,3,3,3,3", 6, 7);
+        let script = format!(
+            r#"{CHANNEL}{moving}{fixed}
+n = callfunction(h, "step / opening", "", result)
+nv = callfunction(h, "GetVertices", result[1], vertices)
+ne = callfunction(h, "GetInhEdgeInfos", result[1], labels)
+{consume}
+closeaddonscope h"#
+        );
+        let entry =
+            Entry { path: "Panel.gsm".into(), part: Some(Part { signature: "GSYM".into(), ..Part::default() }), ..Entry::default() };
+        let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.size_trial = true;
+        b.input("Width", "length", json!(initial))?;
+        let edge = "max((Width / 1000),0.2)";
+        b.vars.insert("hi".into(), edge.into());
+        b.vars.insert("lo".into(), format!("(0)-({edge})"));
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("2DSC".into(), script);
+        let mut ctx = Context::for_part(&catalog, &loaded, &mut issues, &entry, &scripts, &b);
+        ctx.projection = Projection::Never;
+        let inputs = b.vars.clone();
+        ctx.cases(&mut b, &entry, &scripts, "2DSC", &inputs, 0)?;
+        Ok(b)
+    };
+    let b = build("line2 vertices[1],vertices[2],vertices[4],vertices[5]", 600.).unwrap();
+    assert!(b.plan_valid_if.is_empty());
+    assert!(b.ordered_plan);
+    assert!(b.needs.borrow().is_empty());
+    for width in [600_f64, 1000., 1200., 2000., 2500.] {
+        let mut values = BTreeMap::from([("Width".to_owned(), width)]);
+        let read =
+            |key: &str, values: &BTreeMap<String, f64>| eval(key, &mut |name| values.get(name).copied().ok_or_else(String::new)).unwrap();
+        for (name, expression) in b.shared.list.borrow().iter() {
+            values.insert(name.clone(), read(expression, &values));
+        }
+        let visible: Vec<_> = b.data["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|mark| mark["visible"].as_str().is_none_or(|key| read(key, &values) != 0.))
+            .collect();
+        assert_eq!(visible.len(), 1);
+        assert!((read(visible[0]["line"][1][0].as_str().unwrap(), &values) - width.min(2000.)).abs() < 1e-8);
+    }
+    // Either tag could own the common edge. A plan that depends on
+    // this distinction cannot be accepted by picking one of them.
+    let guarded = build("line2 0,0,labels[2],0", 600.).unwrap();
+    for x in [600., 1999.999999, 2000., 2000.000001] {
+        let valid = eval(&guarded.plan_valid_if["Width"], &mut |name| (name == "Width").then_some(x).ok_or_else(String::new)).unwrap();
+        assert_eq!(valid != 0., x != 2000.);
+    }
+    assert!(build("line2 0,0,labels[2],0", 2000.).is_err());
+}
+
+#[test]
 fn polygon_scope_offsets_then_clips_a_reveal_and_inherits_each_edge() {
     let hole = store_ring("opening", "1,1, 1,3, 3,3, 3,1", "1,-1,4,-1", 4, 5);
     let wall = store_ring("wall", "-1,0, 5,0, 5,4, 2,4, 2,2, -1,2", "10,20,30,40,50,60", 6, 7);
@@ -5534,6 +5596,46 @@ fn inputs(script: &str) -> BTreeMap<String, Value> {
     let made = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
     let list = made.definition.unwrap()["parameters"].as_array().unwrap().clone();
     list.into_iter().map(|input| (input["name"].as_str().unwrap().trim_start_matches("Input_").to_owned(), input)).collect()
+}
+
+#[test]
+fn placement_dimension_edit_drives_indexed_positions_in_both_views_only_when_the_table_agrees() {
+    let read = |last: &str| {
+        let sizes_mm = [("A".into(), 1500.), ("B".into(), 500.), ("ZZYZX".into(), 800.)].into();
+        let part = Part { signature: "GSYM".into(), placeable: true, sizes_mm, ..Part::default() };
+        let entry = Entry { path: "Two rails.gsm".into(), part: Some(part), ..Entry::default() };
+        let mut own = source::Scripts::default();
+        for (key, value) in [("array:ends", "2"), ("ends[1]", "0.75"), ("ends[2]", last)] {
+            own.constant(key.into(), value.into()).unwrap();
+        }
+        own.by_role.insert(
+            "VLSC".into(),
+            "if GLOB_MODPAR_NAME = 'A' then
+parameters ends[1] = a / 2, ends[2] = a
+endif"
+                .into(),
+        );
+        own.by_role.insert(
+            "3DSC".into(),
+            "block ends[1], b, zzyzx
+block ends[2], b, zzyzx"
+                .into(),
+        );
+        own.by_role.insert(
+            "2DSC".into(),
+            "line2 0,0,ends[1],0
+line2 0,b,ends[2],b"
+                .into(),
+        );
+        let (made, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+        made.definition.unwrap_or_else(|| panic!("{:?}", made.issues))
+    };
+    let active = read("1.5");
+    let stored = read("1.4");
+    for key in ["forms", "symbols"] {
+        assert!(active[key].to_string().contains("Width"), "{key}: {}", active[key]);
+        assert!(!stored[key].to_string().contains("Width"));
+    }
 }
 
 #[test]
