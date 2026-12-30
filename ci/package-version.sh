@@ -26,8 +26,8 @@ case "$1" in
           break
         fi
       done <<< "$tags"
-      if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/dev ]]; then
-        version="$version-dev+g$(git rev-parse --short=12 HEAD)"
+      if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF =~ ^refs/heads/(dev|bimcraft)$ ]]; then
+        version="$version-${BASH_REMATCH[1]}+g$(git rev-parse --short=12 HEAD)"
       fi
     fi
     echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -35,7 +35,7 @@ case "$1" in
     ;;
   apply)
     version=$2
-    build="^$number(-dev\\+g[0-9a-f]{12,40})?$"
+    build="^$number(-(dev|bimcraft)\\+g[0-9a-f]{12,40})?$"
     [[ $version =~ $build ]] || exit 1
     for file in Cargo.toml Cargo.lock; do
       awk -v base="$base" -v version="$version" '

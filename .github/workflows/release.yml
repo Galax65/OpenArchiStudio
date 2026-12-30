@@ -1,4 +1,4 @@
-# Each dev push builds Windows, Linux and macOS previews on Linux. A vMAJOR.MINOR.PATCH tag
+# Each dev or bimcraft push builds Windows, Linux and macOS previews on Linux. A vMAJOR.MINOR.PATCH tag
 # on main publishes all packages. Manual runs only produce artifacts.
 #   Windows  openarchistudio-<version>-windows-x64.msi
 #   Linux    openarchistudio-<version>-linux-x86_64.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
@@ -10,7 +10,7 @@ name: Release
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, bimcraft]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -29,7 +29,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
       sign: ${{ steps.sign.outputs.enabled }}
-      preview: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+      preview: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/bimcraft') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +54,8 @@ jobs:
         runner: ${{ fromJSON(github.ref_type == 'tag' && '["windows-latest","ubuntu-22.04","macOS"]' || '["windows-latest","ubuntu-22.04"]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Linux libraries
         if: runner.os == 'Linux'
         timeout-minutes: 30
@@ -94,6 +96,8 @@ jobs:
       BIN_DIR: target/x86_64-pc-windows-gnullvm/release
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Rust
         run: rustup update stable && rustup default stable
@@ -192,6 +196,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       # The workspace's debug builds and test binaries filled the runner's disk on 2026-12-08 ("No space left on device").
       # These preinstalled SDKs are not used here.
       - name: Free disk space
@@ -267,6 +273,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Set package version
         shell: bash
         env:
@@ -304,6 +312,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Set package version
         shell: bash
         env:
@@ -347,6 +357,8 @@ jobs:
       TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Rust
         run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
@@ -474,14 +486,14 @@ jobs:
         run: if [ -n "${MACOS_KEYCHAIN:-}" ]; then security delete-keychain "$MACOS_KEYCHAIN" || true; fi
 
   preview:
-    name: Publish dev preview
+    name: Publish ${{ github.ref_name }} preview
     if: needs.prepare.outputs.preview == 'true'
     needs: [prepare, windows-test, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: publish-dev-preview
+      group: publish-${{ github.ref_name }}-preview
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
