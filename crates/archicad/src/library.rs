@@ -145,12 +145,14 @@ impl HostIndex {
                 "enabled": on != 0, "head_mm": head, "sill_mm": sill, "left_mm": left, "right_mm": right,
             });
         }
-        if let Ok([width, height]) = owner.point(123)
+        // Use the same precision as the part's length inputs. A range such
+        // as a rise up to A/2 must still include its endpoint when translated.
+        if let (Ok(width), Ok(height)) = (owner.number(123), owner.number(131))
             && width > 0.
             && height > 0.
         {
-            data["width_mm"] = json!(width);
-            data["height_mm"] = json!(height);
+            data["width_mm"] = json!(width * 1000.);
+            data["height_mm"] = json!(height * 1000.);
         }
         if kind == "door"
             && let Ok(hand @ 0..=1) = owner.byte(118)

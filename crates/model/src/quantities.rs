@@ -116,11 +116,11 @@ impl Index {
     }
 }
 
-/// Whether a run's type is a steel section, which has a weight and no concrete: it says metal, or says nothing and has a section
-/// profile, which is what `element_json` weighs a beam by.
-// shortcut: a type with a profile and no material is steel until materials carry a density, as `element_json` has it.
+/// A named metal or a standard steel section without an explicit material.
+/// An arbitrary drawn outline makes no assumption about density.
 pub fn is_steel(m: &Model, t: &RunType) -> bool {
-    t.material == m.language.word("Metal") || (t.material.is_empty() && t.profile.is_some())
+    t.material == m.language.word("Metal")
+        || (t.material.is_empty() && t.profile.as_ref().is_some_and(|p| p.shape != crate::profiles::Shape::Outline))
 }
 
 /// A section's area and perimeter (mm² and mm): a profile's own, a circle, or a rectangle.

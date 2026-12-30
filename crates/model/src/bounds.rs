@@ -21,7 +21,7 @@ pub struct Stats {
     pub retained_bytes: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Shape {
     Other,
     Missing,
@@ -29,7 +29,7 @@ enum Shape {
     Run { dimensions: [u64; 2], round: bool, profile: Option<crate::profiles::GeometryKey> },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Key {
     own: Option<Revision>,
     levels: [Option<Revision>; 2],
@@ -39,6 +39,13 @@ pub struct Key {
 }
 
 impl Key {
+    pub fn heap_bytes(&self) -> usize {
+        match &self.shape {
+            Shape::Column { profile: Some(p), .. } | Shape::Run { profile: Some(p), .. } => p.heap_bytes(),
+            _ => 0,
+        }
+    }
+
     pub fn of(m: &Model, id: Id) -> Self {
         let mut key = Self { own: m.elements.revision(id), levels: [None; 2], shape: Shape::Other, adaptive: None };
         let Some(e) = m.elements.get(id) else { return key };
@@ -126,10 +133,10 @@ impl BoundsCache {
     fn trim(&mut self) {
         while self.stats.retained_bytes > self.budget {
             let Some((_, id)) = self.order.pop_first() else { break };
-            self.entries.remove(&id);
+            let Some(entry) = self.entries.remove(&id) else { continue };
             self.stats.evicted += 1;
             self.stats.entries -= 1;
-            self.stats.retained_bytes -= ENTRY_BYTES;
+            self.stats.retained_bytes -= ENTRY_BYTES + entry.key.heap_bytes();
             if self.stats.entries == 0 {
                 self.stats.retained_bytes -= ROOT_BYTES;
             }
@@ -171,7 +178,10 @@ impl BoundsCache {
         let value = primitive(m, id);
         if self.budget >= ROOT_BYTES + ENTRY_BYTES {
             let object = component.then(|| m.objects.identity());
-            if self.entries.insert(id, Entry { key, value, used: self.clock, object }).is_none() {
+            self.stats.retained_bytes += key.heap_bytes();
+            if let Some(old) = self.entries.insert(id, Entry { key, value, used: self.clock, object }) {
+                self.stats.retained_bytes -= old.key.heap_bytes();
+            } else {
                 if self.stats.entries == 0 {
                     self.stats.retained_bytes += ROOT_BYTES;
                 }

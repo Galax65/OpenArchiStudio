@@ -1269,26 +1269,32 @@ impl Step {
     /// it, as OpenArchiStudio's are; a turned one's axes turned half round.
     fn section(&mut self, p: &crate::model::Profile, name: &str, (width, depth): (f64, f64)) -> u64 {
         use crate::profiles::Shape;
-        let c = self.point(P2(0.0, 0.0));
-        let x = if p.turned { format!("#{}", self.add("IFCDIRECTION((-1.,0.))")) } else { "$".into() };
-        let at = self.add(format!("IFCAXIS2PLACEMENT2D(#{c},{x})"));
+        let mut axis = || {
+            let c = self.point(P2(0.0, 0.0));
+            let x = if p.turned { format!("#{}", self.add("IFCDIRECTION((-1.,0.))")) } else { "$".into() };
+            self.add(format!("IFCAXIS2PLACEMENT2D(#{c},{x})"))
+        };
         let name = if name.is_empty() { "$".to_string() } else { s(name) };
         let radius = if p.radius > 0.0 { real(p.radius) } else { "$".into() };
         let (w, d) = (real(width), real(depth));
-        self.add(match p.shape {
+        let record = match p.shape {
             Shape::I => {
-                format!("IFCISHAPEPROFILEDEF(.AREA.,{name},#{at},{w},{d},{},{},{radius},$,$)", real(p.web), real(p.flange))
+                format!("IFCISHAPEPROFILEDEF(.AREA.,{name},#{at},{w},{d},{},{},{radius},$,$)", real(p.web), real(p.flange), at = axis())
             }
             Shape::U => {
-                format!("IFCUSHAPEPROFILEDEF(.AREA.,{name},#{at},{d},{w},{},{},{radius},$,$)", real(p.web), real(p.flange))
+                format!("IFCUSHAPEPROFILEDEF(.AREA.,{name},#{at},{d},{w},{},{},{radius},$,$)", real(p.web), real(p.flange), at = axis())
             }
-            Shape::L => format!("IFCLSHAPEPROFILEDEF(.AREA.,{name},#{at},{d},{w},{},{radius},$,$)", real(p.thickness)),
+            Shape::L => format!("IFCLSHAPEPROFILEDEF(.AREA.,{name},#{at},{d},{w},{},{radius},$,$)", real(p.thickness), at = axis()),
             Shape::T => {
-                format!("IFCTSHAPEPROFILEDEF(.AREA.,{name},#{at},{d},{w},{},{},{radius},$,$,$,$)", real(p.web), real(p.flange))
+                format!("IFCTSHAPEPROFILEDEF(.AREA.,{name},#{at},{d},{w},{},{},{radius},$,$,$,$)", real(p.web), real(p.flange), at = axis())
             }
-            Shape::Rhs => format!("IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,{name},#{at},{w},{d},{},$,$)", real(p.thickness)),
-            Shape::Chs => format!("IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,{name},#{at},{},{})", real(width / 2.0), real(p.thickness)),
-        })
+            Shape::Rhs => format!("IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,{name},#{at},{w},{d},{},$,$)", real(p.thickness), at = axis()),
+            Shape::Chs => {
+                format!("IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,{name},#{at},{},{})", real(width / 2.0), real(p.thickness), at = axis())
+            }
+            Shape::Outline => return self.profile(&p.rings(width, depth)[0], &[]),
+        };
+        self.add(record)
     }
 
     /// A profile around `outer`, less `holes`.

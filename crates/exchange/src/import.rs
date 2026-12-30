@@ -1546,8 +1546,16 @@ impl<'a> Reader<'a> {
         let size = |x: f64| (x * 1000.0).round() / 1000.0;
         let plate = |i: usize| len(i).map_or(0.0, size);
         let name = text(a(1)).map(clip).unwrap_or_default();
-        let bare =
-            |shape| crate::model::Profile { shape, name: name.clone(), web: 0.0, flange: 0.0, thickness: 0.0, radius: 0.0, turned: false };
+        let bare = |shape| crate::model::Profile {
+            outline: Vec::new(),
+            shape,
+            name: name.clone(),
+            web: 0.0,
+            flange: 0.0,
+            thickness: 0.0,
+            radius: 0.0,
+            turned: false,
+        };
         let (profile, width, depth) = match p.name.as_str() {
             "IFCISHAPEPROFILEDEF" => {
                 (crate::model::Profile { web: plate(5), flange: plate(6), radius: plate(7), ..bare(Shape::I) }, len(3)?, len(4)?)

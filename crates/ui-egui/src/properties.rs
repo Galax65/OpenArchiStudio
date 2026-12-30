@@ -2335,7 +2335,11 @@ impl TypeDialog {
             fields,
             naming: Naming::None,
             error: None,
-            section: (category == "wall" && curtain.is_none()).then(|| crate::wall_section::Draft::new(m, &name_of)),
+            section: match category {
+                "wall" if curtain.is_none() => Some(crate::wall_section::Draft::new(m, &name_of)),
+                "beam" => crate::wall_section::Draft::beam(m, &name_of),
+                _ => None,
+            },
             layers_were: layers.clone(),
             layers,
             shape,
@@ -2441,7 +2445,11 @@ impl TypeDialog {
     fn params(&self, name: &str, units: Units, copy: bool) -> Result<Value, String> {
         let mut p = json!({"category": self.category, "name": name});
         if let Some(draft) = &self.section {
-            p["wall_section"] = json!(draft.section);
+            if self.category == "wall" {
+                p["wall_section"] = json!(draft.section);
+            } else if let Some(outline) = draft.changed_outline() {
+                p["outline"] = json!(outline);
+            }
         }
         if let Some(on) = self.tangent_arcs {
             p["tangent_arcs"] = json!(on);
@@ -2482,6 +2490,11 @@ impl TypeDialog {
             if *key == "rotation" {
                 let angle = typed.trim().trim_end_matches('°').trim().parse::<f64>().ok().filter(|a| a.is_finite());
                 p[*key] = json!(angle.ok_or_else(|| tf("`{}` is not an angle", &[typed.trim()]))?);
+                continue;
+            }
+            // Moving an extreme point sets the new size unless the user
+            // has also requested a specific width or depth.
+            if p.get("outline").is_some() && matches!(*key, "width" | "depth") && !original.edited {
                 continue;
             }
             p[*key] = json!(original.parse(units, typed).ok_or_else(|| tf("{}: `{}` is not a length", &[t(label), typed]))?);
@@ -5555,9 +5568,12 @@ impl BimApp {
                         {
                             tb.check(t(msg!("Auto Rotation")), on);
                         }
-                        match (g, &mut d.shape) {
-                            ("Dimensions", Some((round, _))) if !part => tb.check(t("Round"), round),
-                            ("Materials and Finishes", Some((_, material))) => tb.pick(t("Material"), material, &materials),
+                        match (g, &mut d.shape, &mut d.section) {
+                            ("Dimensions", Some((_, material)), Some(section)) if d.category=="beam" => {
+                                tb.full(|ui|section.show_beam(ui,&model,material));
+                            }
+                            ("Dimensions", Some((round, _)), _) if !part => tb.check(t("Round"), round),
+                            ("Materials and Finishes", Some((_, material)), _) => tb.pick(t("Material"), material, &materials),
                             _ => {}
                         }
                         if let Some(room) = &mut d.room {
@@ -5723,8 +5739,10 @@ impl BimApp {
                         if same_size && let Some(name) = profile.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
                             p["profile"] = json!(name);
                         } else {
-                            for key in ["shape", "web", "flange", "thickness", "radius", "turned"] {
-                                if let Some(value) = profile.get(key) {
+                            for key in ["shape", "web", "flange", "thickness", "radius", "turned", "outline"] {
+                                if p.get(key).is_none()
+                                    && let Some(value) = profile.get(key)
+                                {
                                     p[key] = value.clone();
                                 }
                             }

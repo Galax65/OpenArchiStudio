@@ -379,6 +379,8 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xab821a7acd69e640a7d876564f981cf9 => "colseg",
         0x551919c4c687b64fb0745f094fe9f6a6 => "profile",
         0x3929c1d605d9e040aa57f7c8d687dc7b => "circle-profile",
+        0x40ae258827f8574aa1c549d04c687c46 => "beam-section",
+        0xd72bcdf4b1d4bf4ab13c59001907bbbd => "beam-section-data",
         0x85d2c2a57c5a684a95549eda9d4556ca => "beam",
         0xc67babcb3ae033419161c28ed3368672 => "beamseg",
         0x256b04bcd6271a46a6e56fa0e8594a95 => "database",
@@ -956,6 +958,44 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let edited = project.session.model.wall(guid).unwrap();
     assert_eq!(openarchistudio_core::walls::profile::top_at(edited, 3000.), Some(2700.));
     assert_eq!((edited.height, edited.top_level), (3050., Some(super::native_guid(key(4)))));
+}
+
+#[test]
+fn opening_dimensions_retain_exact_input_range_endpoints() {
+    use super::library_objects::{Attributes, LibraryObjects};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let span = 1.750_000_014_f64;
+    let rise = span / 2. * 1000.;
+    let mut door = vec![0; 139];
+    door[123..131].copy_from_slice(&span.to_le_bytes());
+    door[131..139].copy_from_slice(&2.1_f64.to_le_bytes());
+    let mut db = Records::default();
+    db.objects.insert(1, ("door", door));
+    db.objects.insert(2, ("part", Vec::new()));
+    let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
+    let data = hosts.placed(&db, 1, 2, "door");
+    let width = data["width_mm"].as_f64().unwrap();
+    assert_eq!(width / 2., rise);
+    assert!(super::round(rise) > super::round(width) / 2.);
+
+    let row = json!({"whole":true,"definition":{"name":"Porch","library_id":"gsm.porch","category":"door","types":{"Standard":{}},
+        "parameters":[{"name":"Width","value":1600},{"name":"Height","value":2100},
+            {"name":"Rise","value":800,"input":{"id":"rise","max_expr":"Width / 2"}}],
+        "forms":[{"plane":"xz","profile":[["-Width / 2",0],["Width / 2",0],[0,"Rise"]],"from":0,"to":40}]}});
+    let at = |height| BTreeMap::from([("Width".to_owned(), json!(width)), ("Rise".to_owned(), json!(height))]);
+    let placed = BTreeMap::from([(1, at(rise)), (3, at(600.)), (4, at(rise + 0.001))]);
+    let found = BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]);
+    let mut objects = LibraryObjects::new(found, |_| None);
+    let names = HashMap::new();
+    let attributes = Attributes { surfaces: &names, lines: &names, fills: &names };
+    let mut take = |id| objects.take_opening(id, [super::round(width), 2100., 0.], 240., false, &attributes);
+    let first = take(1).unwrap();
+    assert_eq!(first.values["Rise"], rise);
+    assert_eq!(first.values["Width"], width);
+    assert_eq!(first.definition, take(3).unwrap().definition);
+    assert!(take(4).is_none());
 }
 
 #[test]

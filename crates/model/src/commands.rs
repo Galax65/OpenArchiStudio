@@ -556,8 +556,7 @@ pub(crate) fn element_fields_of(m: &Model, id: Id, rooms: &crate::rooms::Rooms, 
                 extra.insert("length".into(), json!(hundredth(g.length())));
                 extra.insert("axis".into(), json!([g.a, g.b].map(|p| p.map(hundredth))));
                 if let Some(pr) = &t.profile {
-                    // shortcut: a beam of no material is weighed as steel too, until materials carry a density.
-                    let steel = t.material.is_empty() || t.material == m.language.word("Metal");
+                    let steel = crate::quantities::is_steel(m, t);
                     steel_take_off(&mut extra, pr, (t.width, t.depth), g.length(), steel);
                 }
             }

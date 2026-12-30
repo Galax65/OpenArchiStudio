@@ -230,16 +230,19 @@ impl LibraryObjects {
             }
             values.insert(name.clone(), json!(index.and_then(|index| attributes.name(*kind, index)).unwrap_or_default()));
         }
-        // The project holds metres, whose millimetres end in a rounding.
+        // Independently rounding a dimension and an input at its exact
+        // limit can put a valid placement outside the translated range.
+        let linked = part.object.parameters.iter().any(|p| p.input.as_ref().is_some_and(|input| input.dynamic_range()));
+        let precision = |x| if linked { x } else { round(x) };
         for value in values.values_mut() {
             if let Some(x) = value.as_f64().filter(|_| value.is_f64()) {
-                *value = json!(round(x));
+                *value = json!(precision(x));
             }
         }
         for (name, own) in sizes {
             // One the part works out of itself is that already.
             if part.object.parameters.iter().any(|p| p.name == name && p.formula.is_none()) {
-                values.entry(name.to_owned()).or_insert(json!(round(own)));
+                values.entry(name.to_owned()).or_insert(json!(precision(own)));
             }
         }
         Some((part, Placement { definition, values }))

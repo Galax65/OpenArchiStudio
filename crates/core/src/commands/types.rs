@@ -12,7 +12,9 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
     let (thickness, width, height, sill) = (num(c, p, "thickness")?, num(c, p, "width")?, num(c, p, "height")?, num(c, p, "sill")?);
     // A stair type's `profile` is its risers' (straight or slanted), not a steel section.
     if !matches!(cat.as_str(), "structuralcolumn" | "beam")
-        && ["profile", "shape", "web", "flange", "radius"].iter().any(|key| !absent(p.get(key)) && !(cat == "stair" && *key == "profile"))
+        && ["profile", "shape", "outline", "web", "flange", "radius"]
+            .iter()
+            .any(|key| !absent(p.get(key)) && !(cat == "stair" && *key == "profile"))
     {
         return Err(bad(c, "a steel section is for a structural column's or a beam's type"));
     }
@@ -202,6 +204,9 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
             // A section from the catalogue is steel unless it says.
             let steel_by_default = matches!(section, Steel::Catalogue(..)).then(|| steel_material(&m.language, &m.materials));
             let profile = section.profile(old.as_ref().map(|t| (t.width, t.depth)), (width, depth));
+            if let Some(p) = profile.as_ref().filter(|p| p.shape == crate::profiles::Shape::Outline) {
+                p.check(c, width, depth, round)?;
+            }
             let clear_section = match p.get("clear_section") {
                 Some(v) => serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("`clear_section`: {e}")))?,
                 None => old.as_ref().and_then(|t| t.clear_section),
@@ -544,6 +549,10 @@ impl Steel {
     pub(super) fn size(&self, width: Option<f64>, depth: Option<f64>) -> (Option<f64>, Option<f64>) {
         match self {
             Steel::Catalogue(w, d, _) => (Some(*w), Some(*d)),
+            Steel::Shape(p) if p.shape == crate::profiles::Shape::Outline => {
+                let [x, y, a, b] = crate::geom::ring_box(&p.outline, 0.);
+                (width.or(Some(a - x)), depth.or(Some(b - y)))
+            }
             _ => (width, depth),
         }
     }
@@ -564,11 +573,16 @@ impl Steel {
             Steel::Unsaid(Some(mut p)) => {
                 if was != Some(now) {
                     p.name.clear();
+                    p.fit_outline(now.0, now.1);
                 }
                 Some(p)
             }
             Steel::Unsaid(None) | Steel::Plain(_) => None,
-            Steel::Catalogue(_, _, p) | Steel::Shape(p) => Some(p),
+            Steel::Catalogue(_, _, p) => Some(p),
+            Steel::Shape(mut p) => {
+                p.fit_outline(now.0, now.1);
+                Some(p)
+            }
         }
     }
 }
@@ -585,6 +599,9 @@ pub(super) fn steel(c: &str, p: &Value, cat: &str, old: Option<&crate::model::Pr
     use crate::profiles::{Shape, catalogue};
     let plates = ["web", "flange", "thickness", "radius"];
     let said = |k: &str| !absent(p.get(k));
+    if said("outline") && (cat != "beam" || said("profile")) {
+        return Err(bad(c, "an outline is for a beam type without a catalogue profile"));
+    }
     if !matches!(cat, "structuralcolumn" | "beam") {
         if said("profile") || said("shape") || said("turned") {
             return Err(bad(
@@ -615,29 +632,55 @@ pub(super) fn steel(c: &str, p: &Value, cat: &str, old: Option<&crate::model::Pr
     let shape = match string(c, p, "shape")? {
         None => None,
         Some(w) if matches!(w.trim().to_lowercase().as_str(), "rectangle" | "rectangular" | "none" | "round") => {
-            if let Some(k) = plates.iter().chain(&["turned"]).find(|k| said(k)) {
+            if let Some(k) = plates.iter().chain(&["turned", "outline"]).find(|k| said(k)) {
                 return Err(bad(c, format!("a {w} section has no `{k}`; give `shape` I, U, L, T, RHS or CHS")));
             }
             return Ok(Steel::Plain(w.trim().eq_ignore_ascii_case("round")));
         }
-        Some(w) => Some(Shape::parse(&w).ok_or_else(|| bad(c, format!("`shape` is I, U, L, T, RHS, CHS or rectangle, not `{w}`")))?),
-    };
-    let base = match (shape, old) {
-        (Some(shape), _) => {
-            crate::model::Profile { shape, name: String::new(), web: 0.0, flange: 0.0, thickness: 0.0, radius: 0.0, turned: false }
+        Some(w) => {
+            Some(Shape::parse(&w).ok_or_else(|| bad(c, format!("`shape` is I, U, L, T, RHS, CHS, outline or rectangle, not `{w}`")))?)
         }
+    };
+    let mut base = match (shape, old) {
+        (Some(shape), _) => crate::model::Profile {
+            outline: Vec::new(),
+            shape,
+            name: String::new(),
+            web: 0.0,
+            flange: 0.0,
+            thickness: 0.0,
+            radius: 0.0,
+            turned: false,
+        },
         (None, Some(o)) => o.clone(),
         (None, None) => {
-            if let Some(k) = plates.iter().chain(&["turned"]).find(|k| said(k)) {
+            if let Some(k) = plates.iter().chain(&["turned", "outline"]).find(|k| said(k)) {
                 return Err(bad(c, format!("`{k}` is a steel section's: give `shape` (I, U, L, T, RHS or CHS) or `profile`")));
             }
             return Ok(Steel::Unsaid(None));
         }
     };
+    if base.shape == Shape::Outline {
+        if cat != "beam" {
+            return Err(bad(c, "outline sections are for beams"));
+        }
+        if let Some(v) = p.get("outline").filter(|_| said("outline")) {
+            if !v.as_array().is_some_and(|a| (3..=512).contains(&a.len())) {
+                return Err(bad(c, "an outline has 3 to 512 corners"));
+            }
+            base.outline = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("invalid section outline: {e}")))?;
+        }
+        if base.outline.is_empty() {
+            return Err(bad(c, "the outline shape needs an outline of [x,y] pairs"));
+        }
+    } else if said("outline") {
+        return Err(bad(c, "an outline needs the outline section shape"));
+    }
     let takes: &[&str] = match base.shape {
         Shape::I | Shape::U | Shape::T => &["web", "flange", "radius"],
         Shape::L => &["thickness", "radius"],
         Shape::Rhs | Shape::Chs => &["thickness"],
+        Shape::Outline => &[],
     };
     if let Some(k) = plates.iter().find(|k| said(k) && !takes.contains(k)) {
         let list: Vec<String> = takes.iter().map(|t| format!("`{t}`")).collect();
@@ -654,6 +697,7 @@ pub(super) fn steel(c: &str, p: &Value, cat: &str, old: Option<&crate::model::Pr
     }
     Ok(match shape {
         Some(_) => Steel::Shape(profile),
+        None if said("outline") => Steel::Shape(profile),
         None => {
             if changed {
                 profile.name.clear();

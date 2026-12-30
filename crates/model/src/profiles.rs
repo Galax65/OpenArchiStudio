@@ -1,4 +1,4 @@
-//! Steel sections: the shape a structural column's or a beam's type may have besides a plain rectangle or circle, and a
+//! Sections: the shape a structural column's or a beam's type may have besides a plain rectangle or circle, and a
 //! small catalogue of the common European ones by name.
 //!
 //! A type keeps its `width` (across: an I's flange, a channel's flange, a T's flange, an angle's horizontal leg) and `depth`
@@ -24,7 +24,7 @@ pub const SIDES: usize = 24;
 /// Steel's density, kg/m³, which a section's weight per metre is worked out with.
 pub const STEEL_DENSITY: f64 = 7850.0;
 
-/// The shape of a steel section.
+/// The shape of a structural section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Shape {
@@ -40,6 +40,8 @@ pub enum Shape {
     Rhs,
     /// A circular hollow section, a pipe.
     Chs,
+    /// One closed polygon in the section plane.
+    Outline,
 }
 
 impl Shape {
@@ -52,6 +54,7 @@ impl Shape {
             "t" | "tee" => Some(Shape::T),
             "rhs" | "shs" | "tube" => Some(Shape::Rhs),
             "chs" | "pipe" => Some(Shape::Chs),
+            "outline" => Some(Shape::Outline),
             _ => None,
         }
     }
@@ -65,6 +68,7 @@ impl Shape {
             Shape::T => "T",
             Shape::Rhs => "RHS",
             Shape::Chs => "CHS",
+            Shape::Outline => "Outline",
         }
     }
 }
@@ -80,6 +84,10 @@ fn is_zero(x: &f64) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub shape: Shape,
+    /// For an outline, millimetres from the middle of its bounding box,
+    /// across the member and up. The closing edge is implicit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<P2>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -173,18 +181,24 @@ fn circle(r: f64) -> Vec<P2> {
         .collect()
 }
 
-/// Compact, allocation-free shape identity used by derived geometry caches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// Exact identity for geometry caches. Only drawn profiles allocate.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GeometryKey {
     shape: Shape,
     plates: [u64; 4],
     turned: bool,
+    outline: Box<[[u64; 2]]>,
 }
 
 impl GeometryKey {
-    pub fn profile(self) -> Profile {
+    pub(crate) fn heap_bytes(&self) -> usize {
+        std::mem::size_of_val(self.outline.as_ref())
+    }
+
+    pub fn profile(&self) -> Profile {
         let [web, flange, thickness, radius] = self.plates.map(f64::from_bits);
-        Profile { shape: self.shape, name: String::new(), web, flange, thickness, radius, turned: self.turned }
+        let outline = self.outline.iter().map(|&[x, y]| P2(f64::from_bits(x), f64::from_bits(y))).collect();
+        Profile { shape: self.shape, outline, name: String::new(), web, flange, thickness, radius, turned: self.turned }
     }
 }
 
@@ -194,7 +208,58 @@ impl Profile {
             shape: self.shape,
             plates: [self.web, self.flange, self.thickness, self.radius].map(f64::to_bits),
             turned: self.turned,
+            outline: self.outline.iter().map(|p| [p.0.to_bits(), p.1.to_bits()]).collect(),
         }
+    }
+
+    /// Centre the drawing on the member's axis. Width and depth edits
+    /// change its extents while preserving the relative corner positions.
+    pub fn fit_outline(&mut self, width: f64, depth: f64) {
+        if self.shape != Shape::Outline {
+            return;
+        }
+        let [x, y, a, b] = crate::geom::ring_box(&self.outline, 0.);
+        if a <= x || b <= y {
+            return;
+        }
+        for p in &mut self.outline {
+            p.0 = (p.0 - (x + a) * 0.5) * (width / (a - x));
+            p.1 = (p.1 - (y + b) * 0.5) * (depth / (b - y));
+        }
+        if crate::geom::area(&self.outline) < 0. {
+            self.outline.reverse();
+        }
+    }
+
+    fn check_outline(&self, width: f64, depth: f64) -> bool {
+        use crate::geom;
+        let r = &self.outline;
+        if !(3..=512).contains(&r.len())
+            || [self.web, self.flange, self.radius, self.thickness] != [0.; 4]
+            || !(width > 0. && depth > 0. && width.is_finite() && depth.is_finite())
+            || r.iter().any(|p| !p.0.is_finite() || !p.1.is_finite())
+            || geom::area(r) < 0.01
+        {
+            return false;
+        }
+        let [x, y, a, b] = geom::ring_box(r, 0.);
+        if [x + width / 2., y + depth / 2., a - width / 2., b - depth / 2.].iter().any(|v| v.abs() > 1e-5) {
+            return false;
+        }
+        for (i, (a, b)) in geom::ring_edges(r).enumerate() {
+            if a.dist(b) < 1e-5 {
+                return false;
+            }
+            for (j, (c, d)) in geom::ring_edges(r).enumerate() {
+                if i != j && (j + 1) % r.len() != i && geom::dist_to_segment(a, c, d) < 1e-6 {
+                    return false;
+                }
+                if j > i + 1 && (i != 0 || j + 1 != r.len()) && geom::crossing(a, b, c, d).is_some() {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Lateral perimeter, mm, including the inner surface of hollow sections.
@@ -208,6 +273,7 @@ impl Profile {
             Shape::T => 2.0 * (width + depth) - 2.0 * rounded_corner,
             Shape::Rhs => 4.0 * (width + depth - 2.0 * self.thickness),
             Shape::Chs => std::f64::consts::PI * (2.0 * width - 2.0 * self.thickness),
+            Shape::Outline => crate::geom::perimeter(&self.outline),
         }
     }
 
@@ -266,7 +332,7 @@ impl Profile {
                     p(-t, hd - f, r),
                 ]
             }
-            Shape::Rhs | Shape::Chs => Vec::new(),
+            Shape::Rhs | Shape::Chs | Shape::Outline => Vec::new(),
         }
     }
 
@@ -285,6 +351,7 @@ impl Profile {
                 inner.reverse();
                 vec![circle(hw), inner]
             }
+            Shape::Outline => vec![self.outline.clone()],
             _ => vec![rounded(&self.corners(width, depth))],
         };
         rings.into_iter().map(|r| r.into_iter().map(|q| self.turn(q)).collect()).collect()
@@ -305,6 +372,7 @@ impl Profile {
         let (hw, hd) = (width / 2.0, depth / 2.0);
         let rect = |x0: f64, y0: f64, x1: f64, y1: f64| Piece::Rect(P2(x0, y0), P2(x1, y1));
         let mut out = match self.shape {
+            Shape::Outline => crate::walls::convex_pieces(&self.outline).into_iter().map(Piece::Convex).collect(),
             Shape::I => {
                 let (t, f) = (self.web / 2.0, self.flange);
                 vec![rect(-hw, -hd, hw, -hd + f), rect(-t, -hd + f, t, hd - f), rect(-hw, hd - f, hw, hd)]
@@ -364,11 +432,15 @@ impl Profile {
             Shape::T => b * self.flange + (h - self.flange) * self.web + 2.0 * fillet,
             Shape::Rhs => b * h - (b - 2.0 * self.thickness) * (h - 2.0 * self.thickness),
             Shape::Chs => std::f64::consts::FRAC_PI_4 * (b * b - (b - 2.0 * self.thickness).powi(2)),
+            Shape::Outline => crate::geom::area(&self.outline),
         }
     }
 
     /// Why it isn't a section `width` by `depth` (and `round` or not) can be, if it isn't: its plates must fit.
     pub fn check(&self, who: &str, width: f64, depth: f64, round: bool) -> Result<(), String> {
+        if self.shape != Shape::Outline && !self.outline.is_empty() {
+            return Err(format!("{who}: an outline needs the outline section shape"));
+        }
         for (what, x) in [("web", self.web), ("flange", self.flange), ("thickness", self.thickness), ("radius", self.radius)] {
             if !x.is_finite() || x < 0.0 {
                 return Err(format!("{who}: its profile's {what} must be a length of 0 or more, got {x}"));
@@ -386,6 +458,9 @@ impl Profile {
             return Err(format!("{who}: a circular hollow section is round, and only it: give it `width` (its diameter), not `round`"));
         }
         match self.shape {
+            Shape::Outline => {
+                fits(self.check_outline(width, depth), "expected a simple, centred section outline with 3 to 512 points".into())
+            }
             Shape::I | Shape::U => {
                 need("web", self.web)?;
                 need("flange", self.flange)?;
@@ -500,7 +575,16 @@ pub fn catalogue(name: &str) -> Option<(f64, f64, Profile)> {
     SERIES.iter().find_map(|(prefix, rows)| {
         let size: u32 = key.strip_prefix(prefix)?.parse().ok()?;
         let &(_, h, b, web, flange, radius) = rows.iter().find(|r| r.0 == size)?;
-        let profile = Profile { shape: Shape::I, name: format!("{prefix} {size}"), web, flange, thickness: 0.0, radius, turned: false };
+        let profile = Profile {
+            outline: Vec::new(),
+            shape: Shape::I,
+            name: format!("{prefix} {size}"),
+            web,
+            flange,
+            thickness: 0.0,
+            radius,
+            turned: false,
+        };
         Some((b, h, profile))
     })
 }
@@ -543,37 +627,100 @@ mod tests {
     fn every_shapes_outline_and_pieces_cover_its_area() {
         let shapes = [
             (
-                Profile { shape: Shape::I, name: String::new(), web: 7.1, flange: 10.7, thickness: 0.0, radius: 15.0, turned: false },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::I,
+                    name: String::new(),
+                    web: 7.1,
+                    flange: 10.7,
+                    thickness: 0.0,
+                    radius: 15.0,
+                    turned: false,
+                },
                 150.0,
                 300.0,
             ),
             (
-                Profile { shape: Shape::U, name: String::new(), web: 7.0, flange: 11.0, thickness: 0.0, radius: 13.0, turned: false },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::U,
+                    name: String::new(),
+                    web: 7.0,
+                    flange: 11.0,
+                    thickness: 0.0,
+                    radius: 13.0,
+                    turned: false,
+                },
                 90.0,
                 200.0,
             ),
             (
-                Profile { shape: Shape::L, name: String::new(), web: 0.0, flange: 0.0, thickness: 10.0, radius: 12.0, turned: false },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::L,
+                    name: String::new(),
+                    web: 0.0,
+                    flange: 0.0,
+                    thickness: 10.0,
+                    radius: 12.0,
+                    turned: false,
+                },
                 100.0,
                 150.0,
             ),
             (
-                Profile { shape: Shape::Rhs, name: String::new(), web: 0.0, flange: 0.0, thickness: 8.0, radius: 0.0, turned: false },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::Rhs,
+                    name: String::new(),
+                    web: 0.0,
+                    flange: 0.0,
+                    thickness: 8.0,
+                    radius: 0.0,
+                    turned: false,
+                },
                 200.0,
                 100.0,
             ),
             (
-                Profile { shape: Shape::Chs, name: String::new(), web: 0.0, flange: 0.0, thickness: 6.0, radius: 0.0, turned: false },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::Chs,
+                    name: String::new(),
+                    web: 0.0,
+                    flange: 0.0,
+                    thickness: 6.0,
+                    radius: 0.0,
+                    turned: false,
+                },
                 168.3,
                 168.3,
             ),
             (
-                Profile { shape: Shape::T, name: String::new(), web: 400.0, flange: 500.0, thickness: 0.0, radius: 50.0, turned: false },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::T,
+                    name: String::new(),
+                    web: 400.0,
+                    flange: 500.0,
+                    thickness: 0.0,
+                    radius: 50.0,
+                    turned: false,
+                },
                 1500.0,
                 1000.0,
             ),
             (
-                Profile { shape: Shape::T, name: String::new(), web: 400.0, flange: 500.0, thickness: 0.0, radius: 50.0, turned: true },
+                Profile {
+                    outline: Vec::new(),
+                    shape: Shape::T,
+                    name: String::new(),
+                    web: 400.0,
+                    flange: 500.0,
+                    thickness: 0.0,
+                    radius: 50.0,
+                    turned: true,
+                },
                 1500.0,
                 1000.0,
             ),
@@ -601,14 +748,32 @@ mod tests {
 
     #[test]
     fn a_profile_whose_plates_dont_fit_is_refused() {
-        let i = |web, flange, radius| Profile { shape: Shape::I, name: String::new(), web, flange, thickness: 0.0, radius, turned: false };
+        let i = |web, flange, radius| Profile {
+            outline: Vec::new(),
+            shape: Shape::I,
+            name: String::new(),
+            web,
+            flange,
+            thickness: 0.0,
+            radius,
+            turned: false,
+        };
         assert!(i(7.0, 10.0, 15.0).check("t", 150.0, 300.0, false).is_ok());
         assert!(i(0.0, 10.0, 0.0).check("t", 150.0, 300.0, false).unwrap_err().contains("web"));
         assert!(i(160.0, 10.0, 0.0).check("t", 150.0, 300.0, false).unwrap_err().contains("width"));
         assert!(i(7.0, 150.0, 0.0).check("t", 150.0, 300.0, false).unwrap_err().contains("depth"));
         assert!(i(7.0, 10.0, f64::NAN).check("t", 150.0, 300.0, false).is_err());
         assert!(i(7.0, 10.0, 0.0).check("t", 150.0, 300.0, true).unwrap_err().contains("round"));
-        let chs = Profile { shape: Shape::Chs, name: String::new(), web: 0.0, flange: 0.0, thickness: 90.0, radius: 0.0, turned: false };
+        let chs = Profile {
+            outline: Vec::new(),
+            shape: Shape::Chs,
+            name: String::new(),
+            web: 0.0,
+            flange: 0.0,
+            thickness: 90.0,
+            radius: 0.0,
+            turned: false,
+        };
         assert!(chs.check("t", 168.3, 168.3, true).unwrap_err().contains("hole"));
     }
 }

@@ -13486,6 +13486,9 @@ impl Model {
                     if cat != "structural column" {
                         return Err(format!("{cat} type `{n}`: a steel section is a structural column's or a beam's, not a {cat}'s"));
                     }
+                    if p.shape == crate::profiles::Shape::Outline {
+                        return Err(format!("{cat} type `{n}`: outline sections are for beams"));
+                    }
                     p.check(&format!("{cat} type `{n}`"), t.width, t.depth, t.round)?;
                 }
             }

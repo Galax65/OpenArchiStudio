@@ -891,6 +891,7 @@ impl<'a> Project<'a> {
         let mut finishes = Vec::new();
         let mut hosting = None;
         let mut wall_section = None;
+        let mut beam_section = None;
         let mut composite = None;
         let mut reversed = false;
         let mut roof_shape = None;
@@ -1019,21 +1020,42 @@ impl<'a> Project<'a> {
             }
             "column" | "beam" => {
                 let col = kind == "column";
-                let segment = db.one(v, if col { "colseg" } else { "beamseg" })?;
-                let profile = if col && let Ok(circle) = db.one(segment, "circle-profile") {
-                    require((circle.mm(79)? - circle.mm(87)?).abs() < 0.001, "elliptical column")?;
-                    circular = true;
-                    circle
+                let segment_id = db.link(v, if col { "colseg" } else { "beamseg" })?;
+                let segment = db.get(segment_id);
+                let [mut x, mut y, mut z, mut u, mut w, mut h] = v.point(if col { 119 } else { 123 })?;
+                let (base, dimensions) = if !col && segment.id(240).is_ok_and(|link| db.is(link, "beam-section")) {
+                    use openarchistudio_core::geom::P2;
+                    require(v.short(821)? == 0 && (z - h).abs() < 0.001, "curved or sloping profiled beam")?;
+                    let section = wall_sections::beam(db, v, segment_id)?;
+                    require(self.materials.contains_key(&section.material), "unknown beam section material")?;
+                    let shift = P2(u - x, w - y).unit().perp() * section.centre.0;
+                    x += shift.0;
+                    u += shift.0;
+                    y += shift.1;
+                    w += shift.1;
+                    z += section.centre.1;
+                    h += section.centre.1;
+                    let pair = (section.material, section.size.to_vec());
+                    beam_section = Some(section);
+                    pair
                 } else {
-                    db.one(segment, "profile")?
+                    let profile = if let Ok(circle) = db.one(segment, "circle-profile") {
+                        require((circle.mm(79)? - circle.mm(87)?).abs() < 0.001, "elliptical section")?;
+                        require(col || v.short(821)? == 0, "curved circular beam")?;
+                        circular = true;
+                        circle
+                    } else {
+                        db.one(segment, "profile")?
+                    };
+                    (self.base(segment, 119)?, vec![profile.mm(79)?, profile.mm(87)?])
                 };
-                let [x, y, z, u, w, h] = v.point(if col { 119 } else { 123 })?;
                 if col {
                     require(x == u && y == w, "sloping column")?;
                     p = json!({"level":level,"at":[x,y],"height":h-z,"base_offset":z});
                 } else {
                     let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
-                    p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":"top"});
+                    let justify = if circular || beam_section.is_some() { "centre" } else { "top" };
+                    p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":justify});
                     if rise != 0. {
                         let chord = (u - x).hypot(w - y).hypot(h - z);
                         let radius = chord * chord / (8. * rise.abs()) + rise.abs() / 2.;
@@ -1052,7 +1074,7 @@ impl<'a> Project<'a> {
                         self.report.partial(id, "separate column end finish");
                     }
                 }
-                (self.base(segment, 119)?, vec![profile.mm(79)?, profile.mm(87)?])
+                (base, dimensions)
             }
             "window" | "door" => return self.opening(id, v, kind, floor),
             "morph" => return self.solid(id, v, floor),
@@ -1070,9 +1092,12 @@ impl<'a> Project<'a> {
             None => self.finish(self.materials[&base])?.to_owned(),
         };
         // What it is built of and how thick, as nothing in the file names it.
-        let (what, title) = match (&wall_section, composite) {
-            (Some(profile), _) => (format!("{kind} {} {size} {base}", profile.name), format!("{} {size}", profile.name)),
-            (_, Some(c)) => (format!("wall composite {}", c.index), c.name.clone()),
+        let (what, title) = match (&wall_section, composite, &beam_section) {
+            (Some(profile), _, _) => (format!("{kind} {} {size} {base}", profile.name), format!("{} {size}", profile.name)),
+            (_, Some(c), _) => (format!("wall composite {}", c.index), c.name.clone()),
+            (_, _, Some(profile)) => {
+                (format!("beam section {base} {:?}", profile.outline), profile.name.clone().unwrap_or_else(|| format!("{mat} {size}")))
+            }
             _ => (format!("{kind} {section}{size} {base}"), format!("{mat} {section}{size}")),
         };
         let name = self.type_name(kind, &what, &title);
@@ -1083,6 +1108,10 @@ impl<'a> Project<'a> {
             }
             if let Some(profile) = wall_section {
                 ty["wall_section"] = json!(profile);
+            }
+            if let Some(profile) = beam_section {
+                ty["shape"] = json!("outline");
+                ty["outline"] = json!(profile.outline);
             }
             if let Some(c) = composite {
                 let mut layers = Vec::with_capacity(c.skins.len());
@@ -1106,7 +1135,9 @@ impl<'a> Project<'a> {
                     ty["round"] = json!(true);
                     // The AC27 circular section is measured on its chords,
                     // including in net volume and subtractions from slabs.
-                    ty["sides"] = json!(28);
+                    if kind == "column" {
+                        ty["sides"] = json!(28);
+                    }
                 }
                 if matches!(kind, "beam" | "column") {
                     ty["material"] = json!(mat);

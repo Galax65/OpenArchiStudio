@@ -1,4 +1,4 @@
-//! Cross-section of a straight wall type. The draft stays in the type
+//! Cross-section of a straight wall or a profiled beam. The draft stays in the type
 //! dialog until Apply, so edits to all of its contours are a single command.
 use crate::lang::t;
 use crate::style::pal;
@@ -14,6 +14,7 @@ pub(crate) struct Draft {
     vertex: usize,
     initial_width: f64,
     initial_material: Option<String>,
+    beam: Option<(Vec<P2>, bool)>,
 }
 
 fn rectangle(x: f64, width: f64, height: f64, material: Option<String>) -> Skin {
@@ -29,7 +30,32 @@ impl Draft {
             vertex: 0,
             initial_width: ty.map_or(200., |t| t.thickness),
             initial_material: ty.and_then(|t| t.layers.first()).map(|l| l.material.clone()),
+            beam: None,
         }
+    }
+
+    pub fn beam(model: &Model, name: &str) -> Option<Self> {
+        let ty = model.types.runs.get("beam")?.get(name)?;
+        let profile = ty.profile.as_ref().filter(|p| p.shape == openarchistudio_core::profiles::Shape::Outline)?;
+        let outline = profile.rings(ty.width, ty.depth).pop()?;
+        Some(Self {
+            section: Some(Section {
+                name: name.to_owned(),
+                skins: vec![Skin { outline: outline.clone(), material: Some(ty.material.clone()) }],
+            }),
+            skin: 0,
+            vertex: 0,
+            initial_width: ty.width,
+            initial_material: None,
+            beam: Some((outline, profile.turned)),
+        })
+    }
+
+    /// Keep a type's turn separate from the points being edited in place.
+    pub fn changed_outline(&self) -> Option<Vec<P2>> {
+        let (original, turned) = self.beam.as_ref()?;
+        let now = &self.section.as_ref()?.skins.first()?.outline;
+        (original != now).then(|| now.iter().map(|&p| if *turned { p * -1. } else { p }).collect())
     }
 
     pub fn show(&mut self, ui: &mut Ui, model: &Model, materials: &[String]) {
@@ -64,6 +90,19 @@ impl Draft {
                 self.vertex = 0;
             }
         });
+        self.points(ui, model, Some(materials));
+    }
+
+    /// The beam has one contour. Its material belongs to the whole type.
+    pub fn show_beam(&mut self, ui: &mut Ui, model: &Model, material: &str) {
+        if let Some(skin) = self.section.as_mut().and_then(|s| s.skins.first_mut()) {
+            skin.material = Some(material.to_owned());
+        }
+        self.points(ui, model, None);
+    }
+
+    fn points(&mut self, ui: &mut Ui, model: &Model, materials: Option<&[String]>) {
+        let Some(section) = &mut self.section else { return };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 184.), egui::Sense::click_and_drag());
         let (centre, scale) = paint(ui, rect, model, section, Some((self.skin, self.vertex)));
         if (response.clicked() || response.drag_started())
@@ -82,18 +121,20 @@ impl Draft {
             }
         }
         let skin = &mut section.skins[self.skin];
-        ui.horizontal(|ui| {
-            ui.label(t("Material"));
-            egui::ComboBox::from_id_salt("section-material")
-                .selected_text(skin.material.as_deref().unwrap_or("—"))
-                .width((ui.available_width() - 10.).max(60.))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut skin.material, None, "—");
-                    for name in materials {
-                        ui.selectable_value(&mut skin.material, Some(name.clone()), name);
-                    }
-                });
-        });
+        if let Some(materials) = materials {
+            ui.horizontal(|ui| {
+                ui.label(t("Material"));
+                egui::ComboBox::from_id_salt("section-material")
+                    .selected_text(skin.material.as_deref().unwrap_or("—"))
+                    .width((ui.available_width() - 10.).max(60.))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut skin.material, None, "—");
+                        for name in materials {
+                            ui.selectable_value(&mut skin.material, Some(name.clone()), name);
+                        }
+                    });
+            });
+        }
         let r = &mut skin.outline;
         ui.horizontal(|ui| {
             ui.label(t("Point"));
@@ -102,7 +143,7 @@ impl Draft {
                 self.vertex = j - 1;
             }
             ui.label(format!("/ {}", r.len()));
-            if ui.button("+").on_hover_text(t("Insert")).clicked() {
+            if ui.add_enabled(materials.is_some() || r.len() < 512, egui::Button::new("+")).on_hover_text(t("Insert")).clicked() {
                 let p = (r[self.vertex] + r[(self.vertex + 1) % r.len()]) * 0.5;
                 self.vertex += 1;
                 r.insert(self.vertex, p);

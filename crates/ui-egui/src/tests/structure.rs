@@ -411,6 +411,24 @@ fn a_duplicated_beam_type_keeps_its_shape_and_its_material() {
 }
 
 #[test]
+fn beam_section_duplicate_keeps_its_outline_and_resizes_only_the_copy() {
+    let mut h = app(r#"type {"category":"beam","name":"Flared beam","shape":"outline","outline":[[-100,-75],[100,-75],[50,75],[-50,75]]}
+beam {"points":[[0,0],[4000,0]],"type":"Flared beam","offset":2800}"#);
+    let beam = ids(&h, "beam")[0];
+    click(&mut h, P2(2000.0, 0.0));
+    press(&mut h, "Edit Type");
+    press(&mut h, "Duplicate…");
+    type_into(&mut h, "New type", "Wide beam");
+    press(&mut h, "Create");
+    type_into(&mut h, "Width", "400");
+    press(&mut h, "OK");
+    assert_eq!(field(&h, beam, "type"), json!("Wide beam"));
+    let types = &h.state().session.model.types.runs["beam"];
+    assert_eq!(types["Flared beam"].profile.as_ref().unwrap().outline[2], P2(50., 75.));
+    assert_eq!(types["Wide beam"].profile.as_ref().unwrap().outline[2], P2(100., 75.));
+}
+
+#[test]
 fn steel_profile_survives_duplicate_edit_type_and_native_reopen() {
     let mut h = app("beam {\"points\":[[0,0],[4000,0]],\"type\":\"IPE 300\",\"offset\":2800}");
     let beam = ids(&h, "beam")[0];

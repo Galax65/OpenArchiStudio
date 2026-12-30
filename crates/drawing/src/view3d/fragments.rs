@@ -150,7 +150,7 @@ impl SectionCache {
                 self.stats.retained_bytes -= ROOT_BYTES;
             }
         }
-        let bytes = fragment.bytes().saturating_add(std::mem::size_of::<Entry>() + 512);
+        let bytes = fragment.bytes().saturating_add(std::mem::size_of::<Entry>() + 512 + key.heap_bytes());
         if bytes.saturating_add(ROOT_BYTES) > self.budget {
             self.trim();
             return;
