@@ -161,7 +161,7 @@ mod tests {
         bytes[at - 2] = 1;
         let n = value.encode_utf16().count();
         number(bytes, at, n);
-        for (pair, ch) in bytes[at + 4..].chunks_exact_mut(2).zip(value.encode_utf16()) {
+        for (pair, ch) in bytes[at + 4..].as_chunks_mut::<2>().0.iter_mut().zip(value.encode_utf16()) {
             pair.copy_from_slice(&ch.to_le_bytes());
         }
         2 * n

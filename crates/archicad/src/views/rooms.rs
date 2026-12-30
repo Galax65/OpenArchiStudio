@@ -344,7 +344,7 @@ mod tests {
         let caption = "Category";
         put(&mut b, at + 38, caption.len() as u32);
         let end = at + 42 + 2 * caption.len();
-        for (pair, ch) in b[at + 42..end].chunks_exact_mut(2).zip(caption.encode_utf16()) {
+        for (pair, ch) in b[at + 42..end].as_chunks_mut::<2>().0.iter_mut().zip(caption.encode_utf16()) {
             pair.copy_from_slice(&ch.to_le_bytes());
         }
         b[end + 4..end + 6].copy_from_slice(&[1, 1]);
