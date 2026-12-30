@@ -44,7 +44,7 @@ use object_definitions::{ObjectDefinitions, Params};
 use openarchistudio_core::{
     engine::{Imported, Session},
     files::is_archicad_project,
-    model::Model,
+    model::{Model, Reflectance},
     progress::Progress,
 };
 use rof::{Data, Id, Records};
@@ -612,6 +612,32 @@ fn building_surface(v: Data<'_>, start: usize) -> Result<usize> {
     v.int(start + 57 + 2 * v.int(start + 37)?)
 }
 
+// The three reflection percentages lie between the 16-bit base colour
+// and the separate transparency percentage of a surface attribute.
+fn surface_reflectance(v: Data<'_>, start: usize) -> Option<Reflectance> {
+    let read = |offset| u8::try_from(v.short(start + offset).ok()?).ok();
+    let r = Reflectance { ambient: read(43)?, diffuse: read(45)?, specular: read(47)? };
+    r.valid().then_some(r)
+}
+
+#[test]
+fn material_reflectance_reads_only_the_three_percentage_words() {
+    let mut record = vec![0; 91];
+    let start = record.len();
+    record.extend([0; 37]);
+    for word in [0x1200u16, 0x4567, 0xffff, 0, 100, 34, 62, 890] {
+        record.extend(word.to_le_bytes());
+    }
+    let read = |bytes: &[u8]| surface_reflectance(Data(bytes), start);
+    assert_eq!(read(&record), Some(Reflectance { ambient: 0, diffuse: 100, specular: 34 }));
+    assert_eq!(read(&record[..start + 48]), None);
+    record[start + 48] = 1;
+    assert_eq!(read(&record), None);
+    record[start + 48] = 0;
+    record[start + 43] = 101;
+    assert_eq!(read(&record), None);
+}
+
 impl<'a> Project<'a> {
     fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
         let Storeys { databases, levels } = Storeys::read(db)?;
@@ -695,6 +721,16 @@ impl<'a> Project<'a> {
         );
         let (pictures, mut placed, tiles) = self.fill_attributes(source)?;
         self.attributes(pictures)?;
+        let settings = db.ids("project-settings");
+        if let Some(&id) = settings.first() {
+            if settings.len() == 1
+                && let Some(daylight) = lighting::daylight(db.get(id))
+            {
+                self.session.model_mut().daylight = Some(daylight);
+            } else {
+                self.report.partial(id, "unrecognized or ambiguous project daylight settings");
+            }
+        }
         self.line_types()?;
         // Each photo and drawing-data record may still supply a picture
         // when we load the sheets. Optional object surfaces come last.
@@ -806,12 +842,17 @@ impl<'a> Project<'a> {
                     let color = [channel(37)? as u8, channel(39)? as u8, channel(41)? as u8];
                     let alpha = v.short(start + 49)?;
                     require(alpha <= 100 && self.surfaces.insert(index, name.clone()).is_none(), "invalid surface")?;
+                    let reflectance = surface_reflectance(v, start);
+                    if reflectance.is_none() {
+                        self.report.partial(id, "invalid surface reflectance");
+                    }
                     // Install the complete attribute before pruning orphan pictures.
                     // An individual material edit would drop tiles needed by later surfaces.
                     let mat = self.session.model_mut().materials.entry(name.clone()).or_default();
                     mat.color = color;
                     mat.surface_index = Some(index);
                     mat.transparency = alpha as u8;
+                    mat.reflectance = reflectance;
                     if let Some((reference, texture)) = pictures.remove(&id) {
                         mat.texture_reference = Some(reference);
                         mat.texture = texture;

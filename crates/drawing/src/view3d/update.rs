@@ -171,6 +171,7 @@ impl Scene {
             faces: Arc::new(out.faces),
             shared,
             skins,
+            responses: super::responses(after),
             frames: pattern_frames(after),
             mappings,
             edges: std::sync::OnceLock::new(),

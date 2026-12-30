@@ -75,6 +75,7 @@ pub struct Skin {
     pub levels: Vec<(u32, u32, u32)>,
     /// Millimetres a pixel of the finest level covers.
     texel: f64,
+    response: Option<super::Response>,
 }
 
 /// What a pick finds: the element, and which of its faces (as paint names them; empty where it is on none).
@@ -497,6 +498,8 @@ pub struct Mesh {
     pub display: super::DisplayOptions,
     /// World-space direction to the sun saved in this view.
     pub sunlight: [f32; 3],
+    /// Ambient and direct RGB intensities, shared with the CPU rasterizer.
+    pub illumination: [[f32; 3]; 2],
     /// Cast shadow strength and optional contour. A view with the sun off needs no depth pass.
     pub solar: Option<(u8, bool)>,
     /// The triangles drawn of their own, in runs a view can leave out.
@@ -760,7 +763,9 @@ impl Mesh {
             };
             u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16 | policy
         };
-        let tex_of = |t: &super::Tri| if textured(t) { t.texture() } else { 0 };
+        let tex_of = |t: &super::Tri| {
+            if textured(t) || (!lines && !scene.responses.is_empty() && scene.response(t, colour(t)).is_some()) { t.texture() } else { 0 }
+        };
         // The copies drawn from their shape: shown, opaque, and in every triangle coloured, textured, faced and curved as the
         // first such copy of the shape is.
         let mut templates: Vec<Option<Template>> = (0..scene.shapes.len()).map(|_| None).collect();
@@ -911,6 +916,10 @@ impl Mesh {
             masks: BTreeMap::new(),
             display: look.display(),
             sunlight: look.sun.direction().map(|v| v as f32),
+            illumination: {
+                let light = super::Lighting::new(look);
+                [light.ambient, light.direct].map(|rgb| rgb.map(|v| v as f32))
+            },
             solar: (look.sun.enabled() && !wireframe).then_some((look.sun.strength, look.sun.contours)),
             groups: Vec::new(),
             cube: 0..0,
@@ -1187,7 +1196,7 @@ impl Mesh {
         let there = over.is_some_and(|m| {
             used.iter().all(|t| {
                 !scene.under.as_ref().is_some_and(|u| u.finishes.contains(t))
-                    && m.skins.get(*t as usize).is_some_and(|s| !s.levels.is_empty())
+                    && m.skins.get(*t as usize).is_some_and(|s| !s.levels.is_empty() || s.response.is_some())
             })
         });
         if there {
@@ -1197,7 +1206,11 @@ impl Mesh {
             if cancelled() {
                 return Ok(None);
             }
-            let Some(Some(sampler)) = scene.skins.get(id as usize) else { continue };
+            let response = scene.responses.get(id as usize).copied().flatten();
+            let Some(Some(sampler)) = scene.skins.get(id as usize) else {
+                mesh.skins[id as usize].response = response;
+                continue;
+            };
             let plan = sampler.plan();
             let mut levels = Vec::new();
             for (level, (w, h, rgb)) in plan.levels.iter().enumerate() {
@@ -1218,6 +1231,7 @@ impl Mesh {
                 offset: plan.offset.map(f),
                 levels,
                 texel: plan.texel,
+                response,
             };
         }
         // All material slots and plane offsets are now fixed. Keep the 40-byte corner layout:
@@ -1316,7 +1330,10 @@ impl Mesh {
             .map(|s| {
                 let level = if cam.lens.is_some() { 0 } else { crate::texture::level_for(s.texel, foot, s.levels.len()) };
                 let last = if cam.lens.is_some() { s.levels.len().saturating_sub(1) as u32 } else { 0 };
-                let (start, w, h) = s.levels.get(level).copied().unwrap_or_default();
+                // Flat materials use the vacant tile offset for their RGB.
+                let base = s.response.map_or(0, |r| u32::from_le_bytes([r.color[0], r.color[1], r.color[2], 0]));
+                let (start, w, h) = s.levels.get(level).copied().unwrap_or((base, 0, 0));
+                let gain = s.response.map_or([100, 100], |r| [r.ambient, r.diffuse]);
                 let f = |v: f32| v.to_bits();
                 [
                     f(s.size[0]),
@@ -1326,7 +1343,7 @@ impl Mesh {
                     f(s.offset[0]),
                     f(s.offset[1]),
                     f(s.texel as f32),
-                    0,
+                    u32::from_le_bytes([gain[0], gain[1], 0, 0]),
                     start,
                     w,
                     h,

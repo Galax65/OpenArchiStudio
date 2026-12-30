@@ -2516,7 +2516,8 @@ pub static ALL: &[Command] = &[
     edit_files(
         "material",
         ui_msg!("Materials"),
-        "{name, color?: \"#rrggbb\" | [r, g, b], transparency?: 0-100, cut?, cut_color?, cut_background?, cut_background_color?, surface?, \
+        "{name, color?: \"#rrggbb\" | [r, g, b], transparency?: 0-100, reflectance?: {ambient, diffuse, specular} | null, \
+         cut?, cut_color?, cut_background?, cut_background_color?, surface?, \
          surface_color?, surface_background?, surface_background_color?, texture?: {kind?, size?: [w, h], angle?, offset?: [x, y], path?, \
          image?, use_alpha?: bool} | null, cut_image?: {size?, angle?, offset?, path?, image?} | null, surface_image?: (the same) | null, \
          parameters?: {name: value | null}, rename?, duplicate?: new name, delete?: true} a material of the project's \
@@ -2531,7 +2532,9 @@ pub static ALL: &[Command] = &[
          or insulation (at its natural size unless `size` says); or `image`, a picture: the PNG, JPEG or WebP file at `path`, taken \
          into the project (up to 1024 px a side), or one the project holds (`image`, its id from `inspect`). Set `use_alpha` to true \
          to combine the PNG's opacity with the material's transparency in shaded 3D views (default false). A null texture \
-         takes the texture away. `cut` and `surface` are the foreground patterns, drawn in `cut_color` and `surface_color` (null, the \
+         takes the texture away. `reflectance` stores the ambient, diffuse and specular reflection of a finish as independent whole \
+         percentages from 0 to 100. Supply all three initially, then edit individual values or clear the group with null. \
+         `cut` and `surface` are the foreground patterns, drawn in `cut_color` and `surface_color` (null, the \
          drawing's ink); `cut_background` and `surface_background` are the patterns behind them, of the same names (`none` or null \
          for none), in `cut_background_color` and `surface_background_color`. `cut_image` and `surface_image` are image fills: a \
          picture its cut or its surfaces show in place of both their patterns, a tile of it `size` mm across and up (a metre across \
@@ -4053,13 +4056,16 @@ pub static ALL: &[Command] = &[
         "graphic_display_options",
         ui_msg!("Graphic Display Options"),
         "{view?: a 3D view's name or id ({3D} unless given), edges?: true | false, silhouette?: px, ambient_shadows?: true | \
-         false, eye_dome?: true | false, \
+         false, eye_dome?: true | false, daylight?: {sun_color?: [r,g,b], ambient_color?: [r,g,b], sun_intensity?, \
+         ambient_intensity?, sun_to_ambient?} | null, \
          sun?: {shadows?, contours?, azimuth?: 0..360, altitude?: 0.1..90, strength?: 0..100}} how a 3D view draws its edges and shadows: `edges`, the lines where its \
          surfaces meet in Shaded (on unless turned off; Hidden Line always draws them); `silhouette`, an outline that many \
          pixels wide (a whole number, 0 to 10; 0, the default, for none) round what stands in front of what is further off \
          or of nothing; `ambient_shadows`, soft shadows where faces meet inside a corner (off unless turned on); `eye_dome`, \
          eye-dome lighting, a point cloud's points darkened where they lie behind their neighbours, so its edges read (on \
-         unless turned off). What is left \
+         unless turned off). Daylight applies to all project cameras. Its colors use RGB bytes and its intensities and the \
+         contribution of sunlight to ambient light use whole percentages from 0 to 100. Null restores the standard lighting. \
+         Sun angles and shadows remain local to the view. What is left \
          out stays as it was; with none of them it only says what the view has",
         graphic_display_options,
     ),

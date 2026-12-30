@@ -851,6 +851,24 @@ pub(super) fn graphic_display_options(s: &mut Session, p: &Value) -> R {
         edit_graphics(c, m, &json!({"sun":sun}), &mut graphics, false)?;
         graphics.check(m).map_err(|why| bad(c, why))?;
     }
+    // Daylight is shared by all cameras. Changing only the light sources
+    // does not need to create a default view or modify any camera.
+    let daylight = match p.get("daylight") {
+        None => m.daylight,
+        Some(Value::Null) => None,
+        Some(patch @ Value::Object(_)) => {
+            only(c, patch, &["sun_color", "ambient_color", "sun_intensity", "ambient_intensity", "sun_to_ambient"])?;
+            let mut now = json!(m.daylight.unwrap_or_default());
+            merge(&mut now, patch);
+            let light: graphics::Daylight = serde_json::from_value(now).map_err(|e| bad(c, format!("daylight: {e}")))?;
+            light.check().map_err(|why| bad(c, why))?;
+            Some(light)
+        }
+        Some(_) => return Err(bad(c, "daylight must be an object or null")),
+    };
+    if daylight != m.daylight {
+        s.model_mut().daylight = daylight;
+    }
     let changed = now != was || before != graphics.sun;
     let view = match view {
         None if changed => Some(s.model_mut().insert(Element::View3D(View3D::default_view()))),
@@ -862,10 +880,14 @@ pub(super) fn graphic_display_options(s: &mut Session, p: &Value) -> R {
         v3.graphics.sun = graphics.sun;
         v3.display = now;
     }
-    Ok(json!({
+    let mut reply = json!({
         "view": view, "edges": now.edges, "silhouette": now.silhouette, "ambient_shadows": now.ambient_shadows,
         "eye_dome": now.eye_dome, "sun":graphics.sun,
-    }))
+    });
+    if let Some(light) = daylight {
+        reply["daylight"] = json!(light);
+    }
+    Ok(reply)
 }
 
 pub(super) fn background(s: &mut Session, p: &Value) -> R {

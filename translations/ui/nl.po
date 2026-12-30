@@ -1901,6 +1901,14 @@ msgstr "Altijd verticaal"
 msgid "Always readable"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Ambient light"
+msgstr "Omgevingslicht"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Ambient reflection"
+msgstr "Reflectie van omgevingslicht"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr "Aanvulling"
@@ -7324,6 +7332,10 @@ msgstr ""
 msgid "Custom size"
 msgstr "Aangepast formaat"
 
+#: crates/ui-egui/src/display.rs
+msgid "Customize daylight for the whole project"
+msgstr "Daglicht voor het hele project aanpassen"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom…"
 msgstr "Aangepast…"
@@ -8200,6 +8212,10 @@ msgstr "Woordenboek:"
 #: crates/ui-egui/src/coordinates.rs
 msgid "Did the surveyor's numbers change by a fixed amount? Type the change here and every location moves by it in one go, for example 5 m more elevation."
 msgstr "Zijn de getallen van de landmeter met een vast bedrag veranderd? Typ de wijziging hier en elke locatie verschuift er in één keer mee, bijvoorbeeld 5 m hoger."
+
+#: crates/ui-egui/src/materials.rs
+msgid "Diffuse reflection"
+msgstr "Diffuse reflectie"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -25965,6 +25981,10 @@ msgstr "Hoek opgeven"
 msgid "Specify {}"
 msgstr "{} opgeven"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Specular reflection"
+msgstr "Spiegelende reflectie"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Spiral Post Diameter"
 msgstr "Diameter van de spiltrapzuil"
@@ -26735,6 +26755,14 @@ msgstr ""
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight"
+msgstr "Zonlicht"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight contribution to ambient light"
+msgstr "Bijdrage van zonlicht aan omgevingslicht"
 
 #: crates/ui-egui/src/notes/format.rs
 msgid "Superscript"

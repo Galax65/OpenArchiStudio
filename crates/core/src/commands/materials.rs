@@ -31,6 +31,7 @@ pub(super) fn material(s: &mut Session, p: &Value) -> R {
             "name",
             "color",
             "transparency",
+            "reflectance",
             "density",
             "building",
             "mass_per_m2",
@@ -84,6 +85,20 @@ pub(super) fn material(s: &mut Session, p: &Value) -> R {
     let mut mat = m.materials.get(&name).cloned().unwrap_or_default();
     if let Some(v) = p.get("building") {
         mat.building = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("building: {e}")))?;
+    }
+    if let Some(patch) = p.get("reflectance") {
+        if let Some(b) = &mat.building {
+            return Err(bad(c, format!("edit reflectance on the linked surface {}", b.finish)));
+        }
+        if !patch.is_null() {
+            if !patch.is_object() {
+                return Err(bad(c, "reflectance must be an object or null"));
+            }
+            only(c, patch, &["ambient", "diffuse", "specular"])?;
+        }
+        let mut now = json!(mat.reflectance);
+        merge(&mut now, patch);
+        mat.reflectance = serde_json::from_value(now).map_err(|e| bad(c, format!("reflectance: {e}")))?;
     }
     match p.get("texture") {
         None => {}

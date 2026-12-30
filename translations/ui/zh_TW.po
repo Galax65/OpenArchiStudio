@@ -1901,6 +1901,14 @@ msgstr "總是垂直"
 msgid "Always readable"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Ambient light"
+msgstr "環境光"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Ambient reflection"
+msgstr "環境光反射"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr ""
@@ -7324,6 +7332,10 @@ msgstr ""
 msgid "Custom size"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Customize daylight for the whole project"
+msgstr "自訂整個專案的日光"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom…"
 msgstr ""
@@ -8200,6 +8212,10 @@ msgstr ""
 #: crates/ui-egui/src/coordinates.rs
 msgid "Did the surveyor's numbers change by a fixed amount? Type the change here and every location moves by it in one go, for example 5 m more elevation."
 msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Diffuse reflection"
+msgstr "漫反射"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -25965,6 +25981,10 @@ msgstr ""
 msgid "Specify {}"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "Specular reflection"
+msgstr "鏡面反射"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Spiral Post Diameter"
 msgstr ""
@@ -26735,6 +26755,14 @@ msgstr ""
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight"
+msgstr "太陽光"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight contribution to ambient light"
+msgstr "太陽光對環境光的貢獻"
 
 #: crates/ui-egui/src/notes/format.rs
 msgid "Superscript"

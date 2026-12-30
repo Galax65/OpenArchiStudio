@@ -4,7 +4,7 @@
 //! painters (the processor's and the card's) draw as it says.
 
 use egui::{Align, Checkbox, ComboBox, Context, Id as UiId, Layout, RichText};
-use openarchistudio_core::graphics::{Sun, VisualStyle};
+use openarchistudio_core::graphics::{Daylight, Sun, VisualStyle};
 use openarchistudio_core::model::Element;
 use openarchistudio_core::view3d::{DisplayOptions, MAX_SILHOUETTE};
 use openarchistudio_i18n::msg;
@@ -19,6 +19,8 @@ use crate::{BimApp, Sheet, Status};
 pub(crate) struct DisplayDialog {
     pub(crate) options: DisplayOptions,
     sun: Sun,
+    custom_daylight: bool,
+    daylight: Daylight,
     error: Option<String>,
     /// Opened on an object document's {3D}: OK and Apply hand the options back to it rather than run a command.
     object: Option<crate::editor::tabs::DocId>,
@@ -27,7 +29,14 @@ pub(crate) struct DisplayDialog {
 impl DisplayDialog {
     /// The dialog on object document `doc`'s {3D}, its options `options`.
     pub(crate) fn for_object(options: DisplayOptions, doc: crate::editor::tabs::DocId) -> DisplayDialog {
-        DisplayDialog { options, sun: Sun::default(), error: None, object: Some(doc) }
+        DisplayDialog {
+            options,
+            sun: Sun::default(),
+            custom_daylight: false,
+            daylight: Daylight::default(),
+            error: None,
+            object: Some(doc),
+        }
     }
 }
 
@@ -56,6 +65,22 @@ pub(crate) fn solar(ui: &mut egui::Ui, sun: &mut Sun) {
     });
 }
 
+fn daylight(ui: &mut egui::Ui, light: &mut Daylight) {
+    egui::Grid::new("daylight").num_columns(3).show(ui, |ui| {
+        for (title, color, intensity) in [
+            (msg!("Sunlight"), &mut light.sun_color, &mut light.sun_intensity),
+            (msg!("Ambient light"), &mut light.ambient_color, &mut light.ambient_intensity),
+        ] {
+            let label = ui.label(t(title));
+            ui.color_edit_button_srgb(color).labelled_by(label.id);
+            ui.add(egui::Slider::new(intensity, 0..=100).suffix(" %")).labelled_by(label.id);
+            ui.end_row();
+        }
+    });
+    let contribution = ui.label(t(msg!("Sunlight contribution to ambient light")));
+    ui.add(egui::Slider::new(&mut light.sun_to_ambient, 0..=100).suffix(" %")).labelled_by(contribution.id);
+}
+
 /// A silhouette's width as the list shows it.
 fn width(px: u32) -> String {
     if px == 0 { t("<None>").to_string() } else { tf("{} px", &[&px.to_string()]) }
@@ -74,8 +99,15 @@ impl BimApp {
     /// Graphic Display Options for the 3D view; in another view, says they are the 3D view's.
     pub(crate) fn open_display(&mut self) {
         if self.sheet == Sheet::View3D {
-            self.display_dialog =
-                Some(DisplayDialog { options: self.display_now(), sun: self.graphics_shown().sun, error: None, object: None });
+            let light = self.session.model.daylight;
+            self.display_dialog = Some(DisplayDialog {
+                options: self.display_now(),
+                sun: self.graphics_shown().sun,
+                custom_daylight: light.is_some(),
+                daylight: light.unwrap_or_default(),
+                error: None,
+                object: None,
+            });
         } else {
             let text = t("graphic display options are for the 3D view: open it from the Project Browser");
             self.status = Status { text: text.into(), error: true };
@@ -116,6 +148,11 @@ impl BimApp {
                 if d.object.is_none() {
                     ui.add_enabled_ui(style != VisualStyle::Wireframe, |ui| solar(ui, &mut d.sun));
                     ui.add_space(8.);
+                    ui.checkbox(&mut d.custom_daylight, t(msg!("Customize daylight for the whole project")));
+                    if d.custom_daylight {
+                        daylight(ui, &mut d.daylight);
+                    }
+                    ui.add_space(8.);
                 }
                 ui.label(RichText::new(t("Point Clouds")).strong());
                 ui.checkbox(&mut d.options.eye_dome, t("Eye-Dome Lighting"))
@@ -145,18 +182,20 @@ impl BimApp {
     /// Runs `graphic_display_options` on the 3D view with what the dialog has, unless that is what the view has: whether the
     /// view has it now. A refusal is said in the dialog.
     fn apply_display(&mut self) -> bool {
-        let Some((o, sun)) = self.display_dialog.as_ref().map(|d| (d.options, d.sun)) else { return false };
+        let Some(d) = self.display_dialog.as_ref() else { return false };
+        let (o, sun, daylight) = (d.options, d.sun, d.custom_daylight.then_some(d.daylight));
         // An object document's {3D}: its options for the session.
-        if let Some(doc) = self.display_dialog.as_ref().and_then(|d| d.object) {
+        if let Some(doc) = d.object {
             self.object_display_done(doc, o);
             return true;
         }
-        if o == self.display_now() && sun == self.graphics_shown().sun {
+        if o == self.display_now() && sun == self.graphics_shown().sun && daylight == self.session.model.daylight {
             return true;
         }
         let view = self.active_3d().map_or_else(|| json!("{3D}"), |id| json!(id));
         let p = json!({
             "view": view, "edges": o.edges, "silhouette": o.silhouette, "ambient_shadows": o.ambient_shadows, "eye_dome": o.eye_dome, "sun":sun,
+            "daylight": daylight,
         });
         if self.run("graphic_display_options", p).is_some() {
             return true;

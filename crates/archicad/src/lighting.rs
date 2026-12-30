@@ -1,14 +1,97 @@
-//! Derive a material's directional light response from analytic, planar
-//! fills in a saved axonometry. No cached drawing geometry enters the model.
+//! Project daylight for shaded views and the separate directional light
+//! response from analytic fills in a saved axonometry.
 use super::{Data, Records};
 use openarchistudio_core::{
     geom::P2,
+    graphics::Daylight,
     model::{Element, Model},
     view3d::{P3, cross, document::LightSample, dot, unit},
 };
 use std::collections::BTreeMap;
 
 type Colour = [u8; 3];
+
+/// The project stores both light sources together after the solar position.
+/// A saved view may have a different sun direction, but shares these sources.
+pub(super) fn daylight(v: Data<'_>) -> Option<Daylight> {
+    // Variable-length settings precede the image options. Use their framed
+    // 57-byte record and the following version tags, never the offset in the
+    // project or the colours (which need not be white).
+    let mut records = v.0.windows(8).enumerate().filter_map(|(start, tag)| {
+        if tag != [1, 1, 57, 0, 0, 0, 1, 0] {
+            return None;
+        }
+        let after = start + 6 + 57;
+        let at = match v.0.get(after..)? {
+            [0, 8, 1, ..] => after + 75,       // AC27
+            [3, 0, 0, 8, 1, ..] => after + 79, // AC30
+            _ => return None,
+        };
+        let sun = Data(v.0.get(at - 35..at + 22)?);
+        if sun.bytes(0, 4).ok()? != [1, 0, 1, 0] || sun.bytes(53, 4).ok()? != [2, 0, 1, 0] {
+            return None;
+        }
+        Some(sun)
+    });
+    let sun = records.next()?;
+    if records.next().is_some()
+        || sun.number(4).ok()?.abs() > 360.
+        || sun.number(12).ok()?.abs() > 90.
+        || sun.short(20).ok()? > 1
+        || !(1..=12).contains(&sun.short(24).ok()?)
+        || !(1..=31).contains(&sun.short(26).ok()?)
+        || sun.short(28).ok()? > 23
+        || sun.short(30).ok()? > 59
+        || sun.short(32).ok()? > 59
+        || sun.byte(34).ok()? > 1
+    {
+        return None;
+    }
+    let channel = |at| Some(((sun.short(at).ok()? + 128) / 257) as u8);
+    let color = |at| Some([channel(at)?, channel(at + 2)?, channel(at + 4)?]);
+    let percent = |at| u8::try_from(sun.short(at).ok()?).ok();
+    let light = Daylight {
+        sun_color: color(35)?,
+        sun_intensity: percent(41)?,
+        sun_to_ambient: percent(43)?,
+        ambient_color: color(45)?,
+        ambient_intensity: percent(51)?,
+    };
+    light.check().ok()?;
+    Some(light)
+}
+
+#[test]
+fn project_daylight_keeps_both_colours_and_rejects_bad_or_ambiguous_frames() {
+    let light =
+        Daylight { sun_color: [22, 70, 235], ambient_color: [51, 185, 0], sun_intensity: 90, sun_to_ambient: 15, ambient_intensity: 45 };
+    for (prefix, gap, version) in [(87, 75, &[0, 8, 1][..]), (162, 79, &[3, 0, 0, 8, 1][..])] {
+        let mut v = vec![0; prefix];
+        v.extend([1, 1, 57, 0, 0, 0, 1, 0]);
+        v.resize(prefix + 63, 0);
+        v.extend_from_slice(version);
+        v.resize(prefix + 63 + gap - 35, 0);
+        v.extend([1, 0, 1, 0]);
+        v.extend(125_f64.to_le_bytes());
+        v.extend(29_f64.to_le_bytes());
+        for n in [1u16, 2022, 5, 14, 11, 45, 59] {
+            v.extend(n.to_le_bytes());
+        }
+        v.push(1);
+        let at = v.len();
+        for n in [22u16 * 257, 70 * 257, 235 * 257, 90, 15, 51 * 257, 185 * 257, 0, 45, 2, 1] {
+            v.extend(n.to_le_bytes());
+        }
+        assert_eq!(daylight(Data(&v)), Some(light));
+        assert_eq!(daylight(Data(&[v.as_slice(), v.as_slice()].concat())), None);
+        assert_eq!(daylight(Data(&v[..at + 21])), None);
+        for i in [6, 8, 16] {
+            let mut bad = v.clone();
+            bad[at + i] = 101;
+            assert_eq!(daylight(Data(&bad)), None);
+        }
+    }
+}
 
 #[derive(Default)]
 struct Tones {

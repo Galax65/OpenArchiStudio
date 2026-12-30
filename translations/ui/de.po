@@ -1900,6 +1900,14 @@ msgstr "Immer vertikal"
 msgid "Always readable"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Ambient light"
+msgstr "Umgebungslicht"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Ambient reflection"
+msgstr "Umgebungsreflexion"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr ""
@@ -7323,6 +7331,10 @@ msgstr ""
 msgid "Custom size"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Customize daylight for the whole project"
+msgstr "Tageslicht für das gesamte Projekt anpassen"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom…"
 msgstr ""
@@ -8199,6 +8211,10 @@ msgstr ""
 #: crates/ui-egui/src/coordinates.rs
 msgid "Did the surveyor's numbers change by a fixed amount? Type the change here and every location moves by it in one go, for example 5 m more elevation."
 msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Diffuse reflection"
+msgstr "Diffuse Reflexion"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -25964,6 +25980,10 @@ msgstr ""
 msgid "Specify {}"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "Specular reflection"
+msgstr "Spiegelnde Reflexion"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Spiral Post Diameter"
 msgstr ""
@@ -26734,6 +26754,14 @@ msgstr ""
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight"
+msgstr "Sonnenlicht"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight contribution to ambient light"
+msgstr "Sonnenlichtanteil am Umgebungslicht"
 
 #: crates/ui-egui/src/notes/format.rs
 msgid "Superscript"

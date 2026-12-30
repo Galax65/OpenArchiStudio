@@ -132,7 +132,7 @@ settings!(
         region_types, text_types, dimension_types, spot_coordinate_types, grid_types, detail_groups, model_groups, title_blocks,
         title_values, reinforcement, print_sets, publish_sets, browser, browser_schemes, voltages, distribution_systems, wire_types, georeference,
         spatial_guids, pinned, project_layers, solid_operations, source_inputs, pen_sets, demand_factors, coordinates, library, signs, rounding, display, standards, adopt_dimension_types,
-        spot_elevation_types, level_types, section_types, elevation_types,
+        spot_elevation_types, level_types, section_types, elevation_types, daylight,
     ],
     heavy [images, pdfs, clouds, cads, objects],
     not [next_id, elements, loaded, derived, code_cache, catalog_refs, image_permissions]

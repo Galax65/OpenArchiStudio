@@ -1901,6 +1901,14 @@ msgstr "Zawsze pionowo"
 msgid "Always readable"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Ambient light"
+msgstr "Światło otoczenia"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Ambient reflection"
+msgstr "Odbicie światła otoczenia"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr "Nowelizacja"
@@ -7324,6 +7332,10 @@ msgstr ""
 msgid "Custom size"
 msgstr "Niestandardowy rozmiar"
 
+#: crates/ui-egui/src/display.rs
+msgid "Customize daylight for the whole project"
+msgstr "Dostosuj światło dzienne w całym projekcie"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom…"
 msgstr "Niestandardowy…"
@@ -8200,6 +8212,10 @@ msgstr "Słownik:"
 #: crates/ui-egui/src/coordinates.rs
 msgid "Did the surveyor's numbers change by a fixed amount? Type the change here and every location moves by it in one go, for example 5 m more elevation."
 msgstr "Czy wartości geodety zmieniły się o stałą wartość? Wpisz tutaj tę różnicę, aby jednocześnie przesunąć wszystkie lokalizacje, na przykład podnieść je o 5 m."
+
+#: crates/ui-egui/src/materials.rs
+msgid "Diffuse reflection"
+msgstr "Odbicie rozproszone"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -25965,6 +25981,10 @@ msgstr "Określ kąt"
 msgid "Specify {}"
 msgstr "Określ {}"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Specular reflection"
+msgstr "Odbicie zwierciadlane"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Spiral Post Diameter"
 msgstr "Średnica słupka spiralnego"
@@ -26735,6 +26755,14 @@ msgstr ""
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight"
+msgstr "Światło słoneczne"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight contribution to ambient light"
+msgstr "Udział światła słonecznego w świetle otoczenia"
 
 #: crates/ui-egui/src/notes/format.rs
 msgid "Superscript"

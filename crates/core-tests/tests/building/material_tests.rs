@@ -383,6 +383,42 @@ fn merged_parameters_bring_a_materials_values_along() {
 }
 
 #[test]
+fn material_reflectance_stays_with_its_finish_on_edit_undo_and_read() {
+    let mut s = Session::new();
+    let first = json!({"ambient": 0, "diffuse": 100, "specular": 27});
+    run(&mut s, "material", json!({"name":"Enamel","reflectance":first,"transparency":11}));
+    run(&mut s, "material", json!({"name":"Panel","building":{"finish":"Enamel","priority":145,"foreground":1}}));
+    run(&mut s, "material", json!({"name":"Enamel","reflectance":{"ambient":63}}));
+    let edited = json!({"ambient":63,"diffuse":100,"specular":27});
+    for name in ["Enamel", "Panel"] {
+        let m = held(&s, name);
+        assert_eq!(m["reflectance"], edited);
+        assert_eq!(m["transparency"], 11);
+    }
+    let saved = serde_json::to_string(&*s.model).unwrap();
+    let (back, skipped) = openarchistudio_core::model::Model::read(&saved).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(back.materials["Panel"], s.model.materials["Panel"]);
+    assert_eq!(back.materials["Enamel"], s.model.materials["Enamel"]);
+    back.check().unwrap();
+    let mut invalid: Value = serde_json::from_str(&saved).unwrap();
+    invalid["materials"]["Enamel"]["reflectance"]["ambient"] = json!(101);
+    let (bad, _) = openarchistudio_core::model::Model::read(&invalid.to_string()).unwrap();
+    assert!(bad.check().is_err());
+    run(&mut s, "undo", json!({}));
+    assert_eq!(held(&s, "Panel")["reflectance"], first);
+    assert_eq!(held(&s, "Enamel")["reflectance"], first);
+    for bad in [json!({"specular":101}), json!({"diffuse":4.5}), json!({"ambient":null}), json!({"other":1}), json!([1, 2, 3])] {
+        assert!(s.execute("material", &json!({"name":"Enamel","reflectance":bad})).is_err());
+    }
+    assert!(s.execute("material", &json!({"name":"Panel","reflectance":edited})).is_err());
+    assert_eq!(held(&s, "Enamel")["reflectance"], first);
+    run(&mut s, "material", json!({"name":"Enamel","reflectance":null}));
+    assert!(held(&s, "Panel").get("reflectance").is_none());
+    assert!(s.execute("material", &json!({"name":"Enamel","reflectance":{"ambient":52}})).is_err());
+}
+
+#[test]
 fn a_material_saved_and_read_keeps_what_it_holds() {
     let mut s = Session::new();
     run(&mut s, "parameter", json!({"name": "Rating", "categories": ["material"]}));

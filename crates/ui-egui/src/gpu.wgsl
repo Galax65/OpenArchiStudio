@@ -53,6 +53,8 @@ struct Globals {
     sunlight: vec4<f32>,
     // Half the map width in mm, mm per texel, shadow strength and contours.
     solar: vec4<f32>,
+    ambient_rgb: vec4<f32>,
+    direct_rgb: vec4<f32>,
     // The work plane and its patch, drawn over the picture (pass 5).
     marks: array<Mark, 2>,
 }
@@ -103,7 +105,8 @@ struct Skin {
     size: vec2<f32>,
     turn: vec2<f32>,
     offset: vec2<f32>,
-    spare: vec2<f32>,
+    texel: f32,
+    reflectance: u32,
     // The level looked up: where it starts in `texels`, its width and height (0 for no texture).
     level: vec4<u32>,
 }
@@ -134,7 +137,7 @@ const MAPPED: u32 = 0x40000000u;
 
 // The light stays fixed in the model as the camera moves.
 fn lit(n: vec3<f32>) -> f32 {
-    return 0.62 + 0.38 * max(dot(n, g.sunlight.xyz), 0.0);
+    return max(dot(n, g.sunlight.xyz), 0.0);
 }
 
 fn texel(s: Skin, x: i32, y: i32) -> vec4<f32> {
@@ -154,12 +157,13 @@ const PAVED: f32 = 0.5;
 fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>, inverse_distance: f32) -> vec4<f32> {
     var s = skins[id & ~MAPPED];
     if s.level.y == 0u || s.level.z == 0u {
-        return vec4<f32>(128.0, 128.0, 128.0, 255.0);
+        let rgb = s.level.x;
+        return vec4<f32>(f32(rgb & 255u), f32((rgb >> 8u) & 255u), f32((rgb >> 16u) & 255u), 255.0);
     }
     // Fragment position.w is 1 / distance to the eye along the view axis.
     // Match level_for and the tightly packed, floor-halved texture chain.
     if s.level.w > 0u {
-        let px = max(s.spare.x * g.lens.x * inverse_distance, 1e-12);
+        let px = max(s.texel * g.lens.x * inverse_distance, 1e-12);
         let level = min(s.level.w, u32(max(0.0, floor(0.5 - log2(px)))));
         for (var k = 0u; k < level; k++) {
             s.level.x += s.level.y * s.level.z;
@@ -414,14 +418,18 @@ struct SceneTargets {
 // A surface's colour, lit (0 to 255), untinted: the tint is the picture's (fs_post), so a selection changes no surface.
 fn shaded(in: SceneOut, front: bool) -> vec4<f32> {
     var c = vec4<f32>(in.base, 255.0);
+    var response = vec2<f32>(1.0);
     if in.tex != 0u {
         var frame = vec4<f32>(0.0);
         if in.ids.y != 0u {
             frame = owners[in.ids.y - 1u].frame;
         }
         c = skin_color(in.tex, in.world, in.face, frame, in.uv, in.clip.w);
+        let packed = skins[in.tex & ~MAPPED].reflectance;
+        response = vec2<f32>(f32(packed & 255u), f32(packed >> 8u)) / 100.0;
     }
-    return vec4<f32>(floor(c.rgb * select(in.light.y, in.light.x, front) + vec3<f32>(0.5)), c.a);
+    let strength = g.ambient_rgb.xyz * response.x + g.direct_rgb.xyz * response.y * select(in.light.y, in.light.x, front);
+    return vec4<f32>(min(floor(c.rgb * strength + vec3<f32>(0.5)), vec3<f32>(255.0)), c.a);
 }
 
 fn scene_targets(in: SceneOut, front: bool) -> SceneTargets {

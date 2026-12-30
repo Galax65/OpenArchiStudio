@@ -14,7 +14,7 @@ use egui::{
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::favorites::{self, Favorites};
 use openarchistudio_core::materials::{BUILT_IN, CATEGORY, CUBE_VIEW, cube};
-use openarchistudio_core::model::{Material, Model, ParameterKind, Pattern, PatternLayer};
+use openarchistudio_core::model::{Material, Model, ParameterKind, Pattern, PatternLayer, Reflectance};
 use openarchistudio_core::render::pattern_swatch;
 use openarchistudio_core::standard_colors::{self, Collection, Kept};
 use openarchistudio_core::texture::{FILL_MAX_BYTES, FILL_MAX_SIDE, Kind as TextureKind, Picture, Sampler, Texture};
@@ -94,6 +94,7 @@ pub(crate) struct MaterialsDialog {
     pending: BTreeMap<&'static str, [u8; 3]>,
     /// Its transparency as set on the slider, percent (applied once the mouse lets go).
     clear: Option<u8>,
+    reflectance: Option<Reflectance>,
     /// The fields of its texture and of its image fills as typed (a tile's width and height, the angle, the offset across and
     /// up), by the command's key, for the material and texture they were made from.
     typed: BTreeMap<&'static str, (String, Texture, [String; 5])>,
@@ -154,6 +155,7 @@ impl MaterialsDialog {
             starred: starred(favorites),
             pending: BTreeMap::new(),
             clear: None,
+            reflectance: None,
             typed: BTreeMap::new(),
             fills: HashMap::new(),
             tiles: HashMap::new(),
@@ -172,6 +174,7 @@ impl MaterialsDialog {
         self.picked = name;
         self.pending.clear();
         self.clear = None;
+        self.reflectance = None;
         self.values = None;
         self.adding = None;
         self.error = None;
@@ -484,6 +487,32 @@ fn settings(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, a
             asked.run = Some(json!({"name": d.picked, "transparency": *clear}));
         }
         ui.end_row();
+        if let Some(current) = m.reflectance {
+            if let Some(building) = &m.building {
+                ui.label(t("Surface"));
+                if ui.link(&building.finish).clicked() {
+                    asked.picked = Some(building.finish.clone());
+                }
+                ui.end_row();
+            } else {
+                let values = d.reflectance.get_or_insert(current);
+                for (title, value) in [
+                    (msg!("Ambient reflection"), &mut values.ambient),
+                    (msg!("Diffuse reflection"), &mut values.diffuse),
+                    (msg!("Specular reflection"), &mut values.specular),
+                ] {
+                    let label = ui.label(t(title));
+                    ui.add(Slider::new(value, 0..=100).suffix("%")).labelled_by(label.id);
+                    ui.end_row();
+                }
+                if released {
+                    if *values != current {
+                        asked.run = Some(json!({"name": d.picked, "reflectance": *values}));
+                    }
+                    d.reflectance = None;
+                }
+            }
+        }
     });
     for (cut, title) in [(false, msg!("Surface Pattern")), (true, msg!("Cut Pattern"))] {
         heading(ui, t(title));

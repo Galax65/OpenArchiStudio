@@ -232,6 +232,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x00651dd336c2ef469d1904273dd684fd => "view-options",
         0x5d4695626aca5a4381be315664f94477 => "projection-3d",
         0xd9b366b174d4d148a084a9c5454305c2 => "view-projection",
+        0x80df59a3a428e14c8c811d5b82d5e2e3 => "project-settings",
         0xba3a19419ca44a47a747092239f8f5b6 => "sheet-index",
         0x43a3cddaf0476845b4e6303a08b519a2 => "index-definition",
         0xfdeb065080f11a4386598bb3e65075dd => "document-3d",

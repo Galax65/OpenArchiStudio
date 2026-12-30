@@ -652,10 +652,27 @@ pub enum FillOrientation {
     Layer,
 }
 
+/// Fractions of the incident light reflected by a finish, each in whole percent.
+/// These refer to separate lighting components and need not sum to 100.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reflectance {
+    pub ambient: u8,
+    pub diffuse: u8,
+    pub specular: u8,
+}
+
+impl Reflectance {
+    pub fn valid(self) -> bool {
+        self.ambient <= 100 && self.diffuse <= 100 && self.specular <= 100
+    }
+}
+
 impl Material {
     pub fn follow_finish(&mut self, finish: &Self) {
         self.color = finish.color;
         self.transparency = finish.transparency;
+        self.reflectance = finish.reflectance;
         self.texture = finish.texture.clone();
         self.texture_reference = finish.texture_reference.clone();
         self.surface = finish.surface;
@@ -712,6 +729,9 @@ pub struct Material {
     /// How much of what lies behind its surfaces shows through them in the 3D view, percent: 0 (opaque) to 100.
     #[serde(default, skip_serializing_if = "is_clear")]
     pub transparency: u8,
+    /// An absent measurement is distinct from a black, non-reflecting finish.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflectance: Option<Reflectance>,
     /// Its density, kg/m³, which a material takeoff weighs it by; 0, not known (and no mass).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub density: f64,
@@ -760,6 +780,7 @@ impl Default for Material {
             texture: None,
             texture_reference: None,
             transparency: 0,
+            reflectance: None,
             density: 0.0,
             mass_per_m2: 0.0,
             parameters: BTreeMap::new(),
@@ -6092,6 +6113,9 @@ pub struct Model {
     /// The units each other kind of value is shown in; none, what its length units imply.
     #[serde(default, skip_serializing_if = "crate::units::DisplayUnits::is_default")]
     pub display: crate::units::DisplayUnits,
+    /// The project's shared daylight, including for cameras created later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daylight: Option<crate::graphics::Daylight>,
     /// What its drawings say, and the names commands give.
     #[serde(default)]
     pub language: Language,
@@ -6870,6 +6894,7 @@ impl Model {
             signs: None,
             rounding: None,
             display: crate::units::DisplayUnits::default(),
+            daylight: None,
             language,
             room_area: RoomArea::default(),
             room_area_default: WallArea::default(),
@@ -13009,6 +13034,9 @@ impl Model {
         {
             return Err(format!("`rounding` is 1, 2 or 3 (to the nearest 10, 100 or 1000 in its units) up to 6, not {r}"));
         }
+        if let Some(daylight) = self.daylight {
+            daylight.check()?;
+        }
         if let Some(c) = &self.display.currency
             && (c.chars().count() > 8 || c.contains(['\n', '\r']))
         {
@@ -13795,6 +13823,9 @@ impl Model {
     }
 
     fn check_finish(&self, n: &str, x: &Material) -> Result<(), String> {
+        if x.reflectance.is_some_and(|r| !r.valid()) {
+            return Err(format!("material {n}: reflectance percentages must be between 0 and 100"));
+        }
         if x.transparency > 100 {
             return Err(format!("material `{n}`: transparency is a percent, 0 to 100, not {}", x.transparency));
         }
@@ -13835,6 +13866,7 @@ impl Model {
             changed.color = now.color;
             changed.texture.clone_from(&now.texture);
             changed.transparency = now.transparency;
+            changed.reflectance = now.reflectance;
             changed.texture_reference.clone_from(&now.texture_reference);
             if &changed != now {
                 return None;
@@ -16240,6 +16272,7 @@ impl Model {
             signs,
             rounding,
             display,
+            daylight,
             language,
             room_area,
             halftone,
@@ -16317,6 +16350,7 @@ impl Model {
             && *signs == o.signs
             && *rounding == o.rounding
             && *display == o.display
+            && *daylight == o.daylight
             && *language == o.language
             && *room_area == o.room_area
             && *room_area_default == o.room_area_default

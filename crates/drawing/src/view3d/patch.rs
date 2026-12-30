@@ -244,6 +244,7 @@ impl Scene {
             faces: Arc::new(out.faces),
             shared: out.shared,
             skins: out.skins,
+            responses: super::responses(after),
             frames: pattern_frames(after),
             mappings,
             edges: OnceLock::new(),

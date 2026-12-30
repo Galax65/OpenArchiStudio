@@ -1901,6 +1901,14 @@ msgstr "Her Zaman Düşey"
 msgid "Always readable"
 msgstr ""
 
+#: crates/ui-egui/src/display.rs
+msgid "Ambient light"
+msgstr "Ortam ışığı"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Ambient reflection"
+msgstr "Ortam ışığı yansıması"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr "Ek Hüküm"
@@ -7324,6 +7332,10 @@ msgstr ""
 msgid "Custom size"
 msgstr "Özel boyut"
 
+#: crates/ui-egui/src/display.rs
+msgid "Customize daylight for the whole project"
+msgstr "Tüm proje için gün ışığını ayarla"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom…"
 msgstr "Özel…"
@@ -8200,6 +8212,10 @@ msgstr "Sözlük:"
 #: crates/ui-egui/src/coordinates.rs
 msgid "Did the surveyor's numbers change by a fixed amount? Type the change here and every location moves by it in one go, for example 5 m more elevation."
 msgstr "Haritacının değerleri sabit bir miktar mı değişti? Değişikliği buraya yazın; her konum bir kerede o kadar taşınır, örneğin 5 m daha fazla kot."
+
+#: crates/ui-egui/src/materials.rs
+msgid "Diffuse reflection"
+msgstr "Dağınık yansıma"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -25965,6 +25981,10 @@ msgstr "Açı belirt"
 msgid "Specify {}"
 msgstr "{} belirt"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Specular reflection"
+msgstr "Aynasal yansıma"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Spiral Post Diameter"
 msgstr "Helezon Kolon Çapı"
@@ -26735,6 +26755,14 @@ msgstr ""
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr ""
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight"
+msgstr "Güneş ışığı"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight contribution to ambient light"
+msgstr "Güneş ışığının ortam ışığına katkısı"
 
 #: crates/ui-egui/src/notes/format.rs
 msgid "Superscript"

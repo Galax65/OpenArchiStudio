@@ -45,7 +45,7 @@ fn look(color: u32, tex: u32) -> u32 {
     if tex == 0 { color & 0x00ff_ffff } else { TEXTURED | tex }
 }
 /// The view's 12 vec4s, the sun's projection and the marks.
-const GLOBALS: u64 = (13 + MARKS as u64 * 7) * 16;
+const GLOBALS: u64 = (15 + MARKS as u64 * 7) * 16;
 mod solar;
 /// How many marks a picture has room for: the work plane and its patch.
 pub(crate) const MARKS: usize = 2;
@@ -2435,6 +2435,9 @@ impl Gpu {
             &mut globals,
             &[radius, 2.0 * radius / solar::side(device, mesh) as f32, f32::from(strength) / 100., if contours { 1. } else { 0. }],
         );
+        for [r, g, b] in shown.illumination {
+            put(&mut globals, &[r, g, b, 0.0]);
+        }
         // The marks, from the mesh's origin; a mark not there is drawn nowhere.
         for k in 0..MARKS {
             match self.marks.get(k) {
@@ -5253,6 +5256,38 @@ floor {}"#,
         )
         .unwrap();
         draws_as_the_processor(&mut gpu, &s, &[]);
+    }
+
+    #[test]
+    fn the_card_and_processor_share_the_colour_and_intensity_of_daylight() {
+        let Some(mut gpu) = headless() else { return };
+        let mut s = sample();
+        let scene = Scene::new(&s.model);
+        let look = Look::of_3d(&s.model);
+        let camera = scene.fit_in(AZIMUTH, ELEVATION, 640, 480, &look);
+        gpu.draw(&Arc::new(Mesh::new(&scene, &look).unwrap()), &camera, &[], PAPER).unwrap();
+        let original = read(&gpu);
+        s.execute(
+            "graphic_display_options",
+            &serde_json::json!({"daylight":{
+                "sun_color":[255, 0, 0], "ambient_color":[0, 0, 255],
+                "sun_intensity":65, "ambient_intensity":40, "sun_to_ambient":20
+            }}),
+        )
+        .unwrap();
+        draws_as_the_processor(&mut gpu, &s, &[]);
+        let lit = Mesh::new(&scene, &Look::of_3d(&s.model)).unwrap();
+        gpu.draw(&Arc::new(lit), &camera, &[], PAPER).unwrap();
+        let coloured = read(&gpu);
+        for finish in Arc::make_mut(&mut s.model).materials.values_mut() {
+            finish.reflectance = Some(openarchistudio_core::model::Reflectance { ambient: 40, diffuse: 75, specular: 0 });
+        }
+        draws_as_the_processor(&mut gpu, &s, &[]);
+        let reflected = read(&gpu);
+        assert_ne!(coloured, reflected);
+        assert!(
+            original.as_chunks::<4>().0.iter().zip(coloured.as_chunks::<4>().0).any(|(a, b)| a[1] > 0 && b[1] == 0 && b[0] > 0 && b[2] > 0)
+        );
     }
 
     #[test]

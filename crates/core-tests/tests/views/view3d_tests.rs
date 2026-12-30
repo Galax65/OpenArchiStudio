@@ -1381,6 +1381,67 @@ fn edges_turned_off_leave_out_only_the_lines_and_a_silhouette_outlines_what_stan
 }
 
 #[test]
+fn project_daylight_is_shared_by_new_cameras_and_can_be_edited_and_undone() {
+    use openarchistudio_core::graphics::Daylight;
+    use serde_json::json;
+    let mut s = Session::new();
+    let command = "graphic_display_options";
+    let original =
+        Daylight { sun_color: [204, 102, 0], ambient_color: [0, 0, 255], sun_intensity: 50, ambient_intensity: 40, sun_to_ambient: 25 };
+    let (ambient, direct) = original.factors();
+    assert_eq!(direct, [0.4, 0.2, 0.]);
+    assert_eq!(ambient, [0.1, 0.05, 0.4]);
+    assert_eq!(Look::of_3d(&s.model).daylight, None);
+    s.execute(command, &json!({"daylight":original})).unwrap();
+    assert!(s.model.default_3d().is_none());
+    assert_eq!(Look::of_3d(&s.model).daylight, Some(original));
+    let mut camera = |azimuth| {
+        let view = s
+            .execute(
+                "camera",
+                &json!({
+                    "eye":[-6000,-4000,2000], "target":[4000,2000,1100], "sun":{"azimuth":azimuth,"altitude":32}
+                }),
+            )
+            .unwrap();
+        view["id"].as_u64().unwrap()
+    };
+    let (first, second) = (camera(65), camera(213));
+    for (id, angle) in [(first, 65.), (second, 213.)] {
+        let look = Look::of(&s.model, id);
+        assert_eq!((look.daylight, look.sun.azimuth), (Some(original), angle));
+    }
+    let edited = Daylight { ambient_intensity: 72, ..original };
+    s.execute(command, &json!({"view":first,"daylight":{"ambient_intensity":72}})).unwrap();
+    assert_eq!(Look::of(&s.model, second).daylight, Some(edited));
+    assert_eq!(s.execute(command, &json!({"view":second})).unwrap()["daylight"], json!(edited));
+    let saved = s.model.to_json().unwrap();
+    let (m, skipped) = Model::read(&saved).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(Look::of(&m, first).daylight, Some(edited));
+    assert_eq!(Look::of(&m, second).sun.azimuth, 213.);
+    let mut invalid: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    invalid["daylight"]["sun_to_ambient"] = json!(101);
+    let (bad, _) = Model::read(&invalid.to_string()).unwrap();
+    assert!(bad.check().is_err());
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(Look::of(&s.model, first).daylight, Some(original));
+    for bad in [
+        json!({"ambient_intensity":101}),
+        json!({"sun_intensity":-2}),
+        json!({"sun_to_ambient":103}),
+        json!({"sun_color":[255,256,1]}),
+        json!({"ambient_color":[255,255]}),
+        json!({"other":1}),
+    ] {
+        assert!(s.execute(command, &json!({"daylight":bad})).is_err());
+        assert_eq!(s.model.daylight, Some(original));
+    }
+    s.execute(command, &json!({"daylight":null})).unwrap();
+    assert_eq!(Look::of(&s.model, second).daylight, None);
+}
+
+#[test]
 fn graphic_display_options_are_set_read_kept_in_the_file_undone_and_refused_when_wrong() {
     use serde_json::json;
     let mut s = house();

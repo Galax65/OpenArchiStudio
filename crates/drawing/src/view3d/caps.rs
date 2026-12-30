@@ -365,14 +365,11 @@ impl Image {
         let (back, _, _) = cam.axes();
         let eye = cam.eye();
         let light = look.sun.direction();
+        let illumination = super::Lighting::new(look);
         let lit = |n: P3, at: P3| {
             let toward = eye.map_or(back, |e| sub(e, at));
             let n = if dot(n, toward) < 0.0 { mul(n, -1.0) } else { n };
-            0.62 + 0.38 * dot(n, light).max(0.0)
-        };
-        let paint = |c: Rgb, k: f64| {
-            let v = |x: u8| (f64::from(x) * k).round() as u8;
-            Rgb(v(c.0), v(c.1), v(c.2))
+            dot(n, light).max(0.0)
         };
         let tinted = |owner: Id, c: Rgb| tints.iter().find(|(id, _)| *id == owner).map_or(c, |(_, t)| mix(c, *t));
         let depth = Arc::make_mut(&mut self.depth);
@@ -392,7 +389,7 @@ impl Image {
             };
             let face = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
             let n = if dot(face, t.normal) < 0.0 { mul(face, -1.0) } else { face };
-            let color = tinted(t.owner, if flat { PAPER } else { paint(t.color, lit(n, t.p[0])) });
+            let color = tinted(t.owner, if flat { PAPER } else { illumination.shade(t.color, lit(n, t.p[0])) });
             let (parts, count) = project.in_front(&t.p);
             for part in parts.iter().take(count) {
                 let [a, b, c] = weighed(&t.p, part).map(|p| project.at(p));

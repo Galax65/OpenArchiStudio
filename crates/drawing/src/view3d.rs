@@ -47,6 +47,54 @@ pub mod document;
 pub mod gpu;
 mod lining;
 
+/// Indexed by the same surface slot as a texture, including matt finishes
+/// without an image. The lookup is shared by the CPU and the GPU.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Response {
+    color: [u8; 3],
+    ambient: u8,
+    diffuse: u8,
+}
+
+fn responses(m: &Model) -> Vec<Option<Response>> {
+    if !m.materials.values().any(|mat| mat.reflectance.is_some()) {
+        return Vec::new();
+    }
+    std::iter::once(None)
+        .chain(
+            m.materials.values().map(|mat| mat.reflectance.map(|r| Response { color: mat.color, ambient: r.ambient, diffuse: r.diffuse })),
+        )
+        .collect()
+}
+
+/// Interpolate incidence across curved surfaces. Apply the colour of the
+/// two light sources after sampling the finish, before shadows and tints.
+#[derive(Clone, Copy)]
+struct Lighting {
+    ambient: P3,
+    direct: P3,
+}
+
+impl Lighting {
+    fn new(look: &Look) -> Self {
+        let (ambient, direct) = look.daylight.unwrap_or_default().factors();
+        Self { ambient, direct }
+    }
+
+    fn reflected(self, response: Option<Response>) -> Self {
+        let Some(r) = response else { return self };
+        Self {
+            ambient: self.ambient.map(|c| c * f64::from(r.ambient) / 100.),
+            direct: self.direct.map(|c| c * f64::from(r.diffuse) / 100.),
+        }
+    }
+
+    fn shade(self, color: Rgb, incidence: f64) -> Rgb {
+        let channel = |i: usize, v: u8| (f64::from(v) * (self.ambient[i] + self.direct[i] * incidence)).round() as u8;
+        Rgb(channel(0, color.0), channel(1, color.1), channel(2, color.2))
+    }
+}
+
 /// The smallest picture, in pixels, whose bands the render pool is asked to draw: below it the pool costs more than it saves.
 /// Small windows and scenes asked for the pool before, and went without.
 const POOL_PIXELS: usize = 64 * 64;
@@ -1490,6 +1538,7 @@ pub struct Scene {
     shared: tris::Shared,
     /// Each texture the scene uses, by id. A textured triangle lies across its plane as [`basis`] says.
     pub skins: Vec<Option<Sampler>>,
+    responses: Vec<Option<Response>>,
     /// Each element's pattern frame — where its top's model pattern starts and how far it is turned, degrees
     /// counter-clockwise — so the texture a ground shows in 3D turns with the pattern a plan draws.
     pub frames: BTreeMap<Id, [f64; 3]>,
@@ -2108,6 +2157,7 @@ impl Scene {
             faces: Arc::new(made.faces),
             shared: made.shared,
             skins: made.skins,
+            responses: responses(m),
             frames: pattern_frames(m),
             mappings,
             masses,
@@ -2318,6 +2368,12 @@ impl Scene {
         })
     }
 
+    fn response(&self, t: &Tri, color: Rgb) -> Option<Response> {
+        let r = (*self.responses.get(t.texture() as usize)?)?;
+        // A graphic override is independent of the finish it replaces.
+        (color == t.color && [color.0, color.1, color.2] == r.color).then_some(r)
+    }
+
     /// Its triangles, as a list.
     pub(crate) fn into_tris(self) -> Vec<Tri> {
         self.tris.into_list()
@@ -2379,6 +2435,7 @@ impl Scene {
             faces: Arc::default(),
             shared: tris::Shared::default(),
             skins: Vec::new(),
+            responses: Vec::new(),
             frames: BTreeMap::new(),
             mappings: Default::default(),
             masses: BTreeSet::new(),
@@ -3907,7 +3964,8 @@ impl Scene {
         let toward = |p: P3| eye.map_or(back, |e| sub(e, p));
         // In model space, matching the GPU and the shadow projection.
         let light = look.sun.direction();
-        let lit = |n: P3| 0.62 + 0.38 * dot(n, light).max(0.0);
+        let illumination = Lighting::new(look);
+        let lit = |n: P3| dot(n, light).max(0.0);
         let paint = |color: Rgb, k: f64| {
             let c = |v: u8| (f64::from(v) * k).round() as u8;
             Rgb(c(color.0), c(color.1), c(color.2))
@@ -4072,12 +4130,10 @@ impl Scene {
                 }
             }
         }
-        // How lit a triangle is, as its face turns to the light; and its flat colour, which a section's is the paper's: worked out
-        // for the pixels that show it, not for every triangle of a big scene.
+        // Resolve incidence only on visible pixels of planar faces.
         let lit_of = |t: &Tri| {
             let n = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
-            let l = lit(if dot(n, toward(t.p[0])) < 0.0 { mul(n, -1.0) } else { n });
-            (l, if flat { PAPER } else { paint(colour(t), l) })
+            lit(if dot(n, toward(t.p[0])) < 0.0 { mul(n, -1.0) } else { n })
         };
         // What triangle `t` shows at pixel `k`, whose surface is `depths` there: a curve's, the blend of its corners' lighting; a
         // flat face's, its own shade; a texture's colour lit as the face is.
@@ -4086,11 +4142,13 @@ impl Scene {
             let corners = curve.get(k).filter(|_| smooth.get(t).is_some_and(Option::is_some));
             let skin = textured(t, k, depths.get(k).copied().unwrap_or_default());
             let alpha = skin.map_or(255, |(_, a)| a);
-            let rgb = match (skin.map(|(rgb, _)| rgb), corners) {
-                (Some(c), Some(l)) => paint(c, f64::from(*l)),
-                (Some(c), None) => paint(c, lit_of(&tri).0),
-                (None, Some(l)) => paint(colour(&tri), f64::from(*l)),
-                (None, None) => lit_of(&tri).1,
+            let rgb = if flat {
+                PAPER
+            } else {
+                let base = colour(&tri);
+                let response = self.response(&tri, base);
+                let incidence = corners.map_or_else(|| lit_of(&tri), |l| f64::from(*l));
+                illumination.reflected(response).shade(skin.map_or(base, |(rgb, _)| rgb), incidence)
             };
             Some((rgb, alpha))
         };
@@ -5344,6 +5402,18 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daylight_channels_respect_incidence_and_the_response_of_the_finish() {
+        let light = Lighting { ambient: [0., 0.6, 0.8], direct: [1., 0.4, 0.] };
+        let face = light.reflected(Some(Response { color: [200; 3], ambient: 50, diffuse: 25 }));
+        let grey = Rgb(200, 200, 200);
+        assert_eq!(face.shade(grey, 0.), Rgb(0, 60, 80));
+        assert_eq!(face.shade(grey, 1.), Rgb(50, 80, 80));
+        assert_eq!(face.shade(grey, 0.5), Rgb(25, 70, 80));
+        assert_eq!(light.shade(grey, 1.), Rgb(200, 200, 160));
+        assert_eq!(Lighting::new(&Look::default()).shade(grey, 0.), Rgb(124, 124, 124));
+    }
 
     #[test]
     fn roof_bearings_keep_the_layer_on_both_slopes_and_paint_only_the_soffit() {

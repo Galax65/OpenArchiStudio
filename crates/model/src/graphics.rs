@@ -599,6 +599,45 @@ impl From<Applied> for AppliedJson {
     }
 }
 
+/// Light sources shared by the project's views. The sun's position and
+/// cast shadows belong to each view and can change independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Daylight {
+    pub sun_color: [u8; 3],
+    pub ambient_color: [u8; 3],
+    pub sun_intensity: u8,
+    pub ambient_intensity: u8,
+    pub sun_to_ambient: u8,
+}
+
+impl Default for Daylight {
+    fn default() -> Self {
+        // Start manual edits with the native viewer's neutral lighting.
+        Self { sun_color: [255; 3], ambient_color: [255; 3], sun_intensity: 38, ambient_intensity: 62, sun_to_ambient: 0 }
+    }
+}
+
+impl Daylight {
+    pub fn check(self) -> Result<(), String> {
+        if self.sun_intensity > 100 || self.ambient_intensity > 100 || self.sun_to_ambient > 100 {
+            return Err("daylight intensities and contribution must be percentages from 0 to 100".into());
+        }
+        Ok(())
+    }
+
+    /// Incident ambient and direct RGB, before reflection by the finish.
+    /// The ambient light also receives a share of the coloured sunlight.
+    pub fn factors(self) -> ([f64; 3], [f64; 3]) {
+        let energy = |c: u8, intensity: u8| f64::from(c) * f64::from(intensity) / 25500.;
+        let direct = self.sun_color.map(|c| energy(c, self.sun_intensity));
+        let ambient = std::array::from_fn(|i| {
+            energy(self.ambient_color[i], self.ambient_intensity) + direct[i] * f64::from(self.sun_to_ambient) / 100.
+        });
+        (ambient, direct)
+    }
+}
+
 /// Parallel sunlight. Azimuth in the XY plane counterclockwise from +X,
 /// altitude above the horizon and the percentage of light removed.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1286,6 +1325,7 @@ pub fn graphics_of(m: &Model, view: impl Key) -> Option<&Graphics> {
 #[derive(Clone, Default, PartialEq)]
 pub struct Look {
     pub sun: Sun,
+    pub daylight: Option<Daylight>,
     hidden: Arc<BTreeSet<Id>>,
     pub wire: Arc<BTreeSet<Id>>,
     /// Layer combination used for automatic solid contacts. Zero shares the model's geometry.
@@ -1384,6 +1424,7 @@ static LINKED: std::sync::LazyLock<Override> = std::sync::LazyLock::new(|| Overr
 #[derive(Clone)]
 pub(crate) struct LookOf {
     project_layers: crate::shared::Shared<crate::project_layers::Book>,
+    daylight: Option<Daylight>,
     own: Graphics,
     phases: Vec<String>,
     phase_filters: BTreeMap<String, crate::phasing::PhaseFilter>,
@@ -1401,6 +1442,7 @@ impl LookOf {
         LookOf {
             own: own.clone(),
             project_layers: m.project_layers.clone(),
+            daylight: m.daylight,
             phases: m.phases.clone(),
             phase_filters: m.phase_filters.clone(),
             phase_overrides: m.phase_overrides.clone(),
@@ -1419,6 +1461,7 @@ impl LookOf {
             && self.types.is_of(&m.types)
             && self.own == *own
             && self.project_layers == m.project_layers
+            && self.daylight == m.daylight
             && self.halftone == m.halftone
             && self.phases == m.phases
             && self.phase_filters == m.phase_filters
@@ -1682,6 +1725,7 @@ impl Look {
         let mut look = Look {
             style: g.style,
             sun: g.sun,
+            daylight: m.daylight,
             layers: own.layers.clone(),
             joins,
             intersection_groups,

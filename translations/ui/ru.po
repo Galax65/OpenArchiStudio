@@ -1901,6 +1901,14 @@ msgstr "Всегда вертикально"
 msgid "Always readable"
 msgstr "Всегда читаемый"
 
+#: crates/ui-egui/src/display.rs
+msgid "Ambient light"
+msgstr "Рассеянный свет"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Ambient reflection"
+msgstr "Отражение фонового света"
+
 #: crates/ui-rune/src/discipline/codecheck.rs
 msgid "Amendment"
 msgstr "Поправка"
@@ -7324,6 +7332,10 @@ msgstr "Специальный"
 msgid "Custom size"
 msgstr "Свой размер"
 
+#: crates/ui-egui/src/display.rs
+msgid "Customize daylight for the whole project"
+msgstr "Настроить дневное освещение всего проекта"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Custom…"
 msgstr "Задать…"
@@ -8200,6 +8212,10 @@ msgstr "Словарь:"
 #: crates/ui-egui/src/coordinates.rs
 msgid "Did the surveyor's numbers change by a fixed amount? Type the change here and every location moves by it in one go, for example 5 m more elevation."
 msgstr "Если все координаты съёмки изменились на одну величину, укажите сдвиг для всех местоположений, например увеличение высоты на 5 м."
+
+#: crates/ui-egui/src/materials.rs
+msgid "Diffuse reflection"
+msgstr "Диффузное отражение"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -25965,6 +25981,10 @@ msgstr "Указать угол"
 msgid "Specify {}"
 msgstr "Задать {}"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Specular reflection"
+msgstr "Зеркальное отражение"
+
 #: crates/ui-egui/src/properties.rs
 msgid "Spiral Post Diameter"
 msgstr "Диаметр центральной стойки"
@@ -26735,6 +26755,14 @@ msgstr "Положение солнца сохраняется с видом"
 #: crates/ui-egui/src/display.rs
 msgid "Sun settings"
 msgstr "Параметры солнца"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight"
+msgstr "Солнечный свет"
+
+#: crates/ui-egui/src/display.rs
+msgid "Sunlight contribution to ambient light"
+msgstr "Коэффициент рассеяния солнечного света"
 
 #: crates/ui-egui/src/notes/format.rs
 msgid "Superscript"
