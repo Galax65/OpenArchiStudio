@@ -132,6 +132,22 @@ fn an_edit_that_cant_be_made_says_why_and_goes_on() {
 }
 
 #[test]
+fn a_held_slab_edge_changes_one_side_and_keeps_the_opposite_edge() {
+    let (mut h, id) = slab();
+    let (a, b) = (h.state().screen(P2(3000., 4000.)), h.state().screen(P2(3000., 5000.)));
+    deliver(&mut h, vec![Event::PointerMoved(a), button(a, true)]);
+    deliver(&mut h, vec![Event::PointerMoved(b)]);
+    assert!(h.state().editing_contour());
+    deliver(&mut h, vec![button(b, false)]);
+    h.run();
+    assert!((area(&h, id) - 30e6).abs() < 1., "{}", area(&h, id));
+    let Some(Element::Floor(f)) = h.state().session.model.elements.get(id) else { panic!("a floor") };
+    assert!(f.boundary.contains(&P2(0., 0.)) && f.boundary.contains(&P2(6000., 0.)));
+    h.state_mut().run("undo", json!({}));
+    assert!((area(&h, id) - 24e6).abs() < 1.);
+}
+
+#[test]
 fn a_node_pressed_and_held_is_moved_as_before() {
     let (mut h, id) = slab();
     let (a, b) = (h.state().screen(P2(6000.0, 4000.0)), h.state().screen(P2(8000.0, 4000.0)));
@@ -179,6 +195,37 @@ fn a_wall_is_moved_from_the_panel_by_the_point_the_panel_is_at() {
     click(&mut h, P2(6000.0, 1000.0));
     let w = h.state().session.model.wall(wall).unwrap();
     assert_eq!((w.start, w.end), (P2(0.0, 1000.0), P2(6000.0, 1000.0)));
+}
+
+#[test]
+fn plan_move_preview_keeps_openings_on_their_wall_until_commit_and_undo() {
+    let mut h = app(r#"wall {"points": [[0,0],[6000,0]]}
+                       door {"at": [1500,0]}
+                       window {"at": [4500,0]}"#);
+    let wall = ids(&h, "wall")[0];
+    let door = ids(&h, "door")[0];
+    let window = ids(&h, "window")[0];
+    let before = steps(&h);
+    let check = |h: &Harness<BimApp>, y| {
+        let m = &h.state().session.model;
+        let w = m.wall(wall).unwrap();
+        assert_eq!((w.start, w.end), (P2(0., y), P2(6000., y)));
+        for (id, offset) in [(door, 1500.), (window, 4500.)] {
+            let Some(Element::Door(o) | Element::Window(o)) = m.elements.get(id) else { panic!("opening") };
+            assert_eq!((o.host, o.offset), (m.guid(wall), offset));
+        }
+    };
+    h.state_mut().selection = vec![wall];
+    h.state_mut().tool = Tool::Move(Some(P2(6000., 0.)));
+    h.run();
+    rest(&mut h, P2(6000., 500.));
+    check(&h, 0.);
+    assert_eq!(steps(&h), before);
+    click(&mut h, P2(6000., 1000.));
+    check(&h, 1000.);
+    assert_eq!(steps(&h), before + 1);
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    check(&h, 0.);
 }
 
 #[test]

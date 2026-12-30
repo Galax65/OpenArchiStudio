@@ -2,7 +2,7 @@
 //! in Revit. Shift and the middle button orbit, round the point under the pointer where the drag began; the middle button
 //! pans; the wheel zooms toward the point under the cursor. A hand with no middle button (a Mac's trackpad or mouse) turns the
 //! view with the user's orbit key and the primary button ([`OrbitModifier`], Settings > Graphics). A selected window slides on its straight host,
-//! with Shift holding its sill; a selected straight wall moves from its location line. Another primary drag in Modify
+//! with Shift holding its sill; a selected wall moves from its location line or face. Another primary drag in Modify
 //! is a selection box, as in a plan, and
 //! never turns the view (`Scene::in_box`: from the left what lies wholly inside, from the right what it touches; the sketch's
 //! lines while sketching); with Shift held it adds to the selection. A
@@ -28,7 +28,7 @@ mod openings;
 mod placement;
 mod tools3d;
 pub(crate) use morphs::Shaping;
-use placement::PlacementDrag;
+pub(crate) use placement::PlacementDrag;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -699,6 +699,7 @@ pub struct Orbit {
     opening_size: Option<placement::SizeControls>,
     /// Keep a released free copy in place until the patch replaces the old scene.
     released: Option<(std::sync::Weak<Model>, Id, [f32; 2])>,
+    handles: Option<Arc<placement::Grips>>,
     move_points: Option<(Id, std::sync::Weak<Scene>, placement::Anchors)>,
     /// The door or window the Door or Window tool would place where the cursor is (`openings.rs`).
     opening: Option<openings::OpeningAim>,
@@ -807,6 +808,7 @@ impl Default for Orbit {
             placement_drag: None,
             opening_size: None,
             released: None,
+            handles: None,
             move_points: None,
             opening: None,
             base3: None,
@@ -2243,6 +2245,21 @@ impl Orbit {
 }
 
 impl BimApp {
+    /// An invalid second point may be reported by the background edit after
+    /// the mouse was released. Keep the first point on that same model only.
+    pub(super) fn retry_placement(&mut self, mut drag: PlacementDrag, reason: &str) {
+        if self.tool == Tool::Modify
+            && self.sheet == crate::Sheet::View3D
+            && self.selection == [drag.id]
+            && self.cowork.is_none()
+            && Arc::ptr_eq(&self.view_model(), &drag.base)
+        {
+            drag.reject(reason.to_owned());
+            self.orbit.released = None;
+            self.orbit.placement_drag = Some(drag);
+        }
+    }
+
     /// Where model point `p` shows on screen, in the 3D view as last shown.
     pub fn screen3(&self, p: P3) -> Pos2 {
         let o = &self.orbit;
@@ -2459,16 +2476,21 @@ impl BimApp {
                 if now.is_some_and(|at| rect.contains(at))
                     && let Some((cmd, params)) = drag.commit()
                 {
-                    if cmd == "move" && self.start_move(&params) {
+                    if self.start_edit(cmd, &params) {
                         self.orbit.released = drag.translation().map(|(id, delta)| (Arc::downgrade(&drag.base), id, delta));
+                        if drag.by_click
+                            && let Some(moving) = &mut self.moving
+                        {
+                            drag.stop_trial();
+                            moving.retry = Some(Box::new(drag));
+                        }
                     } else {
                         let failed = self.run(cmd, params).is_none();
                         model = self.view_model();
                         // The second click may arrive before its trial. A refused
                         // position keeps the first click, just like a checked one.
                         if failed && drag.by_click && drag.pending() && self.status.error && Arc::ptr_eq(&model, &drag.base) {
-                            drag.reject(self.status.text.clone());
-                            self.orbit.placement_drag = Some(drag);
+                            self.retry_placement(drag, &self.status.text.clone());
                         }
                     }
                 }
@@ -2777,7 +2799,7 @@ impl BimApp {
         o.hot_grip = boxed
             .filter(|_| modify && o.grip.is_none() && o.boxing.is_none() && o.drag.is_none())
             .and_then(|b| crate::section_box::grip_at(b, hover?, |p| on_screen(&cam, rect, ppp, p)));
-        // The wall or column selected alone has handles: its ends or its place, and arrows on its top and under its base. A drag
+        // The selected element has handles for its ends, placement and elevation. A drag
         // from one changes that, and the command runs when the drag ends (`handles.rs`).
         let single = match selection.as_slice() {
             &[id] if modify && !lifting && sketch_z.is_none() => Some(id),
@@ -2820,7 +2842,19 @@ impl BimApp {
         {
             o.move_points = Some((id, scene_key, placement::anchors(&model, scene, id)));
         }
-        let own_handles = single.map(|id| handles::of(&model, id)).unwrap_or_default();
+        let editable = single.filter(|&id| !model.is_pinned(id));
+        if let Some(id) = editable
+            && !o.handles.as_ref().is_some_and(|h| h.id == id && h.source.ptr_eq(&Arc::downgrade(&model)))
+        {
+            o.handles = Some(Arc::new(placement::Grips {
+                id,
+                source: Arc::downgrade(&model),
+                points: handles::of(&model, id),
+                raised: Default::default(),
+            }));
+        }
+        let captured = o.handles.as_ref().filter(|h| Some(h.id) == editable).cloned();
+        let own_handles = captured.as_ref().map(|h| h.points.as_slice()).unwrap_or_default();
         let handle_at = |cam: &Camera, at: Pos2| {
             own_handles.iter().find(|(_, q)| on_screen(cam, rect, ppp, *q).distance(at) <= crate::section_box::GRIP + 2.0).copied()
         };
@@ -2845,7 +2879,21 @@ impl BimApp {
         }
         // Where the held handle is now: an arrow at its height, up or down its plumb line and on a level within a few pixels; the
         // rest over its level's plane under the pointer, snapped as a plan snaps.
-        let held_to = match (o.handle, latest) {
+        // A captured handle is an explicit edit. A short drag can finish
+        // within the click interval, especially at high refresh rates.
+        let released_handle = o.handle.is_some() && response.drag_stopped_by(PointerButton::Primary);
+        let handle_at_release = if released_handle {
+            ui.input(|i| {
+                i.events.iter().rev().find_map(|e| match e {
+                    egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => Some(*pos),
+                    _ => None,
+                })
+            })
+            .or(latest)
+        } else {
+            latest
+        };
+        let held_to = match (o.handle, handle_at_release) {
             (Some((_, h, q, from)), Some(now)) if h.vertical() => cam.along(2, q, px(from), px(now)).map(|by| {
                 let reach = f64::from(crate::section_box::GRIP) / cam.scale.max(1e-9);
                 (P2(q[0], q[1]), handles::settled(&model, (q[2] + by).round(), reach))
@@ -2861,9 +2909,9 @@ impl BimApp {
             _ => None,
         };
         let mut handled = None;
-        if response.drag_stopped()
-            && let (Some((id, h, ..)), Some((to, z))) = (o.handle.take(), held_to)
-            && !self.canvas.quick()
+        if released_handle
+            && let (Some((id, h, _, origin)), Some((to, z))) = (o.handle.take(), held_to)
+            && (!self.canvas.quick() || handle_at_release.is_some_and(|p| p.distance(origin) > 4.))
         {
             handled = handles::command(&model, id, h, to, z);
         }
@@ -2925,7 +2973,7 @@ impl BimApp {
         let still = o.lift.is_some();
         // The hand's drag turns or pans the view (Shift and the middle button, the middle button), unless a grip or the sketch
         // holds it; the primary button boxes, in Modify (the sketch's lines while sketching). A click on the triad's end turns it too.
-        let grabbed = o.grip.is_some() || o.boxing.is_some() || o.handle.is_some() || held || o.lift.is_some();
+        let grabbed = o.grip.is_some() || o.boxing.is_some() || o.handle.is_some() || released_handle || held || o.lift.is_some();
         if response.drag_started_by(PointerButton::Primary)
             && !grabbed
             && !placement_captured
@@ -2944,8 +2992,9 @@ impl BimApp {
                 size.begin(origin, |q| on_screen(&cam, rect, ppp, q), &cam, px(origin), false)
             } else {
                 single
+                    .filter(|&id| !model.is_pinned(id))
                     .and_then(|id| surface(&o.picker, &cam, origin).filter(|s| s.id == id))
-                    .and_then(|hit| PlacementDrag::window(&model, hit, &cam, px(origin)))
+                    .and_then(|hit| PlacementDrag::from_surface(&model, hit, &cam, px(origin)))
                     .or_else(|| {
                         let (id, grab) = line_at(&cam, origin)?;
                         PlacementDrag::wall(&model, id, grab)
@@ -3562,9 +3611,21 @@ impl BimApp {
         // The others in a Co-Work session: what they selected, and where they look from.
         crate::cowork::paint_3d(&p, &self.cowork, &mut self.cowork_seen, &model, scene, &|q: P3| on_screen(&cam, rect, ppp, q));
         // The held handle's element as it would stand, and its height beside the arrow; then the handles, where they are now.
-        if let (Some((id, h, ..)), Some((to, z))) = (o.handle, held_to) {
-            for ring in handles::preview(&model, id, h, to, z) {
-                let ring: Vec<Pos2> = ring.into_iter().map(&screen).filter(|q| q.is_finite()).collect();
+        if let (Some((id, h, q, _)), Some((to, z))) = (o.handle, held_to) {
+            // A lift translates every contour and hole by the same height.
+            // Reuse the sampled outline until the selected model changes.
+            let preview;
+            let (rings, dz) = if h == Handle::Top
+                && matches!(model.elements.get(id), Some(Element::Floor(_) | Element::Beam(_)))
+                && let Some(grips) = captured.as_ref().filter(|g| g.id == id)
+            {
+                (grips.raised.get_or_init(|| handles::preview(&model, id, h, to, q[2])), z - q[2])
+            } else {
+                preview = handles::preview(&model, id, h, to, z);
+                (&preview, 0.)
+            };
+            for ring in rings {
+                let ring: Vec<Pos2> = ring.iter().map(|q| screen([q[0], q[1], q[2] + dz])).filter(|q| q.is_finite()).collect();
                 p.add(egui::Shape::closed_line(ring, Stroke::new(1.5, pal().accent)));
             }
             let at = screen([to.0, to.1, z]);
@@ -3585,7 +3646,7 @@ impl BimApp {
             }
             p.extend(egui::Shape::dashed_line(&line, Stroke::new(if hot { 3.0 } else { 1.5 }, pal().accent), 8.0, 5.0));
         }
-        for (h, q) in &own_handles {
+        for (h, q) in own_handles {
             let arrow = single.and_then(|id| handles::arrow(&model, id, *h));
             draw_handle(&p, &cam, *h, *q, arrow, o.handle.map(|(_, held, ..)| held), o.hot_handle, screen);
         }
@@ -3779,7 +3840,7 @@ impl BimApp {
         }
         // A click on a grip picks nothing behind it.
         let click = response.clicked().then(|| response.interact_pointer_pos()).flatten().or(self.canvas.quick_press());
-        let click = click.filter(|_| !placement_captured);
+        let click = click.filter(|_| !placement_captured && !released_handle);
         let click = click.filter(|at| !boxed.is_some_and(|b| modify && crate::section_box::grip_at(b, *at, screen).is_some()));
         let mut move_hit = None;
         if let Some(size) = &o.opening_size {
@@ -4071,7 +4132,9 @@ impl BimApp {
             }
             self.run("section_box", params);
         }
-        if let Some((command, params)) = handled {
+        if let Some((command, params)) = handled
+            && !self.start_edit(command, &params)
+        {
             self.run(command, params);
         }
         // This view's drag's preview, while it lasts; a plan's is its own.

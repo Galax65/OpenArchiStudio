@@ -165,6 +165,15 @@ impl Geom {
         self.chord() * self.half_angle / self.half_angle.sin()
     }
 
+    /// Point on the centre line from start to finish, including the crown on an arc.
+    pub fn centre_point(&self, fraction: f64) -> P3 {
+        if self.half_angle == 0. {
+            add(self.a, mul(sub(self.b, self.a), fraction))
+        } else {
+            self.station(self.half_angle * (2. * fraction - 1.))[0]
+        }
+    }
+
     /// The frame at the crown. The chord itself can be sloping.
     fn basis(&self) -> [P3; 3] {
         let d = unit(sub(self.b, self.a));

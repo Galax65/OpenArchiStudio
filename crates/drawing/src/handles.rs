@@ -1,10 +1,10 @@
-//! The handles a selected wall or column has in a 3D view, as a section box's faces have theirs: the wall's two ends, an arrow on
+//! The handles a selected building element has in a 3D view, as a section box's faces have theirs: the wall's two ends, an arrow on
 //! its top and one under its base; a column's place, and its two arrows; a scope box's arrow out of each of its six faces, which
 //! pushes or pulls that face; an extruded shell's arrow out of each of its two ends, and the end of a revolved one's turn. Where each stands, what a drag to a new place is as a
 //! command, and how the element would stand meanwhile are here, for any front end; a top or a base attached to a roof or a floor
 //! follows that and has no arrow. Heights land on a level within reach ([`settled`]).
 
-use crate::geom::P2;
+use crate::geom::{self, P2};
 use crate::model::Column;
 use crate::model::Element;
 use crate::model::Id;
@@ -40,11 +40,26 @@ pub fn arrow(m: &Model, id: Id, h: Handle) -> Option<P3> {
 pub fn of(m: &Model, id: Id) -> Vec<(Handle, P3)> {
     match m.elements.get(id) {
         Some(Element::Wall(w)) => wall_handles(m, w),
+        Some(Element::Floor(f)) => floor_grip(m, f).map(|p| vec![(Handle::Top, p)]).unwrap_or_default(),
+        Some(e @ Element::Beam(_)) => {
+            m.run_geom(e).map(|g| vec![(Handle::Start, g.a), (Handle::End, g.b), (Handle::Top, g.centre_point(0.5))]).unwrap_or_default()
+        }
         Some(e @ (Element::Column(c) | Element::StructuralColumn(c))) => column_handles(m, e, c),
         Some(Element::ScopeBox(b)) => box_handles(b),
         Some(Element::Shell(s)) => s.ends(m),
         _ => Vec::new(),
     }
+}
+
+/// Keep the vertical grip away from contour nodes. A centroid may lie in a hole
+/// or outside a concave floor, so use the longest edge in that case.
+fn floor_grip(m: &Model, f: &crate::model::Floor) -> Option<P3> {
+    let mut q = geom::centroid(&f.boundary);
+    if !geom::contains(&f.boundary, q) || f.openings.iter().any(|ring| geom::contains(ring, q)) {
+        let (a, b) = geom::ring_edges(&f.boundary).max_by(|(a, b), (c, d)| a.dist(*b).total_cmp(&c.dist(*d)))?;
+        q = (a + b) * 0.5;
+    }
+    Some([q.0, q.1, m.floor_top(f).at(q) + m.shape_height(f, q)])
 }
 
 /// A scope box's arrows: one at the middle of each side, then at the middle of its top and of its bottom.
@@ -83,7 +98,8 @@ fn wall_handles(m: &Model, w: &Wall) -> Vec<(Handle, P3)> {
 fn column_handles(m: &Model, e: &Element, c: &Column) -> Vec<(Handle, P3)> {
     let (bottom, top) = m.column_span(e);
     let on = |z: f64| [c.at.0, c.at.1, z];
-    let mut out = vec![(Handle::Place, on(bottom))];
+    // Give the placement and the base arrow separate hit targets.
+    let mut out = vec![(Handle::Place, on((bottom + top) * 0.5))];
     if c.attach_top.is_none() {
         out.push((Handle::Top, on(top)));
     }
@@ -112,12 +128,9 @@ pub fn location_line(m: &Model, id: Id) -> Vec<P3> {
 
 /// Height `z`, or the level within `reach` mm of it, nearest first: where a dragged top or base lands.
 pub fn settled(m: &Model, z: f64, reach: f64) -> f64 {
-    m.elements
-        .values()
-        .filter_map(|e| match e {
-            Element::Level(l) => Some(l.elevation),
-            _ => None,
-        })
+    m.lookup()
+        .levels()
+        .filter_map(|id| m.level(id).map(|l| l.elevation))
         .filter(|l| (l - z).abs() <= reach)
         .min_by(|a, b| (a - z).abs().total_cmp(&(b - z).abs()))
         .unwrap_or(z)
@@ -138,9 +151,27 @@ pub fn command(m: &Model, id: Id, handle: Handle, to: P2, z: f64) -> Option<(&'s
         _ => None,
     };
     match (m.elements.get(id)?, handle) {
-        (Element::Wall(w), Handle::Start | Handle::End) => {
+        (Element::Floor(f), Handle::Top) => {
+            let by = z - floor_grip(m, f)?[2];
+            (by.abs() > EPS).then(|| ("modify", json!({"id":id,"offset":f.offset+by})))
+        }
+        (e @ Element::Beam(r), Handle::Top) => {
+            let by = z - m.run_geom(e)?.centre_point(0.5)[2];
+            if by.abs() <= EPS {
+                return None;
+            }
+            let mut p = json!({"id":id,"offset":r.offset+by});
+            if let Some(end) = r.end_offset {
+                p["end_offset"] = json!(end + by);
+            }
+            Some(("modify", p))
+        }
+        (
+            Element::Wall(crate::model::Wall { start: a, end: b, .. }) | Element::Beam(crate::model::Run { start: a, end: b, .. }),
+            Handle::Start | Handle::End,
+        ) => {
             let start = handle == Handle::Start;
-            let by = to - if start { w.start } else { w.end };
+            let by = to - if start { *a } else { *b };
             (by.length() > EPS).then(|| ("move", json!({"ids": [id], "by": [by.0, by.1], "end": if start { "start" } else { "end" }})))
         }
         (Element::Wall(w), Handle::Top | Handle::Base) => {
@@ -184,6 +215,38 @@ pub fn preview(m: &Model, id: Id, handle: Handle, to: P2, z: f64) -> Vec<Vec<P3>
         _ => (lo, hi),
     };
     match m.elements.get(id) {
+        Some(Element::Floor(f)) => {
+            let Some(p) = floor_grip(m, f) else { return Vec::new() };
+            let by = z - p[2];
+            let top = m.floor_top(f);
+            std::iter::once(&f.boundary)
+                .chain(&f.openings)
+                .map(|ring| ring.iter().map(|&q| [q.0, q.1, top.at(q) + m.shape_height(f, q) + by]).collect())
+                .collect()
+        }
+        Some(Element::Beam(r)) => {
+            let mut next = r.clone();
+            match handle {
+                Handle::Start => next.start = to,
+                Handle::End => next.end = to,
+                _ => {}
+            }
+            if next.start.dist(next.end) < 1e-6 {
+                return Vec::new();
+            }
+            let Some(g) = m.run_geom(&Element::Beam(next)) else { return Vec::new() };
+            let by = if handle == Handle::Top { z - g.centre_point(0.5)[2] } else { 0. };
+            let n = if g.half_angle == 0. { 1 } else { 32 };
+            let axis: Vec<_> = (0..=n)
+                .map(|i| {
+                    let mut p = g.centre_point(f64::from(i) / f64::from(n));
+                    p[2] += by;
+                    p
+                })
+                .collect();
+            // The centre line is open, including on an arc.
+            axis.windows(2).map(|pair| pair.to_vec()).collect()
+        }
         Some(Element::Wall(w)) => {
             let (lo, hi) = mid(m.base_z(w), m.top_z(w));
             let (a, b) = match handle {

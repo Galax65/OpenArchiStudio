@@ -641,25 +641,27 @@ fn heavy_move(model: &Model) -> bool {
 }
 
 struct Moving {
+    retry: Option<Box<orbit::PlacementDrag>>,
+    command: &'static str,
     params: Value,
-    worker: view_worker::Latest<(engine::MoveJob, Value), Result<engine::CheckedMove, String>>,
+    worker: view_worker::Latest<(engine::EditJob, Value), Result<engine::CheckedEdit, String>>,
 }
 
 impl BimApp {
-    /// Only interactive moves whose callers need no immediate result. Scripts,
+    /// Only interactive geometry edits whose callers need no immediate result. Scripts,
     /// transactions and shared projects retain their synchronous semantics.
-    fn start_move(&mut self, params: &Value) -> bool {
+    fn start_edit(&mut self, command: &'static str, params: &Value) -> bool {
         if self.moving.is_some() || self.cowork.is_some() || !heavy_move(&self.session.model) {
             return false;
         }
         self.made_in();
-        let Some(job) = self.session.move_job() else { return false };
+        let Some(job) = self.session.edit_job(command) else { return false };
         let worker = view_worker::Latest::new(
-            |(job, params): (engine::MoveJob, Value), cancel| (!cancel.cancelled()).then(|| job.run(&params)),
+            |(job, params): (engine::EditJob, Value), cancel| (!cancel.cancelled()).then(|| job.run(&params)),
             || {},
         );
         worker.request((job, params.clone()));
-        self.moving = Some(Moving { params: params.clone(), worker });
+        self.moving = Some(Moving { command, params: params.clone(), worker, retry: None });
         self.status = Status { text: t("Working…").into(), error: false };
         true
     }
@@ -673,7 +675,7 @@ impl BimApp {
                 if self.cowork.is_some() {
                     return Err(t("The project changed while moving. Please repeat the move.").into());
                 }
-                self.session.accept_move(checked)
+                self.session.accept_edit(checked)
             })
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -683,7 +685,10 @@ impl BimApp {
         self.status = match result {
             Ok(()) => Status::default(),
             Err(text) => {
-                self.conflict_refused("move", &moving.params, &text);
+                self.conflict_refused(moving.command, &moving.params, &text);
+                if let Some(drag) = moving.retry {
+                    self.retry_placement(*drag, &text);
+                }
                 Status { text, error: true }
             }
         };
@@ -1457,6 +1462,7 @@ pub struct BimApp {
     /// A big project being read on a thread of its own (`opening.rs`).
     opening: Option<opening::Opening>,
     moving: Option<Moving>,
+    measurements: Option<context::dimensions::Dialog>,
     /// Whether the machine has started to swap, and the banner that says so (`swap.rs`).
     swapping: swap::Swapping,
     /// Files requested by the command line or the system while opening a document.
@@ -2479,6 +2485,7 @@ impl BimApp {
             pyaddins: pyaddins::PyAddins::default(),
             opening: None,
             moving: None,
+            measurements: None,
             swapping: swap::Swapping::default(),
             export_dialog: None,
             print_sets: None,
@@ -3400,6 +3407,7 @@ impl BimApp {
             || self.new_schedule.is_some()
             || self.show_shortcuts
             || self.ac.objects.settings_open()
+            || self.measurements.is_some()
             || self.ac.layers.dialog.is_some()
             || self.select_title_block.is_some()
             || self.graphic_editor.is_some()
@@ -8964,6 +8972,7 @@ impl BimApp {
         self.group_split_window(ctx);
         self.keep_to_group();
         self.object_settings_window(ctx);
+        self.measurements_window(ctx);
         self.stair_settings_window(ctx);
         self.object_type_properties(ctx);
         self.materials_window(ctx);

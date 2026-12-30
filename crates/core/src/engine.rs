@@ -519,9 +519,10 @@ pub struct IndexElsewhere {
     pub to: PathBuf,
 }
 
-/// A local move can run against an immutable snapshot. The worker has no access to
+/// A local geometry edit can run against an immutable snapshot. The worker has no access to
 /// the live session, its clipboard, file handlers, history or extensions.
-pub struct MoveJob {
+pub struct EditJob {
+    command: &'static str,
     before: Arc<Model>,
     context: MadeIn,
     layers: (Option<Id>, Option<u32>),
@@ -529,29 +530,32 @@ pub struct MoveJob {
     revision: (usize, u64),
 }
 
-pub struct CheckedMove {
-    job: MoveJob,
+pub struct CheckedEdit {
+    job: EditJob,
     after: Arc<Model>,
     step: Option<Step>,
 }
 
-impl MoveJob {
-    pub fn run(self, params: &Value) -> Result<CheckedMove, String> {
+impl EditJob {
+    pub fn run(self, params: &Value) -> Result<CheckedEdit, String> {
         let mut trial = Session::new();
         trial.model = Arc::clone(&self.before);
         trial.verified = Some(Arc::clone(&self.before));
         trial.make_in(self.context.clone());
         trial.layer_context = self.layers;
         trial.auto_group = self.auto_group;
-        trial.execute("move", params)?;
+        trial.execute(self.command, params)?;
         let step = trial.undo.pop().map(|(step, _)| step);
-        Ok(CheckedMove { job: self, after: trial.model, step })
+        Ok(CheckedEdit { job: self, after: trial.model, step })
     }
 }
 
 impl Session {
     /// Shared editing, groups and restricted sessions keep their own command path.
-    pub fn move_job(&self) -> Option<MoveJob> {
+    pub fn edit_job(&self, command: &'static str) -> Option<EditJob> {
+        if !matches!(command, "move" | "modify" | "object_edit" | "edit_contour" | "wall_length") {
+            return None;
+        }
         (self.checked()
             && self.read_only.is_none()
             && !self.dry_run
@@ -562,7 +566,8 @@ impl Session {
             && self.group_edit.is_none()
             && self.group_fix.is_none()
             && self.central_root.is_none())
-        .then(|| MoveJob {
+        .then(|| EditJob {
+            command,
             before: Arc::clone(&self.model),
             context: self.made_in(),
             layers: self.layer_context,
@@ -572,10 +577,10 @@ impl Session {
     }
 
     /// Install only a verified successor of the very revision that is still open.
-    pub fn accept_move(&mut self, checked: CheckedMove) -> Result<(), String> {
-        let CheckedMove { job, after, step } = checked;
+    pub fn accept_edit(&mut self, checked: CheckedEdit) -> Result<(), String> {
+        let CheckedEdit { job, after, step } = checked;
         if !Arc::ptr_eq(&self.model, &job.before)
-            || !self.move_job().is_some_and(|now| {
+            || !self.edit_job(job.command).is_some_and(|now| {
                 now.revision == job.revision && now.context == job.context && now.layers == job.layers && now.auto_group == job.auto_group
             })
         {
@@ -2564,22 +2569,28 @@ mod named_tests {
         let params = json!({"ids":[wall],"by":[0,500]});
         let before = Arc::clone(&s.model);
         let depth = s.undo_len();
-        let job = s.move_job().unwrap();
-        let stale = s.move_job().unwrap();
+        let job = s.edit_job("move").unwrap();
+        assert!(s.edit_job("open").is_none());
+        let stale = s.edit_job("move").unwrap();
         let done = job.run(&params).unwrap();
         assert!(Arc::ptr_eq(&before, &s.model));
-        s.accept_move(done).unwrap();
+        s.accept_edit(done).unwrap();
         let after = Arc::clone(&s.model);
         assert!(!Arc::ptr_eq(&before, &after) && s.checked());
         assert_eq!(s.undo_len(), depth + 1);
         s.execute("undo", &json!({})).unwrap();
         assert!(Arc::ptr_eq(&before, &s.model));
-        assert!(s.accept_move(stale.run(&params).unwrap()).is_err());
+        assert!(s.accept_edit(stale.run(&params).unwrap()).is_err());
         s.execute("redo", &json!({})).unwrap();
         assert!(Arc::ptr_eq(&after, &s.model));
-        assert!(s.move_job().unwrap().run(&json!({"ids":[wall], "by":"invalid"})).is_err());
+        assert!(s.edit_job("move").unwrap().run(&json!({"ids":[wall], "by":"invalid"})).is_err());
+        let next = s.edit_job("modify").unwrap().run(&json!({"id":wall,"base_offset":125})).unwrap();
+        s.accept_edit(next).unwrap();
+        assert_eq!(s.undo_len(), depth + 2);
+        s.execute("undo", &json!({})).unwrap();
+        assert!(Arc::ptr_eq(&after, &s.model));
         s.read_only = Some("test");
-        assert!(s.move_job().is_none());
+        assert!(s.edit_job("move").is_none());
     }
 
     #[test]

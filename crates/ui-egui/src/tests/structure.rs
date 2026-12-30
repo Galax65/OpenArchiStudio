@@ -456,3 +456,53 @@ fn steel_profile_survives_duplicate_edit_type_and_native_reopen() {
     assert_eq!(field(&h, beam, "width"), json!(180.0));
     assert!(h.state().session.model.types.runs["beam"]["Custom steel"].profile.is_some());
 }
+
+#[test]
+fn construction_dimensions_offer_a_move_and_edit_the_selected_member_in_plan_and_space() {
+    use crate::context::Action;
+    let mut h = wide(
+        r#"wall {"points":[[0,0],[7200,0]],"height":3600}
+object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[2400,0]}
+wall {"points":[[0,8000],[7200,8000]],"height":3600}
+floor {"boundary":[[0,0],[7200,0],[7200,8000],[0,8000]],"offset":-120}
+beam {"points":[[500,3000],[5000,3000]],"offset":2900}
+column {"at":[6000,2000],"height":3400}"#,
+    );
+    for space in [false, true] {
+        if space {
+            shortcut(&mut h, "3D");
+        }
+        for (kind, n, label, key, value) in [
+            ("wall", 0, "Height", "height", 3800.),
+            ("wall", 1, "Height", "height", 3200.),
+            ("beam", 0, "End Offset", "end_offset", 3300.),
+            ("column", 0, "Height", "height", 3500.),
+            ("floor", 0, "Offset", "offset", -210.),
+        ] {
+            let id = ids(&h, kind)[n];
+            h.state_mut().selection = vec![id];
+            h.run();
+            let items = h.state().context_items();
+            let offered = |a| items.iter().flatten().any(|i| i.action == a && i.enabled);
+            assert!(offered(Action::Move(false)) && offered(Action::Dimensions), "{kind} in 3D={space}");
+            if space {
+                assert!(offered(Action::Rotate(false)) && offered(Action::Mirror(false)));
+            }
+            if kind == "floor" {
+                assert!(offered(Action::EditBoundary));
+            }
+            let before = h.state().session.model.to_json().unwrap();
+            let depth = h.state().session.history().len();
+            h.state_mut().act(Action::Dimensions);
+            h.run();
+            type_role(&mut h, Role::SpinButton, label, &value.to_string());
+            press(&mut h, "OK");
+            assert!(h.state().measurements.is_none(), "{kind}: {}", names(&h));
+            assert_eq!(field(&h, id, key), json!(value), "{kind}");
+            assert_eq!(h.state().session.history().len(), depth + 1);
+            h.state_mut().run("undo", json!({})).unwrap();
+            h.run();
+            assert_eq!(h.state().session.model.to_json().ok().as_ref(), Some(&before));
+        }
+    }
+}

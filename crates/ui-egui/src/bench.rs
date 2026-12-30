@@ -648,7 +648,7 @@ impl Bench {
             Step::Command(id, params) => {
                 // Include every frame through validation and publication in the command's time.
                 if id == "move" {
-                    if self.progress == 0 && app.start_move(&params) {
+                    if self.progress == 0 && app.start_edit("move", &params) {
                         self.progress = 1;
                         return;
                     }

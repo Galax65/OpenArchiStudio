@@ -708,6 +708,7 @@ pub struct Canvas {
     object_grips: object_grips::Controls,
     text_width: Option<text_width::Widening>,
     selected_nodes: guides::SelectedNodes,
+    moving_ink: guides::MovingInk,
     pub(crate) contours: contours::Contours,
     held: held::Held,
     /// Where the primary button last went down on a view, and when.
@@ -792,6 +793,7 @@ impl Default for Canvas {
             object_grips: object_grips::Controls::default(),
             text_width: None,
             selected_nodes: guides::SelectedNodes::default(),
+            moving_ink: guides::MovingInk::default(),
             contours: Default::default(),
             held: Default::default(),
             press: None,
@@ -1670,14 +1672,15 @@ fn group_frames(p: &Painter, m: &Model, d: &Shown, lit: &[Id], hovered: usize) {
 /// The selected elements' outlines taken by `f` (on screen): where a move, a turn or a mirror
 /// puts them.
 pub(crate) fn ghost(p: &Painter, place: Place, d: &Drawing, selected: &[Id], f: &dyn Fn(Pos2) -> Pos2) {
+    let selected: HashSet<Id> = selected.iter().copied().collect();
+    let prims = d.paint_prims().filter_map(|(i, prim)| selected.contains(d.owners.get(i)?.as_ref()?).then_some(prim));
+    ghost_prims(p, place, prims, f);
+}
+
+fn ghost_prims<'a>(p: &Painter, place: Place, prims: impl Iterator<Item = &'a Prim>, f: &dyn Fn(Pos2) -> Pos2) {
     let stroke = Stroke::new(1.0, pal().accent);
     let at = |q: &(f32, f32)| f(place.pos(*q));
-    let selected: HashSet<Id> = selected.iter().copied().collect();
-    for (i, prim) in d.paint_prims() {
-        let owner = d.owners.get(i).copied().flatten();
-        if !owner.is_some_and(|id| selected.contains(&id)) {
-            continue;
-        }
+    for prim in prims {
         match prim {
             Prim::Fill { rings, .. } => {
                 for r in rings {
@@ -2585,9 +2588,24 @@ impl BimApp {
     /// Where a point picked at pixel `at` lands with temporary alignment guides, but what `avoid` names lending nothing.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn snap_point_without(&self, m: &Model, level: Id, v: &View, at: (f32, f32), from: &[P2], square: bool, avoid: &[Id]) -> P2 {
+        let (f, alignments) = self.landed_without(m, level, v, at, from, square, avoid);
+        Self::on_guide(f, &alignments)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn landed_without(
+        &self,
+        m: &Model,
+        level: Id,
+        v: &View,
+        at: (f32, f32),
+        from: &[P2],
+        square: bool,
+        avoid: &[Id],
+    ) -> (Found, Vec<AlignmentResult>) {
         let f = self.snap_without(m, level, v, at, from, square, avoid);
         let alignments = self.alignments_for(m, level, v, &f, from, GuideAt { at: v.mm(at), square });
-        Self::on_guide(f, &alignments)
+        (f, alignments)
     }
 
     /// Finds alignment guides (smart snapping) for the point at `cursor`: in the drawing's own context (the chain, the
@@ -3588,18 +3606,16 @@ impl BimApp {
             } else if self.finish_drag() {
                 match drag {
                     Drag::Move { base, .. } => {
-                        let by = self.dragged(&model, level, &view, base, q, &self.selection, mods.shift || self.constrain);
+                        let (by, _, _) = self.dragged(&model, level, &view, base, q, mods.shift || self.constrain);
                         if by.length() > 0.0 && !self.move_point(by) {
                             // An elevation taken alone is taken by its mark, which goes apart from its line.
-                            match self.selection.as_slice() {
-                                &[id] if matches!(model.elements.get(id), Some(Element::Elevation(_))) => {
-                                    self.run("move", json!({"ids": [id], "by": point(by), "end": "mark"}))
-                                }
-                                _ => {
-                                    let params = json!({"ids": self.selection, "by": point(by)});
-                                    if self.start_move(&params) { None } else { self.run("move", params) }
-                                }
-                            };
+                            let mut params = json!({"ids": self.selection, "by": point(by)});
+                            if let &[id] = self.selection.as_slice()
+                                && matches!(model.elements.get(id), Some(Element::Elevation(_)))
+                            {
+                                params["end"] = json!("mark");
+                            }
+                            self.apply_plan_edit("move", params);
                         }
                     }
                     Drag::Box(from) => {
@@ -4023,12 +4039,18 @@ impl BimApp {
         if let (Some(from), Some(q)) = (self.ac.selection_corner, local) {
             p.extend(box_shapes(rect, from, q));
         }
+        if local.is_some()
+            && (matches!(self.canvas.drag, Some(Drag::Move { .. }))
+                || matches!(self.tool, Tool::Move(Some(_)) | Tool::Copy(Some(_)) | Tool::Mirror { .. } | Tool::Rotate { .. }))
+        {
+            self.canvas.moving_ink.prepare(&model, &d.drawing, &self.selection);
+        }
         match (self.canvas.drag, local) {
             (Some(Drag::Move { base, .. }), Some(q)) => {
                 let square = ui.input(|i| i.modifiers.shift) || self.constrain;
-                let by = self.dragged(&model, level, &view, base, q, &self.selection, square);
+                let (by, found, alignments) = self.dragged(&model, level, &view, base, q, square);
                 let scene = Scene { p: &p, m: &model, d: &d, place: d.place, level, key, v: &view };
-                self.drag_feedback(&scene, base, q, by, square);
+                self.drag_feedback(&scene, base, q, by, found, &alignments);
                 let (a, b) = (view.px(base), view.px(base + by));
                 // An elevation dragged alone: its mark as it will stand, turned round past the line it looks at.
                 let turned = match self.selection.as_slice() {
@@ -4047,7 +4069,7 @@ impl BimApp {
                         let id = model.next_id;
                         ghost(&p, Place::at(p.clip_rect().min), &render::sketch(&model, view, id, &e), &[id], &|pt| pt);
                     }
-                    None => ghost(&p, d.place, &d, &self.selection, &|q| q + vec2(b.0 - a.0, b.1 - a.1)),
+                    None => self.canvas.moving_ink.show(&scene, &|q| q + vec2(b.0 - a.0, b.1 - a.1)),
                 }
             }
             (Some(Drag::Box(from)), Some(q)) => p.extend(box_shapes(rect, from, q)),
@@ -4633,12 +4655,15 @@ impl BimApp {
     }
 
     /// How far dragging the selection from `base` to the pointer at `at` moves it: the pointer snaps as the Move tool's
-    /// second point does, against the rest of the plan but never what moves (`avoid`); a lone door or window then slides to
-    /// the middle of its stretch of wall when it comes within `SNAP` px of it.
-    #[allow(clippy::too_many_arguments)]
-    fn dragged(&self, m: &Model, level: Id, v: &View, base: P2, at: (f32, f32), avoid: &[Id], square: bool) -> P2 {
-        let to = self.snap_point_without(m, level, v, at, &[base], square, avoid);
-        let by = to - base;
+    /// second point does, against the rest of the plan. Use this same snap for the feedback:
+    /// another search would advance the held alignment twice on one pointer event.
+    fn dragged(&self, m: &Model, level: Id, v: &View, base: P2, at: (f32, f32), square: bool) -> (P2, Found, Vec<AlignmentResult>) {
+        let (found, alignments) = self.landed_without(m, level, v, at, &[base], square, &self.selection);
+        let by = Self::on_guide(found, &alignments) - base;
+        (self.drag_delta(m, v, by), found, alignments)
+    }
+
+    fn drag_delta(&self, m: &Model, v: &View, by: P2) -> P2 {
         let &[id] = self.selection.as_slice() else { return by };
         // A dimension's line moves only square to itself, as far as the drag goes that way: along it, it stays put.
         if let Some(Element::Dimension(d)) = m.elements.get(id) {
@@ -6182,6 +6207,13 @@ impl BimApp {
         }
     }
 
+    /// A gesture that needs no reply can let the worker validate its final position.
+    fn apply_plan_edit(&mut self, command: &'static str, params: Value) {
+        if !self.start_edit(command, &params) {
+            self.run(command, params);
+        }
+    }
+
     /// The Move and Copy tools' second point: the selection moved or copied by `to - from`. A copy
     /// is selected afterwards; with Multiple, the tool goes on copying from the same base point.
     pub(crate) fn shift_selection(&mut self, from: P2, to: P2) {
@@ -6200,7 +6232,7 @@ impl BimApp {
             return;
         }
         let params = json!({"ids": self.selection, "by": point(to - from)});
-        if !copy && self.start_move(&params) {
+        if !copy && self.start_edit("move", &params) {
             self.tool = Tool::Modify;
             return;
         }
@@ -6603,7 +6635,7 @@ impl BimApp {
                 self.snap_once = None;
                 let by = to - if start { ends.0 } else { ends.1 };
                 if by.length() > 1e-6 {
-                    self.run("move", json!({"ids": [id], "by": point(by), "end": if start { "start" } else { "end" }}));
+                    self.apply_plan_edit("move", json!({"ids": [id], "by": point(by), "end": if start { "start" } else { "end" }}));
                 }
             }
         }
@@ -7374,7 +7406,7 @@ impl BimApp {
         if let Some(typed) = self.dimension_number(ui, number, (id, 0), &text) {
             match typed.map(|t| (m.units.parse(&t), t)) {
                 Some((Some(len), _)) if len > 0.0 => {
-                    self.run("wall_length", json!({"id": id, "value": len}));
+                    self.apply_plan_edit("wall_length", json!({"id": id, "value": len}));
                 }
                 Some((_, typed)) => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
                 None => {}
@@ -7388,7 +7420,7 @@ impl BimApp {
                 Some((Some(len), _)) if len > 0.0 => {
                     let by = c.toward * (c.distance - len);
                     if by.length() > 1e-6 {
-                        self.run("move", json!({"ids": [id], "by": point(by)}));
+                        self.apply_plan_edit("move", json!({"ids": [id], "by": point(by)}));
                     }
                 }
                 Some((_, typed)) => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
@@ -7511,7 +7543,7 @@ impl BimApp {
                 Some((Some(len), _)) => {
                     let offset = if n == 0 { start + len } else { end - len };
                     if (offset - o.offset).abs() > 1e-6 {
-                        self.run("modify", json!({"id": id, "offset": offset}));
+                        self.apply_plan_edit("modify", json!({"id": id, "offset": offset}));
                     }
                 }
                 Some((None, typed)) => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
@@ -7531,7 +7563,7 @@ impl BimApp {
                 Some((Some(len), _)) if len >= 0.0 => {
                     let by = c.toward * (c.distance - len);
                     if by.length() > 1e-6 {
-                        self.run("move", json!({"ids": [id], "by": point(by)}));
+                        self.apply_plan_edit("move", json!({"ids": [id], "by": point(by)}));
                     }
                 }
                 Some((_, typed)) => self.status = Status { text: tf("`{}` is not a length", &[typed.trim()]), error: true },
@@ -7556,9 +7588,8 @@ impl BimApp {
         let in_view = || m.plan_view(key).map(|_| m.guid(key));
         let sketched = |e: &Element| ghost(p, Place::at(origin), &render::sketch(m, *v, m.next_id, e), &[m.next_id], &|pt| pt);
         let ghost_of = |ids: &[Id], f: &dyn Fn(Pos2) -> Pos2| ghost(p, sc.place, sc.d, ids, f);
-        // A group selected is shown by its members, which own its lines.
-        let moving = self.moving();
-        let ghost = |f: &dyn Fn(Pos2) -> Pos2| ghost_of(&moving, f);
+        let moving = &self.canvas.moving_ink;
+        let ghost = |f: &dyn Fn(Pos2) -> Pos2| moving.show(sc, f);
         let chain = match &self.tool {
             Tool::PickNewHost => {
                 match self.rehost_params(hovered, v.mm(q), SNAP / v.scale).and_then(|params| self.rehost_preview(&params)) {
@@ -8354,7 +8385,7 @@ impl BimApp {
                         p.line_segment([sc.screen(*base), sc.screen(start)], thin);
                     }
                     let anchor = sc.screen(first.anchor);
-                    let stride = showing.len().div_ceil((64 / moving.len().max(1)).max(1));
+                    let stride = showing.len().div_ceil((64 / moving.count.max(1)).max(1));
                     for (i, copy) in showing.iter().enumerate() {
                         let at = sc.screen(copy.target());
                         if i % stride == 0 || i + 1 == showing.len() {

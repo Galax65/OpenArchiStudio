@@ -382,9 +382,19 @@ impl BimApp {
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
             && let Some(spot) = self.contour_spot(&model, board, from, &[], None)
             && spot.contour
-            && matches!(spot.part, Part::Node(_))
+            && let Some(action) = (match spot.part {
+                Part::Node(_) => Some(Action::MoveNode),
+                // A slab edge offsets just that side. The elevation arrow
+                // can also be on an edge when the middle is inside a void.
+                Part::Edge(_) if matches!(model.elements.get(one), Some(Element::Floor(_)))
+                    && !(board.in_space() && openarchistudio_core::handles::of(&model, one)
+                        .iter().any(|(_, q)| board.above(*q).distance(from) <= crate::section_box::GRIP + 2.))
+                    && self.canvas.contours.of(&model, one).is_some_and(|c| c.actions(spot.part).contains(&Action::OffsetEdge)) =>
+                    Some(Action::OffsetEdge),
+                _ => None,
+            })
         {
-            self.begin_reshape(ui.ctx(), board.key, spot, Action::MoveNode, from, true);
+            self.begin_reshape(ui.ctx(), board.key, spot, action, from, true);
             return true;
         }
         if self.canvas.drag.is_some() || down && response.dragged() {
@@ -563,14 +573,17 @@ impl BimApp {
         mut edit: Editing,
     ) -> bool {
         // An undo, a command or another view takes the edit's contour from under it.
-        let same = self.canvas.contours.of(model, edit.spot.id).is_some_and(|now| *now == *edit.contour);
+        let same =
+            self.canvas.contours.of(model, edit.spot.id).is_some_and(|now| Arc::ptr_eq(&now, &edit.contour) || *now == *edit.contour);
         if edit.key != board.key || edit.spot.tier.is_some() != board.in_space() || !same {
             self.canvas.contours.put_away();
             self.clear_typed();
             return false;
         }
         let released = edit.held && response.drag_stopped_by(PointerButton::Primary);
-        let click = self.contour_click(response, board);
+        // On a fast held drag the synthetic click points back to the
+        // press. The button-up event, not that click, ends a node move.
+        let click = if released { None } else { self.contour_click(response, board) };
         let at = if released {
             ui.input(|i| {
                 i.events.iter().rev().find_map(|e| match e {
@@ -585,7 +598,6 @@ impl BimApp {
         if let Some(to) = at.and_then(|p| self.contour_point(model, board, &edit.spot, p, square, hovered)) {
             edit.to = to + edit.spot.shift();
         }
-        edit.made = self.reshape_made(&edit);
         if response.secondary_clicked() {
             self.canvas.contours.put_away();
             self.clear_typed();
@@ -607,6 +619,8 @@ impl BimApp {
         if edit.held {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
+        // A release goes through finish_reshape, which validates the final point itself.
+        edit.made = self.reshape_made(&edit);
         self.canvas.contours.edit = Some(edit);
         true
     }
@@ -675,7 +689,7 @@ impl BimApp {
         if edit.all {
             params["all"] = json!(true);
         }
-        self.run("edit_contour", params);
+        self.apply_plan_edit("edit_contour", params);
     }
 
     /// The part under the pointer, or what the edit under way would make, over the view.

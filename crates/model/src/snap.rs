@@ -277,8 +277,9 @@ struct Cut {
 impl Cut {
     fn of(m: &Model, view: Id) -> Cut {
         // A plan is cut where its view range says, which a plan view of its own may say otherwise than its level does.
-        let level = m.guid(m.plan_level(view).unwrap_or(view));
-        Cut { view, plan: m.plan_level(view).is_some(), level, above: m.level_above(level), cut: m.shown_range(view).cut }
+        let plan = m.plan_level(view);
+        let level = m.guid(plan.unwrap_or(view));
+        Cut { view, plan: plan.is_some(), level, above: m.level_above(level), cut: m.shown_range(view).cut }
     }
 }
 
@@ -346,10 +347,11 @@ impl<'a> Scene<'a> {
         skip: Option<Id>,
         avoid: &BTreeSet<Id>,
         stair_corners: bool,
+        slabs: bool,
     ) -> Scene<'a> {
-        let near = candidates(m, level, p, window, stair_corners);
         let at = Cut::of(m, level);
-        let s = Scene::of_among(
+        let (near, walls) = candidates(m, &at, p, window, stair_corners);
+        let mut s = Scene::of_among(
             m,
             &at,
             p,
@@ -371,6 +373,8 @@ impl<'a> Scene<'a> {
                 "what a snap at {p:?} finds among the lookup's candidates isn't what it finds among every element"
             );
         }
+        // The joins use the very same wall tiles and cut heights as the axes.
+        outlines(m, &at, p, window, look, skip, avoid, slabs, walls, &mut s);
         s
     }
 
@@ -764,9 +768,9 @@ impl<'a> Scene<'a> {
 /// level), as do a level's own kinds; walls come from the tiles near, with their doors and windows; components from the
 /// level's tiles near; columns, ceilings and the kinds a plan finds among all of them (grids, floors, roofs, stairs, views,
 /// imports…) whole.
-fn candidates(m: &Model, view: Id, p: P2, window: f64, stair_corners: bool) -> BTreeSet<Id> {
+fn candidates(m: &Model, at: &Cut, p: P2, window: f64, stair_corners: bool) -> (BTreeSet<Id>, BTreeSet<Id>) {
     let lookup = m.lookup();
-    let level = m.guid(m.plan_level(view).unwrap_or(view));
+    let Cut { view, level, .. } = *at;
     let b = [p.0 - window, p.1 - window, p.0 + window, p.1 + window];
     // The rest of the view's candidates by their boxes, kept with the model: a storey of a tower is ten thousand of them,
     // gathered and asked at every move of the pointer.
@@ -781,14 +785,15 @@ fn candidates(m: &Model, view: Id, p: P2, window: f64, stair_corners: bool) -> B
     let mut out: BTreeSet<Id> = far.near(b);
     // A wall shows where it spans the plan's cut ([`Model::cut_by`]): those at its height, a millimetre either side.
     let cut = m.plan_range(view).cut;
-    for wall in lookup.walls_near_at(&[(b, cut - 1.0, cut + 1.0)], 1.0) {
+    let walls = lookup.walls_near_at(&[(b, cut - 1.0, cut + 1.0)], 1.0);
+    for &wall in &walls {
         out.insert(wall);
         let g = m.guid(wall);
         out.extend(lookup.referrers(&g).filter(|id| matches!(m.elements.get(*id), Some(Element::Door(_) | Element::Window(_)))));
     }
     // A component's point within `window` of `p` each way is within `window` times the root of two.
     out.extend(lookup.components_near(level, p, window * std::f64::consts::SQRT_2 + 1.0));
-    out
+    (out, walls)
 }
 
 /// What a view's snap looks for that isn't in the lookup's tiles of walls and components: what the view or its level
@@ -1412,11 +1417,9 @@ pub fn snap_without(
     under: &[(P2, P2)],
     avoid: &BTreeSet<Id>,
 ) -> Found {
-    let look = Look::of(m, level);
+    let look = Look::visibility(m, level);
     let window = reach.point.max(reach.line) + MAX_HALF_THICKNESS;
-    let mut scene = Scene::of(m, level, p, window, &look, None, avoid, o.stair_corners);
-    // The faces of the walls near: a stair or a wall drawn along a room's side starts at its face, not at the wall's middle.
-    outlines(m, level, p, window, &look, None, avoid, false, &mut scene);
+    let mut scene = Scene::of(m, level, p, window, &look, None, avoid, o.stair_corners, false);
     let near = reach.point.max(reach.line);
     for (a, b) in under.iter().filter(|(a, b)| geom::dist_to_segment(p, *a, *b) <= near).take(MAX_UNDER) {
         scene.segment(*a, *b, None);
@@ -1474,14 +1477,33 @@ thread_local! {
 /// Snap a boundary to visible model edges, view-specific detail, and the sketch's own lines, with the same snap switches
 /// and guides as placement. All front ends use the same candidates for preview and the point they commit.
 pub fn in_sketch(m: &Model, sk: Sketch<'_>, p: P2, reach: Reach, from: &[P2], square: bool, o: &Snaps) -> Found {
-    let look = Look::of(m, sk.view);
+    let look = Look::visibility(m, sk.view);
     let window = reach.point.max(reach.line) + MAX_HALF_THICKNESS;
-    let mut scene = Scene::of(m, sk.view, p, window, &look, sk.editing, &BTreeSet::new(), o.stair_corners);
-    outlines(m, sk.view, p, window, &look, sk.editing, &BTreeSet::new(), true, &mut scene);
+    let mut scene = Scene::of(m, sk.view, p, window, &look, sk.editing, &BTreeSet::new(), o.stair_corners, true);
     for l in sk.lines {
         scene.curve(&l.curve, p, window, None);
     }
     solve(scene, p, reach, from, square, o, true)
+}
+
+/// Measure each segment once. Its position in the scene breaks ties
+/// exactly as a stable distance sort, including across the last place.
+fn near_segments<T: Copy>(segments: &[(P2, P2, T)], p: P2, reach: f64) -> Vec<(P2, P2, T)> {
+    let mut order: Vec<_> = segments
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(a, b, _))| {
+            let d = geom::dist_to_segment(p, a, b);
+            (d <= reach).then_some((d, i))
+        })
+        .collect();
+    let by_distance = |a: &(f64, usize), b: &(f64, usize)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    if order.len() > MAX_NEAR {
+        order.select_nth_unstable_by(MAX_NEAR, by_distance);
+        order.truncate(MAX_NEAR);
+    }
+    order.sort_unstable_by(by_distance);
+    order.into_iter().map(|(_, i)| segments[i]).collect()
 }
 
 /// The outlines of what the plan of `view` builds near `p`, as the plan draws them, added to `scene`: the faces of the walls
@@ -1489,31 +1511,26 @@ pub fn in_sketch(m: &Model, sk: Sketch<'_>, p: P2, reach: Reach, from: &[P2], sq
 #[allow(clippy::too_many_arguments)]
 fn outlines(
     m: &Model,
-    view: Id,
+    at: &Cut,
     p: P2,
     window: f64,
     look: &Look,
     editing: Option<Id>,
     avoid: &BTreeSet<Id>,
     slabs: bool,
+    mut ids: BTreeSet<Id>,
     scene: &mut Scene,
 ) {
     // A sketch takes every wall whose line is within `window`; a plan only those whose faces the cursor reaches.
     let reach = window - MAX_HALF_THICKNESS;
-    if m.plan_level(view).is_none() {
+    if !at.plan {
         return;
     }
-    let level = m.guid(m.plan_level(view).unwrap_or(view));
+    let Cut { view, level, .. } = *at;
     let edge = |ring: &[P2]| geom::ring_edges(ring).map(|(a, b)| geom::dist_to_segment(p, a, b)).fold(f64::INFINITY, f64::min);
     let edges = |outline: &[P2], holes: &[Vec<P2>]| holes.iter().map(|h| edge(h)).fold(edge(outline), f64::min);
-    // The walls near from the lookup's tiles, the floors among the kinds it keeps apart and the ceilings it keeps: not every
-    // element of the project, at each move of the pointer. In order of id, as every element would give them.
-    let lookup = m.lookup();
-    let b = [p.0 - window, p.1 - window, p.0 + window, p.1 + window];
-    // The walls at the plan's cut, which those it outlines span ([`Model::cut_by`]).
-    let cut = m.plan_range(view).cut;
-    let mut ids: BTreeSet<Id> = lookup.walls_near_at(&[(b, cut - 1.0, cut + 1.0)], 1.0);
     if slabs {
+        let lookup = m.lookup();
         ids.extend(lookup.other().filter(|id| matches!(m.elements.get(*id), Some(Element::Floor(_)))));
         ids.extend(lookup.rare("ceiling"));
     }
@@ -1568,7 +1585,7 @@ fn outlines(
     }
 }
 
-fn solve(scene: Scene, p: P2, reach: Reach, from: &[P2], square: bool, o: &Snaps, nearest_lines: bool) -> Found {
+fn solve(mut scene: Scene, p: P2, reach: Reach, from: &[P2], square: bool, o: &Snaps, nearest_lines: bool) -> Found {
     let last = from.last().copied();
     let mut p = p;
     // The coordinate a square step pinned to the last point's: y if it runs along x.
@@ -1587,16 +1604,8 @@ fn solve(scene: Scene, p: P2, reach: Reach, from: &[P2], square: bool, o: &Snaps
         return found;
     }
     let by_distance = |a: &P2, b: &P2| a.dist(p).total_cmp(&b.dist(p));
-    // The lines that pass near the cursor: what it can cross, or stand square to.
-    let mut near: Vec<(P2, P2, Option<Id>)> =
-        scene.lines.iter().copied().filter(|(a, b, _)| geom::dist_to_segment(p, *a, *b) <= reach.point).collect();
-    near.sort_by(|x, y| geom::dist_to_segment(p, x.0, x.1).total_cmp(&geom::dist_to_segment(p, y.0, y.1)));
-    near.truncate(MAX_NEAR);
-    // The detail lines' chords near it: crossed with the lines and with other detail lines' chords, and stood square to.
-    let mut chords: Vec<(P2, P2, usize)> =
-        scene.chords.iter().copied().filter(|(a, b, _)| geom::dist_to_segment(p, *a, *b) <= reach.point).collect();
-    chords.sort_by(|x, y| geom::dist_to_segment(p, x.0, x.1).total_cmp(&geom::dist_to_segment(p, y.0, y.1)));
-    chords.truncate(MAX_NEAR);
+    let mut near = near_segments(&scene.lines, p, reach.point);
+    let chords = near_segments(&scene.chords, p, reach.point);
 
     // What the plan has here: its ends, middles and centres, the points picked so far, crossings.
     let wanted = |k: Kind| match k {
@@ -1609,7 +1618,8 @@ fn solve(scene: Scene, p: P2, reach: Reach, from: &[P2], square: bool, o: &Snaps
     };
     // A chord is its curve's element's.
     let chord_of = |k: usize| scene.curves.get(k).and_then(|(_, of)| *of);
-    let mut points: Vec<(P2, Kind, Option<Id>)> = scene.points.iter().copied().filter(|(_, k, _)| wanted(*k)).collect();
+    let mut points = std::mem::take(&mut scene.points);
+    points.retain(|(_, k, _)| wanted(*k));
     if o.endpoint {
         points.extend(from.iter().map(|q| (*q, Kind::Endpoint, None)));
     }
@@ -1845,6 +1855,59 @@ mod tests {
     use super::*;
 
     const REACH: Reach = Reach { point: 100.0, line: 60.0 };
+
+    #[test]
+    fn snap_visibility_keeps_hidden_elements_out_of_both_picks_without_applying_divider_ink() {
+        use crate::graphic_overrides::{Combination, Criterion, Rule, Test};
+        use crate::graphics::{Override, graphics_mut};
+        use crate::model::Grid;
+        let mut m = Model::new("Site");
+        let view = 100000;
+        let level = m.guid(view);
+        let mut grid =
+            |name: &str, x| m.insert(Element::Grid(Grid { name: name.into(), start: P2(x, 0.), end: P2(x, 3500.), ..Default::default() }));
+        let a = grid("A", 0.);
+        let b = grid("B", 50.);
+        let hidden = m.guid(a);
+        let g = graphics_mut(m.elements.get_mut(view).unwrap()).unwrap();
+        g.elements.insert(hidden, Override { hidden: true, ..Default::default() });
+        let book = &mut m.project_layers.overrides;
+        book.assigned.insert(level, 1);
+        book.catalogue.combinations.insert(1, Combination { name: "Elevation".into(), rules: vec![1], source: None });
+        book.catalogue.rules.insert(
+            1,
+            Rule {
+                name: "Grid lines".into(),
+                criteria: vec![Criterion { test: Test::Category("grid".into()), exclude: false }],
+                hide_dividers: true,
+                ..Default::default()
+            },
+        );
+        let visible = Look::visibility(&m, view);
+        let full = Look::of(&m, view);
+        assert!(full.no_dividers.contains(&b));
+        assert!(visible.no_dividers.is_empty());
+        assert!(!visible.shows(a) && visible.shows(b));
+        assert!(m.elements.keys().all(|&id| visible.shows(id) == full.shows(id)));
+        let o = Snaps::only(Kind::Endpoint);
+        let p = P2(1., 0.);
+        assert_eq!(snap(&m, view, p, REACH, &[], false, &o).source, Some(b));
+        assert_eq!(in_sketch(&m, Sketch { view, lines: &[], editing: None }, p, REACH, &[], false, &o).source, Some(b));
+        assert!(snap_without(&m, view, p, REACH, &[], false, &o, &[], &BTreeSet::from([b])).source.is_none());
+    }
+
+    #[test]
+    fn snap_visibility_preserves_scene_order_for_equidistant_lines_and_chords() {
+        let segments: Vec<_> = (0..MAX_NEAR + 20)
+            .map(|i| {
+                let x = if i == MAX_NEAR + 1 { 0. } else { 40. };
+                (P2(x, -100.), P2(x, 100.), i)
+            })
+            .collect();
+        let hits = near_segments(&segments, P2(0., 0.), REACH.point);
+        assert_eq!(hits[0], segments[MAX_NEAR + 1]);
+        assert_eq!(hits[1..], segments[..MAX_NEAR - 1]);
+    }
 
     #[test]
     fn sketch_snaps_find_crossings_perpendiculars_and_nearest_points_and_obey_switches() {

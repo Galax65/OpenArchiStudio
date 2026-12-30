@@ -192,6 +192,50 @@ impl SelectedNodes {
     }
 }
 
+/// Only the indices belong to the preview. The cached drawing supplies
+/// its geometry and paint order, including a wall's windows and doors.
+#[derive(Default)]
+pub(super) struct MovingInk {
+    model: Weak<Model>,
+    drawing: Weak<Drawing>,
+    selection: Vec<Id>,
+    prims: Vec<usize>,
+    pub(super) count: usize,
+}
+
+impl MovingInk {
+    pub(super) fn prepare(&mut self, model: &Arc<Model>, drawing: &Arc<Drawing>, selection: &[Id]) {
+        if self.model.as_ptr() == Arc::as_ptr(model) && self.drawing.as_ptr() == Arc::as_ptr(drawing) && self.selection == selection {
+            return;
+        }
+        let ids = openarchistudio_core::groups::with_members(model, selection);
+        let mut owners: HashSet<_> = ids.iter().copied().collect();
+        let mut lookup = None;
+        for id in ids.into_iter().filter(|&id| model.wall(id).is_some()) {
+            let host = model.guid(id);
+            let index = lookup.get_or_insert_with(|| model.lookup());
+            owners.extend(
+                index
+                    .referrers(&host)
+                    .filter(|&child| matches!(model.elements.get(child), Some(Element::Door(o) | Element::Window(o)) if o.host == host)),
+            );
+        }
+        self.model = Arc::downgrade(model);
+        self.drawing = Arc::downgrade(drawing);
+        self.selection.clear();
+        self.selection.extend_from_slice(selection);
+        self.count = owners.len();
+        self.prims.clear();
+        self.prims.extend(drawing.owners.iter().enumerate().filter_map(|(i, owner)| owners.contains(owner.as_ref()?).then_some(i)));
+    }
+
+    pub(super) fn show(&self, sc: &Scene, f: &dyn Fn(Pos2) -> Pos2) {
+        debug_assert!(std::ptr::eq(self.model.as_ptr(), sc.m) && std::ptr::eq(self.drawing.as_ptr(), sc.d));
+        let prims = self.prims.iter().filter_map(|&i| sc.d.prims.get(i)).flat_map(Prim::paint);
+        ghost_prims(sc.p, sc.place, prims, f);
+    }
+}
+
 /// The most nodes shown of one outline.
 const MOST_NODES: usize = 512;
 
@@ -298,15 +342,13 @@ pub(super) fn paint_nodes(p: &Painter, rect: Rect, nodes: &[(Id, P2)], v: &View,
 }
 
 impl BimApp {
-    pub(super) fn drag_feedback(&self, sc: &Scene, base: P2, q: (f32, f32), by: P2, square: bool) {
-        let f = self.snap_without(sc.m, sc.level, sc.v, q, &[base], square, &self.selection);
-        let alignments = self.alignments_for(sc.m, sc.level, sc.v, &f, &[base], GuideAt { at: sc.v.mm(q), square });
+    pub(super) fn drag_feedback(&self, sc: &Scene, base: P2, q: (f32, f32), by: P2, f: Found, alignments: &[AlignmentResult]) {
         let tip = base + by;
         let at = sc.screen(tip);
         let ink = canvas_pal().accent;
         sc.p.extend(Shape::dashed_line(&[sc.screen(base), at], Stroke::new(1., ink), 5., 4.));
-        if (tip - Self::on_guide(f, &alignments)).length() < 0.01 {
-            let lock = self.show_alignments(sc, &alignments, Some(base));
+        if (tip - Self::on_guide(f, alignments)).length() < 0.01 {
+            let lock = self.show_alignments(sc, alignments, Some(base));
             self.show_snap(sc, &Found { at: tip, ..f }, lock);
             if f.source.is_some_and(|id| !self.selection.contains(&id))
                 && let Some(target) = self.mark_target(sc, q, &f)
@@ -335,6 +377,35 @@ mod tests {
         assert_eq!(nodes.len(), ids.len() * 5);
         assert_eq!(nodes, selected_nodes(m, &uncached, ids));
         nodes
+    }
+
+    #[test]
+    fn plan_move_preview_uses_the_hosted_symbols_of_this_model_and_drawing_only() {
+        let mut s = Session::new();
+        s.script(
+            r#"wall {"points": [[0, 0], [6000, 0]]}
+               door {"wall": 100002, "offset": 1500}
+               window {"wall": 100002, "offset": 4500}"#,
+        )
+        .unwrap();
+        let m = Arc::clone(&s.model);
+        let drawing = Arc::new(render::plan(&m, m.levels()[0].0, 800, 600));
+        let owners = |ink: &MovingInk| ink.prims.iter().filter_map(|&i| drawing.owners[i]).collect::<HashSet<_>>();
+        let mut ink = MovingInk::default();
+        ink.prepare(&m, &drawing, &[100002]);
+        assert_eq!(owners(&ink), [100002, 100003, 100004].into());
+        assert!(ink.prims.windows(2).all(|pair| pair[0] < pair[1]));
+        ink.prepare(&m, &drawing, &[100004]);
+        assert_eq!(owners(&ink), [100004].into());
+        ink.prepare(&m, &drawing, &[100002]);
+        ink.prepare(&m, &Arc::new(Drawing::new(drawing.view)), &[100002]);
+        assert!(ink.prims.is_empty());
+        ink.prepare(&m, &drawing, &[100002]);
+        // A redraw can arrive after the edit. The old ink of a removed
+        // door is no longer part of the preview, even on the old plan.
+        s.execute("delete", &json!({"ids":[100003]})).unwrap();
+        ink.prepare(&s.model, &drawing, &[100002]);
+        assert_eq!(owners(&ink), [100002, 100004].into());
     }
 
     #[test]

@@ -80,6 +80,11 @@ fn a_column_s_arrows_change_its_heights_and_its_place_moves_it() {
     let (mut s, _, column, _) = house();
     let span = |s: &Session| s.model.elements.get(column).map_or((0.0, 0.0), |e| s.model.column_span(e));
     assert_eq!(span(&s), (0.0, 3000.0));
+    let grips = of(&s.model, column);
+    assert_ne!(
+        grips.iter().find(|(h, _)| *h == Handle::Place).map(|(_, q)| q),
+        grips.iter().find(|(h, _)| *h == Handle::Base).map(|(_, q)| q)
+    );
     apply(&mut s, column, Handle::Top, P2(0.0, 0.0), 3400.0);
     assert_eq!(span(&s), (0.0, 3400.0), "a top offset over its top level");
     apply(&mut s, column, Handle::Base, P2(0.0, 0.0), 200.0);
@@ -177,4 +182,42 @@ fn a_dragged_height_lands_on_a_level_within_reach() {
     let (s, ..) = house();
     assert_eq!(settled(&s.model, 2990.0, 20.0), 3000.0);
     assert_eq!(settled(&s.model, 2900.0, 20.0), 2900.0);
+}
+
+#[test]
+fn elevation_grips_translate_a_perforated_floor_and_both_ends_of_a_sloping_beam() {
+    let mut s = Session::new();
+    let floor = run(
+        &mut s,
+        "floor",
+        json!({"boundary":[[0,0],[6000,0],[6000,5000],[0,5000]],"offset":100,
+        "openings":[[[2000,2000],[2000,3000],[4000,3000],[4000,2000]]]}),
+    )["id"]
+        .as_u64()
+        .unwrap_or_default();
+    let raised = |s: &Session, id| of(&s.model, id).into_iter().find(|(h, _)| *h == Handle::Top).expect("elevation arrow").1;
+    let q = raised(&s, floor);
+    assert!(q[0] < 2000. || q[0] > 4000. || q[1] < 2000. || q[1] > 3000.);
+    let at = P2(q[0], q[1]);
+    let target = q[2] + 250.;
+    let rings = preview(&s.model, floor, Handle::Top, at, target);
+    assert_eq!(rings.len(), 2);
+    assert!(rings.iter().flatten().all(|p| (p[2] - target).abs() < 1e-6));
+    let depth = s.undo_len();
+    apply(&mut s, floor, Handle::Top, at, target);
+    assert_eq!(raised(&s, floor)[2], target);
+    assert_eq!(s.undo_len(), depth + 1);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(raised(&s, floor), q);
+    let beam =
+        run(&mut s, "beam", json!({"points":[[0,500],[6000,500]],"offset":3000,"end_offset":3300}))["ids"][0].as_u64().unwrap_or_default();
+    let z = raised(&s, beam)[2];
+    let depth = s.undo_len();
+    apply(&mut s, beam, Handle::Top, at, z - 150.);
+    assert_eq!(s.undo_len(), depth + 1);
+    let r = s.model.run_of(beam).expect("beam");
+    assert_eq!((r.offset, r.end_offset), (2850., Some(3150.)));
+    apply(&mut s, beam, Handle::Start, P2(500., 500.), 0.);
+    let r = s.model.run_of(beam).expect("beam");
+    assert_eq!((r.start, r.end), (P2(500., 500.), P2(6000., 500.)));
 }

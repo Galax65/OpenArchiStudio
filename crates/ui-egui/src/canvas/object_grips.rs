@@ -56,7 +56,7 @@ impl BimApp {
         if released {
             if at.is_some() {
                 if let Some(edit) = selection.finish(&self.session, plan, id) {
-                    self.run("object_edit", edit);
+                    self.apply_plan_edit("object_edit", edit);
                 }
             } else {
                 selection.cancel();

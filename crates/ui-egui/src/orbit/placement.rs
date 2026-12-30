@@ -1,4 +1,4 @@
-//! Drag a window on its host, or a wall's selected location line over its base plane.
+//! Move a hosted opening on its wall or a building element on a horizontal plane.
 use super::*;
 use openarchistudio_core::engine::Session;
 use openarchistudio_core::model::{Element, Opening};
@@ -200,6 +200,7 @@ enum Picked {
     Resize(Box<Resize>),
     Wall { joined_end: bool },
     Free,
+    Member(Vec<Vec<P3>>),
 }
 
 impl Picked {
@@ -238,7 +239,7 @@ impl Trial {
     }
 }
 
-pub(super) struct PlacementDrag {
+pub(crate) struct PlacementDrag {
     pub(super) base: Arc<Model>,
     pub(super) id: Id,
     picked: Picked,
@@ -272,8 +273,19 @@ impl PlacementDrag {
         }
     }
 
-    pub(super) fn window(base: &Arc<Model>, hit: Surface, cam: &Camera, pixel: (f64, f64)) -> Option<Self> {
-        let Element::Window(w) = base.elements.get(hit.id)? else { return None };
+    pub(super) fn from_surface(base: &Arc<Model>, hit: Surface, cam: &Camera, pixel: (f64, f64)) -> Option<Self> {
+        let w = match base.elements.get(hit.id)? {
+            Element::Window(w) | Element::Door(w) => w,
+            Element::Wall(_) => {
+                cam.on_plane(pixel, hit.at[2])?;
+                return Self::wall(base, hit.id, hit.at);
+            }
+            Element::Floor(_) | Element::Beam(_) | Element::Column(_) | Element::StructuralColumn(_) => {
+                cam.on_plane(pixel, hit.at[2])?;
+                return Some(Self::new(base, hit.id, Self::member(base, hit.id)?, hit.at, P2(0., 0.)));
+            }
+            _ => return None,
+        };
         let wall = base.wall(w.host)?;
         let axis = (wall.end - wall.start).unit();
         if wall.arc != 0.0 {
@@ -297,6 +309,14 @@ impl PlacementDrag {
         Some(Self::new(base, id, Picked::Wall { joined_end }, grab, axis))
     }
 
+    fn member(base: &Model, id: Id) -> Option<Picked> {
+        // Keep only the construction outline through the gesture. No
+        // repeated queries for a shaped slab's triangulation on mouse moves.
+        let (h, q) = handles::of(base, id).into_iter().find(|(h, _)| matches!(h, Handle::Top | Handle::Place))?;
+        let rings = handles::preview(base, id, h, P2(q[0], q[1]), q[2]);
+        Some(Picked::Member(rings))
+    }
+
     pub(super) fn from_anchor(base: &Arc<Model>, id: Id, grab: P3) -> Option<Self> {
         let mut drag = match base.elements.get(id)? {
             Element::Window(w) | Element::Door(w) => {
@@ -304,6 +324,9 @@ impl PlacementDrag {
                 Self::new(base, id, Picked::opening(base, id, w), grab, axis)
             }
             Element::Wall(_) => Self::wall(base, id, grab)?,
+            Element::Floor(_) | Element::Beam(_) | Element::Column(_) | Element::StructuralColumn(_) => {
+                Self::new(base, id, Self::member(base, id)?, grab, P2(0., 0.))
+            }
             _ => Self::new(base, id, Picked::Free, grab, P2(0., 0.)),
         };
         drag.by_click = true;
@@ -316,11 +339,11 @@ impl PlacementDrag {
             Picked::Window { .. } => {
                 let p = cam.on(pixel, self.grab, [-self.axis.1, self.axis.0, 0.0])?;
                 let along = P2(p[0] - self.grab[0], p[1] - self.grab[1]).dot(self.axis);
-                let on_floor = self.by_click && matches!(self.base.elements.get(self.id), Some(Element::Door(d)) if d.sill == 0.);
+                let on_floor = matches!(self.base.elements.get(self.id), Some(Element::Door(d)) if d.sill == 0.);
                 let rise = if self.shift || on_floor { 0.0 } else { (p[2] - self.grab[2]).round() };
                 Some(P2(along.round(), rise))
             }
-            Picked::Free => {
+            Picked::Free | Picked::Member(_) => {
                 let p = cam.on_plane(pixel, self.grab[2])?;
                 let (x, y) = ((p[0] - self.grab[0]).round(), (p[1] - self.grab[1]).round());
                 Some(if !self.shift {
@@ -356,7 +379,7 @@ impl PlacementDrag {
                 ("object_edit", params)
             }
             Picked::Window { offset, sill, .. } => ("modify", json!({"id": self.id, "offset": offset + by.0, "sill": sill + by.1})),
-            Picked::Wall { .. } | Picked::Free => ("move", json!({"ids": [self.id], "by": [by.0, by.1]})),
+            Picked::Wall { .. } | Picked::Free | Picked::Member(_) => ("move", json!({"ids": [self.id], "by": [by.0, by.1]})),
         }
     }
 
@@ -382,7 +405,12 @@ impl PlacementDrag {
             None => Err(t("The drag plane is edge-on to this view.").into()),
             Some(P2(0.0, 0.0)) => Ok(Arc::clone(&self.base)),
             // The moving outline is immediate. The exact model is validated on release.
-            Some(_) if crate::heavy_move(&self.base) && !matches!(self.picked, Picked::Window { .. }) => Ok(Arc::clone(&self.base)),
+            Some(_)
+                if matches!(self.picked, Picked::Member(_))
+                    || (crate::heavy_move(&self.base) && !matches!(self.picked, Picked::Window { .. })) =>
+            {
+                Ok(Arc::clone(&self.base))
+            }
             Some(by) => {
                 let (cmd, params) = self.command(by);
                 Trial::new(app, &self.base).run(cmd, &params)
@@ -426,9 +454,14 @@ impl PlacementDrag {
         self.worker = None;
     }
 
-    pub(super) fn reject(&mut self, error: String) {
+    pub(super) fn stop_trial(&mut self) {
         self.worker = None;
         self.due = None;
+        self.preview = Ok(Arc::clone(&self.base));
+    }
+
+    pub(super) fn reject(&mut self, error: String) {
+        self.stop_trial();
         self.preview = Err(error);
     }
 
@@ -460,6 +493,14 @@ impl PlacementDrag {
         }
         match self.picked {
             Picked::Free | Picked::Resize(_) => {}
+            Picked::Member(ref rings) => {
+                for ring in rings {
+                    let points: Vec<_> = ring.iter().map(|q| screen([q[0] + by.0, q[1] + by.1, q[2]])).collect();
+                    if points.len() >= 2 && points.iter().all(|p| p.is_finite()) {
+                        painter.add(egui::Shape::closed_line(points, Stroke::new(2., ink)));
+                    }
+                }
+            }
             Picked::Window { sill, points, .. } => {
                 if let Some(ring) = window_ring(points, delta, screen) {
                     let at = ring[2];
@@ -489,6 +530,13 @@ impl PlacementDrag {
         self.preview.as_ref().ok()?;
         self.delta.filter(|d| *d != P2(0.0, 0.0)).map(|by| self.command(by))
     }
+}
+
+pub(super) struct Grips {
+    pub id: Id,
+    pub source: std::sync::Weak<Model>,
+    pub points: Vec<(Handle, P3)>,
+    pub raised: std::sync::OnceLock<Vec<Vec<P3>>>,
 }
 
 /// Model-space move anchors. Keep size handles independent of click-to-move.

@@ -3735,6 +3735,7 @@ msgstr ""
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/colour.rs
 #: crates/ui-egui/src/constructions.rs
+#: crates/ui-egui/src/context/dimensions.rs
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/cowork.rs
 #: crates/ui-egui/src/curtain.rs
@@ -9414,6 +9415,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/context/dimensions.rs
 #: crates/ui-egui/src/editor/text_types.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/ui/properties/selector.rs
@@ -9955,6 +9957,7 @@ msgstr ""
 msgid "Enter a non-negative distance."
 msgstr ""
 
+#: crates/ui-egui/src/context/dimensions.rs
 #: crates/ui-egui/src/section/tools.rs
 msgid "Enter a positive length."
 msgstr ""
@@ -14471,6 +14474,8 @@ msgid "Lend your AI key?"
 msgstr ""
 
 #: crates/model/src/object.rs
+#: crates/ui-egui/src/context/dimensions.rs
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/framing_members.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/linestyles/creator.rs
@@ -17986,6 +17991,7 @@ msgstr ""
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/colour.rs
 #: crates/ui-egui/src/constructions.rs
+#: crates/ui-egui/src/context/dimensions.rs
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/display.rs
@@ -25399,6 +25405,8 @@ msgstr ""
 msgid "Site and Climate"
 msgstr ""
 
+#: crates/ui-egui/src/context/dimensions.rs
+#: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/linestyles/creator.rs
@@ -28554,6 +28562,7 @@ msgstr ""
 msgid "The selected element has no type to match"
 msgstr ""
 
+#: crates/ui-egui/src/context/dimensions.rs
 #: crates/ui-egui/src/objects/replace.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/stairsettings.rs

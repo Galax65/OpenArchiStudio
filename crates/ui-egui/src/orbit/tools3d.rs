@@ -289,7 +289,7 @@ impl BimApp {
                                     return;
                                 }
                                 let params = json!({"ids": self.selection, "by": by});
-                                if !copy && self.start_move(&params) {
+                                if !copy && self.start_edit("move", &params) {
                                     self.tool = Tool::Modify;
                                     return;
                                 }

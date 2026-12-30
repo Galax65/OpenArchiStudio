@@ -1501,20 +1501,11 @@ impl Look {
             .collect()
     }
 
-    /// What view `view` looks like: nothing hidden or painted when it isn't a view, or has no graphics.
-    pub fn of(m: &Model, view: impl Key) -> Look {
+    /// The visibility shared by drawing and snapping. A snap reads only
+    /// shows and hidden_layers. Per-element paints and divider styles
+    /// are independent of both and need only be resolved for drawing.
+    pub(crate) fn visibility(m: &Model, view: impl Key) -> Look {
         let mut look = graphics_of(m, view).map_or_else(Look::default, |own| Look::with(m, own));
-        crate::graphic_overrides::styles(m, m.guid(view), |id, o, hide_dividers| {
-            if hide_dividers {
-                Arc::make_mut(&mut look.no_dividers).insert(id);
-            }
-            if o == Override::default() {
-                return;
-            }
-            let paint = Arc::make_mut(&mut look.paint);
-            let over = paint.get(&id).map_or_else(|| o.clone(), |base| o.over(base));
-            paint.insert(id, over);
-        });
         if !m.project_layers.symbols.is_empty()
             && let Some(level) = m.plan_level(view)
         {
@@ -1530,6 +1521,23 @@ impl Look {
                 m.elements.iter().filter_map(|(&id, e)| (is_model(category_of(m, e)) && !members.contains(&m.guid(id))).then_some(id)),
             );
         }
+        look
+    }
+
+    /// What view `view` looks like: nothing hidden or painted when it isn't a view, or has no graphics.
+    pub fn of(m: &Model, view: impl Key) -> Look {
+        let mut look = Self::visibility(m, view);
+        crate::graphic_overrides::styles(m, m.guid(view), |id, o, hide_dividers| {
+            if hide_dividers {
+                Arc::make_mut(&mut look.no_dividers).insert(id);
+            }
+            if o == Override::default() {
+                return;
+            }
+            let paint = Arc::make_mut(&mut look.paint);
+            let over = paint.get(&id).map_or_else(|| o.clone(), |base| o.over(base));
+            paint.insert(id, over);
+        });
         let display = match m.elements.get(view) {
             Some(Element::View3D(v)) => v.display,
             _ => Default::default(),

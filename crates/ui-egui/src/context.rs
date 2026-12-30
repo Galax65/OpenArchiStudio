@@ -11,6 +11,7 @@ use egui::{Button, Response, Ui};
 use crate::lang::t;
 use crate::{BimApp, Sheet, Tool};
 
+pub(super) mod dimensions;
 mod plan;
 
 /// The two scopes offered wherever a type can select its instances.
@@ -127,6 +128,8 @@ pub(crate) enum Action {
     Cancel,
     ElementSettings,
     Placement(crate::objects::QuickAction),
+    Dimensions,
+    Length,
     CreateSimilar,
     LayerSettings,
     SetLayer(u32),
@@ -216,6 +219,8 @@ impl Action {
             Action::Cancel => "Cancel",
             Action::ElementSettings => msg!("Element Settings"),
             Action::Placement(action) => action.label(),
+            Action::Dimensions => msg!("Size"),
+            Action::Length => msg!("Length"),
             Action::CreateSimilar => msg!("Create Similar"),
             Action::LayerSettings => msg!("Layer Settings…"),
             Action::SetLayer(_) => msg!("Layer assignment"),
@@ -618,6 +623,26 @@ impl BimApp {
             }
             Sheet::Schedule(_) | Sheet::Table(_) | Sheet::Object(..) => {}
         }
+        if let Some(id) = self.measurable() {
+            let mut quick = vec![Item::new(Action::Move(false), true), Item::new(Action::Dimensions, true)];
+            if dimensions::length(&self.session.model, id).is_some() {
+                quick.push(Item::new(Action::Length, true));
+            }
+            for group in &mut groups {
+                group.retain(|i| {
+                    if matches!(i.action, Action::EditBoundary | Action::EditProfile | Action::ChangeLevel(None)) && i.enabled {
+                        quick.push(Item::new(i.action, true));
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+            if self.sheet == Sheet::View3D {
+                quick.extend([Item::new(Action::Rotate(false), true), Item::new(Action::Mirror(false), true)]);
+            }
+            groups.insert(0, quick);
+        }
         let actions = self.placement_actions();
         if !actions.is_empty() {
             // The general plan tools take points on a drawing plane. In a 3D
@@ -638,6 +663,7 @@ impl BimApp {
             Action::Cancel => self.escape(),
             Action::ElementSettings => self.open_element_settings(),
             Action::Placement(action) => self.placement_action(action),
+            Action::Dimensions | Action::Length => self.open_measurements(action == Action::Length),
             Action::CreateSimilar => self.create_similar(),
             Action::LayerSettings => self.layer_settings(),
             Action::SetLayer(layer) => {
@@ -806,6 +832,11 @@ impl BimApp {
 
     /// The menu on a view's `response`, doing what's chosen from it.
     pub(crate) fn context_menu(&mut self, response: &Response) {
+        // Computing selection joins, edit scopes and level choices can
+        // inspect the model. A drag over a closed menu needs none of them.
+        if !response.secondary_clicked() && !response.context_menu_opened() {
+            return;
+        }
         let groups = self.context_items();
         if plan::applies(self, &groups) {
             plan::menu(self, response, &groups);
