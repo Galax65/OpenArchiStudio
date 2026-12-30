@@ -1159,8 +1159,8 @@ impl Context<'_> {
         if plan {
             if let Some((points, extra)) = first_points {
                 let mut partial = false;
-                let ordinary = snaps::replayed(&test, points, std::mem::take(&mut b.plan_points), &mut partial);
-                let projected = snaps::replayed(&test, extra, std::mem::take(&mut b.projected_points), &mut partial);
+                let ordinary = snaps::replayed(&b.shared, &test, points, std::mem::take(&mut b.plan_points), &mut partial);
+                let projected = snaps::replayed(&b.shared, &test, extra, std::mem::take(&mut b.projected_points), &mut partial);
                 if let (Some(ordinary), Some(projected)) = (ordinary, projected) {
                     b.plan_points = ordinary;
                     b.projected_points = projected;
@@ -1448,7 +1448,12 @@ impl Context<'_> {
         if has("wall_mat_")
             && let Some(index) = self.opening.and_then(|o| o.base_surface)
         {
-            self.warn(&format!("PLN base surface {index} used on all wall faces. Check finish overrides."));
+            if self.opening.is_some_and(|o| o.assigned) {
+                // A shared definition can stand in several wall materials.
+                self.warn("Each wall's PLN base surface is used on all its faces. Check finish overrides.");
+            } else {
+                self.warn(&format!("PLN base surface {index} used on all wall faces. Check finish overrides."));
+            }
         }
         if self.straight_wall && self.frame_depth.is_some() && has("wido_frame_thickness") {
             if self.opening.is_some_and(|o| o.frame_depth_mm.is_some()) {
@@ -2431,11 +2436,17 @@ impl Context<'_> {
                 Ok(Binding::Surface(index, _) | Binding::Number(index)) => (Some(index), "0".into()),
                 _ => (None, "0".into()),
             };
+            let plain_line = op == "line_type"
+                && input == "0"
+                && index.as_ref().is_some_and(|x| {
+                    number(x).is_err()
+                        && cells::whole(b, x).is_some_and(|values| !values.is_empty() && values.iter().all(|n| (0..=1).contains(n)))
+                });
             let index = index.filter(|index| number(index).is_ok());
             // The first line type is a line without breaks.
             let plain = index.as_deref().and_then(|index| number(index).ok());
             let plain = plain.is_some_and(|index| if op == "fill" { [FOREGROUND, BACKGROUND].contains(&index) } else { index <= 1. });
-            if input == "0" && !plain {
+            if input == "0" && !plain && !plain_line {
                 self.warn(&format!("{op} requires mapping"));
             }
             b.vars.insert(setting.into(), input);

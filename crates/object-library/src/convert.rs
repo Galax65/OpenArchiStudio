@@ -1342,9 +1342,9 @@ fn inventory(entry: &Entry, def: Option<&Value>, status: &str) -> Value {
 #[derive(Clone, Default)]
 struct Variables {
     values: BTreeMap<String, String>,
-    /// Scalar counters the current script advances from their GDL initial value.
+    /// Locals the current script may read at their GDL initial value.
     #[cfg(feature = "archicad")]
-    counters: std::rc::Rc<BTreeSet<String>>,
+    initially_zero: std::rc::Rc<BTreeSet<String>>,
     #[cfg(feature = "archicad")]
     branches: Vec<BTreeMap<String, Option<String>>>,
     /// Names whose value may exist though it isn't in `values`: the

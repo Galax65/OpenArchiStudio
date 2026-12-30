@@ -30,7 +30,7 @@ fn compare(b: &Builder, a: &str, c: &str) -> Result<Ordering> {
     if let Some(delta) = algebra::together(a, -1., c) {
         return delta.partial_cmp(&0.).ok_or_else(|| "invalid polygon dimension".into());
     }
-    if let Some(order) = cases::interval_order(&b.shared, a, c) {
+    if let Some(order) = cases::interval_order(&b.shared, a, c).or_else(|| order::opposite(b, a, c)) {
         return Ok(order);
     }
     let distance = reckon::Reckon(&b.shared).less(a, c)?;

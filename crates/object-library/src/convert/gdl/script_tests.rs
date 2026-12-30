@@ -2022,7 +2022,8 @@ fn plan_points_replay_preserves_shared_anchors_and_guards_every_changed_location
     let edge = |x: &str| json!({"at":[x,"0"],"source_id":8});
     let common = json!({"at":["100","50"]});
     let mut partial = false;
-    b.plan_points = snaps::replayed("Input_side", vec![edge("0"), common.clone()], vec![edge("50"), common.clone()], &mut partial).unwrap();
+    b.plan_points =
+        snaps::replayed(&b.shared, "Input_side", vec![edge("0"), common.clone()], vec![edge("50"), common.clone()], &mut partial).unwrap();
     assert!(!partial);
     assert_eq!(b.plan_points[0]["visible"], "Input_side");
     assert_eq!(b.plan_points[1]["visible"], "not(Input_side)");
@@ -2034,11 +2035,59 @@ fn plan_points_replay_preserves_shared_anchors_and_guards_every_changed_location
 
     // A branch may run out of optional marks, never out of half an ID pair.
     let full = vec![common.clone(); openarchistudio_oas::MAX_LINE_POINTS];
-    let retained = snaps::replayed("Input_side", full.clone(), vec![edge("0")], &mut partial).unwrap();
+    let retained = snaps::replayed(&b.shared, "Input_side", full.clone(), vec![edge("0")], &mut partial).unwrap();
     assert!(partial);
     assert_eq!(retained.len(), full.len());
     assert_eq!(retained.last().unwrap()["source_id"], 8);
-    assert!(snaps::replayed("Input_side", vec![edge("1"); full.len()], vec![edge("0")], &mut partial).is_none());
+    assert!(snaps::replayed(&b.shared, "Input_side", vec![edge("1"); full.len()], vec![edge("0")], &mut partial).is_none());
+}
+
+#[test]
+fn plan_points_replay_reserves_room_for_reachable_positions_before_truncation() {
+    let mut b = Builder::new();
+    b.shared.answers.push(("(Input_index)=(2)".into(), true));
+    let unreachable = json!({"at":["100","0"],"visible":"(Input_index)=(3)"});
+    let other = json!({"at":["Input_span","0"]});
+    let mut partial = false;
+    let full = vec![unreachable; openarchistudio_oas::MAX_LINE_POINTS];
+    let points = snaps::replayed(&b.shared, "Input_turn", full, vec![other.clone()], &mut partial).unwrap();
+    assert!(!partial);
+    assert_eq!(points, [json!({"at":["Input_span","0"],"visible":"not(Input_turn)"})]);
+    // Close real values can compare equal in the editor. Keep the original fallback.
+    let nearby = json!({"at":["100","0"],"visible":"(Input_index)=(2.0000000001)"});
+    let full = vec![nearby; openarchistudio_oas::MAX_LINE_POINTS];
+    let points = snaps::replayed(&b.shared, "Input_turn", full, vec![other], &mut partial).unwrap();
+    assert!(partial);
+    assert_eq!(points.len(), openarchistudio_oas::MAX_LINE_POINTS);
+}
+
+#[test]
+fn plan_points_projection_accepts_a_selected_rotation_but_not_unbounded_products() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.input("Input_span", "length", json!(400)).unwrap();
+    b.input("Input_pitch", "angle", json!(12)).unwrap();
+    b.input("Input_turn", "yesno", json!(false)).unwrap();
+    let axis = b.shared.named("if(Input_turn,((cos(Input_pitch))*(0.6))+((sin(Input_pitch))*(0.8)),1)".into(), 1).unwrap();
+    let snap = |axis: &str| json!({"at":[format!("(Input_span)*({axis})"),"50"]});
+    b.data["symbols"] = json!([{"visible":"Input_turn", "line":[[0,0],[1,1]]}]);
+    let mut mask = b.shared.named("if((Input_pitch)>(0),Input_turn,0)".into(), 1).unwrap();
+    for angle in 1..6 {
+        mask = b.shared.named(format!("if((Input_pitch)>({angle}),{mask},if(Input_turn,0,{mask}))"), 1).unwrap();
+    }
+    let extent = json!({"at":[format!("max(({mask})*(Input_span),50)"),"0"]});
+    b.plan_points = vec![snap(&axis), extent.clone(), snap("Input_pitch"), snap("cos((1)/(Input_span))")];
+    assert_eq!(b.retained_plan_points(), [snap(&axis), extent]);
+}
+
+#[test]
+fn plan_points_a_local_assigned_in_the_other_arm_starts_at_zero() {
+    let run =
+        |name| run_in("GSYM", "2DSC", &format!("if flag then\nline2 {name},0,a,0\nelse\nshift = a/3\nline2 shift,0,a,0\nendif")).unwrap();
+    let local = run("shift");
+    assert_eq!(local.symbols[0]["line"][0][0], "0");
+    assert!(!local.issues.iter().any(|s| s.contains("nothing sets")));
+    assert!(run("absent").issues.iter().any(|s| s.contains("nothing sets") && s.contains("absent")));
 }
 
 #[test]
@@ -4082,6 +4131,13 @@ fn library_review_reuses_source_facts_but_rechecks_the_scale_host_and_issue_orde
     assert_eq!(placed, review(&Loaded::default(), source, true, 50));
     assert_eq!(placed.1[1], "glob_scale evaluated at 1:50");
     assert!(placed.1.iter().any(|n| n.contains("PLN base surface 11")));
+    let attached = Opening { assigned: true, ..opening.clone() };
+    let mut notes = Vec::new();
+    let mut context = Context::new(&catalog, &loaded, &mut notes);
+    context.opening = Some(&attached);
+    context.review(source, 50);
+    assert!(notes.iter().any(|n| n.contains("Each wall's PLN base surface")));
+    assert!(!notes.iter().any(|n| n.contains("surface 11")));
     assert!(placed.1.iter().any(|n| n.contains("nominal frame depth")));
     assert_eq!(detached, review(&loaded, source, false, 100));
     assert_eq!(review(&loaded, "kind(1)", false, 50), (false, Vec::new()));
@@ -4200,6 +4256,16 @@ fn a_line_is_drawn_in_the_line_type_the_inputs_give_it() {
     assert!(named(&object, "linestyle").is_empty() && !issues.iter().any(|issue| issue.contains("line_type")), "{issues:?}");
     // One the project alone has by that number is not known here.
     assert!(styled(&format!("line_type 9\n{line}")).1.iter().any(|issue| issue.contains("line_type")));
+}
+
+#[test]
+fn plan_line_style_requires_a_plain_index_on_every_array_branch() {
+    for index in [0, 1, 7] {
+        let script = format!("dim rows[][2]\nrows[1][1]=1\nif flag then rows[1][1]={index}\nline_type rows[1][1]\nline2 0,0,1,0");
+        let (def, issues) = styled(&script);
+        assert!(def["symbols"][0]["style"].is_null());
+        assert_eq!(issues.iter().any(|issue| issue.contains("line_type")), index > 1);
+    }
 }
 
 #[test]
@@ -5732,6 +5798,26 @@ fn jumps_past_one_another_leave_each_arm_its_own_lines() {
     let forms =
         model("where = 'SPOT_' + str('%.0m', 2)\ngosub where\nend\n'SPOT_1':\nblock 1, 1, 1\nreturn\n'SPOT_2':\nblock 2, 1, 1\nreturn");
     assert_eq!((forms.len(), &forms[0]["profile"][1][0]), (1, &json!("2000")));
+}
+
+#[test]
+fn an_asymmetric_tube_keeps_the_section_on_its_side_of_the_path() {
+    // Unequal legs, entirely on the positive side of both section axes.
+    let section = "0,0,0, 0.125,0,0, 0.125,0.25,0, 0,0.25,0, 0,0,-1";
+    let ends = |n: usize, path: &str| -> Vec<P3> {
+        let forms = model(&format!("tube 5,{n},51,{section},{path}"));
+        assert!(is_solid(&forms[0]));
+        serde_json::from_value(forms[0]["polyhedron"]["points"].clone()).unwrap()
+    };
+    let level = ends(4, "0,-1,0,0, 0,0,0,0, 0,2,0,0, 0,3,0,0");
+    assert!(level.contains(&[-125., 2000., 250.]));
+    let down = ends(4, "0,0,3,0, 0,0,2,0, 0,0,0,0, 0,0,-1,0");
+    assert!(down.contains(&[125., -250., 2000.]));
+    let up = ends(4, "0,0,-1,0, 0,0,0,0, 0,0,2,0, 0,0,3,0");
+    assert!(up.contains(&[125., 250., 2000.]));
+    // Reaching a vertical segment after turning, keep U from the level run.
+    let bent = ends(5, "0,-1,0,0, 0,0,0,0, 0,2,0,0, 0,2,1,0, 0,2,3,0");
+    assert!(bent.contains(&[-125., 1750., 1000.]));
 }
 
 #[test]

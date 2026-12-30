@@ -43,10 +43,34 @@ pub(super) fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<(Valu
 /// prefix and suffix once and qualify the middle with the same test as
 /// its geometry. Do not spend locals on optional points. ID conflicts
 /// and unsafe formulas still pass through the normal point selection.
-pub(super) fn replayed(test: &str, mut yes: Vec<Value>, mut no: Vec<Value>, partial: &mut bool) -> Option<Vec<Value>> {
+pub(super) fn replayed(shared: &Shared, test: &str, mut yes: Vec<Value>, mut no: Vec<Value>, partial: &mut bool) -> Option<Vec<Value>> {
     let prefix = yes.iter().zip(&no).take_while(|(a, b)| a == b).count();
     let tail = yes[prefix..].iter().rev().zip(no[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
     let mut excess = (yes.len() + no.len() - prefix - tail).saturating_sub(openarchistudio_oas::MAX_LINE_POINTS);
+    if excess > 0 {
+        // Nested replays may try several distinct values of one selector
+        // at once. Do not spend the point limit on those impossible paths.
+        // Keep shared anchors and whole ID groups out of this pruning.
+        let mut parent = GuardFacts::default();
+        let mut left = 128;
+        let possible = shared.answers.iter().all(|(when, on)| {
+            if *on { parent.admit(shared, when, 0, &mut left) } else { parent.admit(shared, &flow::negated(when), 0, &mut left) }
+        });
+        for (list, when) in [(&mut yes, test), (&mut no, &flow::negated(test))] {
+            let mut arm = parent.clone();
+            let active = possible && arm.admit(shared, when, 0, &mut 128);
+            let end = list.len() - tail;
+            for point in &mut list[prefix..end] {
+                if point["source_id"].is_null()
+                    && (!active || point["visible"].as_str().is_some_and(|s| !arm.clone().admit(shared, s, 0, &mut 128)))
+                {
+                    *point = Value::Null;
+                }
+            }
+            list.retain(|p| !p.is_null());
+        }
+        excess = (yes.len() + no.len() - prefix - tail).saturating_sub(openarchistudio_oas::MAX_LINE_POINTS);
+    }
     if excess > 0 {
         // Keep shared points and whole ID groups ahead of optional
         // anonymous marks, just as when reading a long ordinary plan.
@@ -99,6 +123,7 @@ struct Allowed<'a> {
     shared: &'a Shared,
     geometry: BTreeSet<&'a str>,
     switches: BTreeSet<&'a str>,
+    flags: BTreeSet<&'a str>,
     projected: bool,
 }
 
@@ -108,6 +133,47 @@ struct Proof {
     /// A position and a switch admit different sets of inputs. A proof
     /// made deeper in the tree also works nearer its root, never vice versa.
     accepted: [BTreeMap<String, u8>; 2],
+    /// Bounds of shared directions and masks, independent of the surrounding test.
+    bounds: BTreeMap<String, f64>,
+}
+
+/// Bound the magnitude of an axis assembled by rotating the local frame.
+/// A conditional turn selects one of the directions. This only proves the
+/// bound: both factors still have to pass the ordinary arithmetic checks.
+fn axis_bound(allowed: &Allowed<'_>, s: &str, bounds: &mut BTreeMap<String, f64>, left: &mut u8) -> Option<f64> {
+    *left = left.checked_sub(1)?;
+    if allowed.flags.contains(s) {
+        return Some(1.);
+    }
+    if let Some(x) = numeric(s) {
+        return Some(x.abs());
+    }
+    if let Some(inside) = algebra::inner(s) {
+        return axis_bound(allowed, inside, bounds, left);
+    }
+    if s.starts_with("Value_") {
+        if let Some(&known) = bounds.get(s) {
+            return Some(known);
+        }
+        let bound = axis_bound(allowed, &allowed.shared.formula(s)?, bounds, left)?;
+        bounds.insert(s.to_owned(), bound);
+        return Some(bound);
+    }
+    if let Some((a, op, b)) = algebra::sides(s) {
+        let (x, y) = (axis_bound(allowed, a, bounds, left)?, axis_bound(allowed, b, bounds, left)?);
+        return match op {
+            "+" | "-" => Some(x + y),
+            "*" => Some(x * y),
+            _ => None,
+        }
+        .filter(|n| n.is_finite());
+    }
+    let (function, parts) = s.strip_suffix(')')?.split_once('(')?;
+    match (function, arguments(parts).ok()?.as_slice()) {
+        ("sin" | "cos", [_]) => Some(1.),
+        ("if", [_, a, b]) => Some(axis_bound(allowed, a, bounds, left)?.max(axis_bound(allowed, b, bounds, left)?)),
+        _ => None,
+    }
 }
 
 impl Allowed<'_> {
@@ -131,8 +197,8 @@ impl Allowed<'_> {
             // An angular projection has magnitude at most one. Still check
             // both operands: a unit multiplier cannot make 1 / input safe.
             if self.projected && op == "*" {
-                let unit = |v: &str| v.starts_with("sin(") || v.starts_with("cos(");
-                if unit(a) || unit(b) || numeric(b).is_some_and(|x| x.abs() <= 1e6) {
+                let mut bounded = |v: &str| axis_bound(self, v, &mut fuel.bounds, &mut 64).is_some_and(|x| x <= 1e6);
+                if bounded(b) || bounded(a) {
                     return check(a, fuel) && check(b, fuel);
                 }
             }
@@ -166,6 +232,7 @@ impl Allowed<'_> {
         };
         match (function, parts.as_slice()) {
             ("sin" | "cos", [x]) if self.projected => check(x, fuel),
+            ("min" | "max", [_, ..]) if self.projected => parts.iter().all(|x| check(x, fuel)),
             ("not" | "abs", [x]) => check(x, fuel),
             ("and" | "or", [a, b]) => check(a, fuel) && check(b, fuel),
             // A switch can select a position without becoming a coordinate.
@@ -258,7 +325,7 @@ fn alternative(shared: &Shared, points: &[Value], indices: &[usize], projected: 
 /// example a pitch just below 45 can also compare equal to 45. Keep the
 /// original predicates, relying on opposite Boolean facts or separated
 /// selector values only. Unresolved expressions never refute a path.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct GuardFacts {
     facts: BTreeMap<String, bool>,
     modes: BTreeMap<String, f64>,
@@ -428,7 +495,13 @@ impl Builder {
         // Check the full declaration budget including settings, lettering and
         // attributes, before the final pass removes unused parameters.
         let inputs = self.data["parameters"].as_array().map_or(&[][..], Vec::as_slice);
-        let mut allowed = Allowed { shared: &self.shared, geometry: BTreeSet::new(), switches: BTreeSet::new(), projected: false };
+        let mut allowed = Allowed {
+            shared: &self.shared,
+            geometry: BTreeSet::new(),
+            switches: BTreeSet::new(),
+            flags: BTreeSet::new(),
+            projected: false,
+        };
         let room = inputs.len() + self.named.len() + self.lettering.inputs.len() <= self.input_limit;
         if room
             && (!extra.is_empty()
@@ -443,6 +516,9 @@ impl Builder {
                 };
                 if name.starts_with("Input_") && matches!(p["kind"].as_str(), Some("yesno" | "integer")) {
                     allowed.switches.insert(name);
+                }
+                if p["kind"] == "yesno" {
+                    allowed.flags.insert(name);
                 }
                 if matches!(p["kind"].as_str(), Some("length" | "angle" | "number")) && (used.contains(name) || name.starts_with("Input_"))
                     || used.contains(name) && matches!(p["kind"].as_str(), Some("integer" | "yesno"))

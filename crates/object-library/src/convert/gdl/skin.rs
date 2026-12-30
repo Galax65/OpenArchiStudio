@@ -345,13 +345,18 @@ impl Context<'_> {
             let way = r.unit(&r.shift(&pair[1].0, "-1", &pair[0].0)?, ways.last().unwrap_or(&up))?;
             ways.push(way);
         }
-        // The section stands upright: W as near to Z as the way allows, and as it was where the way is upright itself.
+        // The section is read in U,W order. As in TUBEA, positive U
+        // is to the left along the path. On a vertical run keep the
+        // previous W projected into the section. If that too is vertical,
+        // keep U instead, starting along local X for a vertical start.
+        let first = numbers([1., 0., 0.]);
         let mut upright = up.clone();
-        let mut axes = Vec::with_capacity(ways.len());
+        let mut axes: Vec<[P3; 2]> = Vec::with_capacity(ways.len());
         for way in &ways {
-            let other = r.square_to(&numbers([0., 1., 0.]), way, &numbers([1., 0., 0.]))?;
+            let previous = axes.last().map_or(&first, |pair| &pair[0]);
+            let other = r.cross(way, previous)?;
             upright = r.square_to(&up, way, &r.square_to(&upright, way, &other)?)?;
-            axes.push([r.cross(way, &upright)?, upright.clone()]);
+            axes.push([r.cross(&upright, way)?, upright.clone()]);
         }
         let mut runs = vec![Vec::with_capacity(nodes.len() - 2)];
         for k in 1..nodes.len() - 1 {

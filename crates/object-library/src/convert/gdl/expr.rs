@@ -1069,7 +1069,7 @@ impl<'a> Parser<'a> {
         for &(source, keys) in LISTS.iter().chain(values) {
             if let Some(&key) = keys.iter().find(|&&k| k == root) {
                 if !self.b.vars.known.contains(key)
-                    && !self.b.vars.counters.contains(key)
+                    && !self.b.vars.initially_zero.contains(key)
                     && !self.vars.contains_key(key)
                     && ["string:", "dict:", "array:", cells::OPEN].iter().all(|tag| tagged(self.vars, tag, key).is_none())
                 {
@@ -1106,7 +1106,7 @@ impl<'a> Parser<'a> {
                     if let Some(value) = self.b.lettering.placement_default(name) {
                         return Ok(value);
                     }
-                    if self.b.vars.counters.contains(name) {
+                    if self.b.vars.initially_zero.contains(name) {
                         return Ok("0".into());
                     }
                     self.unavailable(name, false);

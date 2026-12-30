@@ -894,7 +894,17 @@ impl Context<'_> {
                 *p = expr::combine(p, "+", step)?;
             }
         }
+        // When looking for a placed opening's controls, a named origin
+        // can hide the row's dependencies. Let the ordinary FOR request
+        // the count first, just as advance() does for a single row.
+        let prior = b.counts.as_ref().map(|_| origin.at.clone());
         origin.share(&b.shared)?;
+        if let Some(counts) = &b.counts
+            && prior.as_ref() != Some(&origin.at)
+            && counts.defer(b, &outer.count)
+        {
+            return Ok(false);
+        }
         scope.offsets.push(origin);
         let pass = self.pass(b, scope, primitive, seeds.clone(), position);
         scope.offsets.pop();

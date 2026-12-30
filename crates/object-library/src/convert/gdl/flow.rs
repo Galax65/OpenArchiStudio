@@ -125,6 +125,7 @@ pub(in crate::convert) struct Program {
     lines: std::sync::Arc<Lines>,
     labels: std::rc::Rc<Locations>,
     counters: std::rc::Rc<BTreeSet<String>>,
+    plan_locals: std::cell::OnceCell<std::rc::Rc<BTreeSet<String>>>,
     counted: bool,
 }
 
@@ -146,6 +147,27 @@ fn counter(code: &str) -> Option<String> {
 }
 
 impl Program {
+    /// A plan can read a local in one arm and assign it only in another.
+    /// GDL starts such a variable at zero. Require a direct assignment in
+    /// this script and a simple name, excluding host and dimension names.
+    /// Parameter names and failed joins are still checked by never_set.
+    fn plan_locals(&self) -> &std::rc::Rc<BTreeSet<String>> {
+        self.plan_locals.get_or_init(|| {
+            let mut initial = self.counters.clone();
+            for (_, code) in self.lines.iter() {
+                let Some((name, _)) = code.split_once('=') else { continue };
+                let name = name.trim();
+                if expr::identifier(name) && !name.contains('_') {
+                    let name = name.to_ascii_lowercase();
+                    if !matches!(name.as_str(), "a" | "b" | "zzyzx") {
+                        std::rc::Rc::make_mut(&mut initial).insert(name);
+                    }
+                }
+            }
+            initial
+        })
+    }
+
     pub(super) fn read(source: &str) -> Result<Self> {
         let lines: std::sync::Arc<Lines> = lines(source)?.into();
         let mut labels = BTreeMap::new();
@@ -168,6 +190,7 @@ impl Program {
             lines,
             labels: std::rc::Rc::new(Locations { targets: labels, loops, ..Default::default() }),
             counters: counters.into(),
+            plan_locals: Default::default(),
             counted: words(source).any(|word| word.eq_ignore_ascii_case("ntr")),
         })
     }
@@ -1750,7 +1773,7 @@ impl Variables {
 impl Context<'_> {
     pub(super) fn program(&mut self, b: &mut Builder, scope: &mut Scope<'_>, section: &str, program: &Program) -> Result<()> {
         let lines = program.lines.clone();
-        b.vars.counters.clone_from(&program.counters);
+        b.vars.initially_zero.clone_from(if section == "2DSC" { program.plan_locals() } else { &program.counters });
         scope.shared = (std::mem::replace(&mut scope.labels, program.labels.clone()), std::mem::replace(&mut scope.lines, lines.clone()));
         scope.counted |= program.counted;
         if scope.role == "3DSC" && !b.vars.contains_key(super::WIRE) {

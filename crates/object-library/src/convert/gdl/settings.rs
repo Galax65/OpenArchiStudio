@@ -104,9 +104,27 @@ impl Settings {
     }
 }
 
+/// An untouched arm of PARAMETERS reads the old switch. Such a read is
+/// stable on a second evaluation only if it passes straight through and
+/// every choice depends on an independent, unchanged selector.
+fn flag_choice(shared: &Shared, value: &str, own: &str, selector: &impl Fn(&str) -> bool, left: &mut u8) -> bool {
+    let Some(remaining) = left.checked_sub(1) else { return false };
+    *left = remaining;
+    if value == own || matches!(numeric(value), Some(0. | 1.)) {
+        return true;
+    }
+    if let Some(local) = shared.formula(value) {
+        return flag_choice(shared, &local, own, selector, left);
+    }
+    let Some(args) = value.strip_prefix("if").and_then(algebra::inner) else { return false };
+    let Ok(args) = arguments(args) else { return false };
+    let [test, yes, no] = args.as_slice() else { return false };
+    selector(test) && flag_choice(shared, yes, own, selector, left) && flag_choice(shared, no, own, selector, left)
+}
+
 /// A direct assignment of the edited dimension, possibly clamped to an
 /// independent lower bound. Keep that bound for comparison with VALUES.
-fn minimum(b: &Builder, expression: &str, size: &str) -> Option<String> {
+pub(super) fn minimum(b: &Builder, expression: &str, size: &str) -> Option<String> {
     // Applying a lower bound twice changes nothing. A conditional path
     // is equivalent only if both arms preserve the same bound.
     fn walk(b: &Builder, expression: &str, size: &str, left: &mut usize) -> Option<String> {
@@ -161,6 +179,18 @@ impl Context<'_> {
         splits: u8,
         written: Option<&mut BTreeSet<String>>,
     ) -> BTreeMap<String, String> {
+        self.assignment_pass(b, entry, scripts, vars, splits, written).0
+    }
+
+    fn assignment_pass(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        vars: &Variables,
+        splits: u8,
+        written: Option<&mut BTreeSet<String>>,
+    ) -> (BTreeMap<String, String>, bool) {
         let marks = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
         let own = (b.steps, b.size, b.needs.take(), b.unset.take(), self.projection.clone(), self.issues.len());
         let told = (self.seen.clone(), self.remaining, self.view_options_missing, self.uses_preview);
@@ -214,7 +244,7 @@ impl Context<'_> {
             all.extend(set.0.keys().cloned());
         }
         if !complete && b.size_trial {
-            let Some(input) = split else { return BTreeMap::new() };
+            let Some(input) = split else { return (BTreeMap::new(), false) };
             b.size_choices = true;
             let name = &input["Input_".len()..];
             let mut arm = |value: &str| {
@@ -224,13 +254,13 @@ impl Context<'_> {
             };
             let mut yes = arm("1");
             if yes.is_empty() {
-                return yes;
+                return (yes, false);
             }
             let no = arm("0");
             yes.retain(|name, value| no.get(name) == Some(value));
-            return yes;
+            return (yes, false);
         }
-        set.finish(b, vars)
+        (set.finish(b, vars), complete)
     }
 
     /// The stored horizontal length can be a private projection of a
@@ -463,11 +493,13 @@ impl Context<'_> {
         }
         // Two independent flags cost at most seven script evaluations
         // including the failed prefixes, charged to one step budget.
-        let mut set = if paired {
+        let flags = !b.size_trial && !delegated && same.iter().any(|key| scripts.fields.get(key).is_some_and(|p| p.0 == "yesno"));
+        let mut written = BTreeSet::new();
+        let (mut set, complete) = if paired {
             let Some(set) = self.paired_edits(b, entry, scripts, inputs, &same) else { return false };
-            set
+            (set, false)
         } else {
-            self.assignments(b, entry, scripts, inputs, if delegated { 2 } else { 0 }, None)
+            self.assignment_pass(b, entry, scripts, inputs, if delegated { 2 } else { 0 }, flags.then_some(&mut written))
         };
         if delegated {
             if b.size_choices {
@@ -494,6 +526,18 @@ impl Context<'_> {
         }
         let edits = edit_names(script);
         let mut reverse = BTreeMap::new();
+        let selector = |test: &str| {
+            let (field, kind) = match algebra::sides(test) {
+                Some((field, "=", n)) if numeric(n).is_some_and(|x| x.fract() == 0.) => (field, "integer"),
+                None => (test, "yesno"),
+                _ => return false,
+            };
+            field.strip_prefix("Input_").is_some_and(|key| {
+                !written.contains(key)
+                    && inputs.get(key).is_some_and(|value| value == field)
+                    && scripts.fields.get(key).is_some_and(|p| p.0 == kind)
+            })
+        };
         set.retain(|name, value| {
             if paired && matches!(name.as_str(), "a" | "b") {
                 // Both lower bounds are enforced on the shared native input.
@@ -515,7 +559,12 @@ impl Context<'_> {
             }
             let own = format!("Input_{name}");
             if reads.contains(&own) {
-                return false;
+                return flags
+                    && complete
+                    && !edits.contains_key(name)
+                    && scripts.fields.get(name).is_some_and(|p| p.0 == "yesno")
+                    && inputs.get(name) == Some(&own)
+                    && flag_choice(&b.shared, value, &own, &selector, &mut 128);
             }
             // A script may compute the end from the origin and the distance on opening,
             // yet hold the end still and recompute the distance when the origin moves.
@@ -637,6 +686,40 @@ fn placed_guid_tests_keep_nonempty_comparisons_and_reads_unresolved() {
         b.unset.take();
         let _ = expr::rhs(&b, formula);
         assert!(b.unset.borrow().contains("glob_intguid"), "{formula}");
+    }
+}
+
+#[test]
+fn plan_points_independent_selectors_keep_the_unchanged_arm_of_a_switch() {
+    let settled = |body: &str| {
+        let entry = Entry { path: "Panel.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        let mut b = Builder::new();
+        b.shared.on = true;
+        let mut inputs = Variables::default();
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("VLSC".into(), body.into());
+        for (key, kind) in [("mode", "integer"), ("detail", "yesno"), ("guide", "yesno")] {
+            scripts.scalar(key, kind, 1.).unwrap();
+            inputs.insert(key.into(), format!("Input_{key}"));
+        }
+        ctx.settle(&mut b, &entry, &scripts, &mut inputs);
+        b.shared.reads(vec![&inputs["guide"]])
+    };
+    let script = "if mode = 1 then\nif detail then\nguide = 1\nelse\nguide = 0\nendif\nendif\nparameters guide = guide";
+    let uses = settled(script);
+    for key in ["Input_guide", "Input_detail", "Input_mode"] {
+        assert!(uses.contains(key), "{uses:?}");
+    }
+    for rejected in [
+        format!("{script}\nparameters detail = guide"),
+        format!("{script}\nunknown_statement"),
+        "if guide then parameters guide = 1".into(),
+        "if mode = 2 then parameters guide = 1-guide".into(),
+    ] {
+        let reads = settled(&rejected);
+        assert!(reads.contains("Input_guide") && !reads.contains("Input_mode") && !reads.contains("Input_detail"), "{rejected}: {reads:?}");
     }
 }
 
