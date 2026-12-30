@@ -624,19 +624,31 @@ fn keeps_opening(found: &Found, next: &Found) -> bool {
 }
 
 fn compatible_opening(found: &Found, next: &Found) -> bool {
+    complete_replacement(found, next) && host_cuts(&found.builder) == host_cuts(&next.builder)
+}
+
+fn complete_replacement(found: &Found, next: &Found) -> bool {
     let b = &next.builder;
     next.attempt.stopped == [false; 2]
         && next.held.is_subset(&found.held)
         && b.unset.borrow().is_subset(&found.builder.unset.borrow())
-        && host_cuts(&found.builder) == host_cuts(b)
         && b.shared.list.borrow().len() + 2 <= MAX_LOCALS
         && !exceeds_model(b)
+}
+
+/// The selected object and its proposed parametric version may have
+/// postponed different texture projections during the search.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SizeReplay {
+    Draft,
+    Project,
+    Reference,
 }
 
 /// Replay the final controls for a placed opening or a size-driven array.
 /// Unused dimensions can be held by the search or supplied to a macro
 /// without reaching the drawing. A missing dimension cannot be restored.
-pub(super) fn follow_sizes(run: &dyn Fn(BTreeSet<String>, bool) -> Result<Found>, found: Found, part: &crate::Part) -> Found {
+pub(super) fn follow_sizes(run: &dyn Fn(BTreeSet<String>, SizeReplay) -> Result<Found>, found: Found, part: &crate::Part) -> Found {
     if found.attempt.stopped.contains(&true) || found.builder.is_empty("forms") {
         return found;
     }
@@ -647,8 +659,8 @@ pub(super) fn follow_sizes(run: &dyn Fn(BTreeSet<String>, bool) -> Result<Found>
         return found;
     }
     let held = found.held.iter().filter(|name| !sizes.contains(&name.as_str())).cloned().collect();
-    let Ok(next) = run(held, false) else { return found };
-    if !compatible_opening(&found, &next) {
+    let Ok(next) = run(held, SizeReplay::Draft) else { return found };
+    if !complete_replacement(&found, &next) {
         return found;
     }
     let b = &next.builder;
@@ -664,32 +676,68 @@ pub(super) fn follow_sizes(run: &dyn Fn(BTreeSet<String>, bool) -> Result<Found>
     {
         return found;
     }
-    if !b.ordered_plan && !smaller(&found.builder, b) {
+    // A settings replay must preserve the frame and every active solid,
+    // cut and mark, even when both drawings have the same size.
+    let (prior, cuts) = (host_cuts(&found.builder), host_cuts(b));
+    if (b.size_choices || prior != cuts)
+        && (found.attempt.depth != next.attempt.depth
+            || found.attempt.dialog != next.attempt.dialog
+            || found.attempt.stored != next.attempt.stored
+            || found.builder.plan_valid_if != b.plan_valid_if
+            || found.builder.edge_valid_if != b.edge_valid_if
+            || !keeps_view_controls(&found.builder, b))
+    {
+        return found;
+    }
+    if prior != cuts {
+        // A variable head can require more cut contours in other size
+        // intervals. Confirm a real cut and every active solid, mark and
+        // projection at this placement. Never substitute by count alone.
+        return if part.is_opening() && cuts > prior && !smaller(&found.builder, b) && rows::same_cut_rows(part, &found, &next) {
+            next
+        } else {
+            found
+        };
+    }
+    if !b.ordered_plan && !smaller(&found.builder, b) && (!b.size_choices || rows::same_rows(part, &found, &next)) {
         return next;
     }
     if !keeps_view_controls(&found.builder, b) {
         return found;
     }
-    match rows::coverage(part, &found, &next) {
-        Some(rows::Proof::Complete) => next,
-        // A conditional COOR is normally deferred until selection. Ask
-        // for its axes now only if every other feature already matches.
-        Some(rows::Proof::NeedsProjections) if b.deferred_projection == Some(true) => {
-            if let Ok(full) = run(next.held.clone(), true)
-                && compatible_opening(&found, &full)
-                && full.attempt.depth == next.attempt.depth
-                && full.attempt.dialog == next.attempt.dialog
-                && full.attempt.stored == next.attempt.stored
-                && gdl::adds_projections(b, &full.builder)
-                && keeps_view_controls(&found.builder, &full.builder)
-                && rows::coverage(part, &found, &full) == Some(rows::Proof::Complete)
-            {
-                return full;
-            }
-            found
+    let project = |prior: &Found, mode| {
+        if prior.builder.deferred_projection != Some(true) {
+            return None;
         }
-        _ => found,
+        let full = run(prior.held.clone(), mode).ok()?;
+        (full.held == prior.held
+            && compatible_opening(prior, &full)
+            && full.attempt.depth == prior.attempt.depth
+            && full.attempt.dialog == prior.attempt.dialog
+            && full.attempt.stored == prior.attempt.stored
+            && gdl::adds_projections(&prior.builder, &full.builder))
+        .then_some(full)
+    };
+    let mut proof = rows::coverage(part, &found, &next);
+    let next = if proof == Some(rows::Proof::NeedsProjections) {
+        let Some(full) = project(&next, SizeReplay::Project) else { return found };
+        if !compatible_opening(&found, &full) || !keeps_view_controls(&found.builder, &full.builder) {
+            return found;
+        }
+        proof = rows::coverage(part, &found, &full);
+        full
+    } else {
+        next
+    };
+    // Only the reference lacks axes now. Require its own full drawing to
+    // restore them in place, then compare every active map a final time.
+    if proof == Some(rows::Proof::NeedsReference)
+        && let Some(reference) = project(&found, SizeReplay::Reference)
+        && keeps_view_controls(&reference.builder, &next.builder)
+    {
+        proof = rows::coverage(part, &reference, &next);
     }
+    if proof == Some(rows::Proof::Complete) { next } else { found }
 }
 
 /// Estimate how many alternatives are worth expanding before picking the
@@ -3371,6 +3419,58 @@ mod tests {
     }
 
     #[test]
+    fn branch_search_placed_sizes_only_add_inactive_host_cut_alternatives() {
+        let part = crate::Part { signature: "DSYM".into(), ..Default::default() };
+        for fault in ["", "active", "unknown", "none", "shift", "mark", "solid", "depth", "missing"] {
+            let draw = |held: BTreeSet<String>| -> Result<Found> {
+                let mut b = Builder::new();
+                let live = held.is_empty();
+                let span = if live {
+                    b.input("Width", "length", json!(750))?;
+                    json!("Width")
+                } else {
+                    json!(750)
+                };
+                let edge = |w: serde_json::Value| json!({"cuts":"host","void":true,"plane":"xz","profile":[[0,0],[w,0],[w,1900],[0,1900]],"from":0,"to":240});
+                let mut hole = edge(span.clone());
+                if fault == "none" {
+                    hole["visible"] = json!("0");
+                } else if live {
+                    hole["visible"] = json!("Width <= 800");
+                }
+                b.data["forms"] = json!([hole,{"from":0,"to":span}]);
+                b.data["symbols"] = json!([{"line":[[0,0],[span,0]]}]);
+                if live {
+                    let mut extra = edge(span);
+                    extra["visible"] = json!("Width > 800");
+                    match fault {
+                        "active" => extra["visible"] = json!("1"),
+                        "unknown" => extra["visible"] = json!("Unbound"),
+                        "shift" => b.data["forms"][0]["profile"][1][0] = json!(752),
+                        "mark" => b.data["symbols"][0]["line"][0][1] = json!(15),
+                        "solid" => b.data["forms"][1]["from"] = json!(10),
+                        "missing" => {
+                            b.unset.borrow_mut().insert("missing".into());
+                        }
+                        _ => {}
+                    }
+                    b.data["forms"].as_array_mut().unwrap().push(extra);
+                }
+                let depth = if live && fault == "depth" { "0.1" } else { "0" };
+                Ok(Found {
+                    builder: b,
+                    attempt: gdl::Attempt { dialog: false, depth: depth.into(), stored: false, stopped: [false; 2] },
+                    notes: Vec::new(),
+                    held,
+                })
+            };
+            let fixed = draw(BTreeSet::from(["Width".into()])).unwrap();
+            let found = follow_sizes(&|held, _| draw(held), fixed, &part);
+            assert_eq!(found.builder.used().contains("Width"), fault.is_empty(), "{fault}");
+        }
+    }
+
+    #[test]
     fn branch_search_placed_sizes_replay_once_and_keep_the_existing_cut() {
         let run = |held: BTreeSet<String>| {
             let mut builder = Builder::new();
@@ -3393,7 +3493,7 @@ mod tests {
         let part = crate::Part::default();
         let found = follow_sizes(
             &|held, projections| {
-                assert!(!projections);
+                assert!(projections == SizeReplay::Draft);
                 run(held)
             },
             fixed(),
@@ -3413,7 +3513,8 @@ mod tests {
     #[test]
     fn branch_search_placed_sizes_require_the_same_axes_after_a_deferred_projection() {
         let part = crate::Part { signature: "WSYM".into(), ..Default::default() };
-        for fault in ["", "already mapped", "missing", "axes", "pitch", "disabled", "plan"] {
+        for fault in ["", "already mapped", "missing", "axes", "pitch", "disabled", "plan", "both", "old axis", "old plan"] {
+            let deferred = matches!(fault, "both" | "old axis" | "old plan");
             let draw = |held: BTreeSet<String>, full: bool| -> Result<Found> {
                 let compact = !held.contains("Width");
                 let mut b = Builder::new();
@@ -3447,8 +3548,18 @@ mod tests {
                 } else {
                     json!([cut, sill, bar(250), bar(450)])
                 };
+                if deferred {
+                    let mut extra = bar(100);
+                    if full {
+                        extra["texture_map"] = json!({"projection":"box","points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]});
+                        if !compact && fault == "old axis" {
+                            extra["texture_map"]["points"][2][1] = json!(2);
+                        }
+                    }
+                    b.data["forms"].as_array_mut().unwrap().push(extra);
+                }
                 b.data["symbols"] = json!([{"line":[[0,0],[width,0]]}]);
-                if full && fault == "plan" {
+                if full && (fault == "plan" || !compact && fault == "old plan") {
                     b.data["symbols"][0]["line"][0][0] = json!(1);
                 }
                 b.deferred_projection = (!full).then_some(true);
@@ -3461,15 +3572,26 @@ mod tests {
             };
             let fixed = draw(BTreeSet::from(["Width".into()]), false).unwrap();
             let extra = std::cell::Cell::new(0);
-            let retry = |held, full| {
-                if full {
+            let retry = |held: BTreeSet<String>, mode| {
+                if mode != SizeReplay::Draft {
                     extra.set(extra.get() + 1);
                 }
-                draw(held, full)
+                assert_eq!(mode == SizeReplay::Reference, held.contains("Width"));
+                draw(held, mode != SizeReplay::Draft)
             };
             let got = follow_sizes(&retry, fixed, &part);
-            assert_eq!(extra.get(), if matches!(fault, "already mapped" | "pitch") { 0 } else { 1 }, "{fault}");
-            assert_eq!(got.builder.used().contains("Width"), matches!(fault, "" | "already mapped"), "{fault}");
+            assert_eq!(
+                extra.get(),
+                if matches!(fault, "already mapped" | "pitch") {
+                    0
+                } else if deferred {
+                    2
+                } else {
+                    1
+                },
+                "{fault}"
+            );
+            assert_eq!(got.builder.used().contains("Width"), matches!(fault, "" | "already mapped" | "both"), "{fault}");
             assert!(got.builder.used().contains("Height"));
             assert!(got.builder.data["forms"][1].get("texture_map").is_some());
         }

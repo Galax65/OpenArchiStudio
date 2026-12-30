@@ -52,7 +52,12 @@ impl Settings {
         for pair in pairs {
             let (name, value) = pair.split_once('=').ok_or("expected named parameters")?;
             let Ok(name) = expr::key(b, name) else { continue };
-            let value = expr::rhs(b, value).ok().filter(|value| !value.starts_with('"'));
+            // An unindexed array is an array expression, not a read
+            // of an undefined scalar. Keep this output nonnumeric even
+            // when an earlier assignment to the same target was scalar.
+            let raw = value.trim();
+            let array = expr::identifier(raw) && tagged(&b.vars, "array:", &raw.to_ascii_lowercase()).is_some();
+            let value = if array { None } else { expr::rhs(b, value).ok().filter(|value| !value.starts_with('"')) };
             let own = self.0.entry(name).or_default();
             if b.guard.is_none() {
                 own.clear();
@@ -93,6 +98,22 @@ impl Context<'_> {
         scripts: &source::Scripts,
         vars: &Variables,
     ) -> BTreeMap<String, String> {
+        self.assignments(b, entry, scripts, vars, 0, None)
+    }
+
+    /// A conditional DIM can make the two branches of a parameter script
+    /// disagree on a local array's shape. For a delegated opening only,
+    /// try both values of a direct yes/no input and retain assignments
+    /// identical in both complete runs. Do not select by the placed value.
+    pub(super) fn assignments(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        vars: &Variables,
+        splits: u8,
+        written: Option<&mut BTreeSet<String>>,
+    ) -> BTreeMap<String, String> {
         let marks = ["forms", "symbols"].map(|key| b.data[key].as_array().map_or(0, Vec::len));
         let own = (b.steps, b.size, b.needs.take(), b.unset.take(), self.projection.clone(), self.issues.len());
         let told = (self.seen.clone(), self.remaining, self.view_options_missing, self.uses_preview);
@@ -104,6 +125,15 @@ impl Context<'_> {
         if !complete && let Some(access) = &mut self.access {
             access.partial = true;
         }
+        let split = if !complete && splits != 0 && b.size_trial && b.opening && self.access.is_none() && self.lists.is_none() {
+            b.structural().into_iter().find(|field| {
+                field
+                    .strip_prefix("Input_")
+                    .is_some_and(|name| scripts.fields.get(name).is_some_and(|p| p.0 == "yesno") && vars.get(name) == Some(field))
+            })
+        } else {
+            None
+        };
         self.drawn(b, marks);
         // The extra pass has one work budget for its settings and both views.
         if !b.size_trial {
@@ -124,8 +154,27 @@ impl Context<'_> {
         b.groups = 0;
         b.shared.choice.take();
         let set = self.settings.take().unwrap_or_default();
+        if let Some(all) = written {
+            // Include conditional and unsupported writes, even when
+            // finish cannot express the assignment as a formula.
+            all.extend(set.0.keys().cloned());
+        }
         if !complete && b.size_trial {
-            return BTreeMap::new();
+            let Some(input) = split else { return BTreeMap::new() };
+            b.size_choices = true;
+            let name = &input["Input_".len()..];
+            let mut arm = |value: &str| {
+                let mut fixed = vars.clone();
+                fixed.insert(name.to_owned(), value.to_owned());
+                self.assignments(b, entry, scripts, &fixed, splits - 1, None)
+            };
+            let mut yes = arm("1");
+            if yes.is_empty() {
+                return yes;
+            }
+            let no = arm("0");
+            yes.retain(|name, value| no.get(name) == Some(value));
+            return yes;
         }
         set.finish(b, vars)
     }
@@ -321,7 +370,9 @@ impl Context<'_> {
         if same.is_empty() || delegated && !same.iter().any(|name| dimension(name)) {
             return false;
         }
-        let mut set = self.settings(b, entry, scripts, inputs);
+        // Two independent flags cost at most seven script evaluations
+        // including the failed prefixes, charged to one step budget.
+        let mut set = self.assignments(b, entry, scripts, inputs, if delegated { 2 } else { 0 }, None);
         if delegated {
             // A custom profile may drive A and B in the other direction. Only
             // accept a direct length assignment, confirmed at the placed size.
@@ -424,6 +475,20 @@ fn number_of(value: &str) -> Option<f64> {
 }
 
 #[test]
+fn opening_master_array_parameters_do_not_invent_scalar_outputs() {
+    let mut b = Builder::new();
+    b.vars.insert("array:panes".into(), "0,0".into());
+    b.vars.insert("panes[1][1]".into(), "2.5".into());
+    let mut settings = Settings::default();
+    settings.read(&mut b, "span=panes[1][1], fixed=2, outline = PANES, fixed = panes").unwrap();
+    let result = settings.finish(&b, &b.vars);
+    assert_eq!(result, BTreeMap::from([("span".to_owned(), "2.5".to_owned())]));
+    assert!(b.unset.borrow().is_empty());
+    Settings::default().read(&mut b, "span=unknown").unwrap();
+    assert!(b.unset.borrow().contains("unknown"));
+}
+
+#[test]
 fn placed_guid_tests_distinguish_placements_from_defaults_in_the_parameter_script() {
     let mut opening: Opening = serde_json::from_str("{}").unwrap();
     opening.assigned = true;
@@ -465,6 +530,39 @@ fn placed_guid_tests_keep_nonempty_comparisons_and_reads_unresolved() {
         let _ = expr::rhs(&b, formula);
         assert!(b.unset.borrow().contains("glob_intguid"), "{formula}");
     }
+}
+
+#[test]
+fn opening_master_keeps_only_assignments_agreed_by_all_array_declarations() {
+    let trial = |tail: &str, switches| {
+        let entry = Entry { path: "Seat.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert(
+            "VLSC".into(),
+            format!("dim items[2]\nif side | topPanel then\ndim items[]\nendif\nparameters inner = a - 0.12\n{tail}"),
+        );
+        let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        let mut b = Builder::new();
+        b.size_trial = true;
+        b.opening = true;
+        b.shared.on = true;
+        let mut vars = Variables::default();
+        vars.insert("a".into(), "(Width / 1000)".into());
+        for key in ["side", "toppanel"] {
+            let input = format!("Input_{key}");
+            b.input(&input, "yesno", json!(false)).unwrap();
+            scripts.scalar(key, "yesno", 0.).unwrap();
+            vars.insert(key.to_owned(), input);
+        }
+        let set = ctx.assignments(&mut b, &entry, &scripts, &vars, switches, None);
+        assert!(b.shared.answers.is_empty());
+        set.get("inner").cloned()
+    };
+    assert!(trial("", 2).is_some_and(|formula| formula.contains("Width")));
+    assert!(trial("", 1).is_none());
+    assert!(trial("if side then parameters inner = a - 0.13", 2).is_none());
+    assert!(trial("if topPanel then unknown_statement", 2).is_none());
 }
 
 #[test]

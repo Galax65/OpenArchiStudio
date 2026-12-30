@@ -1761,19 +1761,27 @@ fn primary_dimensions<'a>(m: &Model, f: &'a ObjectDefinition, fields: &[&'a Obje
             keys.push(p.name.as_str());
         }
     }
-    if !f.category.hosted() && keys.is_empty() {
+    if !f.category.hosted() {
         let dimensions = names.map(|name| nominal_dimension(f, m, name));
         if dimensions.iter().all(Option::is_none) {
             keys.extend(fields.iter().filter(|p| p.kind == Kind::Length).take(3).map(|p| p.name.as_str()));
-        } else if dimensions.iter().all(|p| p.is_some_and(|p| p.formula.is_some())) {
-            // A sloping part may project one length onto two axes. Keep
-            // the calculated sizes, but edit each visible driver once.
-            for p in dimensions.into_iter().flatten() {
+        } else if dimensions.iter().flatten().any(|p| p.formula.is_some()) {
+            // A directly editable depth can coexist with a calculated span.
+            // Follow derived lengths too. A shared driver gets one control.
+            let by_name: BTreeMap<_, _> = f.parameters.iter().map(|p| (p.name.as_str(), p)).collect();
+            let available: std::collections::BTreeSet<_> = fields.iter().map(|p| p.name.as_str()).collect();
+            let mut seen = std::collections::BTreeSet::new();
+            let mut pending = dimensions.into_iter().flatten().collect::<Vec<_>>();
+            while let Some(p) = pending.pop() {
+                if !seen.insert(p.name.as_str()) {
+                    continue;
+                }
                 let Some(formula) = &p.formula else { continue };
                 for name in openarchistudio_core::object::names(formula).unwrap_or_default() {
-                    if let Some(q) = fields.iter().find(|q| q.name == name && q.kind == Kind::Length)
-                        && !keys.contains(&q.name.as_str())
-                    {
+                    let Some(&q) = by_name.get(name.as_str()) else { continue };
+                    if q.formula.is_some() {
+                        pending.push(q);
+                    } else if q.kind == Kind::Length && available.contains(q.name.as_str()) && !keys.contains(&q.name.as_str()) {
                         keys.push(q.name.as_str());
                     }
                 }

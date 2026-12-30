@@ -222,6 +222,14 @@ impl Cases<'_, '_> {
         Some(i)
     }
 
+    /// Logical terms used as offsets still have a range when the choice
+    /// itself is undecided. Keep the node and its inputs for evaluation.
+    fn boolean(&mut self, node: Node) -> Option<usize> {
+        let i = self.push(node)?;
+        self.spans[i] = (0., 1.);
+        Some(i)
+    }
+
     /// What `arm` can be where `test` holds, or where it does not. A choice that keeps something in bounds asks of the thing itself.
     fn bound(&mut self, test: &str, arm: &str, holds: bool, depth: usize) -> Option<Span> {
         let formula = self.terms.lookup(bare(test));
@@ -299,7 +307,7 @@ impl Cases<'_, '_> {
                     let f: fn(f64, f64) -> f64 = if op == "=" { same } else { |x, y| 1. - same(x, y) };
                     self.push(Node::Two(f, x, y))
                 }
-                op if told => self.push(Node::Two(compared(op, false)?, x, y)),
+                op if told => self.boolean(Node::Two(compared(op, false)?, x, y)),
                 op => self.compare(a, op, b),
             };
         }
@@ -320,7 +328,7 @@ impl Cases<'_, '_> {
             return match (call, parts.as_slice()) {
                 ("not", [a]) => {
                     let a = self.test(a, depth + 1)?;
-                    self.push(Node::Two(|x, _| f64::from(x == 0.), a, a))
+                    self.boolean(Node::Two(|x, _| f64::from(x == 0.), a, a))
                 }
                 ("and" | "or", [first, rest @ ..]) => {
                     let mut all = self.test(first, depth + 1)?;
@@ -328,7 +336,7 @@ impl Cases<'_, '_> {
                         let part = self.test(part, depth + 1)?;
                         let both = Node::Two(|x, y| f64::from(x != 0. && y != 0.), all, part);
                         let one = Node::Two(|x, y| f64::from(x != 0. || y != 0.), all, part);
-                        all = self.push(if call == "and" { both } else { one })?;
+                        all = self.boolean(if call == "and" { both } else { one })?;
                     }
                     Some(all)
                 }
@@ -687,6 +695,20 @@ pub(super) fn separate(shared: &Shared, guard: &Option<String>, a: &str, b: &str
     }
     let (Some(x), Some(y)) = (cases.node(a, 0), cases.node(b, 0)) else { return false };
     apart("<>", cases.spans[x], cases.spans[y]) == Some(1.)
+}
+
+#[test]
+fn dynamic_cut_method_logical_offsets_bound_both_arms_without_choosing_one() {
+    let shared = Shared::default();
+    for flag in ["and(left,right)", "or(left,right)", "not(left)", "((left)>(1))=((right)>(1))"] {
+        let limit = format!("(0.25)+((0.08)*({flag}))");
+        let run = format!("if((span)<({limit}),{limit},span)");
+        let reach = format!("({run})*(max(1,rise))");
+        assert_eq!(interval_order(&shared, &reach, "0.2"), Some(std::cmp::Ordering::Greater));
+        assert_eq!(interval_order(&shared, &reach, "0.3"), None);
+        assert_eq!(interval_order(&shared, &limit, "0.4"), Some(std::cmp::Ordering::Less));
+        assert_eq!(settled(&shared, &None, flag), None);
+    }
 }
 
 #[test]

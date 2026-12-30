@@ -1300,6 +1300,44 @@ impl Scope<'_> {
         result.map(|()| shapes)
     }
 
+    /// Only a literal, section-local GOSUB that defines texture
+    /// coordinates can accompany a row without inspecting its counters.
+    pub(super) fn maps_row(&self, raw: &str, counter: &str, index: &str) -> bool {
+        let Ok(label) = label(raw) else { return false };
+        let Some(&start) = self.labels.targets.get(&label) else { return false };
+        let Some(lines) = self.lines.get(start..) else { return false };
+        let mut depth = 0;
+        for (_, code) in lines.iter().take(32) {
+            if words(code).any(|s| s.eq_ignore_ascii_case(counter) || s.eq_ignore_ascii_case(index)) {
+                return false;
+            }
+            match op(code).as_ref() {
+                "base" | "vert" | "coor" | "body" => {}
+                "rotx" | "roty" | "rotz" => depth += 1,
+                "del" if code[3..].trim() == "1" && depth > 0 => depth -= 1,
+                "return" => return depth == 0 && code.len() == 6,
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// The ordinary IF must skip the whole section. Neither an ELSE
+    /// nor a dynamic condition can disappear from the row's aftermath.
+    pub(super) fn row_end(&self, b: &Builder, after: &Lines) -> Option<usize> {
+        let (head, rest) = after.split_first()?;
+        if op(&head.1) != "if" {
+            return Some(0);
+        }
+        let guard = head.1[2..].trim().to_ascii_lowercase();
+        let name = guard.strip_suffix("then")?.trim();
+        if !expr::identifier(name) || b.vars.get(name)?.as_str() != "0" {
+            return None;
+        }
+        let bounds = self.labels.bounds(&self.lines, head, rest, "if").ok()?;
+        (bounds.alternative.is_none() && !bounds.jumps).then_some(2 + bounds.close)
+    }
+
     /// How much this section has set aside for later: groups, ways out and what they return.
     pub(super) fn kept(&self) -> [usize; 6] {
         [self.groups.len(), self.exits.len(), self.results.len(), self.returns.len(), self.returned.len(), usize::from(self.open.is_some())]
@@ -2179,6 +2217,20 @@ impl Context<'_> {
                         && self.advancing(b, scope, &rest[..i], reset, (&var, stop, &last), (depth + 1, n))?
                     {
                         lines = &rest[i + 2..];
+                        continue;
+                    }
+                    if first == "1"
+                        && step == 1.
+                        && number(&last).is_err()
+                        && scope.role == "3DSC"
+                        && !b.in_pass
+                        && !scope.counted
+                        && !scope.in_master
+                        && scope.open.is_none()
+                        && b.size_trial
+                        && let Some(skipped) = self.tallied(b, scope, &rest[..i], &rest[i + 1..], (&var, &last), (depth + 1, n))?
+                    {
+                        lines = &rest[i + 1 + skipped..];
                         continue;
                     }
                     // As many as the inputs say, from one of a few on: those few, and then an array.

@@ -710,6 +710,21 @@ fn contour_domain(b: &mut Builder, condition: String) -> Result<()> {
     Ok(())
 }
 
+/// The low three bits of a prism edge select line visibility. Only
+/// discard them when every possible status specifies the same ordinary
+/// edge or arc, including its side face (8) and the separate high bit (64).
+fn closed_prism_edge(b: &Builder, status: &str) -> Option<i32> {
+    let codes = cells::whole(b, status)?;
+    let first = *codes.first()?;
+    let code = first / 100 * 100;
+    let mask = first % 100;
+    if !matches!(code, 0 | 1000 | 2000 | 3000 | 4000) || !matches!(mask, 8..=15 | 72..=79) {
+        return None;
+    }
+    let base = code + (mask & !7);
+    codes.iter().all(|n| (base..=base + 7).contains(n)).then_some(base as i32)
+}
+
 /// A loop can test for an early return to the start at each vertex
 /// of an inner ring. Keep its explicit closing row. Draw the additional
 /// body only when the script walks the intervening edges without a break.
@@ -1838,18 +1853,14 @@ impl Context<'_> {
             }
             let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
             let show = plan && contour::visibility_bit(b, status);
-            // The first three bits of an ordinary 3D corner select
-            // line visibility. Native solids carry the face itself (8).
-            // Leave holes, arcs, open sides and plan strokes to the
-            // ordinary checks. Never infer a face from the default alone.
-            let closed = !plan
-                && number(status).is_err()
-                && cells::whole(b, status).is_some_and(|codes| !codes.is_empty() && codes.iter().all(|n| (8..=15).contains(n)));
             let flag = match if show {
                 Ok(1)
-            } else if closed {
+            } else if !plan
+                && number(status).is_err()
+                && let Some(edge) = closed_prism_edge(b, status)
+            {
                 self.warn("conditional prism edge visibility requires review");
-                Ok(8)
+                Ok(edge)
             } else {
                 b.whole(status, "dynamic polygon edge")
             } {

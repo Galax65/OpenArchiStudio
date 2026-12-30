@@ -20,6 +20,10 @@ pub enum Projection {
 pub enum Definition {
     Axes {
         projection: Projection,
+        /// One set of axes for the entire form array, in the object's
+        /// coordinate system. Placing the object still moves those axes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shared: bool,
         /// Apply this projection only when the expression is nonzero.
         /// The form itself can remain visible with its ordinary mapping.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,7 +100,7 @@ impl Definition {
     }
 
     pub(super) fn projection<'a>(&'a self, mut num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Option<Mapping>, String> {
-        let Self::Axes { projection, enabled, points, align, transforms } = self else { return Ok(None) };
+        let Self::Axes { projection, enabled, points, align, transforms, .. } = self else { return Ok(None) };
         if let Some(test) = enabled
             && num(test)? == 0.
         {

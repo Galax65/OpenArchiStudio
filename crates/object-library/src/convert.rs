@@ -440,10 +440,16 @@ fn read(
                 && scripts.by_role.get("VLSC").is_some_and(|s| s.contains('['));
             if sizing || arrays {
                 let compact = selected.builder.lettering.compact;
-                let retry = |held: BTreeSet<String>, projections: bool| {
+                use search::SizeReplay;
+                let limits = selected.builder.shared.limits.clone();
+                let previous = selected.builder.size_trial;
+                let retry = |held: BTreeSet<String>, mode: SizeReplay| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
-                    builder.size_trial = true;
-                    builder.deferred_projection = (!projections).then_some(false);
+                    builder.size_trial = mode != SizeReplay::Reference || previous;
+                    if mode == SizeReplay::Reference {
+                        builder.shared.use_limits(limits.clone());
+                    }
+                    builder.deferred_projection = (mode == SizeReplay::Draft).then_some(false);
                     builder.require_both = true;
                     builder.lettering.compact = compact;
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
@@ -1697,6 +1703,9 @@ struct Builder {
     size_sources: [Option<String>; 2],
     /// One final attempt to derive the dimensions of a placed opening from a macro.
     size_trial: bool,
+    /// The sizing pass had to prove that separate declarations agree.
+    #[cfg(feature = "archicad")]
+    size_choices: bool,
     /// Coordinates and dependent values verified by the size replay.
     #[cfg(feature = "archicad")]
     driven: BTreeMap<String, Derived>,
@@ -1757,6 +1766,8 @@ impl Builder {
             pens: Default::default(),
             size_sources: Default::default(),
             size_trial: false,
+            #[cfg(feature = "archicad")]
+            size_choices: false,
             #[cfg(feature = "archicad")]
             driven: BTreeMap::new(),
             named: Default::default(),

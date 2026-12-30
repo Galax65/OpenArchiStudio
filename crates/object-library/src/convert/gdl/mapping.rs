@@ -5,13 +5,39 @@ pub(super) fn count(b: &Builder) -> usize {
     b.data["forms"].as_array().map_or(0, Vec::len)
 }
 
+/// A repeat's visibility includes both the coordinate path and the
+/// loop bound. COOR may follow NEXT on this path and its opposite.
+/// A shared prefix plus complementary conditions proves disjointness
+/// without evaluating a placed value or assuming a nonempty row.
+fn row_path(shared: &Shared, form: &Value, guard: &str) -> Option<bool> {
+    fn pair(term: &str) -> Option<(&str, &str)> {
+        let terms = arguments_up_to(term.strip_prefix("and(")?.strip_suffix(')')?, 2).ok()?;
+        let &[first, second] = terms.as_slice() else { return None };
+        Some((first, second))
+    }
+    form.get("repeat")?;
+    let visible = form["visible"].as_str()?;
+    let local = shared.formula(visible);
+    let (path, _) = pair(local.as_deref().unwrap_or(visible))?;
+    if path == guard {
+        return Some(true);
+    }
+    let opposite = |x: &str, y: &str| x.strip_prefix("not(").and_then(|v| v.strip_suffix(')')) == Some(y);
+    if opposite(path, guard) || opposite(guard, path) {
+        return Some(false);
+    }
+    let (a, x) = pair(path)?;
+    let (b, y) = pair(guard)?;
+    (a == b && (opposite(x, y) || opposite(y, x))).then_some(false)
+}
+
 /// The projection may follow the compound that it decorates. Never let a macro reach a form of its caller.
 pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<()> {
     let forms = b.data["forms"].as_array_mut().ok_or("missing body")?;
     let forms = forms.get_mut(first..).ok_or("missing body")?;
     if let Some(waiting) = &mut b.deferred_projection
         && let Some(guard) = b.guard.as_deref()
-        && forms.iter().any(|f| f["visible"].as_str() != Some(guard))
+        && forms.iter().any(|f| f["visible"].as_str() != Some(guard) && row_path(&b.shared, f, guard).is_none())
         && !cases::profile_choice(&b.shared, guard)
     {
         *waiting = true;
@@ -28,9 +54,19 @@ pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<(
         if form["void"] == true {
             return false;
         }
+        if let Some(active) = guard.and_then(|g| row_path(&b.shared, form, g)) {
+            return active;
+        }
         !matches!((guard, form["visible"].as_str()), (Some(g), Some(v)) if negative(g, v) || negative(v, g))
     };
-    let needs_test = |form: &Value| guard.is_some() && form["visible"].as_str() != guard;
+    let needs_test = |form: &Value| {
+        guard.is_some() && form["visible"].as_str() != guard && guard.and_then(|g| row_path(&b.shared, form, g)) != Some(true)
+    };
+    // A projection assigned to an already complete row belongs to the
+    // compound. A COOR inside the loop instead reaches its seed before
+    // repeat is attached, so each copy carries its own axes.
+    let shared = |form: &Value| form.get("repeat").is_some() && mapping.get("projection").is_some();
+    added = added.saturating_add(forms.iter().filter(|form| shared(form)).count() * r#","shared":true"#.len());
     if let Some(test) = guard {
         let mut count = 0usize;
         for form in forms.iter().filter(|f| applies(f) && needs_test(f)) {
@@ -60,12 +96,18 @@ pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<(
         return Err("texture definition limit".into());
     }
     for form in forms.iter_mut().filter(|f| applies(f)) {
-        if !needs_test(form) {
-            form["texture_map"] = mapping.clone();
+        let map = if !needs_test(form) {
+            mapping
         } else if let Some(active) = &conditional
             && &form["texture_map"] != mapping
         {
-            form["texture_map"] = active.clone();
+            active
+        } else {
+            continue;
+        };
+        form["texture_map"] = map.clone();
+        if shared(form) {
+            form["texture_map"]["shared"] = json!(true);
         }
     }
     b.size += added;

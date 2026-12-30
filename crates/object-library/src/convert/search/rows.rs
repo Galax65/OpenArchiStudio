@@ -92,6 +92,7 @@ impl At {
 pub(super) enum Proof {
     Complete,
     NeedsProjections,
+    NeedsReference,
 }
 
 struct Compare<'a> {
@@ -228,6 +229,14 @@ impl<'a> Compare<'a> {
 
     fn texture(&self, a: &Value, b: &Value, by: &[f64; 3]) -> bool {
         let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else { return false };
+        // The entire row may receive its axes only after NEXT. Each
+        // original projection must then match the same unshifted frame.
+        if matches!(b.get("shared"), Some(Value::Bool(true))) {
+            return a.len() + 1 == b.len()
+                && !a.contains_key("shared")
+                && a.contains_key("projection")
+                && a.iter().all(|(key, v)| b.get(key).is_some_and(|w| self.same(v, w)));
+        }
         a.len() == b.len()
             && a.contains_key("transforms")
             && a.iter().all(|(key, v)| {
@@ -273,7 +282,16 @@ impl<'a> Compare<'a> {
             }
             // If the only difference is an absent mapping, request a
             // complete projection pass. It must restore these exact axes.
-            if new.get("texture_map").is_some() || old.get("texture_map").is_none() {
+            if old.get("texture_map").is_none() {
+                let mut plain = new.clone();
+                plain.as_object_mut()?.remove("texture_map")?;
+                self.form(old, &plain, offset).then_some(())?;
+                if proof == Proof::Complete {
+                    proof = Proof::NeedsReference;
+                }
+                return Some(());
+            }
+            if new.get("texture_map").is_some() {
                 return None;
             }
             let mut plain = old.clone();
@@ -311,10 +329,20 @@ impl<'a> Compare<'a> {
 /// A new profile can expose new, inactive alternatives. Compare the
 /// complete sequence of visible solids, cuts and marks at the placement.
 pub(super) fn same_rows(part: &Part, before: &Found, after: &Found) -> bool {
+    Compare::placed(part, before, after).is_some_and(|check| ordered_rows(&check, before, after))
+}
+
+/// An entirely dormant set of host cuts cannot verify a new opening.
+pub(super) fn same_cut_rows(part: &Part, before: &Found, after: &Found) -> bool {
+    let Some(check) = Compare::placed(part, before, after) else { return false };
+    let cutting = items(&before.builder.data["forms"]).iter().any(|form| {
+        form["cuts"] == "host" && form.get("visible").is_none_or(|test| check.old.number(test).is_some_and(|value| value != 0.))
+    });
+    cutting && ordered_rows(&check, before, after)
+}
+
+fn ordered_rows(check: &Compare<'_>, before: &Found, after: &Found) -> bool {
     let (a, b) = (&before.builder.data, &after.builder.data);
-    let Some(check) = Compare::placed(part, before, after) else {
-        return false;
-    };
     check.ordered(&a["forms"], &b["forms"], Compare::same_solid)
         && check.ordered(&a["symbols"], &b["symbols"], Compare::same)
         && check.same(&a["plan_forms"], &b["plan_forms"])
@@ -435,6 +463,15 @@ fn opening_master_compact_rows_reject_a_changed_step_pivot_cut_or_plan() {
     row.builder.data["forms"][0][key]["enabled"] = json!("0");
     assert!(!equivalent(&part, &explicit, &row));
     row.builder.data["forms"][0][key]["enabled"] = json!("Unknown");
+    assert!(!equivalent(&part, &explicit, &row));
+    let (mut explicit, mut row) = (draft(false), draft(true));
+    for i in 1..=3 {
+        explicit.builder.data["forms"][i][key] = axes.clone();
+    }
+    row.builder.data["forms"][1][key] = axes.clone();
+    row.builder.data["forms"][1][key]["shared"] = json!(true);
+    assert!(equivalent(&part, &explicit, &row));
+    explicit.builder.data["forms"][2][key]["points"][0][0] = json!(10);
     assert!(!equivalent(&part, &explicit, &row));
     let mut renamed = draft(true);
     renamed.builder.named.get_mut("Input_dash").unwrap().1 = "Wide".into();

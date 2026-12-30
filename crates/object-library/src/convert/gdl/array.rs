@@ -3,6 +3,7 @@
 use super::*;
 
 mod rows;
+mod tally;
 
 /// Stands for the counter.
 const COUNTER: &str = "Loop_Counter";
@@ -416,6 +417,44 @@ fn shift(line: &str) -> Option<(usize, &str)> {
     Some((axis, distance.trim()))
 }
 
+/// A pitch can be the sum of a pane and a gap. Each operand has
+/// to be independent of the counter and unchanged after the pass.
+fn pitch(b: &Builder, distance: &str, var: &str) -> Option<String> {
+    let term = |name: &str| {
+        let name = name.trim();
+        if name == var { None } else { b.vars.get(name).cloned().or_else(|| number(name).ok().map(|_| name.to_owned())) }
+    };
+    term(distance).or_else(|| {
+        let (a, c) = distance.split_once('+')?;
+        expr::combine(&term(a)?, "+", &term(c)?).ok()
+    })
+}
+
+fn advance(b: &Builder, scope: &flow::Scope<'_>, axis: usize, index: &str, step: &str, last: &str) -> Result<Option<Frame>> {
+    let amount = mm(&expr::combine(index, "*", step)?);
+    let mut delta = ["0"; 3];
+    delta[axis] = &amount;
+    let mut frame = scope.offsets.last().cloned().ok_or("coordinate stack")?;
+    frame.at = frame.point(delta[0], delta[1], delta[2]);
+    if frame.at.iter().any(|s| s.len() > 900) {
+        return Ok(None);
+    }
+    // DEL exposes this frame again. Use the same named origin as
+    // each_path, so that a long spacing formula still compares equal.
+    let prior = b.counts.as_ref().map(|_| frame.at.clone());
+    frame.share(&b.shared)?;
+    // A computed origin can hide the dependencies of an entire row.
+    // While selecting a placed opening's controls, let the ordinary
+    // loop request its count first. A full replay can release it again.
+    if let Some(counts) = &b.counts
+        && prior.as_ref() != Some(&frame.at)
+        && counts.defer(b, last)
+    {
+        return Ok(None);
+    }
+    Ok(Some(frame))
+}
+
 /// A row of n dividers can have n + 1 panes. DEL may also discard frames
 /// from before the row. Compare the names, even if two inputs agree now.
 fn count_offset(text: &str) -> Option<(&str, usize)> {
@@ -532,7 +571,7 @@ impl Context<'_> {
                 return Ok(false);
             }
         }
-        let done = self.array(b, scope, body, (var, high, last), (depth, n))?;
+        let done = self.array(b, scope, body, (var, high, last), (depth, n), true)?;
         if !done {
             start.back(b, scope);
         } else if low < high {
@@ -600,45 +639,13 @@ impl Context<'_> {
         {
             return Ok(false);
         }
-        // A pitch can be the sum of a pane and a gap. Each operand has
-        // to be independent of the counter and unchanged after the pass.
-        let pitch = |b: &Builder| {
-            let term = |name: &str| {
-                let name = name.trim();
-                if name == var { None } else { b.vars.get(name).cloned().or_else(|| number(name).ok().map(|_| name.to_owned())) }
-            };
-            term(&distance).or_else(|| {
-                let (a, c) = distance.split_once('+')?;
-                expr::combine(&term(a)?, "+", &term(c)?).ok()
-            })
-        };
-        let Some(step) = pitch(b) else { return Ok(false) };
-        let amount = mm(&expr::combine(&index, "*", &step)?);
-        let mut delta = ["0"; 3];
-        delta[axis] = &amount;
-        let mut frame = scope.offsets.last().cloned().ok_or("coordinate stack")?;
-        frame.at = frame.point(delta[0], delta[1], delta[2]);
-        if frame.at.iter().any(|s| s.len() > 900) {
-            return Ok(false);
-        }
-        // DEL exposes this frame again. Use the same named origin as
-        // each_path, so that a long spacing formula still compares equal.
-        let prior = b.counts.as_ref().map(|_| frame.at.clone());
-        frame.share(&b.shared)?;
-        // A computed origin can hide the dependencies of an entire row.
-        // While selecting a placed opening's controls, let the ordinary
-        // loop request its count first. A full replay can release it again.
-        if let Some(counts) = &b.counts
-            && prior.as_ref() != Some(&frame.at)
-            && counts.defer(b, last)
-        {
-            return Ok(false);
-        }
+        let Some(step) = pitch(b, &distance, var) else { return Ok(false) };
+        let Some(frame) = advance(b, scope, axis, &index, &step, last)? else { return Ok(false) };
         let start = Start::of(b, scope);
         b.step()?;
         scope.offsets.push(frame);
-        let result = self.array(b, scope, rest, (var, 1, last), position);
-        if !matches!(result, Ok(true)) || pitch(b).as_ref() != Some(&step) || b.vars.get(bound) != Some(&original) {
+        let result = self.array(b, scope, rest, (var, 1, last), position, true);
+        if !matches!(result, Ok(true)) || pitch(b, &distance, var).as_ref() != Some(&step) || b.vars.get(bound) != Some(&original) {
             start.back(b, scope);
             return result.map(|_| false);
         }
@@ -771,6 +778,7 @@ impl Context<'_> {
         body: &flow::Lines,
         (var, first, last): (&str, i64, &str),
         (depth, n): (u8, &mut usize),
+        clip: bool,
     ) -> Result<bool> {
         // One loop inside another is for the inputs to say.
         if b.vars.values.values().any(|value| words(value).any(|word| word == COUNTER || word == LEFT)) {
@@ -838,8 +846,8 @@ impl Context<'_> {
             let Some(by) = by else { return Ok(false) };
             item["visible"] = json!(flow::both(&b.shared, &item["visible"].as_str().map(str::to_owned), &Some(test.clone()))?);
             if by.iter().any(|by| by != "0") {
-                let count = format!("max(1,min({MOST},{passes}))");
-                let count = if by.iter().any(|by| number(by).is_ok_and(|x| x != 0.)) {
+                let count = if clip { format!("max(1,min({MOST},{passes}))") } else { format!("max(1,{passes})") };
+                let count = if !clip || by.iter().any(|by| number(by).is_ok_and(|x| x != 0.)) {
                     count
                 } else {
                     // Passes that draw over each other are one.
@@ -876,6 +884,124 @@ impl Context<'_> {
             scope.first_form = mapping::count(b);
         }
         result.map(|()| true)
+    }
+}
+
+#[test]
+fn opening_master_array_tallies_moves_and_preserves_projection_axes() {
+    use openarchistudio_oas::formula::eval;
+    let draw = |script: &str| -> Result<Builder> {
+        let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+        let mut context = Context::new(&catalog, &loaded, &mut issues);
+        let entry = Entry { path: "Screen.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("3DSC".into(), script.into());
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.size_trial = true;
+        b.input("Width", "length", json!(610))?;
+        b.input("Raised", "yesno", json!(0))?;
+        b.vars.insert("a".into(), "(Width / 1000)".into());
+        b.vars.insert("high".into(), "Raised".into());
+        context.run(&mut b, &entry, &scripts, "3DSC", Frame::default())?;
+        Ok(b)
+    };
+    let source = "n=int(a/0.14)
+        pitch=a/n
+        steps=0
+        cap=0
+        addx 0.02
+        for j=1 to n
+            block 0.08,0.03,0.05
+            heading=90
+            gosub 8
+            addx pitch
+            steps=steps+1
+        next j
+        if cap then
+            block 0.03,0.03,0.05
+        endif
+        del steps + cap * 2
+        steps=0
+        for j=1 to n-1
+            addx 0.08
+            block pitch-0.08,0.02,0.05
+            del 1
+            addx pitch
+            steps=steps+1
+        next j
+        del steps
+        steps=0
+        heading=90
+        gosub 8
+        block 0.1,0.1,0.1
+        end
+        8:
+        base
+        rotz heading
+        vert 0,0,0
+        vert 1,0,0
+        vert 0,1,0
+        vert 0,0,1
+        coor 2,-1,-2,-3,-4
+        body 1
+        del 1
+        return";
+    let b = draw(source).unwrap();
+    let evaluate = |b: &Builder, width: f64, raised: f64| {
+        let mut values = BTreeMap::from([("Width".to_owned(), width), ("Raised".to_owned(), raised)]);
+        for (name, formula) in b.shared.list.borrow().iter() {
+            if let Ok(value) = eval(formula, &mut |k| values.get(k).copied().ok_or_else(String::new)) {
+                values.insert(name.clone(), value);
+            }
+        }
+        move |x: &Value| eval(x.as_str().unwrap(), &mut |k| values.get(k).copied().ok_or_else(String::new)).unwrap()
+    };
+    let forms = b.data["forms"].as_array().unwrap();
+    assert_eq!(forms.len(), 3);
+    assert_eq!(forms[0]["texture_map"]["projection"], "box");
+    assert!(forms[0]["texture_map"].get("shared").is_none());
+    assert_eq!(forms[1]["texture_map"]["shared"], true);
+    assert_eq!(forms[2]["profile"][0][0], "20");
+    assert!(!b.data["forms"].to_string().contains("Loop_"));
+    for (width, count) in [(610., 4.), (880., 6.)] {
+        let number = evaluate(&b, width, 0.);
+        for (form, items, x) in [(&forms[0], count, 20.), (&forms[1], count - 1., 100.)] {
+            let axis = &form["repeat"][0];
+            assert_eq!(number(&axis[0]), items);
+            assert!((number(&axis[1]) - width / count).abs() < 1e-6);
+            assert!((number(&form["profile"][0][0]) - x).abs() < 1e-6);
+        }
+    }
+    let split = source.replace("addx 0.02", "if high then\naddy 0.1\nendif\naddx 0.02");
+    let alternative = draw(&split).unwrap();
+    let repeated: Vec<_> = alternative.data["forms"].as_array().unwrap().iter().filter(|f| f.get("repeat").is_some()).collect();
+    assert_eq!(repeated.len(), 4);
+    assert!(repeated.iter().all(|f| f["visible"].is_string() && f["texture_map"]["projection"] == "box"));
+    for high in [0., 1.] {
+        let read = evaluate(&alternative, 610., high);
+        let mut active = 0;
+        for form in &repeated {
+            if read(&form["visible"]) == 0. {
+                continue;
+            }
+            active += 1;
+            if let Some(test) = form["texture_map"].get("enabled") {
+                assert_ne!(read(test), 0.);
+            }
+            assert!((read(&form["profile"][0][1]) - 100. * high).abs() < 1e-6);
+        }
+        assert_eq!(active, 2);
+    }
+    for (before, after) in [
+        ("steps=steps+1", "steps=steps+2"),
+        ("cap=0", "cap=high"),
+        ("del steps +", "del n +"),
+        ("addx pitch", "addx j"),
+        ("rotz heading", "rotz heading+steps"),
+        ("heading=90", "pitch=0.09"),
+    ] {
+        assert!(draw(&source.replace(before, after)).is_err(), "{after}");
     }
 }
 

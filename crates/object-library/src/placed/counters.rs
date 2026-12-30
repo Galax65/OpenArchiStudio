@@ -1,5 +1,5 @@
-//! Combine placements whose program changes discretely with one integer
-//! input. Retain the actual admitted values, including gaps between them.
+//! Combine placements whose program changes discretely with one or two integer
+//! inputs. Keep the actual combinations, including gaps between counts.
 use super::{BTreeMap, Placed, Value, json};
 use openarchistudio_oas::{
     MAX_FORMS, MAX_LOCALS, MAX_PARAMETERS, MAX_SYMBOLS,
@@ -68,8 +68,7 @@ impl Controls {
     }
 }
 
-fn settings(def: &Value, axis: &str, controls: &Inputs) -> Option<Value> {
-    let about = controls.get(axis)?;
+fn settings(def: &Value, axes: &[&str], controls: &Inputs) -> Option<Value> {
     let fields = def["parameters"].as_array()?;
     if fields.len() + 5 > MAX_PARAMETERS
         || def.as_object()?.keys().any(|k| {
@@ -90,11 +89,18 @@ fn settings(def: &Value, axis: &str, controls: &Inputs) -> Option<Value> {
     {
         return None;
     }
-    if fields.iter().any(|p| p["name"] == axis || !p["formula"].is_null() || p["input"].get("valid_if").is_some()) {
+    if fields.iter().any(|p| axes.iter().any(|&axis| p["name"] == axis) || !p["formula"].is_null() || p["input"].get("valid_if").is_some())
+    {
         return None;
     }
     let mut keys = controls.clone();
-    keys.get_mut(axis)?.as_object_mut()?.remove("value");
+    for &axis in axes {
+        let field = keys.get_mut(axis)?.as_object_mut()?;
+        let n = field.remove("value")?.as_f64()?;
+        if !(1. ..=4096.).contains(&n) || n.fract() != 0. {
+            return None;
+        }
+    }
     let mut fields = fields.clone();
     for p in &mut fields {
         p.as_object_mut()?.remove("value");
@@ -104,10 +110,6 @@ fn settings(def: &Value, axis: &str, controls: &Inputs) -> Option<Value> {
     }
     let other: BTreeMap<_, _> =
         def.as_object()?.iter().filter(|(k, _)| !matches!(k.as_str(), "parameters" | "forms" | "symbols" | "locals")).collect();
-    let n = about["value"].as_f64()?;
-    if !(1. ..=4096.).contains(&n) || n.fract() != 0. {
-        return None;
-    }
     Some(json!([other, fields, keys]))
 }
 
@@ -171,29 +173,93 @@ fn append(dst: &mut Value, src: &Value, gate: &str, table: &str, cap: usize, nam
     Some(())
 }
 
-fn build(made: &[Placed], controls: &[Controls], key: &str, rows: &[usize]) -> Option<Placed> {
+fn code(control: &Controls, axes: &[&str]) -> Option<Vec<i64>> {
+    axes.iter().map(|&axis| Some(control.axes.get(axis)?["value"].as_f64()? as i64)).collect()
+}
+
+// The palette and the dialog already evaluate dynamic bounds. For each
+// setting of the other counter, restrict this counter to an interval in
+// its choice list. A missing intermediate choice would invent a layout.
+fn limits(input: &mut Value, axis: usize, axes: &[&str], codes: &[Vec<i64>]) -> Option<()> {
+    let about = input.get_mut("input")?.as_object_mut()?;
+    if about.keys().any(|k| !matches!(k.as_str(), "id" | "min" | "max" | "group" | "labels")) {
+        return None;
+    }
+    let mut choices: Vec<_> = codes.iter().map(|pair| pair[axis]).collect();
+    choices.sort_unstable();
+    choices.dedup();
+    if choices.len() < 2 {
+        return None;
+    }
+    let low = about.get("min").and_then(Value::as_f64);
+    let high = about.get("max").and_then(Value::as_f64);
+    let upper = *choices.last()? as f64;
+    if low.is_some_and(|x| x > choices[0] as f64) || high.is_some_and(|x| x < upper) {
+        return None;
+    }
+    about.insert("choices".into(), json!(choices));
+    if axes.len() == 1 {
+        return Some(());
+    }
+    let other = axes[1 - axis];
+    let mut ranges: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+    for code in codes {
+        ranges.entry(code[1 - axis]).or_default().push(code[axis]);
+    }
+    let mut bounds = Vec::new();
+    for (fixed, mut allowed) in ranges {
+        allowed.sort_unstable();
+        let start = choices.binary_search(&allowed[0]).ok()?;
+        if choices.get(start..start + allowed.len())? != allowed {
+            return None;
+        }
+        bounds.push((fixed, [allowed[0], *allowed.last()?]));
+    }
+    for (j, label) in ["min", "max"].iter().copied().enumerate() {
+        let default = bounds.last()?.1[j];
+        if bounds.iter().all(|(_, ends)| ends[j] == default) {
+            continue;
+        }
+        let mut test = default.to_string();
+        for (fixed, ends) in bounds.iter().rev().skip(1) {
+            test = format!("if({other}={fixed},{},{test})", ends[j]);
+            if test.len() > MAX_FORMULA {
+                return None;
+            }
+        }
+        parse(&test).ok()?;
+        about.remove(label);
+        about.insert(format!("{label}_expr"), json!(test));
+    }
+    Some(())
+}
+
+fn build(made: &[Placed], controls: &[Controls], axes: &[&str], rows: &[usize]) -> Option<Placed> {
     let mut result = made[*rows.first()?].0.clone();
     let dst = &mut result["definition"];
     for field in ["forms", "symbols", "locals"] {
         dst[field] = json!([]);
     }
-    let mut input = controls[rows[0]].axes.get(key)?.clone();
-    let mut choices = Vec::new();
+    let codes = rows.iter().map(|&i| code(&controls[i], axes)).collect::<Option<Vec<_>>>()?;
+    for (axis, &key) in axes.iter().enumerate() {
+        let mut input = controls[rows[0]].axes.get(key)?.clone();
+        limits(&mut input, axis, axes, &codes)?;
+        dst["parameters"].as_array_mut()?.push(input);
+    }
     let mut values = BTreeMap::new();
     let mut bytes = 0;
-    for &i in rows {
+    for (&i, choice) in rows.iter().zip(&codes) {
         let (row, placed) = &made[i];
         let src = &row["definition"];
         bytes += serde_json::to_vec(src).ok()?.len();
         if bytes > super::KEEP_TABLES / 2 {
             return None;
         }
-        let choice = controls[i].axes[key]["value"].as_f64()? as i64;
-        if choices.contains(&choice) {
-            return None;
-        }
-        choices.push(choice);
-        let gate = format!("({key}={choice})");
+        let gate = match axes {
+            [a] => format!("({a}={})", choice[0]),
+            [a, b] => format!("and({a}={},{b}={})", choice[0], choice[1]),
+            _ => return None,
+        };
         let mut names = BTreeMap::new();
         let locals = dst["locals"].as_array_mut()?;
         for mut local in src["locals"].as_array().into_iter().flatten().cloned() {
@@ -223,17 +289,12 @@ fn build(made: &[Placed], controls: &[Controls], key: &str, rows: &[usize]) -> O
                 return None;
             }
             let mut all = fields.clone();
-            all.insert(key.to_owned(), json!(choice));
+            for (&key, n) in axes.iter().zip(choice) {
+                all.insert(key.to_owned(), json!(n));
+            }
             values.insert(id, all);
         }
     }
-    let about = input.get_mut("input")?.as_object_mut()?;
-    if about.keys().any(|k| !matches!(k.as_str(), "id" | "min" | "max" | "group" | "labels")) {
-        return None;
-    }
-    choices.sort_unstable();
-    about.insert("choices".into(), json!(choices));
-    dst["parameters"].as_array_mut()?.push(input);
     if serde_json::to_vec(dst).ok()?.len() > super::KEEP_TABLES / 2 {
         return None;
     }
@@ -247,7 +308,7 @@ fn build(made: &[Placed], controls: &[Controls], key: &str, rows: &[usize]) -> O
                 }
             }
         }
-        notes.push(json!(format!("{key} selects one of {} verified counts", choices.len())));
+        notes.push(json!(format!("{}: {} verified count settings", axes.join(", "), codes.len())));
     }
     Some((result, values))
 }
@@ -260,40 +321,82 @@ pub(super) fn combine(made: &mut Vec<Placed>, controls: &[Controls]) {
     }
     let mut groups = BTreeMap::new();
     let mut room = 4usize << 20;
+    let mut pairs = 2usize << 20;
     for (i, (row, _)) in made.iter().enumerate() {
         if row["whole"] != true || row.get("surface_tiles").is_some() {
             continue;
         }
-        for axis in controls[i].axes.keys() {
-            let Some(config) = settings(&row["definition"], axis, &controls[i].axes) else { continue };
-            let Ok(key) = serde_json::to_vec(&(axis, config, &controls[i].frozen)) else { continue };
-            let Some(left) = room.checked_sub(key.len()) else { return };
-            room = left;
-            groups.entry(key).or_insert_with(|| (axis, Vec::new())).1.push(i);
+        let all: Vec<_> = controls[i].axes.keys().map(String::as_str).collect();
+        // A third count can be a constant throughout an entire set of
+        // layouts. Include its value in the key just like other fixed
+        // controls. Try single axes first even if the pair budget is gone.
+        let both = all.iter().enumerate().flat_map(|(j, &a)| all[j + 1..].iter().map(move |&b| vec![a, b]));
+        for axes in all.iter().map(|&name| vec![name]).chain(both) {
+            if axes.len() == 2 && pairs == 0 {
+                break;
+            }
+            let Some(config) = settings(&row["definition"], &axes, &controls[i].axes) else { continue };
+            let Ok(key) = serde_json::to_vec(&(&axes, config, &controls[i].frozen)) else { continue };
+            if axes.len() == 2 {
+                let Some(left) = pairs.checked_sub(key.len()) else {
+                    pairs = 0;
+                    continue;
+                };
+                pairs = left;
+            } else {
+                room = room.saturating_sub(key.len());
+                if room == 0 {
+                    return;
+                }
+            }
+            groups.entry(key).or_insert_with(|| (axes, Vec::new())).1.push(i);
         }
     }
     let mut sets: Vec<_> = groups.into_values().filter(|(_, r)| r.len() >= 2).collect();
-    sets.sort_by_key(|(_, rows)| std::cmp::Reverse(rows.len()));
+    sets.sort_by_key(|(axes, rows)| (std::cmp::Reverse(rows.len()), axes.len()));
     let mut taken = vec![false; made.len()];
-    for (axis, mut rows) in sets {
-        rows.retain(|&i| !taken[i]);
+    for (axes, mut rows) in sets {
+        // A truncated pair index cannot rule out a duplicate combination.
+        if axes.len() == 2 && pairs == 0 {
+            continue;
+        }
         // A count may have several incompatible layouts. Never select
         // one of them as the representative for all the others.
-        let code = |i: usize| controls[i].axes[axis]["value"].as_f64().map(|n| n as i64);
+        let Some(codes) = rows.iter().map(|&i| Some((i, code(&controls[i], &axes)?))).collect::<Option<BTreeMap<_, _>>>() else {
+            continue;
+        };
+        let setting = |i: usize| &codes[&i];
         let mut counts = BTreeMap::new();
         for &i in &rows {
-            *counts.entry(code(i)).or_insert(0) += 1;
+            *counts.entry(setting(i)).or_insert(0) += 1;
         }
-        rows.retain(|&i| counts[&code(i)] == 1);
-        if rows.len() >= 2
-            && let Some(joined) = build(made, controls, axis, &rows)
-        {
-            made[rows[0]] = joined;
-            for &i in &rows {
-                taken[i] = true;
+        rows.retain(|&i| !taken[i] && counts[setting(i)] == 1);
+        // Any two settings in the same object must be reachable by
+        // changing one field at a time. Never invent a connecting pair.
+        while !rows.is_empty() {
+            let mut linked = vec![rows.remove(0)];
+            let mut at = 0;
+            while at < linked.len() {
+                let from = setting(linked[at]);
+                rows.retain(|&i| {
+                    let adjacent = axes.len() == 1 || from.iter().zip(setting(i)).any(|(a, b)| a == b);
+                    if adjacent {
+                        linked.push(i);
+                    }
+                    !adjacent
+                });
+                at += 1;
             }
-            for &i in &rows[1..] {
-                made[i].1.clear();
+            if linked.len() >= 2
+                && let Some(joined) = build(made, controls, &axes, &linked)
+            {
+                made[linked[0]] = joined;
+                for &i in &linked {
+                    taken[i] = true;
+                }
+                for &i in &linked[1..] {
+                    made[i].1.clear();
+                }
             }
         }
     }
@@ -350,6 +453,92 @@ mod tests {
             assert_eq!(number(&d["forms"][index]["to"], &vars), 1200. / count);
             assert_eq!(number(&d["symbols"][index]["points"][1][1], &vars), 1200. / count);
         }
+    }
+
+    fn cabinet(id: u128, shelves: i64, bays: i64) -> (Placed, Controls) {
+        let (mut placed, mut controls) = rack(id, shelves);
+        controls.axes.insert(
+            "Input_bays".into(),
+            json!({
+                "name":"Input_bays","kind":"integer","value":bays,
+                "input":{"id":"bays","min":1,"max":7}
+            }),
+        );
+        placed.0["definition"]["forms"][0]["width"] = json!(1200 / bays);
+        (placed, controls)
+    }
+
+    #[test]
+    fn placement_counters_limit_each_other_and_reach_every_verified_pair() {
+        let pairs = [(2, 1), (4, 1), (4, 3), (4, 5), (8, 5)];
+        let (mut made, controls): (Vec<_>, Vec<_>) = pairs.iter().enumerate().map(|(i, &(s, b))| cabinet(i as u128, s, b)).unzip();
+        combine(&mut made, &controls);
+        assert_eq!(made.len(), 1);
+        let (row, placed) = &made[0];
+        let d = &row["definition"];
+        let params = &d["parameters"];
+        assert_eq!(params[1]["input"]["choices"], json!([1, 3, 5]));
+        assert_eq!(params[2]["input"]["choices"], json!([2, 4, 8]));
+        for (i, &(s, b)) in pairs.iter().enumerate() {
+            assert_eq!(placed[&(i as u128)]["Input_shelves"], s);
+            assert_eq!(placed[&(i as u128)]["Input_bays"], b);
+        }
+        for b in [1, 3, 5] {
+            for s in [2, 4, 8] {
+                let mut values = BTreeMap::from([("Height", 960.), ("Input_bays", b as f64), ("Input_shelves", s as f64)]);
+                let number = |expr: &Value, values: &BTreeMap<&str, f64>| eval(expr.as_str().unwrap(), &mut |id| Ok(values[id])).unwrap();
+                let expected = pairs.iter().position(|&pair| pair == (s, b));
+                for (i, n) in [(1, b), (2, s)] {
+                    let rule = &params[i]["input"];
+                    let lo = number(&rule["min_expr"], &values);
+                    let hi = number(&rule["max_expr"], &values);
+                    assert_eq!((lo..=hi).contains(&(n as f64)), expected.is_some());
+                }
+                for entry in d["locals"].as_array().unwrap() {
+                    let v = number(&entry["formula"], &values);
+                    values.insert(entry["name"].as_str().unwrap(), v);
+                }
+                for table in ["forms", "symbols"] {
+                    for (i, entry) in d[table].as_array().unwrap().iter().enumerate() {
+                        assert_eq!(number(&entry["visible"], &values) != 0., expected == Some(i));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn placement_counters_can_vary_two_axes_without_merging_a_different_fixed_count() {
+        let (mut made, mut controls): (Vec<_>, Vec<_>) =
+            [cabinet(1, 2, 1), cabinet(2, 4, 1), cabinet(3, 4, 3), cabinet(4, 2, 3)].into_iter().unzip();
+        for (i, c) in controls.iter_mut().enumerate() {
+            c.axes.insert(
+                "Input_posts".into(),
+                json!({
+                    "name":"Input_posts","kind":"integer","value": (if i == 3 { 6 } else { 5 }),
+                    "input":{"id":"posts"}
+                }),
+            );
+        }
+        combine(&mut made, &controls);
+        assert_eq!(made.len(), 2);
+        let (row, group) = made.iter().find(|(_, p)| p.len() == 3).unwrap();
+        assert_eq!(group.keys().copied().collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert!(row["definition"]["parameters"].as_array().unwrap().iter().all(|p| p["name"] != "Input_posts"));
+    }
+
+    #[test]
+    fn placement_counters_keep_disconnected_pairs_and_holes_out_of_the_menu() {
+        let (mut made, controls): (Vec<_>, Vec<_>) = [cabinet(1, 2, 1), cabinet(2, 4, 3)].into_iter().unzip();
+        let original = made.clone();
+        combine(&mut made, &controls);
+        assert_eq!(made, original);
+        // At shelf count 2 the middle bay count is missing.
+        let (mut made, controls): (Vec<_>, Vec<_>) =
+            [cabinet(1, 2, 1), cabinet(2, 2, 5), cabinet(3, 4, 5), cabinet(4, 4, 3)].into_iter().unzip();
+        combine(&mut made, &controls);
+        assert!(made.len() > 1);
+        assert_eq!(made.iter().map(|(_, p)| p.len()).sum::<usize>(), 4);
     }
 
     #[test]

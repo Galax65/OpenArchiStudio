@@ -364,6 +364,28 @@ object_place {"object":"local.brace","at":[3000,0]}"#,
 }
 
 #[test]
+fn placement_size_keeps_the_drivers_of_other_axes_beside_a_direct_length() {
+    let mut h = wide(
+        r#"object {"name":"Divider","library_id":"local.divider","category":"generic","types":{"Base":{}},"parameters":[{"name":"Core","value":620},{"name":"Side","value":30},{"name":"Run","value":220},{"name":"Border","formula":"2*Side"},{"name":"Width","formula":"Core+Border"},{"name":"Depth","formula":"Run"},{"name":"Height","formula":"Core+Side"}],"forms":[{"profile":[[0,0],["Width",0],["Width","Depth"],[0,"Depth"]],"to":"Height"}]}
+object_place {"object":"local.divider","at":[0,0]}
+object_place {"object":"local.divider","at":[3000,0]}"#,
+    );
+    let placed = ids(&h, "component");
+    h.state_mut().selection = vec![placed[0]];
+    h.run();
+    h.state_mut().placement_action(crate::objects::QuickAction::Size);
+    h.run();
+    type_role(&mut h, Role::SpinButton, "Core", "700");
+    type_role(&mut h, Role::SpinButton, "Side", "40");
+    type_role(&mut h, Role::SpinButton, "Depth", "240");
+    press(&mut h, "OK");
+    for (id, dims) in [(placed[0], [780., 240., 740.]), (placed[1], [680., 220., 650.])] {
+        let values = element_json(&h.state().session.model, id);
+        assert_eq!(["Width", "Depth", "Height"].map(|k| values["values"][k].as_f64().unwrap()), dims);
+    }
+}
+
+#[test]
 fn placement_size_in_3d_follows_furniture_roles_and_preserves_a_fixed_height() {
     let mut h = wide(
         r#"object {"name":"Hall bench","library_id":"local.bench","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","value":450,"instance":true,"input":{"id":"reach","role":"depth"}},{"name":"Depth","value":1100,"input":{"id":"span","role":"width"}},{"name":"Height","formula":"500"}],"forms":[{"profile":[[0,0],["Depth",0],["Depth","Width"],[0,"Width"]],"to":"Height"}]}

@@ -2142,6 +2142,20 @@ fn opening_master_prism_distinguishes_edge_visibility_from_a_missing_side() {
 }
 
 #[test]
+fn opening_master_prism_keeps_the_same_arc_when_only_its_lines_change() {
+    let prism = "prism_ 5,0.12, 0,0,15, 2,0,15, 2,1,15, 1,2,edgeCode, 0,1,15";
+    let dynamic = |other: i32| format!("hide = 0\nif flag then hide = {}\nedgeCode = 1079 - hide\n{prism}", 1079 - other);
+    let drawn = run_in("GSYM", "3DSC", &dynamic(1077)).unwrap();
+    assert_eq!(drawn.forms, model(&prism.replace("edgeCode", "1079")));
+    assert_ne!(drawn.forms, model(&prism.replace("edgeCode", "79")));
+    assert!(drawn.needs.is_empty());
+    assert!(drawn.issues.iter().any(|issue| issue.contains("conditional prism edge visibility")));
+    for other in [79, 1015, 1071, 2079, 3079, 4079] {
+        assert!(stop(&dynamic(other)).contains("dynamic polygon edge"), "{other}");
+    }
+}
+
+#[test]
 fn a_prism_without_its_sides_encloses_nothing() {
     let marked = |script: &str| model(script)[0].get("no_volume").is_some();
     assert!(!marked("prism_ 4, 0.02, 0,0,15, a,0,15, a,a,13, 0,a,15"));
@@ -4600,6 +4614,21 @@ fn dynamic_cut_method_keeps_scaled_vertical_niches_live_and_checks_the_axis() {
         assert!(arm.locals.iter().any(|(_, f)| f.contains("max(")));
     }
     for bad in [script.replace("max(1,", "max(0,"), script.replace("0,0,-gain", "1,0,-gain")] {
+        assert!(draw(&bad).err().unwrap().ends_with("dynamic cutting direction"));
+    }
+}
+
+#[test]
+fn dynamic_cut_method_keeps_a_size_dependent_niche_with_a_logical_allowance() {
+    let script = "reach = 0.25 + 0.08 * (flag and a > 0.7)
+        wallniche 4,1,18,0,0,-reach,0.2, 0,0,7, a,0,7, a,2,7, 0,2,7";
+    let draw = |s: &str| run_in("DSYM", "3DSC", s);
+    let result = draw(script).unwrap();
+    assert_eq!(result.forms.len(), 1);
+    assert!(result.needs.is_empty(), "{:?}", result.needs);
+    // Without the fixed length this axis can vanish. If the allowance
+    // can reverse it, the two sweeps are different as well.
+    for bad in [script.replace("0.25 +", "0 +"), script.replace("0.25 +", "-0.04 +")] {
         assert!(draw(&bad).err().unwrap().ends_with("dynamic cutting direction"));
     }
 }

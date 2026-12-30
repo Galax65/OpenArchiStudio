@@ -55,6 +55,7 @@ pub struct MeshKernel;
 /// It supplies conservative bounds for voids with no fixed end.
 pub struct MeshSolid {
     piece: Piece,
+    shared_projection: bool,
     pending: Option<csg::Difference>,
     trim: bool,
     cuts: usize,
@@ -62,7 +63,7 @@ pub struct MeshSolid {
 
 impl From<Piece> for MeshSolid {
     fn from(piece: Piece) -> Self {
-        Self { piece, pending: None, trim: false, cuts: 0 }
+        Self { piece, shared_projection: false, pending: None, trim: false, cuts: 0 }
     }
 }
 
@@ -115,11 +116,16 @@ impl FormKernel for MeshKernel {
         values: &BTreeMap<String, Val>,
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<MeshSolid>, String> {
-        Ok(object.mesh_form(form, values, read)?.map(Into::into))
+        let shared_projection = matches!(form.texture_map.as_deref(), Some(super::texture::Definition::Axes { shared: true, .. }));
+        Ok(object.mesh_form(form, values, read)?.map(|piece| MeshSolid { shared_projection, ..piece.into() }))
     }
 
     fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String> {
-        arrays.copy(&seed.piece, offset).map(Into::into)
+        let mut piece = arrays.copy(&seed.piece, offset)?;
+        if !seed.shared_projection {
+            piece.map_texture(|p| std::array::from_fn(|i| p[i] + offset[i]), false);
+        }
+        Ok(MeshSolid { shared_projection: seed.shared_projection, ..piece.into() })
     }
 
     fn endless<'a>(

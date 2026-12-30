@@ -6008,6 +6008,38 @@ mod tests {
     }
 
     #[test]
+    fn part_uv_shared_array_axes_survive_an_edit_and_reopen() {
+        let map = json!({"projection":"box","points":[["Start",0,0],["Start+1",0,0],["Start",1,0],["Start",0,1]]});
+        let mut panel = json!({"profile":[[0,0],[30,0],[30,20],[0,20]],"from":0,"to":10,"repeat":[[2,60,0,0]],"texture_map":map});
+        let separate = panel.clone();
+        panel["texture_map"]["shared"] = json!(true);
+        let mut f: ObjectDefinition = serde_json::from_value(json!({
+            "parameters":[{"name":"Start","kind":"length","value":10,"instance":true}],"types":{"T":{}},
+            "forms":[panel,separate]
+        }))
+        .unwrap();
+        f.check(&|_| true).unwrap();
+        f.rename_parameter("Start", "Datum");
+        let saved = serde_json::to_value(&f).unwrap();
+        assert_eq!(saved["forms"][0]["texture_map"]["shared"], true);
+        assert!(saved["forms"][1]["texture_map"].get("shared").is_none());
+        let f: ObjectDefinition = serde_json::from_value(saved).unwrap();
+        f.check(&|_| true).unwrap();
+        for offset in [10., 35.] {
+            let values = f.values("T", &BTreeMap::from([("Datum".into(), json!(offset))])).unwrap();
+            let pieces = f.pieces(&values).unwrap();
+            assert_eq!(pieces.len(), 4);
+            for (p, x) in pieces.iter().zip([offset, offset, offset, offset + 60.]) {
+                let Some(texture::Mapping::Axes { axes, .. }) = p.texture_map.as_deref() else { panic!("missing axes") };
+                assert_eq!(axes[0], [x, 0., 0.]);
+                assert_eq!(axes[1], [x + 1., 0., 0.]);
+            }
+            assert_eq!(pieces[1].tris, pieces[3].tris);
+            assert_ne!(pieces[0].tris, pieces[1].tris);
+        }
+    }
+
+    #[test]
     fn part_uv_explicit_coordinates_follow_a_triangulated_surface_and_reject_missing_vertices() {
         let mut data = json!({
             "types":{"T":{}},

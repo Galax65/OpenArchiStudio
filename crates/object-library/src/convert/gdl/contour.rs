@@ -119,6 +119,8 @@ pub(super) struct Path {
     /// formulas. The way only where `tangent` can't tell.
     pub(super) pivot: Option<Place>,
     place: Option<Place>,
+    /// Centre and first point of adjacent radial arcs (3000).
+    circle: Option<(Place, Place)>,
     /// Where it began, as formulas.
     began: Option<Place>,
     heading: Option<Place>,
@@ -169,6 +171,38 @@ fn symmetric_arc_closes_on_its_moving_start_but_a_different_radius_still_project
     let path = arc(&mut b, &other);
     assert_ne!(path.place.as_ref(), Some(&other));
     assert_ne!(path.returned(&b), Some(true));
+}
+
+#[test]
+fn symmetric_arc_chain_closes_only_on_the_original_circle() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    let centre: Place = ["Axis".into(), "Base".into()];
+    let first: Place = ["(Axis)-(Span)".into(), "(Base)+(Rise)".into()];
+    let right: Place = ["(Axis)+(Span)".into(), "(Base)+(Rise)".into()];
+    let frame = Frame::default();
+    for change in ["", "centre", "line", "radius"] {
+        let mut path = Path { pivot: Some(centre.clone()), place: Some(right.clone()), began: Some(first.clone()), ..Default::default() };
+        let mut profile = vec![first.clone(), right.clone()];
+        let crown = ["Axis".into(), "(Base)+(Cap)".into()];
+        path.curve(3000, &crown, &mut b, &frame, &mut profile, Some(1.)).unwrap();
+        assert_ne!(path.place.as_ref(), Some(&crown));
+        assert!(path.afresh().circle.is_none());
+        let mut target = first.clone();
+        match change {
+            "centre" => path.pivot = Some(["Other".into(), "Base".into()]),
+            "line" => {
+                path.line(&crown, &frame, false);
+                profile.push(crown);
+            }
+            "radius" => target[0] = "(Axis)-(Other)".into(),
+            _ => {}
+        }
+        path.curve(3000, &target, &mut b, &frame, &mut profile, Some(1.)).unwrap();
+        assert_eq!(path.place.as_ref() == Some(&target), change.is_empty(), "{change}");
+        assert_eq!(path.returned(&b) == Some(true), change.is_empty(), "{change}");
+        assert_eq!(path.turns.len(), 2);
+    }
 }
 
 #[test]
@@ -342,6 +376,7 @@ impl Path {
             self.heading = self.place.as_ref().filter(|_| direction.is_none()).map(|start| less(&[p[0].clone(), p[1].clone()], start));
         }
         (self.after_arc, self.followed) = (false, false);
+        self.circle = None;
         self.current = next;
         self.place = Some([p[0].clone(), p[1].clone()]);
         join
@@ -429,6 +464,7 @@ impl Path {
         }
         self.heading = Some(left(&less(&end, centre)).map(|v| scale(&v, degrees.signum())));
         (self.place, self.current, self.tangent, self.after_arc) = (Some(end), None, None, false);
+        self.circle = None;
         self.followed = needs_test;
         Ok(())
     }
@@ -450,6 +486,7 @@ impl Path {
         let both = |[x, y]: Place| -> Result<Place> { Ok([keep(x)?, keep(y)?]) };
         let start = self.place.clone().ok_or("missing arc start")?;
         let arg = [p[0].clone(), p[1].clone()];
+        let previous = self.circle.take();
         let (end, turn, heading, centre) = match code {
             1000 | 2000 => {
                 let way = match (&self.heading, self.tangent) {
@@ -498,6 +535,13 @@ impl Path {
                     on_circle = radius_squared(&start)
                         .is_some_and(|r| r.is_finite() && r > 0. && radius_squared(&arg).is_some_and(|s| (s - r).abs() <= 1e-12 * r))
                         || symmetric(&b.shared, &start, &arg, &centre, false);
+                    // A radial arc projects onto its starting circle. A
+                    // second arc about the same centre still has that
+                    // radius, even if its start now contains a square root.
+                    // Keep the actual start for its angle and tangent.
+                    let first = previous.filter(|(pivot, _)| pivot == &centre).map(|(_, p)| p);
+                    on_circle |= first.as_ref().is_some_and(|p| symmetric(&b.shared, p, &arg, &centre, false));
+                    self.circle = Some((centre.clone(), first.unwrap_or_else(|| start.clone())));
                     if on_circle {
                         (ray, turn)
                     } else {
