@@ -647,6 +647,7 @@ struct AlignmentCache {
 }
 
 pub struct Canvas {
+    pub(crate) targets: RefCell<snap::Cursor>,
     pub(crate) drawing: PlanCache,
     cams: BTreeMap<Id, Camera>,
     zooms: BTreeMap<Id, (Vec<Camera>, Vec<Camera>)>,
@@ -761,6 +762,7 @@ impl Default for Canvas {
     fn default() -> Canvas {
         Canvas {
             drawing: PlanCache::default(),
+            targets: RefCell::default(),
             cams: BTreeMap::new(),
             zooms: BTreeMap::new(),
             navigating: false,
@@ -2521,7 +2523,7 @@ impl BimApp {
                 };
                 snap::in_sketch(m, snap::Sketch { view, lines: &sk.lines, editing }, v.mm(at), reach, from, square, &snaps)
             }
-            None => snap::snap_with(m, view, v.mm(at), reach, from, square, &snaps, self.underlay.segments(view)),
+            None => self.plan_targets(m, view, v.mm(at), reach, from, square, &snaps, &Default::default()),
         };
         if self.snap_once.is_none()
             && self.drawing_fixed_curtain().is_none()
@@ -2541,6 +2543,27 @@ impl BimApp {
             return Found { at, kind: Kind::Free, guide: None, source: None, face: None };
         }
         found
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn plan_targets(
+        &self,
+        m: &Model,
+        view: Id,
+        p: P2,
+        reach: Reach,
+        from: &[P2],
+        square: bool,
+        snaps: &Snaps,
+        avoid: &std::collections::BTreeSet<Id>,
+    ) -> Found {
+        let under = self.underlay.segments(view);
+        let current = &self.session.model;
+        if std::ptr::eq(m, current.as_ref()) {
+            self.canvas.targets.borrow_mut().snap_without(current, view, p, reach, from, square, snaps, under, avoid)
+        } else {
+            snap::snap_without(m, view, p, reach, from, square, snaps, under, avoid)
+        }
     }
 
     /// [`snap`](Self::snap), but what `avoid` names lends nothing: the end of a drag snaps to the rest of the plan, never to
@@ -2565,7 +2588,7 @@ impl BimApp {
                 };
                 snap::in_sketch(m, snap::Sketch { view, lines: &sk.lines, editing }, v.mm(at), reach, from, square, &snaps)
             }
-            None => snap::snap_without(m, view, v.mm(at), reach, from, square, &snaps, self.underlay.segments(view), &avoid),
+            None => self.plan_targets(m, view, v.mm(at), reach, from, square, &snaps, &avoid),
         };
         if self.snap_once.is_none()
             && self.drawing_fixed_curtain().is_none()

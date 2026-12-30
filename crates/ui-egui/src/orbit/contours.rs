@@ -38,7 +38,7 @@ impl BimApp {
 
     /// The corner or edge of `shapes`, by the heights each one's contour stands at, that shows nearest `pos`, else a point an element
     /// with no contour is moved by.
-    pub(crate) fn spot_in_space(&self, m: &Model, board: &Board, pos: Pos2, shapes: &[(Id, Arc<Vec<Tier>>)]) -> Option<Spot> {
+    pub(crate) fn spot_in_space(&self, m: &Model, board: &Board, pos: Pos2, shapes: &[(Id, Arc<Vec<Tier>>)], held: bool) -> Option<Spot> {
         let Shows::Space { cam, ppp } = &board.shows else { return None };
         let px = (f64::from((pos.x - board.rect.left()) * ppp), f64::from((pos.y - board.rect.top()) * ppp));
         let look = self.orbit.look(m);
@@ -63,6 +63,12 @@ impl BimApp {
         let shapes = || shapes.iter().filter(|(id, tiers)| !tiers.is_empty() && look.shows(*id));
         // The ends of a wall selected alone are its handles, which show through what is before them.
         let handled = |id: Id, i: usize| i == 0 && self.selection == [id] && m.wall(id).is_some();
+        // The selected floor draws its top outline and grips over the
+        // scene. A held drag there owns that visible overlay. A hover
+        // or a plain click still checks the depth of the actual face.
+        let overlay = |id: Id, i: usize, tiers: &[Tier]| {
+            held && i + 1 == tiers.len() && self.selection == [id] && matches!(m.elements.get(id), Some(Element::Floor(_)))
+        };
         let mut nodes = Vec::new();
         for (id, tiers) in shapes() {
             for (i, tier) in tiers.iter().enumerate() {
@@ -73,7 +79,7 @@ impl BimApp {
                     if d <= NODE {
                         let tier = Some((i, tier.plane(shown)));
                         let spot = Spot { id: *id, part: Part::Node(node), shown, side: None, tier, contour: true };
-                        nodes.push((d, k < own && handled(*id, i), q, spot));
+                        nodes.push((d, k < own && (handled(*id, i) || overlay(*id, i, tiers)), q, spot));
                     }
                 }
             }
@@ -116,7 +122,7 @@ impl BimApp {
                             let tier = Some((i, tier.plane(shown)));
                             edges.push((
                                 d,
-                                false,
+                                overlay(*id, i, tiers),
                                 q,
                                 Spot { id: *id, part: c.taken(side, shown), shown, side: Some(k), tier, contour: true },
                             ));
@@ -150,7 +156,7 @@ impl BimApp {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn point_in_space(
         &self,
-        m: &Model,
+        m: &Arc<Model>,
         cam: &Camera,
         at: (f64, f64),
         ppp: f32,
@@ -168,7 +174,8 @@ impl BimApp {
         let reach = Reach { point: SNAP * f64::from(ppp) * per_px, line: f64::from(PICK) * f64::from(ppp) * per_px };
         let level = m.elements.get(id).and_then(|e| m.level_of(e)).and_then(|g| m.elements.id(g))?;
         let avoid = BTreeSet::from([id]);
-        let found = snap::snap_without(m, level, P2(q[0], q[1]), reach, &[from], square, &self.snaps_now(), &[], &avoid);
+        let found =
+            self.canvas.targets.borrow_mut().snap_without(m, level, P2(q[0], q[1]), reach, &[from], square, &self.snaps_now(), &[], &avoid);
         (found.at.0.is_finite() && found.at.1.is_finite()).then_some(found.at)
     }
 

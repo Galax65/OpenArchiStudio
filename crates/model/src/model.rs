@@ -17400,6 +17400,38 @@ mod tests {
     }
 
     #[test]
+    fn plan_targets_follow_the_drag_exclusions_and_rebuild_after_a_hosted_edit() -> Result<(), String> {
+        use crate::snap::{Cursor, Reach, Snaps, snap_without};
+        use std::{collections::BTreeSet, sync::Arc};
+        let view = 100000;
+        let mut m = Model::new("Site");
+        let host = m.insert(wall(m.guid(view), P2(0., 0.), P2(5000., 0.)));
+        let opening = m.insert(door(m.guid(host), 1700.));
+        let mut model = Arc::new(m);
+        let mut cursor = Cursor::default();
+        let mut check = |m: &Arc<Model>, view: Id, x, avoid: &BTreeSet<Id>| {
+            let at = P2(x, 97.);
+            let reach = Reach { point: 40., line: 25. };
+            let options = Snaps::default();
+            let found = cursor.snap_without(m, view, at, reach, &[], false, &options, &[], avoid);
+            assert_eq!(found, snap_without(m, view, at, reach, &[], false, &options, &[], avoid));
+            found.source
+        };
+        let empty = BTreeSet::new();
+        assert_eq!(check(&model, view, 1252., &empty), Some(opening));
+        assert_ne!(check(&model, view, 1252., &BTreeSet::from([opening])), Some(opening));
+        assert_ne!(check(&model, 100001, 1252., &empty), Some(opening));
+        assert_eq!(check(&model, view, 2151., &empty), Some(opening));
+        let before = model.clone();
+        let Some(Element::Door(d)) = Arc::make_mut(&mut model).elements.get_mut(opening) else { return Err("expected a door".into()) };
+        d.offset += 600.;
+        assert_ne!(check(&model, view, 1252., &empty), Some(opening));
+        assert_eq!(check(&model, view, 1852., &empty), Some(opening));
+        assert_eq!(check(&before, view, 1252., &empty), Some(opening));
+        Ok(())
+    }
+
+    #[test]
     fn a_new_model_has_two_levels_and_checks_clean() {
         let m = Model::new("House");
         let names: Vec<&str> = m.levels().iter().map(|(_, l)| l.name.as_str()).collect();

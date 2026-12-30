@@ -54,7 +54,7 @@ impl BimApp {
     /// The point the edit tool would take at pixel `at` of the 3D view showing `base`: on the plane facing the camera
     /// ([`BimApp::facing_point`]), else on the face under the cursor, snapped, the second on the first's plane; with the plane
     /// it is on and what it snapped to. Shift, or the Options Bar's Constrain, holds Move and Copy square to their base.
-    pub(super) fn edit_point(&self, base: &Model, at: Option<(f64, f64)>, shift: bool) -> Option<EditPoint> {
+    pub(super) fn edit_point(&self, base: &Arc<Model>, at: Option<(f64, f64)>, shift: bool) -> Option<EditPoint> {
         if !self.edits_3d() {
             return None;
         }
@@ -92,7 +92,7 @@ impl BimApp {
         let face = if held.is_some() { None } else { *under };
         let (q, plane) = aim(base, &cam, at, held, None, face).or_else(upright)?;
         let from: Vec<P2> = first.into_iter().collect();
-        let f = snap3d(base, &cam, at, o.ppp, q, plane, &from, square, &self.snaps_now());
+        let f = snap3d(&self.canvas.targets, base, &cam, at, o.ppp, q, plane, &from, square, &self.snaps_now());
         let snap = (!matches!(f.kind, Kind::Free)).then(|| f.kind.name());
         Some(EditPoint { at: [f.at.0, f.at.1, plane.z], plane: Some(plane), snap })
     }

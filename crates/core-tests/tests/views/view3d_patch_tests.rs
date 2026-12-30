@@ -299,6 +299,48 @@ fn an_edit_s_patch_over_a_scene_is_read_and_picked_as_the_whole_scene() {
 }
 
 #[test]
+fn structural_edits_keep_the_same_scene_and_mesh_as_a_full_build() {
+    let mut s = house();
+    s.script(
+        r#"wall {"points":[[0,12000],[8500,12000]],"height":3600}
+           door {"at":[1200,12000]}
+           window {"at":[4500,12000]}
+           floor {"boundary":[[0,14000],[6000,14000],[6000,18000],[0,18000]],"openings":[[[1000,15000],[2000,15000],[2000,16000],[1000,16000]]]}
+           beam {"points":[[0,19000],[5800,19000]],"offset":3400,"end_offset":3600}"#,
+    )
+    .unwrap();
+    let last = |category| *of(&s, category).last().unwrap();
+    let (wall, door, window, slab, beam, column) =
+        (last("wall"), last("door"), last("window"), last("floor"), last("beam"), last("column"));
+    let mut kept = Kept::of(&s);
+    let far = of(&s, "column")[0];
+    let edits = [
+        ("move", json!({"ids":[wall],"by":[0,-300]})),
+        ("wall_length", json!({"id":wall,"value":8750})),
+        ("modify", json!({"id":wall,"height":3800})),
+        ("edit_contour", json!({"id":slab,"node":[6000,18000],"action":"move_node","to":[6300,18000]})),
+        ("edit_contour", json!({"id":slab,"edge":[3000,14000],"action":"offset_edge","to":[3000,13700]})),
+        ("modify", json!({"id":slab,"offset":120})),
+        ("move", json!({"ids":[slab],"by":[200,100]})),
+        ("move", json!({"ids":[beam],"end":"end","by":[300,0]})),
+        ("modify", json!({"id":beam,"offset":3200,"end_offset":3400})),
+        ("move", json!({"ids":[beam],"by":[0,-100]})),
+        ("modify", json!({"id":column,"height":3875,"base_offset":50})),
+        ("move", json!({"ids":[column],"by":[-250,120]})),
+        ("undo", json!({})),
+        ("redo", json!({})),
+    ];
+    let count = edits.len();
+    for (cmd, params) in edits {
+        kept.run(&mut s, cmd, &params);
+        let under = kept.scene.under.as_ref().unwrap();
+        assert!(!under.reached.contains(&far), "{cmd} {params} reached an unrelated column");
+        assert!([wall, door, window].iter().all(|id| under.gone.contains(id)), "the wall and both inserts moved");
+    }
+    assert_eq!((kept.made.patches, kept.made.whole), (count, 0));
+}
+
+#[test]
 fn moving_and_resizing_one_window_reuses_the_other_inserts_in_its_wall() {
     let mut s = house();
     let wall = s.execute("wall", &json!({"points":[[0,12000],[32000,12000]],"height":3500})).unwrap()["ids"][0].as_u64().unwrap();

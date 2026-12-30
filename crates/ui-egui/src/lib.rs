@@ -640,8 +640,13 @@ fn heavy_move(model: &Model) -> bool {
     model.elements.len() >= 1_000 || !model.solid_operations.is_empty()
 }
 
+enum RetryEdit {
+    Placement(Box<orbit::PlacementDrag>),
+    Measurements(context::dimensions::Dialog),
+}
+
 struct Moving {
-    retry: Option<Box<orbit::PlacementDrag>>,
+    retry: Option<RetryEdit>,
     command: &'static str,
     params: Value,
     worker: view_worker::Latest<(engine::EditJob, Value), Result<engine::CheckedEdit, String>>,
@@ -686,8 +691,10 @@ impl BimApp {
             Ok(()) => Status::default(),
             Err(text) => {
                 self.conflict_refused(moving.command, &moving.params, &text);
-                if let Some(drag) = moving.retry {
-                    self.retry_placement(*drag, &text);
+                match moving.retry {
+                    Some(RetryEdit::Placement(drag)) => self.retry_placement(*drag, &text),
+                    Some(RetryEdit::Measurements(d)) => self.retry_measurements(d, &text),
+                    None => {}
                 }
                 Status { text, error: true }
             }

@@ -142,6 +142,13 @@ impl BimApp {
         self.measurements = Some(Dialog { source: Arc::downgrade(m), id, fields, error: None });
     }
 
+    pub(crate) fn retry_measurements(&mut self, mut dialog: Dialog, reason: &str) {
+        if dialog.source.ptr_eq(&Arc::downgrade(&self.session.model)) && self.measurable() == Some(dialog.id) {
+            dialog.error = Some(reason.into());
+            self.measurements = Some(dialog);
+        }
+    }
+
     pub(crate) fn measurements_window(&mut self, ctx: &Context) {
         let Some(mut d) = self.measurements.take() else { return };
         let m = Arc::clone(&self.session.model);
@@ -188,6 +195,12 @@ impl BimApp {
             match d.command(&m) {
                 Ok(None) => return,
                 Ok(Some((cmd, params))) => {
+                    if self.start_edit(cmd, &params) {
+                        if let Some(moving) = &mut self.moving {
+                            moving.retry = Some(crate::RetryEdit::Measurements(d));
+                        }
+                        return;
+                    }
                     if self.run(cmd, params).is_some() {
                         return;
                     }

@@ -857,14 +857,25 @@ fn aim(
 /// (`snap::snap`: ends, middles, crossings, guides from `from`, else the nearest 10 mm), within as many mm of it as the snap's
 /// points cover on the plane there.
 #[allow(clippy::too_many_arguments)]
-fn snap3d(m: &Model, cam: &Camera, at: (f64, f64), ppp: f32, q: P3, plane: CursorPlane, from: &[P2], square: bool, o: &Snaps) -> Found {
+fn snap3d(
+    targets: &std::cell::RefCell<snap::Cursor>,
+    m: &Arc<Model>,
+    cam: &Camera,
+    at: (f64, f64),
+    ppp: f32,
+    q: P3,
+    plane: CursorPlane,
+    from: &[P2],
+    square: bool,
+    o: &Snaps,
+) -> Found {
     let per_px = cam
         .on_plane((at.0 + 1.0, at.1), plane.z)
         .map(|r| (r[0] - q[0]).hypot(r[1] - q[1]))
         .filter(|d| d.is_finite() && *d > 0.0)
         .unwrap_or(1.0 / cam.scale.max(1e-9));
     let reach = Reach { point: SNAP * f64::from(ppp) * per_px, line: f64::from(PICK) * f64::from(ppp) * per_px };
-    snap::snap(m, plane.level, P2(q[0], q[1]), reach, from, square, o)
+    targets.borrow_mut().snap_without(m, plane.level, P2(q[0], q[1]), reach, from, square, o, &[], &BTreeSet::new())
 }
 
 /// What the Aligned Dimension tool picks at pixel `at` of the 3D view through `cam` (`ppp` pixels a point): a corner seen within
@@ -2482,7 +2493,7 @@ impl BimApp {
                             && let Some(moving) = &mut self.moving
                         {
                             drag.stop_trial();
-                            moving.retry = Some(Box::new(drag));
+                            moving.retry = Some(crate::RetryEdit::Placement(Box::new(drag)));
                         }
                     } else {
                         let failed = self.run(cmd, params).is_none();
@@ -2902,7 +2913,7 @@ impl BimApp {
                 let level = model.elements.get(id).and_then(|e| model.level_of(e)).and_then(|g| model.elements.id(g));
                 let landed = level.map(|level| {
                     let plane = CursorPlane { on: id, level, offset: 0.0, z: q[2] };
-                    snap3d(&model, &cam, px(now), ppp, at, plane, &[], shift, &snaps).at
+                    snap3d(&self.canvas.targets, &model, &cam, px(now), ppp, at, plane, &[], shift, &snaps).at
                 });
                 (landed.unwrap_or(P2(at[0], at[1])), q[2])
             }),
@@ -3663,7 +3674,7 @@ impl BimApp {
         let aimed = |picker: &Option<Picker>, at: Pos2| -> Option<(P3, CursorPlane, Found)> {
             let under = picker.as_ref().and_then(|k| k.surface(Some(scene), &cam, px(at)));
             let (q, plane) = aim(&model, &cam, px(at), held, fallback, under)?;
-            let f = snap3d(&model, &cam, px(at), ppp, q, plane, &from, shift, &snaps);
+            let f = snap3d(&self.canvas.targets, &model, &cam, px(at), ppp, q, plane, &from, shift, &snaps);
             Some(([f.at.0, f.at.1, plane.z], plane, f))
         };
         if let Some((q, plane, found)) = hover.filter(|_| drawing && o.drag.is_none()).and_then(|at| aimed(&o.picker, at))

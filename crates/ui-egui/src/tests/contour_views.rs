@@ -249,6 +249,29 @@ fn in_3d_a_corner_behind_another_element_has_no_panel() {
 }
 
 #[test]
+fn in_3d_a_selected_slab_keeps_its_drag_handles_over_a_wall() {
+    for (x, expected) in [(6000., 27e6), (3000., 30e6)] {
+        let (mut h, id) = in_space(
+            r#"floor {"boundary": [[0,0],[6000,0],[6000,4000],[0,4000]]}
+wall {"points": [[-1000,-600],[7000,-600]], "thickness": 300, "height": 6000}"#,
+            "floor",
+        );
+        let before = h.state().session.history().len();
+        let a = h.state().screen3([x, 0., 0.]);
+        let b = h.state().screen3([x, -1000., 0.]);
+        drag_screen(&mut h, a, b, PointerButton::Primary);
+        assert_eq!(h.state().selection, [id]);
+        assert_eq!(h.state().session.history().len(), before + 1);
+        let Some(Element::Floor(f)) = h.state().session.model.elements.get(id) else { panic!("a floor") };
+        let area = geom::area(&f.boundary).abs();
+        assert!((area - expected).abs() < 3e5, "{area} at {x}");
+        h.state_mut().run("undo", json!({}));
+        let Some(Element::Floor(f)) = h.state().session.model.elements.get(id) else { panic!("a floor") };
+        assert!((geom::area(&f.boundary).abs() - 24e6).abs() < 1.);
+    }
+}
+
+#[test]
 fn a_sheets_view_is_taken_by_a_click_on_its_corner_and_put_down_by_the_next() {
     let mut h = app(
         "wall {\"points\": [[0,0],[4200,0]]}\nsheet {\"name\": \"Plans\", \"title_block\": \"none\"}\nplace {\"sheet\": \"A101\", \"view\": \"Level 1\", \"at\": [150,140], \"scale\": 100}",

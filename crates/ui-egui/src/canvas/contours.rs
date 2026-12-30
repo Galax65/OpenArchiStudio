@@ -318,7 +318,7 @@ impl BimApp {
     }
 
     /// The node or edge the pointer is by at `p`: of what is selected, else of `beside`, an element that isn't.
-    fn contour_spot(&mut self, m: &Arc<Model>, board: &Board, p: Pos2, nodes: &[(Id, P2)], beside: Option<Id>) -> Option<Spot> {
+    fn contour_spot(&mut self, m: &Arc<Model>, board: &Board, p: Pos2, nodes: &[(Id, P2)], beside: Option<Id>, held: bool) -> Option<Spot> {
         let mut ids: Vec<Id> = if self.selection.len() <= MOST { self.selection.clone() } else { Vec::new() };
         ids.extend(beside);
         ids.retain(|id| self.free_to_edit(*id) && board.has(m, *id));
@@ -326,7 +326,7 @@ impl BimApp {
             Shows::Plan { view, .. } | Shows::Drawing { view, .. } => view,
             Shows::Space { .. } => {
                 let shapes: Vec<_> = ids.into_iter().map(|id| (id, self.canvas.contours.tiers(m, id))).collect();
-                return self.spot_in_space(m, board, p, &shapes);
+                return self.spot_in_space(m, board, p, &shapes, held);
             }
         };
         let q = (p.x - board.rect.left(), p.y - board.rect.top());
@@ -380,7 +380,7 @@ impl BimApp {
             && let &[one] = &self.selection[..]
             && !(board.in_space() && model.wall(one).is_some())
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
-            && let Some(spot) = self.contour_spot(&model, board, from, &[], None)
+            && let Some(spot) = self.contour_spot(&model, board, from, &[], None, true)
             && spot.contour
             && let Some(action) = (match spot.part {
                 Part::Node(_) => Some(Action::MoveNode),
@@ -404,7 +404,7 @@ impl BimApp {
         if let Some(p) = self.contour_click(response, board)
             && !click_modifiers(ui).any()
             && !self.over_dimension_control
-            && let Some(spot) = self.contour_spot(&model, board, p, nodes, None)
+            && let Some(spot) = self.contour_spot(&model, board, p, nodes, None, false)
         {
             if !spot.contour {
                 return false;
@@ -458,7 +458,7 @@ impl BimApp {
         if contours.over.is_some() && stayed.is_none() {
             wait(REST);
         }
-        let spot = on_view.and_then(|p| self.contour_spot(model, board, p, nodes, stayed));
+        let spot = on_view.and_then(|p| self.contour_spot(model, board, p, nodes, stayed, false));
         let selected = spot.is_some_and(|s| self.selection.contains(&s.id));
         let bounds = self.canvas.contours.bounds;
         let contours = &mut self.canvas.contours;
@@ -627,7 +627,7 @@ impl BimApp {
 
     /// Where the pointer at `p` has the place taken of an element's contour: snapped as the view snaps, but never to the element itself,
     /// which is still where it was. None where the view is edge-on to the plane the edit moves over.
-    fn contour_point(&self, m: &Model, board: &Board, spot: &Spot, p: Pos2, square: bool, hovered: Option<Id>) -> Option<P2> {
+    fn contour_point(&self, m: &Arc<Model>, board: &Board, spot: &Spot, p: Pos2, square: bool, hovered: Option<Id>) -> Option<P2> {
         let q = (p.x - board.rect.left(), p.y - board.rect.top());
         let from = spot.shown;
         match &board.shows {
@@ -637,7 +637,17 @@ impl BimApp {
                 let reach = Reach { point: SNAP / view.scale, line: f64::from(PICK) / view.scale };
                 let under = openarchistudio_core::drawing_plane::snap_lines(m, board.key, hovered);
                 let avoid = std::collections::BTreeSet::from([spot.id]);
-                let found = snap::snap_without(m, board.key, raw, reach, &[from], square, &self.snaps_now(), &under, &avoid);
+                let found = self.canvas.targets.borrow_mut().snap_without(
+                    m,
+                    board.key,
+                    raw,
+                    reach,
+                    &[from],
+                    square,
+                    &self.snaps_now(),
+                    &under,
+                    &avoid,
+                );
                 if found.kind != snap::Kind::Free {
                     return Some(found.at);
                 }
