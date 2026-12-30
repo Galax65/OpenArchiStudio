@@ -1,6 +1,6 @@
 # The Linux job builds and unpacks the portable ZIP. Windows runs both programs from the same ZIP.
 #
-#   packaging\windows\portable.ps1 -Version 0.1.0 -BinDir target\x86_64-pc-windows-gnu\release
+#   packaging\windows\portable.ps1 -Version 0.1.0 -BinDir target\x86_64-pc-windows-gnullvm\release
 #   packaging\windows\portable.ps1 -Version 0.1.0 -Archive openarchistudio-0.1.0-windows-x64-portable.zip
 #
 # The zip is openarchistudio-<version>-windows-x64-portable.zip in the current folder (its name goes to PORTABLE in $GITHUB_ENV, in
@@ -52,6 +52,7 @@ Add-Type -Namespace Win32 -Name Shell -MemberDefinition '[DllImport("shell32.dll
 $icons = [Win32.Shell]::ExtractIconExW("$inside\OpenArchiStudio.exe", -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
 if ($icons -ne 1) { throw "OpenArchiStudio.exe should carry one icon, not $icons" }
 $said = & "$inside\openarchistudio-cli.exe" --version
+if ($LASTEXITCODE -ne 0) { throw ('The unzipped CLI exited with 0x{0:X8}' -f $LASTEXITCODE) }
 if ($said -ne "OpenArchiStudio CLI $Version") { throw "expected 'OpenArchiStudio CLI $Version' from the unzipped CLI, got '$said'" }
 # The window's program has no console, so what it prints goes nowhere: its exit code is what says it ran.
 $app = Start-Process "$inside\OpenArchiStudio.exe" -ArgumentList '--version' -WindowStyle Hidden -Wait -PassThru

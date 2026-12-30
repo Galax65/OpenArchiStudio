@@ -32,10 +32,10 @@ retry the failed macOS job from the original run once GitHub has capacity again.
 
 ## Cross-compilation
 
-- Windows binaries use Rust's `x86_64-pc-windows-gnu` target with MinGW-w64 and static compiler runtimes.
+- Windows binaries use Rust's `x86_64-pc-windows-gnullvm` target with LLVM-MinGW and the Windows Universal C Runtime.
   `packaging/windows/cross-build.sh` checks the PE architecture, subsystem, runtime DLLs and icon resources.
   `portable.ps1` makes the ZIP with PowerShell on Ubuntu and accepts `-Archive` to check the downloaded ZIP on Windows.
-  The installer uses the same WiX source and UI as a local Windows build.
+  The installer uses the same WiX source and UI as a local Windows build, with MSZIP compression for Wine.
 - The two macOS jobs each use a pinned cargo-portable with Clang and Darwin link stubs. They audit library imports against
   the deployment target in Info.plist. Linux combines the arm64 and x86_64 executables with llvm-lipo, signs the app
   and CLI ad hoc with rcodesign, and verifies the HFSX disk image by extracting it and comparing files and permissions.
@@ -45,10 +45,10 @@ retry the failed macOS job from the original run once GitHub has capacity again.
 
 ## Platform packages
 
-- Packages: `packaging/linux/package.sh` writes the AppImage, deb, rpm and tarball into `dist/release` (build on Ubuntu
-  22.04, as CI does, so they run on its glibc and later; riscv64 is cross-built on 24.04, deb, rpm and tarball only, as the
-  `linux-riscv64` job shows); `flatpak-bundle.sh` and `arch-package.sh` repackage that tarball as a Flatpak and an Arch
-  package; `packaging/macos/package.sh` makes the DMG and CLI ZIP. After touching `packaging/`, run shellcheck on the scripts
+- Linux release packages target x86_64 on Ubuntu 22.04. A single build supplies the AppImage, deb, rpm and tarball.
+  Flatpak and Arch Linux packaging reuse the tarball. The release workflow compiles Windows x64 once and builds
+  macOS for Apple Silicon and Intel, then combines those two programs into one universal app and one universal CLI.
+  `packaging/macos/package.sh` makes the DMG and CLI ZIP. After touching `packaging/`, run shellcheck on the scripts
   and actionlint on the workflow, run the Linux one through, and install the deb in a clean container. The app id is
   `local.openarchistudio.desktop` everywhere (`APP_ID`, the desktop file, AppStream, the Flatpak, the bundle); the icons come
   from `assets/app-icon/openarchistudio.svg`. Run `node packaging/icons.cjs` to refresh the desktop exports.

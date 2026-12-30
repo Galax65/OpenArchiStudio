@@ -1,10 +1,9 @@
 # Each dev push builds Windows, Linux and macOS previews on Linux. A vMAJOR.MINOR.PATCH tag
 # on main publishes all packages. Manual runs only produce artifacts.
 #   Windows  openarchistudio-<version>-windows-x64.msi
-#   Linux    openarchistudio-<version>-linux-<x86_64|aarch64>.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
-#            openarchistudio-<version>-linux-riscv64.{deb,rpm,tar.gz}
+#   Linux    openarchistudio-<version>-linux-x86_64.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
 #   macOS    openarchistudio-<version>-macos-universal.dmg, openarchistudio-cli-<version>-macos-universal.zip
-# The desktop app updates itself from three of these, by name: the .msi, the .AppImage of each architecture and the .dmg
+# The desktop app updates itself from three of these, by name: the .msi, the .AppImage and the .dmg
 # (`Target::asset_name` in crates/update). Rename one here and there, or updates stop installing. Each must be published with
 # `gh release create`, which is what gives it the SHA-256 digest the updater checks it against.
 name: Release
@@ -52,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(github.ref_type == 'tag' && '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm","macOS"]' || '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm"]') }}
+        runner: ${{ fromJSON(github.ref_type == 'tag' && '["windows-latest","ubuntu-22.04","macOS"]' || '["windows-latest","ubuntu-22.04"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Linux libraries
@@ -85,17 +84,14 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --config ci/fast-build.toml
 
-  # Thin LTO for the two programs would compete for the same four cores.
-  # Give each a full runner and transfer only the finished executables.
-  windows-build:
-    name: Windows x64 ${{ matrix.package }}
+  # One Cargo invocation shares the common crates between the editor and CLI.
+  windows:
+    name: Windows x64
     needs: prepare
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        include:
-          - { package: openarchistudio, exe: OpenArchiStudio.exe }
-          - { package: openarchistudio-cli, exe: openarchistudio-cli.exe }
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BIN_DIR: target/x86_64-pc-windows-gnullvm/release
     steps:
       - uses: actions/checkout@v4
 
@@ -106,7 +102,7 @@ jobs:
       # version. The next dev push can reuse the same dependency cache.
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: portable-mingw-${{ matrix.package }}
+          shared-key: portable-llvm-mingw
           save-if: ${{ github.ref_type == 'branch' }}
           cache-on-failure: true
       - name: Set package version
@@ -118,40 +114,18 @@ jobs:
       - name: MinGW and PE tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 llvm-18
+          sudo apt-get install -y --no-install-recommends binutils-mingw-w64-x86-64 llvm-18
       - name: Build
-        run: bash packaging/windows/cross-build.sh "${{ matrix.package }}"
+        run: bash packaging/windows/cross-build.sh
 
       - name: Build timings
         uses: actions/upload-artifact@v4
         if: always() && hashFiles('target/cargo-timings/cargo-timing.html') != ''
         with:
-          name: windows-build-timings-${{ matrix.package }}
+          name: windows-build-timings
           path: target/cargo-timings/cargo-timing.html
           retention-days: 7
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-bin-${{ matrix.package }}
-          path: target/x86_64-pc-windows-gnu/release/${{ matrix.exe }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-  windows:
-    name: Windows x64 package
-    needs: [prepare, windows-build]
-    runs-on: ubuntu-24.04
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      BIN_DIR: target/x86_64-pc-windows-gnu/release
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: windows-bin-*
-          merge-multiple: true
-          path: ${{ env.BIN_DIR }}
       - name: Portable ZIP
         shell: pwsh
         run: packaging/windows/portable.ps1 -Version $env:VERSION -BinDir $env:BIN_DIR
@@ -213,21 +187,11 @@ jobs:
 
   linux:
     needs: prepare
-    name: Linux ${{ matrix.arch }}
+    name: Linux x86_64
     # The oldest Ubuntu runner, so the binaries need glibc 2.35 at most and run on the distros after it.
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: ${{ fromJSON(needs.prepare.outputs.preview == 'true' && '["x86_64"]' || '["x86_64","aarch64"]') }}
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Set package version
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash ci/package-version.sh apply "$VERSION"
-
       # The workspace's debug builds and test binaries filled the runner's disk on 2026-12-08 ("No space left on device").
       # These preinstalled SDKs are not used here.
       - name: Free disk space
@@ -242,26 +206,42 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev \
             libxrandr-dev libxi-dev libgl1-mesa-dev desktop-file-utils appstream zsync
-          packaging/linux/install-nfpm.sh ${{ matrix.arch == 'aarch64' && 'arm64' || 'amd64' }}
+      - name: Install nfpm
+        if: needs.prepare.outputs.preview != 'true'
+        run: packaging/linux/install-nfpm.sh amd64
 
       - name: Rust
         run: rustup update stable && rustup default stable
 
-      - name: Build and package
-        run: packaging/linux/package.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-release-x86_64
+          save-if: ${{ github.ref_type == 'branch' }}
+      - name: Set package version
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash ci/package-version.sh apply "$VERSION"
 
-      - name: Check
+      - name: Build and package
+        env:
+          FORMATS: ${{ needs.prepare.outputs.preview == 'true' && 'appimage tar' || 'appimage tar deb rpm' }}
+        run: packaging/linux/package.sh --formats "$FORMATS"
+      - name: Check distribution packages
+        if: needs.prepare.outputs.preview != 'true'
         run: |
           dpkg-deb --info dist/release/*.deb
           dpkg-deb --contents dist/release/*.deb | grep -E 'usr/bin/|metainfo|applications|mime'
           rpm -qip dist/release/*.rpm
+      - name: Run AppImage
+        run: |
           for appimage in dist/release/*.AppImage; do
             chmod +x "$appimage"
             APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
           done
 
       - name: Install the deb on a clean Ubuntu image
-        if: matrix.arch == 'x86_64'
+        if: needs.prepare.outputs.preview != 'true'
         run: |
           docker run --rm -v "$PWD/dist/release:/packages:ro" ubuntu:22.04 bash -ec '
             export DEBIAN_FRONTEND=noninteractive
@@ -274,7 +254,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           compression-level: 0
-          name: openarchistudio-linux-${{ matrix.arch }}
+          name: openarchistudio-linux-x86_64
           path: dist/release/*
           if-no-files-found: error
 
@@ -282,15 +262,9 @@ jobs:
   # AppImage, the deb and the rpm.
   flatpak:
     if: needs.prepare.outputs.preview != 'true'
-    name: Flatpak ${{ matrix.arch }}
+    name: Flatpak x86_64
     needs: [prepare, linux]
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-24.04 }
-          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Set package version
@@ -301,7 +275,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: openarchistudio-linux-${{ matrix.arch }}
+          name: openarchistudio-linux-x86_64
           path: dist/linux
 
       - name: Tools
@@ -314,24 +288,20 @@ jobs:
 
       # Builds the bundle, installs it per user and runs openarchistudio-cli --version inside its sandbox.
       - name: Build and check the bundle
-        run: packaging/linux/flatpak-bundle.sh dist/linux/openarchistudio-*-linux-${{ matrix.arch }}.tar.gz
+        run: packaging/linux/flatpak-bundle.sh dist/linux/openarchistudio-*-linux-x86_64.tar.gz
 
       - uses: actions/upload-artifact@v4
         with:
           compression-level: 0
-          name: openarchistudio-flatpak-${{ matrix.arch }}
+          name: openarchistudio-flatpak-x86_64
           path: dist/release/*.flatpak
           if-no-files-found: error
 
   arch:
     if: needs.prepare.outputs.preview != 'true'
-    name: Arch ${{ matrix.arch }}
+    name: Arch x86_64
     needs: [prepare, linux]
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x86_64, aarch64]
     steps:
       - uses: actions/checkout@v4
       - name: Set package version
@@ -342,15 +312,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: openarchistudio-linux-${{ matrix.arch }}
+          name: openarchistudio-linux-x86_64
           path: dist/linux
 
       # makepkg exists only on Arch and refuses root: an Arch container, and an ordinary user in it.
-      # The package holds only the tarball's files, so this x86_64 runner makes the aarch64 one too.
       - name: Build the package
         run: |
           mkdir -p dist/release && chmod 777 dist/release
-          docker run --rm -i -e TARGET="${{ matrix.arch }}" -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+          docker run --rm -i -e TARGET="x86_64" -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
             -v "$PWD:/work" -w /work archlinux:base-devel bash -s <<'EOF'
           set -euo pipefail
           useradd -m builder
@@ -360,72 +329,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           compression-level: 0
-          name: openarchistudio-arch-${{ matrix.arch }}
+          name: openarchistudio-arch-x86_64
           path: dist/release/*.pkg.tar.zst
-          if-no-files-found: error
-
-  linux-riscv64:
-    needs: prepare
-    if: needs.prepare.outputs.preview != 'true'
-    name: Linux riscv64
-    # Cross-built on Ubuntu 24.04, whose ports archive has the riscv64 libraries to build against: the
-    # packages need glibc 2.39 or later. No AppImage: appimagetool has no riscv64 runtime.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set package version
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash ci/package-version.sh apply "$VERSION"
-
-      - name: Tools
-        timeout-minutes: 30
-        run: |
-          . /etc/os-release
-          sudo dpkg --add-architecture riscv64
-          # The archive's sources keep to amd64; riscv64 comes from the ports archive.
-          sudo sed -i '/^Types: deb/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
-          for suite in "$VERSION_CODENAME" "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security"; do
-            echo "deb [arch=riscv64] https://ports.ubuntu.com/ubuntu-ports $suite main universe restricted multiverse"
-          done | sudo tee /etc/apt/sources.list.d/riscv64.list
-          sudo apt-get update
-          # Multi-Arch wants one libc6 version on both, and the ports archive can be an update ahead of the runner's amd64 mirror.
-          libc="$(dpkg-query -W -f='${Version}' libc6:amd64)"
-          sudo apt-get install -y --no-install-recommends gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu \
-            libc6-dev-riscv64-cross libc6:riscv64="$libc" libc6-dev:riscv64="$libc" qemu-user pkg-config desktop-file-utils appstream \
-            libdbus-1-dev:riscv64 libxkbcommon-dev:riscv64 libwayland-dev:riscv64 libx11-dev:riscv64 libxrandr-dev:riscv64 \
-            libxi-dev:riscv64 libgl1-mesa-dev:riscv64
-          packaging/linux/install-nfpm.sh amd64
-
-      - name: Rust
-        run: rustup update stable && rustup default stable && rustup target add riscv64gc-unknown-linux-gnu
-
-      # package.sh runs both binaries once under QEMU.
-      - name: Build and package
-        env:
-          CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER: riscv64-linux-gnu-gcc
-          PKG_CONFIG_SYSROOT_DIR: /
-          PKG_CONFIG_PATH: /usr/lib/riscv64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-          PKG_CONFIG_ALLOW_CROSS: "1"
-          CROSS_ARCH: riscv64
-          CROSS_TARGET: riscv64gc-unknown-linux-gnu
-          CROSS_COMPILE: riscv64-linux-gnu-
-          EMULATOR: qemu-riscv64
-          QEMU_LD_PREFIX: /usr/riscv64-linux-gnu
-        run: packaging/linux/package.sh --formats "deb rpm tar"
-
-      - name: Check
-        run: |
-          dpkg-deb --info dist/release/*-linux-riscv64.deb
-          dpkg-deb --contents dist/release/*-linux-riscv64.deb | grep -E 'usr/bin/|metainfo|applications|mime'
-          rpm -qip dist/release/*-linux-riscv64.rpm
-
-      - uses: actions/upload-artifact@v4
-        with:
-          compression-level: 0
-          name: openarchistudio-linux-riscv64
-          path: dist/release/*
           if-no-files-found: error
 
   macos-build:
@@ -601,9 +506,9 @@ jobs:
       ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
           needs.prepare.result == 'success' && needs.check.result == 'success' && needs.windows-test.result == 'success' &&
           needs.linux.result == 'success' && needs.flatpak.result == 'success' && needs.arch.result == 'success' &&
-          needs.linux-riscv64.result == 'success' && needs.macos.result == 'success' &&
+          needs.macos.result == 'success' &&
           (needs.prepare.outputs.sign != 'true' || needs.macos-sign.result == 'success') }}
-    needs: [prepare, check, windows-test, linux, flatpak, arch, linux-riscv64, macos, macos-sign]
+    needs: [prepare, check, windows-test, linux, flatpak, arch, macos, macos-sign]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
