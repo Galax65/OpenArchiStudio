@@ -1904,7 +1904,16 @@ fn make_solids(
         }
         match e {
             Element::Wall(w) if crate::curtain::pattern(m, w).is_some() => curtain_solids(&mut out, m, id, w),
-            Element::Wall(_) => out.extend(wall_solids(m, id, index)),
+            Element::Wall(_) => {
+                let body = wall_solids(m, id, index);
+                if finished
+                    && let Some(index) = index
+                    && index.combination == 0
+                {
+                    crate::solid_cuts::remember_wall(m, id, e, index, &body);
+                }
+                out.extend(body);
+            }
             Element::Floor(_) => out.extend(framed_floor(m, id, host_slab_solids(m, id, e, index))),
             Element::Roof(_) => out.extend(framed_roof(m, id, host_slab_solids(m, id, e, index))),
             Element::Ceiling(_) => out.extend(host_slab_solids(m, id, e, index)),

@@ -783,6 +783,7 @@ struct KeptShapes {
     /// cut from ([`crate::cut_bodies`]).
     cut: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
     cut_state: (u64, u64),
+    cut_layers: Option<crate::shared::Identity<crate::project_layers::Book>>,
 }
 
 impl KeptShapes {
@@ -929,6 +930,14 @@ impl Derived {
         let made = Arc::new(crate::walls::ColumnContacts::for_model(m));
         *now = Some((token, version, m.types.identity(), Arc::clone(&made)));
         made
+    }
+
+    /// Only the model's own index, never a private view's or another snapshot's.
+    pub(crate) fn model_index(&self, m: &crate::model::Model, index: &crate::walls::Index) -> bool {
+        self.index.lock().is_ok_and(|kept| {
+            kept.as_ref()
+                .is_some_and(|(t, v, of, own)| std::ptr::eq(own.as_ref(), index) && (*t, *v) == m.elements.state() && of.is_of(&m.types))
+        })
     }
 
     /// The tile index of the walls and runs of `elements` with `types`, kept until either changes: the index of the model
@@ -1277,6 +1286,7 @@ impl Derived {
         let state = model.cut_state();
         if let Ok(kept) = self.shapes.lock()
             && kept.cut_state == state
+            && kept.cut_layers.as_ref().is_some_and(|l| l.is_of(&model.project_layers))
             && kept.are_of(model)
             && let Some(pieces) = kept.cut.get(key)
         {
@@ -1287,7 +1297,9 @@ impl Derived {
             if !kept.are_of(model) {
                 *kept = KeptShapes::of(model);
             }
-            if kept.cut_state != state {
+            // The model's intersection groups can change the operator without an element edit.
+            if kept.cut_state != state || kept.cut_layers.as_ref().is_none_or(|l| !l.is_of(&model.project_layers)) {
+                kept.cut_layers = Some(model.project_layers.identity());
                 kept.cut.clear();
                 kept.cut_state = state;
             }

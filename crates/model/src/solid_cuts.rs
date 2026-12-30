@@ -25,7 +25,10 @@ type Mesh = Vec<[P3; 3]>;
 
 /// An operator's solids where it stands, and their print.
 #[derive(Default)]
-struct Meshes(Vec<Mesh>, Print);
+struct Meshes {
+    parts: Vec<(Mesh, [P3; 2])>,
+    print: Print,
+}
 
 type Placed = std::sync::Arc<Meshes>;
 
@@ -36,9 +39,18 @@ impl Meshes {
             print.add(&mesh.len());
             print.points(mesh.iter().flatten());
         }
-        Placed::new(Meshes(meshes, print.print()))
+        let parts = meshes
+            .into_iter()
+            .map(|mesh| {
+                let bounds = span(&mesh);
+                (mesh, bounds)
+            })
+            .collect();
+        Placed::new(Meshes { parts, print: print.print() })
     }
 }
+
+const MAX_KEPT: usize = 400_000;
 
 // Each view may reuse the same cutting wall or object hundreds of times.
 // This cache belongs to one model snapshot. Drop it on the next change,
@@ -47,6 +59,7 @@ impl Meshes {
 pub(crate) struct Operators {
     operations: Option<crate::solid_operations::Identity>,
     state: (u64, u64),
+    layers: Option<crate::shared::Identity<crate::project_layers::Book>>,
     materials: Option<crate::shared::Identity<BTreeMap<String, crate::model::Material>>>,
     types: Option<crate::shared::Identity<crate::model::Types>>,
     objects: Option<crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>>,
@@ -59,6 +72,7 @@ pub(crate) struct Operators {
 impl Operators {
     fn current(&self, m: &Model) -> bool {
         self.state == m.cut_state()
+            && self.layers.as_ref().is_some_and(|l| l.is_of(&m.project_layers))
             && self.operations.as_ref().is_some_and(|key| key.is_of(&m.solid_operations))
             && self.materials.as_ref().is_some_and(|key| key.is_of(&m.materials))
             && self.types.as_ref().is_some_and(|key| key.is_of(&m.types))
@@ -70,6 +84,7 @@ impl Operators {
         if !self.current(m) {
             *self = Self {
                 state: m.cut_state(),
+                layers: Some(m.project_layers.identity()),
                 operations: Some(m.solid_operations.identity()),
                 materials: Some(m.materials.identity()),
                 types: Some(m.types.identity()),
@@ -81,11 +96,56 @@ impl Operators {
 
     fn keep(&mut self, m: &Model, id: Id, meshes: &Placed) {
         self.bring_to(m);
-        let count = meshes.0.iter().map(Vec::len).sum::<usize>();
-        if count + self.triangles <= 400_000 && !self.meshes.contains_key(&id) {
+        let count = meshes.parts.iter().map(|(mesh, _)| mesh.len()).sum::<usize>();
+        if count + self.triangles <= MAX_KEPT && !self.meshes.contains_key(&id) {
             self.triangles += count;
             self.meshes.insert(id, meshes.clone());
         }
+    }
+}
+
+/// In a local update the wall is made first, then its targets in parallel.
+/// Keep exactly the solids that `Cuts::load` would ask for, before the view
+/// splits them into layers. A view's private joins never define an operator.
+pub(crate) fn remember_wall(m: &Model, id: Id, e: &Element, index: &crate::walls::Index, body: &[crate::view3d::Solid]) {
+    let Some(lookup) = m.derived.made(&m.elements) else { return };
+    let g = m.guid(id);
+    let used = lookup.referrers(&g).any(|key| match m.elements.get(key) {
+        Some(Element::Component(c)) => c.operators().contains(&g),
+        Some(Element::Shell(s)) => s.operators().contains(&g),
+        Some(Element::Morph(p)) => p.operators().contains(&g),
+        _ => false,
+    });
+    if !used || m.solid_target(id) || !m.elements.get(id).is_some_and(|own| std::ptr::eq(own, e)) || !m.derived.model_index(m, index) {
+        return;
+    }
+    let mut room = MAX_KEPT;
+    if let Ok(cache) = m.derived.operators.lock()
+        && cache.current(m)
+    {
+        if cache.meshes.contains_key(&id) {
+            return;
+        }
+        room -= cache.triangles;
+    }
+    let mut meshes = Vec::with_capacity(body.len());
+    for solid in body {
+        let mesh = solid.triangles();
+        if mesh.len() > room {
+            return;
+        }
+        room -= mesh.len();
+        meshes.push(mesh);
+    }
+    #[cfg(any(test, feature = "oracles"))]
+    if crate::oracles::held() {
+        let mut parts = crate::component_geometry::Components::new(m);
+        let cold: Vec<_> = crate::view3d::lazy_solids(m, id, e, &mut parts).iter().map(|s| s.triangles()).collect();
+        assert_eq!(meshes, cold, "operator differs from its unindexed solids");
+    }
+    let placed = Meshes::new(meshes);
+    if let Ok(mut cache) = m.derived.operators.lock() {
+        cache.keep(m, id, &placed);
     }
 }
 
@@ -103,7 +163,7 @@ pub(crate) fn wall_body(m: &Model, id: Id, joins: u32, make: impl FnOnce() -> Ve
     if let Ok(mut cache) = m.derived.operators.lock() {
         cache.bring_to(m);
         let count = made.iter().map(Vec::len).sum::<usize>();
-        if count + cache.triangles <= 400_000 && !cache.walls.contains_key(&key) {
+        if count + cache.triangles <= MAX_KEPT && !cache.walls.contains_key(&key) {
             cache.triangles += count;
             cache.walls.insert(key, Arc::clone(&made));
         }
@@ -238,15 +298,15 @@ impl Cuts {
         m: &Model,
         operators: &[Guid],
         depth: usize,
-        mut cut: impl FnMut(&Mesh, &mut csg::Meter) -> Result<(), String>,
+        mut cut: impl FnMut(&Mesh, [P3; 2], &mut csg::Meter) -> Result<(), String>,
     ) -> Result<(), String> {
         if depth >= MAX_DEPTH {
             return Err("solid cut depth exceeded".into());
         }
         for &g in operators {
             let Some(meshes) = self.load(m, g, depth)? else { continue };
-            for mesh in &meshes.0 {
-                cut(mesh, &mut self.meter)?;
+            for (mesh, bounds) in &meshes.parts {
+                cut(mesh, *bounds, &mut self.meter)?;
             }
         }
         Ok(())
@@ -302,7 +362,7 @@ impl Cuts {
             print.points(prism.iter().flatten());
         }
         for &g in e.operators() {
-            print.add(&self.load(m, g, depth)?.map(|meshes| meshes.1));
+            print.add(&self.load(m, g, depth)?.map(|meshes| meshes.print));
         }
         Ok(print.print())
     }
@@ -340,11 +400,10 @@ impl Cuts {
 
     fn apply(&mut self, m: &Model, e: &impl Built, supports: &[Id], pieces: &mut Vec<Piece>, depth: usize) -> Result<(), String> {
         let frame = e.placement(m);
-        let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
         let mut bounds: Vec<_> = pieces.iter().map(|p| span(&p.tris)).collect();
         let mut trees: Vec<Option<csg::Difference>> = (0..pieces.len()).map(|_| None).collect();
-        let mut subtract = |mesh: &Mesh, meter: &mut csg::Meter| {
-            let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
+        let mut subtract = |mesh: &Mesh, world: [P3; 2], meter: &mut csg::Meter| {
+            let Some(cutter) = local_mesh(mesh, world, &frame, &bounds) else { return Ok(()) };
             let [lo, hi] = span(&cutter);
             let (mut whole, mut snapped) = (csg::Cutter::new(&cutter), None::<csg::Cutter>);
             for ((p, b), tree) in pieces.iter_mut().zip(&mut bounds).zip(&mut trees) {
@@ -394,7 +453,7 @@ impl Cuts {
         };
         for &id in supports {
             if let Some(prism) = crate::walls::support_prism(m, id) {
-                subtract(&prism, &mut self.meter)?;
+                subtract(&prism, span(&prism), &mut self.meter)?;
             }
         }
         self.visit(m, e.operators(), depth, subtract)?;
@@ -414,6 +473,37 @@ impl Cuts {
         }
         pieces.retain(|p| !p.tris.is_empty());
         Ok(())
+    }
+}
+
+// A box enclosing exactly the same local transform, including on mirrored
+// and tilted placements. On each axis the extremum is at the corner chosen
+// by the signs of its coefficients. Keep subtraction and dot in their
+// original order. Only reject here: overlapping meshes still use their
+// exact local bounds, alignment and the same CSG meter.
+fn local_span([lo, hi]: [P3; 2], origin: P3, axes: [P3; 3]) -> [P3; 2] {
+    let extreme = |a: P3, b: P3| {
+        axes.map(|axis| {
+            let corner = std::array::from_fn(|k| if axis[k] < 0. { b[k] } else { a[k] });
+            dot(sub(corner, origin), axis)
+        })
+    };
+    [extreme(lo, hi), extreme(hi, lo)]
+}
+
+fn local_mesh(mesh: &[[P3; 3]], world: [P3; 2], frame: &crate::hosting::Placement, bounds: &[[P3; 2]]) -> Option<Mesh> {
+    let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
+    let make = || mesh.iter().map(|t| t.map(local)).collect::<Mesh>();
+    let [lo, hi] = local_span(world, frame.origin, frame.axes);
+    if bounds.iter().all(|b| separated(lo, hi, b)) {
+        #[cfg(any(test, feature = "oracles"))]
+        if crate::oracles::held() {
+            let [lo, hi] = span(&make());
+            assert!(bounds.iter().all(|b| separated(lo, hi, b)), "operator rejected inside a target");
+        }
+        None
+    } else {
+        Some(make())
     }
 }
 
@@ -440,14 +530,13 @@ pub(crate) fn contact(m: &Model, c: &Component, mut faces: Mesh, corners: [[P3; 
         return Ok(faces);
     }
     let frame = m.component_placement(c);
-    let local = |p| frame.axes.map(|axis| dot(sub(p, frame.origin), axis));
     let bounds = span(&corners);
     let mut cuts = Cuts { placed: HashMap::new(), meter: csg::Meter::default() };
-    cuts.visit(m, &c.solid_cuts, 0, |mesh, meter| {
+    cuts.visit(m, &c.solid_cuts, 0, |mesh, world, meter| {
         if faces.is_empty() {
             return Ok(());
         }
-        let cutter: Mesh = mesh.iter().map(|t| t.map(local)).collect();
+        let Some(cutter) = local_mesh(mesh, world, &frame, &[bounds]) else { return Ok(()) };
         let [lo, hi] = span(&cutter);
         if separated(lo, hi, &bounds) {
             return Ok(());
@@ -473,8 +562,7 @@ pub fn world(
         .collect();
     let mut bounds = span(&triangles);
     let mut changed = false;
-    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, &operators, 0, |mesh, meter| {
-        let [lo, hi] = span(mesh);
+    Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.visit(m, &operators, 0, |mesh, [lo, hi], meter| {
         if !separated(lo, hi, &bounds) {
             let by = aligned(mesh, &bounds);
             changed |= trim_overlapping(&mut triangles, &mut bounds, &mut csg::Cutter::new(by.as_slice()), meter)?;
@@ -486,4 +574,67 @@ pub fn world(
 
 pub(crate) fn subtract(m: &Model, e: &impl Built, supports: &[Id]) -> Result<Arc<Vec<Piece>>, String> {
     Cuts { placed: HashMap::new(), meter: csg::Meter::default() }.body(m, e, supports, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view3d::solids_in;
+
+    #[test]
+    fn only_a_model_wall_can_prime_an_operator() {
+        let mut m = Model::new("Operator");
+        let level = m.guid(100000);
+        let wall = m.insert(Element::Wall(
+            serde_json::from_value(serde_json::json!({
+                "type":"Generic - 200mm", "level":level, "start":[0,0], "end":[4000,0], "height":2700
+            }))
+            .unwrap(),
+        ));
+        let g = m.guid(wall);
+        m.insert(Element::Morph(crate::morphs::Morph { level, solid_cuts: vec![g], ..Default::default() }));
+        let _ = m.lookup();
+        let own = [(wall, m.elements.get(wall).unwrap())];
+        let index = m.wall_index();
+        let private = (*index).clone().for_layers(5);
+        let _ = solids_in(&m, &own, Some(&private));
+        let _ = solids_in(&m, &own, Some(&(*index).clone()));
+        assert!(m.derived.operators.lock().unwrap().meshes.is_empty());
+        let cold = solids_in(&m, &own, None);
+        let _ = solids_in(&m, &own, Some(&index));
+        let primed = m.derived.operators.lock().unwrap().meshes[&wall].clone();
+        let mut cuts = Cuts { placed: HashMap::new(), meter: csg::Meter::default() };
+        let hit = cuts.load(&m, g, 0).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&primed, &hit));
+        assert!(!cold.is_empty());
+        assert_eq!(cold.len(), hit.parts.len());
+        for (solid, (mesh, _)) in cold.iter().zip(&hit.parts) {
+            assert_eq!(solid.triangles(), *mesh);
+        }
+        let layer = m.project_layer(wall);
+        m.project_layers.catalogue.combinations.entry(0).or_default().set_intersection_group(layer, 0);
+        assert!(!m.derived.operators.lock().unwrap().current(&m));
+    }
+
+    #[test]
+    fn local_bounds_enclose_tilted_and_mirrored_cuts() {
+        let origin = [14_003., -6200., 871.];
+        let axes = [[-0.8, 0.6, 0.], [0.36, 0.48, 0.8], [-0.48, -0.64, 0.6]];
+        let points = [[-9000., 8., 4.], [25., 399., -2.], [0., 100., 12.]];
+        let world = span(&[points]);
+        let [lo, hi] = local_span(world, origin, axes);
+        for x in world.map(|p| p[0]) {
+            for y in world.map(|p| p[1]) {
+                for z in world.map(|p| p[2]) {
+                    let p = axes.map(|axis| dot(sub([x, y, z], origin), axis));
+                    assert!((0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]));
+                }
+            }
+        }
+        let frame = crate::hosting::Placement { origin, axes, insertion: origin, upright: false };
+        let local = points.map(|p| axes.map(|axis| dot(sub(p, origin), axis)));
+        assert_eq!(local_mesh(&[points], world, &frame, &[[lo, hi]]), Some(vec![local]));
+        let away = hi.map(|x| x + 1.);
+        assert!(local_mesh(&[points], world, &frame, &[[away, away.map(|x| x + 2.)]]).is_none());
+    }
 }

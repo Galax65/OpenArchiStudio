@@ -277,6 +277,70 @@ fn solid_operation_keeps_free_moves_out_of_the_cut_cache_but_follows_an_operator
 /// Every edit cut all of a project's cut bodies again: a few hundred railings of an imported one held a plan for twenty seconds
 /// after a wall moved. A cut is made again only of another body, in another place or by other solids.
 #[test]
+fn the_model_wall_cuts_before_view_layers_and_after_undo() {
+    use openarchistudio_core::component_geometry::Built;
+    use openarchistudio_core::model::Model;
+    use openarchistudio_core::view3d::solids_in;
+
+    for layered in [false, true] {
+        let mut s = Session::new();
+        let deck = deck(&mut s, json!({"offset":1200}));
+        let mut p = json!({"points":[[500,1400],[2300,1400],[2300,2250]], "height":3100});
+        if layered {
+            run(
+                &mut s,
+                "type",
+                json!({"category":"wall","name":"Panel","layers":[{"function":"finish","thickness":30},{"function":"structure","thickness":180},{"function":"finish","thickness":10}]}),
+            );
+            p["type"] = json!("Panel");
+        }
+        let walls = run(&mut s, "wall", p)["ids"].clone();
+        let wall = walls[0].as_u64().unwrap();
+        run(&mut s, "modify", json!({"id":deck,"solid_cuts":[wall]}));
+        let cut = |m: &Model| {
+            let Some(Element::Shell(sh)) = m.elements.get(deck) else { panic!("deck removed") };
+            Built::body(sh, m, &sh.shape_key(m)).unwrap()
+        };
+        let check = |m: &Model| {
+            let expected = cut(m);
+            let fresh = || {
+                let mut copy = m.clone();
+                copy.derived = Default::default();
+                copy
+            };
+            assert_eq!(expected, cut(&fresh()));
+            let mut copy = fresh();
+            let layer = copy.project_layer(wall);
+            let switches = copy.project_layers.catalogue.combinations.entry(5).or_default();
+            switches.set_intersection_group(layer, 0);
+            switches.hidden.insert(layer);
+            let _ = copy.lookup();
+            let index = copy.wall_index();
+            let wall_only = [(wall, copy.elements.get(wall).unwrap())];
+            let seen = |i: &openarchistudio_core::walls::Index| {
+                solids_in(&copy, &wall_only, Some(i)).into_iter().map(|s| s.triangles()).collect::<Vec<_>>()
+            };
+            let private = (*index).clone().for_layers(5);
+            assert_ne!(seen(&private), seen(&index));
+            assert_eq!(cut(&copy), expected);
+            // Change the model's joins without editing any element. The
+            // operator and its targets have to reflect that change together.
+            copy.project_layers.catalogue.combinations.entry(0).or_default().set_intersection_group(layer, 0);
+            let changed = cut(&copy);
+            copy.derived = Default::default();
+            assert_eq!(changed, cut(&copy));
+            assert_ne!(expected, changed);
+            expected
+        };
+        let first = check(&s.model);
+        run(&mut s, "move", json!({"ids":walls,"by":[170,130]}));
+        assert_ne!(first, check(&s.model));
+        run(&mut s, "undo", json!({}));
+        assert_eq!(first, check(&s.model));
+    }
+}
+
+#[test]
 fn a_cut_body_is_kept_through_every_edit_that_leaves_what_it_is_cut_from() {
     use openarchistudio_core::component_geometry::Built;
     use std::sync::Arc;
