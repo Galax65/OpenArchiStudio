@@ -127,6 +127,10 @@ struct Seg {
 @group(0) @binding(5) var<storage, read> planes: array<u32>;
 @group(0) @binding(6) var solar_depth: texture_depth_2d;
 const MAPPED: u32 = 0x40000000u;
+const CYLINDER: u32 = 0x10000000u;
+const SPHERE: u32 = 0x20000000u;
+const ROUND_MAP: u32 = CYLINDER | SPHERE;
+const MATERIAL: u32 = ~(MAPPED | ROUND_MAP);
 
 @group(1) @binding(0) var scene_color: texture_2d<f32>;
 @group(1) @binding(1) var scene_ids: texture_2d<u32>;
@@ -154,8 +158,8 @@ fn texel(s: Skin, x: i32, y: i32) -> vec4<f32> {
 // A face as high up as this is a ground's: its texture lies in plan, as the processor's `basis` has it.
 const PAVED: f32 = 0.5;
 
-fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>, inverse_distance: f32) -> vec4<f32> {
-    var s = skins[id & ~MAPPED];
+fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec3<f32>, inverse_distance: f32) -> vec4<f32> {
+    var s = skins[id & MATERIAL];
     if s.level.y == 0u || s.level.z == 0u {
         let rgb = s.level.x;
         return vec4<f32>(f32(rgb & 255u), f32((rgb >> 8u) & 255u), f32((rgb >> 16u) & 255u), 255.0);
@@ -170,6 +174,20 @@ fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec
             s.level.y = max(1u, s.level.y / 2u);
             s.level.z = max(1u, s.level.z / 2u);
         }
+    }
+    if (id & ROUND_MAP) != 0u {
+        // Interpolate positions, never angles. This also handles the seam on
+        // a triangle crossing the negative X axis and the sides of capped forms.
+        let r = length(uv.xy);
+        var longitude = 0.0;
+        if r > 0.0 {
+            longitude = atan2(uv.y, uv.x);
+        }
+        var point = vec2<f32>(r * longitude, uv.z);
+        if (id & SPHERE) != 0u && (r > 0.0 || uv.z != 0.0) {
+            point = length(uv) * vec2<f32>(longitude, atan2(uv.z, r));
+        }
+        return material_tile(s, point);
     }
     if (id & MAPPED) != 0u {
         return tile_color(s, uv.x, uv.y);
@@ -190,8 +208,12 @@ fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec
         }
         up = normalize(cross(n, across));
     }
-    let ox = dot(p, across) - s.offset.x;
-    let oy = dot(p, up) - s.offset.y;
+    return material_tile(s, vec2<f32>(dot(p, across), dot(p, up)));
+}
+
+fn material_tile(s: Skin, point: vec2<f32>) -> vec4<f32> {
+    let ox = point.x - s.offset.x;
+    let oy = point.y - s.offset.y;
     let x = ox * s.turn.y + oy * s.turn.x;
     let y = oy * s.turn.y - ox * s.turn.x;
     return tile_color(s, x / s.size.x, -y / s.size.y);
@@ -252,7 +274,7 @@ struct SceneOut {
     @location(3) world: vec3<f32>,
     @location(4) @interpolate(flat) face: vec3<f32>,
     @location(5) @interpolate(flat) tex: u32,
-    @location(6) uv: vec2<f32>,
+    @location(6) uv: vec3<f32>,
     @location(7) @interpolate(flat) no_shadow: f32,
 }
 
@@ -277,11 +299,14 @@ fn scene_out(position: vec3<f32>, normal: vec3<f32>, face: vec3<f32>, color: u32
     o.face = normalize(face);
     o.no_shadow = 0.0;
     o.tex = tex;
-    o.uv = vec2<f32>(0.0);
+    o.uv = vec3<f32>(0.0);
     if (tex & MAPPED) != 0u {
         let k = tex & ~MAPPED;
         o.tex = planes[k] | MAPPED;
-        o.uv = vec2<f32>(bitcast<f32>(planes[k + 1u]), bitcast<f32>(planes[k + 2u]));
+        o.uv = vec3<f32>(bitcast<f32>(planes[k + 1u]), bitcast<f32>(planes[k + 2u]), 0.0);
+        if (o.tex & ROUND_MAP) != 0u {
+            o.uv.z = bitcast<f32>(planes[k + 3u]);
+        }
     }
     return o;
 }
@@ -429,7 +454,7 @@ fn shaded(in: SceneOut, front: bool) -> vec4<f32> {
             frame = owners[in.ids.y - 1u].frame;
         }
         c = skin_color(in.tex, in.world, in.face, frame, in.uv, in.clip.w);
-        let packed = skins[in.tex & ~MAPPED].reflectance;
+        let packed = skins[in.tex & MATERIAL].reflectance;
         response = vec2<f32>(f32(packed & 255u), f32(packed >> 8u)) / 100.0;
     }
     let strength = g.ambient_rgb.xyz * response.x + g.direct_rgb.xyz * response.y * select(in.light.y, in.light.x, front);

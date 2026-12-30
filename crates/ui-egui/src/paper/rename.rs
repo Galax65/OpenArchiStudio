@@ -58,7 +58,29 @@ fn sheet_rename_keeps_only_the_plan_and_rebuilds_the_stamp_on_edit_and_undo() {
 }
 
 #[test]
-fn sheet_rename_invalidates_for_references_changed_geometry_or_a_different_sheet() {
+fn sheet_placement_reuses_local_ink_across_moves_and_turns_but_not_scale_changes() {
+    let (mut model, id, _) = pages();
+    let (mut drawing, mut cache) = sheet::preview(&model, id, None).unwrap();
+    let key = model.elements.iter().find_map(|(&k, e)| matches!(e, Element::Viewport(_)).then_some(k)).unwrap();
+    for (x, angle, scale) in [(0.23, 0., 50.), (25.81, 37., 50.), (0., 0., 50.), (0., 0., 75.)] {
+        let mut next = (*model).clone();
+        let Some(Element::Viewport(vp)) = next.elements.get_mut(key) else { panic!("expected the placed plan") };
+        vp.at.0 = 195. + x;
+        vp.angle = angle;
+        vp.scale = scale;
+        let expected = sheet::draw(&next.clone(), id).unwrap();
+        model.derived.drawings.clear();
+        let next = Arc::new(next);
+        let (d, plans) = sheet::preview(&next, id, Some(cache)).unwrap();
+        assert_eq!(plans.reused(), usize::from(scale == 50.));
+        assert!(same(&d, &expected));
+        assert!(!same(&drawing, &d));
+        (model, drawing, cache) = (next, d, plans);
+    }
+}
+
+#[test]
+fn sheet_rename_invalidates_for_number_changes_and_other_sheets_but_keeps_a_turned_plan() {
     let (a, id, other) = pages();
     let (_drawing, cache) = sheet::preview(&a, id, None).unwrap();
     let numbered = change(&a, other, true);
@@ -73,8 +95,8 @@ fn sheet_rename_invalidates_for_references_changed_geometry_or_a_different_sheet
     }
     let moved = Arc::new(moved);
     let (d, plans) = sheet::preview(&moved, id, Some(Arc::clone(&cache))).unwrap();
-    assert_eq!(plans.reused(), 0);
-    assert!(same(&d, &sheet::draw(&moved, id).unwrap()));
+    assert_eq!(plans.reused(), 1);
+    assert!(same(&d, &sheet::draw(&moved.clone(), id).unwrap()));
     let (_, plans) = sheet::preview(&a, other, Some(cache)).unwrap();
     assert_eq!(plans.reused(), 0);
 }

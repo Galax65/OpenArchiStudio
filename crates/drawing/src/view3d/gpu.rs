@@ -45,6 +45,9 @@ use std::sync::OnceLock;
 /// Ordinary material slots use 22 bits. With this bit the remaining bits address three words
 /// in the vertex shader's existing lookup buffer: the slot and the unwrapped tile coordinates.
 pub(super) const MAPPED: u32 = 1 << 30;
+// In the material word of a mapped corner, not its offset. See gpu.wgsl.
+const CYLINDER: u32 = 1 << 28;
+const SPHERE: u32 = 1 << 29;
 
 /// One vertex: 52 bytes of 32-bit words here, 40 on the card, which packs the normals and combines colour and texture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -493,7 +496,7 @@ pub struct Mesh {
     pub skins: Vec<Skin>,
     pub texels: Vec<u32>,
     // Only triangles with alpha masks need tile coordinates for picking.
-    masks: BTreeMap<u32, (super::Sampler, [[f64; 2]; 3])>,
+    masks: BTreeMap<u32, (super::Sampler, super::mapping::CardMap)>,
     /// The view's edges, silhouettes and ambient shadows, which the card draws as the processor does.
     pub display: super::DisplayOptions,
     /// World-space direction to the sun saved in this view.
@@ -1272,7 +1275,11 @@ impl Mesh {
         // All material slots and plane offsets are now fixed. Keep the 40-byte corner layout:
         // only a mapped, visible triangle needs any extra words. A corner's slot is part of
         // its packed vertex key, so two sides of a UV seam cannot be indexed as one corner.
+        if mesh.skins.len() > CYLINDER as usize {
+            return Err("more materials than the card can address".into());
+        }
         if mapped || masks {
+            use super::mapping::CardMap;
             for (i, (tri, vertices)) in mesh.tris.iter().zip(mesh.vertices.as_chunks_mut::<3>().0).enumerate() {
                 if i % 8192 == 0 && cancelled() {
                     return Ok(None);
@@ -1293,20 +1300,32 @@ impl Mesh {
                             let p = if n[2] > super::PAVED { [at[0] - ox, at[1] - oy, at[2]] } else { at };
                             [dot(p, across), dot(p, up)]
                         });
-                        uv = Some(sampler.triangle_uv(coords, false).ok_or("masked texture exceeds graphics card precision")?);
+                        uv = Some(CardMap::Tile(
+                            sampler.triangle_uv(coords, false).ok_or("masked texture exceeds graphics card precision")?,
+                        ));
                     }
                     if let Some(points) = uv {
-                        mesh.masks.insert(tri.key, (sampler.clone(), points.map(|p| p.map(f64::from))));
+                        mesh.masks.insert(tri.key, (sampler.clone(), points));
                     }
                 }
                 let Some(uv) = uv else { continue };
-                if mesh.instance_planes.len() > MAPPED as usize - 9 {
+                let words = if matches!(uv, CardMap::Tile(_)) { 9 } else { 12 };
+                if mesh.instance_planes.len() > MAPPED as usize - words {
                     return Err("more mapped corners than the card can address".into());
                 }
-                mesh.instance_planes.try_reserve(9).map_err(room)?;
-                for (vertex, [u, v]) in vertices.iter_mut().zip(uv) {
+                mesh.instance_planes.try_reserve(words).map_err(room)?;
+                for (k, vertex) in vertices.iter_mut().enumerate() {
                     vertex.tex = MAPPED | mesh.instance_planes.len() as u32;
-                    mesh.instance_planes.extend([id, u.to_bits(), v.to_bits()]);
+                    match uv {
+                        CardMap::Tile(points) => {
+                            mesh.instance_planes.push(id);
+                            mesh.instance_planes.extend(points[k].map(f32::to_bits));
+                        }
+                        CardMap::Round { local, sphere } => {
+                            mesh.instance_planes.push(id | if sphere { SPHERE } else { CYLINDER });
+                            mesh.instance_planes.extend(local[k].map(f32::to_bits));
+                        }
+                    }
                 }
             }
         }
@@ -1919,9 +1938,9 @@ impl Mesh {
                 let mut translucent = clear;
                 if let Some((sampler, uv)) = self.masks.get(&(key as u32)) {
                     let at = cam.point_at((x, y), z);
-                    if let Some([u, v]) = super::mapping::interpolate(*p, *uv, at) {
-                        let foot = 1. / project.px_per_mm(project.ahead(at));
-                        match sampler.sample_tile(u, v, foot).1 {
+                    let foot = 1. / project.px_per_mm(project.ahead(at));
+                    if let Some(alpha) = uv.opacity(*p, at, sampler, foot) {
+                        match alpha {
                             0 => continue,
                             255 => {}
                             _ => translucent = true,

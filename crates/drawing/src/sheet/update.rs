@@ -103,6 +103,17 @@ pub(super) fn append(d: &mut Drawing, drawn: &mut Vec<(usize, Id)>, content: &In
 fn make(m: &Model, id: Id, work: &Work, scene: &mut Option<view3d::Scene>) -> Result<Arc<Ink>, String> {
     let v = viewport(m, id).ok_or("missing drawing")?;
     let (view, origin) = frame_in(m, work, id).ok_or("cannot frame the drawing")?;
+    make_at(m, (id, v), work, scene, view, origin)
+}
+
+pub(super) fn make_at(
+    m: &Model,
+    (id, v): (Id, &Viewport),
+    work: &Work,
+    scene: &mut Option<view3d::Scene>,
+    view: View,
+    origin: (f32, f32),
+) -> Result<Arc<Ink>, String> {
     let mut d = Drawing::new(page(m.sheet_paper(v.sheet).ok_or("missing layout")?));
     d.weights = m.line_weights().at(m.units.default_scale());
     d.own(Some(id));

@@ -15,6 +15,30 @@ enum Surface {
     Custom { uv: Arc<Vec<TriangleUv>>, reversed: bool },
 }
 
+/// Tile fractions for affine mappings. A curved projection needs the
+/// interpolated position in object space, including across the angular seam.
+#[derive(Clone, Copy)]
+pub(super) enum CardMap {
+    Tile([[f32; 2]; 3]),
+    Round { local: [[f32; 3]; 3], sphere: bool },
+}
+
+impl CardMap {
+    pub(super) fn opacity(self, triangle: [P3; 3], point: P3, sampler: &Sampler, foot: f64) -> Option<u8> {
+        match self {
+            Self::Tile(uv) => {
+                let [u, v] = interpolate(triangle, uv.map(|p| p.map(f64::from)), point)?;
+                Some(sampler.sample_tile(u, v, foot).1)
+            }
+            Self::Round { local, sphere } => {
+                let p = interpolate(triangle, local.map(|p| p.map(f64::from)), point)?;
+                let [u, v] = round_uv(p, sphere);
+                Some(sampler.sample(u, v, foot).1)
+            }
+        }
+    }
+}
+
 impl Maps {
     pub(super) fn for_scene(
         m: &Model,
@@ -101,14 +125,25 @@ impl Maps {
         (i < *end).then_some((i - start, surface))
     }
 
-    /// Only projections affine over this triangle can be evaluated at its corners. The processor
-    /// evaluates a cylindrical or spherical projection at the actual surface point instead.
-    pub(super) fn card_uv(&self, i: usize, tri: [P3; 3], sampler: &Sampler) -> Result<Option<[[f32; 2]; 3]>, &'static str> {
+    /// Subtract the projection origin and apply its reciprocal basis in double
+    /// precision, before the card interpolates the local coordinates.
+    pub(super) fn card_uv(&self, i: usize, tri: [P3; 3], sampler: &Sampler) -> Result<Option<CardMap>, &'static str> {
         let Some((index, surface)) = self.surface(i) else { return Ok(None) };
         let (points, fractions) = match surface {
             Surface::Projected { mode, origin, axes, dual } => {
                 if matches!(mode, Projection::Cylinder | Projection::Sphere) || (*mode == Projection::Capped && !face_axes(*axes, tri).1) {
-                    return Err("this view uses a curved object texture projection");
+                    let local = tri.map(|p| dual.map(|axis| dot(sub(p, *origin), axis)));
+                    let sphere = *mode == Projection::Sphere;
+                    // Bound the span and absolute magnitude of the arc lengths
+                    // before sending single-precision object positions to the card.
+                    let radius = local.iter().map(|p| dot(*p, *p).sqrt()).fold(0., f64::max);
+                    let arc = radius * std::f64::consts::PI;
+                    if local.iter().flatten().any(|v| !v.is_finite())
+                        || sampler.triangle_uv([[-arc, -arc], [arc, -arc], [0., arc]], false).is_none()
+                    {
+                        return Err("curved texture exceeds graphics card precision");
+                    }
+                    return Ok(Some(CardMap::Round { local: local.map(|p| p.map(|x| x as f32)), sphere }));
                 }
                 (tri.map(|p| project(*mode, *axes, *dual, sub(p, *origin), tri)), false)
             }
@@ -117,7 +152,11 @@ impl Maps {
                 (corners, true)
             }
         };
-        sampler.triangle_uv(points, fractions).map(Some).ok_or("object texture coordinates exceed graphics card precision")
+        sampler
+            .triangle_uv(points, fractions)
+            .map(CardMap::Tile)
+            .map(Some)
+            .ok_or("object texture coordinates exceed graphics card precision")
     }
 
     pub(super) fn at(&self, i: usize, t: &Tri, p: P3, sampler: &Sampler, foot: f64) -> Option<(Rgb, u8)> {
@@ -196,17 +235,23 @@ fn project(mode: Projection, axes: [P3; 3], dual: [P3; 3], offset: P3, tri: [P3;
         Projection::Box | Projection::PlanarBox if nx.abs() > ny.abs() => [y * nx.signum(), z],
         Projection::Box | Projection::PlanarBox => [-x * ny.signum(), z],
         Projection::Capped if cap => [x, y * nz.signum()],
-        Projection::Capped | Projection::Cylinder => [x.hypot(y) * y.atan2(x), z],
-        Projection::Sphere => {
-            let r = x.hypot(y);
-            let radius = r.hypot(z);
-            [radius * y.atan2(x), radius * z.atan2(r)]
-        }
+        Projection::Capped | Projection::Cylinder | Projection::Sphere => round_uv([x, y, z], mode == Projection::Sphere),
+    }
+}
+
+fn round_uv([x, y, z]: P3, sphere: bool) -> [f64; 2] {
+    let r = x.hypot(y);
+    let angle = y.atan2(x);
+    if sphere {
+        let radius = r.hypot(z);
+        [radius * angle, radius * z.atan2(r)]
+    } else {
+        [r * angle, z]
     }
 }
 
 /// Barycentric interpolation at the reconstructed 3D point is perspective correct.
-pub(super) fn interpolate([a, b, c]: [P3; 3], [u, v, w]: TriangleUv, at: P3) -> Option<[f64; 2]> {
+pub(super) fn interpolate<const N: usize>([a, b, c]: [P3; 3], [u, v, w]: [[f64; N]; 3], at: P3) -> Option<[f64; N]> {
     let (b, c, p) = (sub(b, a), sub(c, a), sub(at, a));
     let normal = cross(b, c);
     let scale = dot(normal, normal);
@@ -309,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn part_uv_card_preserves_repeats_and_declines_curves_and_unrepresentable_spans() {
+    fn part_uv_card_preserves_repeats_and_curves_and_declines_unrepresentable_spans() {
         use crate::texture::{Kind, Texture};
         let mut tile = Texture::new(Kind::Brick);
         tile.size = [100., 200.];
@@ -322,13 +367,17 @@ mod tests {
             Maps(BTreeMap::from([(0, (1, map))])).card_uv(0, tri, &sampler)
         };
         for mode in [Projection::Plane, Projection::PlanarBox, Projection::Box, Projection::Capped] {
-            let [a, b, c] = uv(mode, tri).unwrap().unwrap();
+            let CardMap::Tile([a, b, c]) = uv(mode, tri).unwrap().unwrap() else { panic!("affine mapping") };
             assert_eq!(b[0] - a[0], 2.);
             assert_eq!(c[1] - a[1], -0.5);
         }
-        assert!(uv(Projection::Cylinder, tri).is_err());
-        assert!(uv(Projection::Sphere, tri).is_err());
-        assert!(uv(Projection::Capped, [[0.; 3], axes[0], axes[2]]).is_err());
+        for mode in [Projection::Cylinder, Projection::Sphere, Projection::Capped] {
+            let side = [[0.; 3], axes[0], axes[2]];
+            let CardMap::Round { local, sphere } = uv(mode, side).unwrap().unwrap() else { panic!("curved mapping") };
+            assert_eq!(local, side.map(|p| p.map(|v| v as f32)));
+            assert_eq!(sphere, mode == Projection::Sphere);
+            assert!(uv(mode, [[0.; 3], [1e15, 0., 0.], axes[2]]).is_err());
+        }
         assert!(uv(Projection::Plane, [[0.; 3], [1e15, 0., 0.], axes[1]]).is_err());
     }
 

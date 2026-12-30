@@ -309,6 +309,11 @@ impl Look {
         self.origin == o.origin && self.clip == o.clip
     }
 
+    pub(crate) fn paper(mut self, scale: f32) -> Self {
+        self.paper_scale = Some(scale);
+        self
+    }
+
     fn place(&self) -> Place {
         Place { origin: self.origin, k: self.paper_scale.unwrap_or(1.), paper: self.paper_scale.is_some(), hide: self.hide }
     }
@@ -321,6 +326,7 @@ impl Look {
 }
 
 /// All that what is kept depends on.
+#[derive(Clone)]
 struct Key {
     drawing: Arc<Drawing>,
     look: Look,
@@ -477,44 +483,21 @@ impl Retained {
             && holds(old)
             && (tinted.selected != selected || tinted.hovered != hovered)
         {
-            if retint(pipeline, old, mesh, tinted, selected, hovered) {
-                #[cfg(test)]
-                {
-                    self.retinted += 1;
-                }
-            } else {
-                self.kept = None;
+            let _retinted = retint(pipeline, old, mesh, tinted, selected, hovered);
+            #[cfg(test)]
+            if _retinted {
+                self.retinted += 1;
             }
         }
         if !self.kept.as_ref().is_some_and(|(old, kept)| holds(old) && tints_hold(kept, selected, hovered)) {
             let key = Key { drawing: Arc::clone(d), look };
-            // Another drawing where the last was, as after an edit: the runs of primitives it shares with the last are kept, made
-            // in the tints they have and then brought to these.
-            let again = match self.kept.take() {
-                Some((old, Kept::Mesh(mesh, tinted))) if old.look.same_ink(&look) && old.look.same_place(&look) => {
-                    let (was_selected, was_hovered) = (tinted.selected.clone(), tinted.hovered);
-                    drop(tinted);
-                    let built = build(pipeline, &key, &was_selected, was_hovered, &|| false, Some((&old, &mesh)));
-                    #[cfg(test)]
-                    if let Some(Kept::Mesh(new, _)) = &built {
-                        self.runs_kept = new.runs.iter().filter(|r| mesh.runs.iter().any(|o| Arc::ptr_eq(r, o))).count();
-                    }
-                    built.and_then(|kept| match kept {
-                        Kept::Mesh(mesh, mut tinted) => {
-                            let fits = tinted.selected == selected && tinted.hovered == hovered
-                                || retint(pipeline, &key, &mesh, &mut tinted, selected, hovered);
-                            fits.then_some(Kept::Mesh(mesh, tinted))
-                        }
-                        other => Some(other),
-                    })
-                }
-                // Release the old triangles before making the new.
-                _ => None,
-            };
-            let kept = match again {
-                Some(kept) => kept,
-                None => build(pipeline, &key, selected, hovered, &|| false, None).unwrap_or(Kept::Nothing),
-            };
+            let source = self.reuse().filter(|old| old.matches(&key.look));
+            self.kept = None;
+            let kept = build(pipeline, &key, selected, hovered, &|| false, source.as_ref()).unwrap_or(Kept::Nothing);
+            #[cfg(test)]
+            if let (Some(old), Kept::Mesh(new, _)) = (&source, &kept) {
+                self.runs_kept = new.runs.iter().filter(|r| old.runs.iter().any(|o| Arc::ptr_eq(r, o))).count();
+            }
             self.kept = Some((key, kept));
             #[cfg(test)]
             {
@@ -531,6 +514,11 @@ impl Retained {
     pub(crate) fn adopt(&mut self, made: Made) {
         self.stop_placing();
         self.kept = Some((made.key, made.kept));
+    }
+
+    pub(crate) fn reuse(&self) -> Option<Reuse> {
+        let (key, kept) = self.kept.as_ref()?;
+        Reuse::of(key, kept)
     }
 
     /// The tints what is kept shows, for what's made next to start from.
@@ -622,6 +610,21 @@ struct SheetJob {
 }
 
 impl Sheet {
+    pub(crate) fn reuse(&self) -> Option<Reuse> {
+        let made = self.current.as_ref()?;
+        Reuse::of(&made.key, &made.kept)
+    }
+
+    pub(crate) fn adopt(&mut self, made: Made) {
+        self.requested = Some(made.key.look);
+        self.current = Some(made);
+    }
+
+    /// Keep a finished frame, never a worker or its queued model, for undo.
+    pub(crate) fn take_frame(&mut self) -> Option<Made> {
+        self.current.take()
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.worker.as_ref().is_some_and(|w| w.busy())
     }
@@ -642,8 +645,7 @@ impl Sheet {
         if p.opacity() != 1.0 || !at.k.is_finite() || at.k <= 0.0 {
             return false;
         }
-        let mut look = Look::now(ctx, p, at.origin, at.hide, thin);
-        look.paper_scale = Some(at.k);
+        let look = Look::now(ctx, p, at.origin, at.hide, thin).paper(at.k);
         let now = ctx.input(|i| i.time);
         if self.motion.is_some_and(|(k, origin, _)| k != at.k || origin != at.origin) {
             self.motion = Some((at.k, at.origin, now));
@@ -708,6 +710,59 @@ impl Sheet {
 pub(crate) struct Made {
     key: Key,
     kept: Kept,
+}
+
+/// An immutable source of runs for a worker. A frame kept for undo and a
+/// worker building its successor must never see each other's selection writes.
+pub(crate) struct Reuse {
+    key: Key,
+    runs: Vec<Arc<Run>>,
+    starts: Vec<u32>,
+    selected: Vec<Id>,
+    hovered: Option<Id>,
+}
+
+impl Reuse {
+    fn of(key: &Key, kept: &Kept) -> Option<Self> {
+        let Kept::Mesh(mesh, tinted) = kept else { return None };
+        // Clone the run handles, not the mesh. Paint callbacks can still own
+        // that mesh without sharing a run with another revision.
+        Some(Self {
+            key: key.clone(),
+            runs: mesh.runs.clone(),
+            starts: mesh.starts.clone(),
+            selected: tinted.selected.clone(),
+            hovered: tinted.hovered,
+        })
+    }
+
+    fn matches(&self, look: &Look) -> bool {
+        let old = &self.key.look;
+        old.same_ink(look) && old.same_place(look) && old.paper_scale == look.paper_scale
+    }
+
+    pub(crate) fn make(
+        &self,
+        pipeline: &Pipeline,
+        drawing: Arc<Drawing>,
+        look: Look,
+        selected: &[Id],
+        hovered: Option<Id>,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Made> {
+        let key = Key { drawing, look };
+        let kept = build(pipeline, &key, selected, hovered, cancelled, self.matches(&look).then_some(self))?;
+        Some(Made { key, kept })
+    }
+
+    pub(crate) fn small(&self) -> bool {
+        self.runs
+            .iter()
+            .flat_map(|r| r.triangles.iter().chain(&r.motion))
+            .map(|(vertices, indices, _)| vertices.size() + indices.size())
+            .sum::<u64>()
+            <= 96 << 20
+    }
 }
 
 /// `drawing`'s triangles on the card, for [`Retained::adopt`]; none for what stays on `canvas::paint`, or when `cancelled`.
@@ -795,15 +850,14 @@ fn same_run(d: &Drawing, a: std::ops::Range<usize>, e: &Drawing, b: std::ops::Ra
         })
 }
 
-/// The triangles of `key`; none once `cancelled`. With `again`, what was kept of another drawing in the same look, whose runs that
-/// are the same to the bit in this one are kept rather than made again: they are in its tints, which must be `selected` and `hovered`.
+/// Keep identical runs only if they also keep their selection and hover colours.
 fn build(
     pipeline: &Pipeline,
     key: &Key,
     selected: &[Id],
     hovered: Option<Id>,
     cancelled: &(dyn Fn() -> bool + Sync),
-    again: Option<(&Key, &Mesh)>,
+    again: Option<&Reuse>,
 ) -> Option<Kept> {
     use rayon::prelude::*;
     let d = &key.drawing;
@@ -814,9 +868,17 @@ fn build(
     let ranges = cuts(&hashes, d, &mut pictures);
     // The runs kept: each of another drawing's found by its hash and length, and checked to the bit.
     let mut found: Vec<Option<Arc<Run>>> = vec![None; ranges.len()];
-    if let Some((old, mesh)) = again {
+    if let Some(mesh) = again {
+        let mut changed: HashSet<Id> = mesh.selected.iter().copied().collect::<HashSet<_>>().symmetric_difference(&set).copied().collect();
+        if mesh.hovered != hovered {
+            changed.extend(mesh.hovered);
+            changed.extend(hovered);
+        }
         let mut by: HashMap<(u64, u32), Vec<usize>> = HashMap::new();
         for (r, run) in mesh.runs.iter().enumerate() {
+            if !changed.is_empty() && run.pieces.iter().any(|(id, _)| changed.contains(id)) {
+                continue;
+            }
             by.entry((run.hash, run.len)).or_default().push(r);
         }
         // Each run's kept twin, compared to the bit on every core; then each kept run given to one run only.
@@ -830,7 +892,7 @@ fn build(
                         .copied()
                         .filter(|&r| {
                             let from = mesh.starts[r] as usize;
-                            same_run(&old.drawing, from..from + range.len(), d, range.clone())
+                            same_run(&mesh.key.drawing, from..from + range.len(), d, range.clone())
                         })
                         .collect()
                 })
@@ -977,6 +1039,11 @@ fn retint(pipeline: &Pipeline, key: &Key, mesh: &Mesh, tinted: &mut Tinted, sele
             }
             writes.push((piece.run, piece.first, again.vertices));
         }
+    }
+    // A worker or an undo frame can still own a run. Before writing any
+    // colours, turn a shared write into a rebuild of only the affected runs.
+    if writes.iter().any(|(i, _, _)| mesh.runs.get(*i as usize).is_some_and(|run| Arc::strong_count(run) > 1)) {
+        return false;
     }
     for (run, first, vertices) in writes {
         let Some((buffer, _, _)) = mesh.runs.get(run as usize).and_then(|r| r.triangles.as_ref()) else { continue };
@@ -1430,6 +1497,12 @@ mod tests {
         let again = Arc::new(render::draw(&m, level, view));
         assert!(kept.paint(&ctx, &pipeline, &p, at, at.origin, &again, &[owner], Some(owner), true));
         assert_eq!(kept.built, 3, "another drawing shows");
+        // The worker still needs its selected version while the live
+        // canvas clears the selection. It must not receive the new tint.
+        let prior = kept.reuse().unwrap();
+        assert!(kept.paint(&ctx, &pipeline, &p, at, at.origin, &again, &[], None, true));
+        let next = kept.reuse().unwrap();
+        assert!(prior.runs.iter().zip(&next.runs).all(|(a, b)| { Arc::ptr_eq(a, b) != a.pieces.iter().any(|(id, _)| *id == owner) }));
     }
 
     #[test]

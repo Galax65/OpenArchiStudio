@@ -355,6 +355,20 @@ mod tests {
     }
 
     #[test]
+    fn plan_frame_restores_the_matching_revision_on_undo_and_redo() {
+        let (model, level) = walls();
+        let mut cache = PlanCache::default();
+        let view = render::plan_fit(&model, level, 800, 420, false);
+        let first = cache.drawing(&model, level, view, false);
+        let next = Arc::new((*model).clone());
+        let edited = cache.drawing(&next, level, view, false);
+        assert!(!Arc::ptr_eq(&first, &edited));
+        assert!(Arc::ptr_eq(&cache.drawing(&model, level, view, false), &first));
+        assert!(Arc::ptr_eq(&cache.drawing(&next, level, view, false), &edited));
+        assert!(!Arc::ptr_eq(&cache.drawing(&model, level, view, true), &first));
+    }
+
+    #[test]
     fn plan_frame_reuses_only_a_complete_drawing_for_an_edit() {
         let (model, level) = walls();
         let mut cache = PlanCache::default();

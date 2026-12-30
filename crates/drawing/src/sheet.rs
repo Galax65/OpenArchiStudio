@@ -1205,8 +1205,13 @@ fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Op
     let work = Work::new();
     let offset = if sheet.info.is_some() { crate::browser::layouts::drawing_offset(m, m.elements.id(id)?) } else { 0 };
     for (index, (vid, vp)) in views.into_iter().enumerate() {
-        let cached = reuse.as_ref().and_then(|r| r.get(vid, &d));
-        let ink = if cached.is_some() {
+        let cached = reuse.as_ref().and_then(|r| r.get(vid, vp, &d));
+        let placed = reuse.as_ref().and_then(|r| r.placed(vid));
+        let reused = cached.is_some() || placed.is_some();
+        let ink = if let Some(content) = placed {
+            m.derived.drawings.remember(m, vid, &content);
+            Some(content)
+        } else if cached.is_some() {
             None
         } else {
             match update::cached(m, vid, vp) {
@@ -1232,7 +1237,6 @@ fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Op
             matches!(m.elements.get(vp.view), Some(Element::Level(_) | Element::PlanView(_)))
                 .then(|| reuse::Slot::start(&d, (view, (ox, oy))))
         });
-        let reused = cached.is_some();
         let titled = if let Some((slot, old)) = cached {
             slot.append(old, &mut d);
             Some(true)
@@ -1248,6 +1252,14 @@ fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Op
                 d.push(Prim::Fill { alpha: 255, rings: vec![frame()], color: PAPER });
             }
             // A schedule's title is its first row; it has no view title under it.
+            // Keep the plan in view coordinates. The normal placement path
+            // applies the paper offset and rotation once, even after many edits.
+            let ink = ink.or_else(|| {
+                slot.as_ref()?;
+                let local = update::make_at(m, (vid, vp), &work, &mut scene, view, (0., 0.)).ok()?;
+                m.derived.drawings.remember(m, vid, &local);
+                Some(local)
+            });
             let titled = if let Some(content) = ink {
                 update::append(&mut d, &mut drawn, &content, vid, (ox, oy));
                 Some(content.titled)

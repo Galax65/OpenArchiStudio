@@ -91,10 +91,12 @@ struct NumberInk {
 }
 
 /// Geometry does not change when the pointer, selection, tool or theme changes.
-/// Keep one drawing per canvas, bounded to its latest model and framing.
+/// Keep the current frame and one bounded frame for undo. Neither pins an undo revision.
 #[derive(Default, Clone)]
 pub(crate) struct PlanCache {
     shown: Option<PlanShot>,
+    previous: Option<(PlanShot, crate::retained::Retained)>,
+    reusable: bool,
     framing: framing::Fits,
     motion: framing::Motion,
     /// Full-view membership and bounds are separate from the drawing near the pointer.
@@ -140,6 +142,7 @@ struct PlanJob {
     ceiling: bool,
     /// The card's pipeline, to make the drawing's triangles for; none in the window drawn on the processor.
     pipeline: Option<Arc<crate::retained::Pipeline>>,
+    reuse: Option<crate::retained::Reuse>,
     look: crate::retained::Look,
     selected: Vec<Id>,
     hovered: Option<Id>,
@@ -155,6 +158,7 @@ struct PlanDone {
     kept: render::PlanKept,
     owners: Option<Owners>,
     made: Option<crate::retained::Made>,
+    reusable: bool,
 }
 
 /// An edit after a dock resize can still reuse the plan's original frame.
@@ -178,7 +182,7 @@ fn plan_job(job: PlanJob, cancel: &crate::view_worker::Cancel) -> Option<PlanDon
     if cancel.cancelled() {
         return None;
     }
-    let PlanJob { model, before, entire, level, view, ceiling, pipeline, look, selected, hovered } = job;
+    let PlanJob { model, before, entire, level, view, ceiling, pipeline, reuse, look, selected, hovered } = job;
     let mut phase = crate::bench::phases();
     let attached = attached(&model);
     let (drawing, kept) = draw_edit(&model, level, view, ceiling, entire, before);
@@ -189,16 +193,17 @@ fn plan_job(job: PlanJob, cancel: &crate::view_worker::Cancel) -> Option<PlanDon
     if cancel.cancelled() {
         return None;
     }
-    let made = match &pipeline {
-        Some(pipeline) => crate::retained::make(pipeline, Arc::clone(&drawing), look, &selected, hovered, &|| cancel.cancelled()),
-        None => None,
-    };
+    let made = pipeline.as_ref().and_then(|pipeline| match reuse {
+        Some(old) => old.make(pipeline, Arc::clone(&drawing), look, &selected, hovered, &|| cancel.cancelled()),
+        None => crate::retained::make(pipeline, Arc::clone(&drawing), look, &selected, hovered, &|| cancel.cancelled()),
+    });
+    let reusable = model.clouds.is_empty() && crate::paper::worth_keeping(&drawing);
     if cancel.cancelled() {
         return None;
     }
     let owners = entire.then(|| Owners::from_complete(&drawing));
     phase("retain plan");
-    Some(PlanDone { model: Arc::downgrade(&model), level, view, ceiling, attached, drawing, kept, owners, made })
+    Some(PlanDone { model: Arc::downgrade(&model), level, view, ceiling, attached, drawing, kept, owners, made, reusable })
 }
 
 /// How many of the model's scans have their index open: a drawing made before one was opened is made again.
@@ -255,6 +260,45 @@ fn fits_drawing(d: &Drawing, view: View) -> bool {
 }
 
 impl PlanCache {
+    /// Only a different immutable revision can use this slot. A pan of
+    /// the current revision must not evict the frame from before the edit.
+    fn keep_previous(&mut self, next: &Weak<Model>) {
+        if let Some(shot) = &self.shown
+            && !shot.0.ptr_eq(next)
+        {
+            self.retained.stop_placing();
+            self.previous = (self.reusable
+                && !self.partial
+                && shot.0.strong_count() > 0
+                && self.retained.reuse().is_none_or(|r| r.small())
+                && (cfg!(test) || openarchistudio_core::memory::free().is_some_and(|b| b >= 1 << 30)))
+            .then(|| (shot.clone(), std::mem::take(&mut self.retained)));
+        }
+    }
+
+    fn recall(&mut self, model: &Arc<Model>, level: Id, view: View, ceiling: bool) {
+        let now = Arc::downgrade(model);
+        if !self
+            .previous
+            .as_ref()
+            .is_some_and(|((m, id, _, up, _, d), _)| m.ptr_eq(&now) && (*id, *up) == (level, ceiling) && fits_drawing(d, view))
+            || !model.clouds.is_empty()
+        {
+            return;
+        }
+        let Some((shot, retained)) = self.previous.take() else { return };
+        self.work = PlanWork::default();
+        self.completing = None;
+        self.motion = Default::default();
+        self.keep_previous(&now);
+        self.shown = Some(shot);
+        self.retained = retained;
+        self.partial = false;
+        self.reusable = true;
+        // The incremental source belongs to the revision we just left.
+        self.kept = Kept(None);
+    }
+
     /// No new drawing, triangles, pictures or pointer data for a mark with no effect on the plan.
     fn advance_marks(&mut self, model: &Arc<Model>, level: Id, view: View, ceiling: bool, open: usize) {
         if !self.partial
@@ -286,6 +330,7 @@ impl PlanCache {
     /// of a worker ([`PlanCache::complete`]).
     pub(crate) fn drawing(&mut self, model: &Arc<Model>, level: Id, view: View, ceiling: bool) -> Arc<Drawing> {
         self.motion = Default::default();
+        self.recall(model, level, view, ceiling);
         let open = attached(model);
         self.advance_marks(model, level, view, ceiling, open);
         if let Some((m, id, v, up, n, drawing)) = &self.shown
@@ -302,7 +347,9 @@ impl PlanCache {
         let before = self.before(level, view, ceiling, open);
         let ((drawing, kept), missing) = render::from_cache(|| draw_edit(model, level, view, ceiling, false, before));
         let drawing = Arc::new(drawing);
+        self.keep_previous(&Arc::downgrade(model));
         self.kept = Kept(Some(kept));
+        self.reusable = model.clouds.is_empty() && crate::paper::worth_keeping(&drawing);
         self.partial = missing > 0;
         self.shown = Some((Arc::downgrade(model), level, drawing.view, ceiling, open, Arc::clone(&drawing)));
         drawing
@@ -329,6 +376,7 @@ impl PlanCache {
             && done.model.ptr_eq(&weak)
             && (done.level, done.view, done.ceiling) == (level, view, ceiling)
         {
+            self.reusable = done.reusable;
             self.shown = Some((done.model, level, view, ceiling, done.attached, Arc::clone(&done.drawing)));
             self.kept = Kept(Some(done.kept));
             self.completing = None;
@@ -358,6 +406,7 @@ impl PlanCache {
                 view,
                 ceiling,
                 pipeline: pipeline.cloned(),
+                reuse: None,
                 look,
                 selected,
                 hovered,
@@ -387,6 +436,7 @@ impl PlanCache {
         look: crate::retained::Look,
         navigating: bool,
     ) -> Option<Arc<Drawing>> {
+        self.recall(model, level, view, ceiling);
         // Whether it was idle first: then what it finished is all there is, and nothing can come after asking.
         let idle = !self.work.0.as_ref().is_some_and(crate::view_worker::Latest::busy);
         // What it drew of the model before an edit made meanwhile is taken too, unless this model's plan is there already: it
@@ -404,6 +454,8 @@ impl PlanCache {
             {
                 self.remember_plan(model, level, ceiling, owners);
             }
+            self.keep_previous(&done.model);
+            self.reusable = done.reusable;
             self.shown = Some((done.model, level, done.view, ceiling, done.attached, done.drawing));
             self.kept = Kept(Some(done.kept));
             match done.made {
@@ -426,9 +478,14 @@ impl PlanCache {
             ctx.request_repaint();
             return drawing;
         }
+        // A handful of placed objects can produce thousands of strokes.
+        // On an edit, the preceding frame still tells us how much work to
+        // expect. Let the plan worker keep its unchanged GPU runs as well.
+        let dense = model.elements.len() >= 1_000
+            || self.shown.as_ref().is_some_and(|(_, id, _, up, _, d)| (*id, *up) == (level, ceiling) && d.prims.len() >= 4096);
         if drawing.is_none() {
             self.motion = Default::default();
-            if model.elements.len() < 1_000 && pictures_read(model, level) {
+            if !dense && pictures_read(model, level) {
                 return Some(self.drawing(model, level, view, ceiling));
             }
         }
@@ -450,11 +507,7 @@ impl PlanCache {
             // Ask for the exact newly exposed area only on release.
             return drawing;
         }
-        if drawing.is_some()
-            && idle
-            && model.elements.len() >= 1_000
-            && self.motion.defer(ctx.input(|i| i.time), view, navigating || resizing)
-        {
+        if drawing.is_some() && dense && idle && self.motion.defer(ctx.input(|i| i.time), view, navigating || resizing) {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
             return drawing;
         }
@@ -475,6 +528,7 @@ impl PlanCache {
                 view,
                 ceiling,
                 pipeline: pipeline.map(Arc::clone),
+                reuse: (!drawn).then(|| self.retained.reuse()).flatten(),
                 look,
                 selected,
                 hovered,
@@ -529,6 +583,7 @@ impl PlanCache {
     /// Leaving the plans: nothing more is made, and what was is let go.
     pub(crate) fn suspend(&mut self) {
         self.framing.stop();
+        self.previous = None;
         self.retained.stop_placing();
         self.levels.clear();
         self.pictures = None;

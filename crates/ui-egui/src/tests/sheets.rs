@@ -517,5 +517,10 @@ fn paper_frame_returns_without_redrawing_and_never_uses_another_revision() {
     assert!(std::sync::Arc::ptr_eq(&page(&mut h, a), &first));
     assert!(std::sync::Arc::ptr_eq(&page(&mut h, b), &second));
     h.state_mut().session.execute("rename", &json!({"id":a,"rename":"New name"})).unwrap();
-    assert!(!std::sync::Arc::ptr_eq(&page(&mut h, a), &first));
+    let edited = page(&mut h, a);
+    assert!(!std::sync::Arc::ptr_eq(&edited, &first));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&page(&mut h, b), &second));
+    h.state_mut().session.execute("redo", &json!({})).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&page(&mut h, a), &edited));
 }

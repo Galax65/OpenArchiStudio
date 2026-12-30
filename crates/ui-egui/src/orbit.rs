@@ -256,7 +256,12 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
             match Mesh::new_cancellable(&scene, &look, &|| cancel.cancelled()) {
                 Ok(Some(mesh)) => Some(Ok(Arc::new(mesh))),
                 Ok(None) => return None,
-                Err(error) => Some(Err(error)),
+                Err(error) => {
+                    if std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1") {
+                        eprintln!("profile: 3D CPU fallback: {error}");
+                    }
+                    Some(Err(error))
+                }
             }
         } else {
             None
@@ -2660,11 +2665,12 @@ impl BimApp {
             gpu.forget_mesh();
         }
         // The card casts from all resident surfaces, including off-screen casters.
-        // Mixed shaded and wireframe layers share the CPU depth buffer.
+        // Mixed shaded and wireframe layers share the CPU depth buffer. Hidden
+        // layers never reach that buffer, even if marked as wireframe on import.
         let cpu =
             active.or_else(|| model.default_3d()).and_then(|id| openarchistudio_core::graphics::graphics_of(&model, id)).is_some_and(|g| {
                 let g = g.resolved(&model);
-                model.project_layers.catalogue.combinations.get(&g.layer_combination).is_some_and(|c| !c.wireframe.is_empty())
+                model.project_layers.catalogue.combinations.get(&g.layer_combination).is_some_and(|c| !c.wireframe.is_subset(&c.hidden))
             });
         let card_ready = !cpu && self.card.ready().is_some();
         if !o.prepare(ui.ctx(), &model, (w, h), lens, card_ready) {

@@ -278,7 +278,9 @@ fn a_camera_view_keeps_where_it_flew_when_it_is_left() {
     hold(&mut h, Key::W, true);
     frames(&mut h, 5);
     hold(&mut h, Key::W, false);
-    h.run();
+    // Process the release without waiting for the timed flight hint to expire.
+    frames(&mut h, 3);
+    assert!(flying(&h));
     // Leaving the 3D view lands it; the view isn't drawn again, so the flight is written as it lands.
     h.state_mut().open_sheet(plan);
     h.run();

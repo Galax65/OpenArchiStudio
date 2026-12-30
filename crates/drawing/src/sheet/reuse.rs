@@ -1,13 +1,13 @@
-//! Reuse only the placed plan's ink, never its title, a schedule or the sheet's
+//! Reuse only a placed plan's ink, never its title, a schedule or the sheet's
 //! annotations. A layout rename changes the stamp and can change any sheet list.
 //! Cut heads in plans read the layout number, which must stay the same.
-use super::{Drawing, Element, Id, Model, Part, View, compose};
+use super::{Drawing, Element, Id, Ink, Model, Part, View, Viewport, compose};
 use crate::ids::Changed;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
-/// Only spans into the already displayed drawing. This keeps neither an extra
-/// set of primitives nor an obsolete model alive.
+/// Spans into the displayed drawing and handles to unrotated ink already
+/// admitted to the bounded drawing cache. Never retain a model revision.
 pub struct PlacedPlans {
     model: Weak<Model>,
     sheet: Id,
@@ -24,10 +24,10 @@ impl PlacedPlans {
 }
 
 /// A preview has no export layer trace. Printing and export use the complete
-/// drawing path, as does a change to anything other than layout names.
+/// drawing path. Only names and rigid placements can leave the plan ink intact.
 pub fn preview(m: &Arc<Model>, sheet: Id, previous: Option<Arc<PlacedPlans>>) -> Option<(Arc<Drawing>, Arc<PlacedPlans>)> {
     let source = previous.and_then(|page| {
-        if page.sheet != sheet || page.slots.is_empty() || !just_names(page.model.upgrade()?.as_ref(), m) {
+        if page.sheet != sheet || page.slots.is_empty() || !same_sources(page.model.upgrade()?.as_ref(), m) {
             return None;
         }
         let drawing = page.drawing.upgrade()?;
@@ -35,13 +35,18 @@ pub fn preview(m: &Arc<Model>, sheet: Id, previous: Option<Arc<PlacedPlans>>) ->
     });
     let mut update = Update { source, slots: BTreeMap::new(), reused: 0 };
     let (drawing, _) = compose(m, sheet, Some(&mut update))?;
+    // A model edit may clear even the previous revision's derived cache.
+    // Take handles only after composition, so evicted entries stay evicted.
+    for (&id, slot) in &mut update.slots {
+        slot.ink = m.derived.drawings.get(m, id);
+    }
     let drawing = Arc::new(drawing);
     let plans =
         PlacedPlans { model: Arc::downgrade(m), drawing: Arc::downgrade(&drawing), sheet, slots: update.slots, reused: update.reused };
     Some((drawing, Arc::new(plans)))
 }
 
-fn just_names(old: &Model, m: &Model) -> bool {
+fn same_sources(old: &Model, m: &Model) -> bool {
     if old.uid != m.uid || !m.clouds.is_empty() {
         return false;
     }
@@ -49,6 +54,12 @@ fn just_names(old: &Model, m: &Model) -> bool {
     changed.into_iter().all(|id| {
         if m.elements.guid(id) != old.elements.guid(id) {
             return false;
+        }
+        if let (Some(Element::Viewport(a)), Some(Element::Viewport(b))) = (old.elements.get(id), m.elements.get(id)) {
+            let mut was = a.clone();
+            was.at = b.at;
+            was.angle = b.angle;
+            return &was == b;
         }
         let (Some(a), Some(b)) = (old.sheet(id), m.sheet(id)) else {
             // The edit journal may include an unchanged element.
@@ -84,6 +95,7 @@ pub(super) struct Update {
 
 pub(super) struct Slot {
     pub(super) frame: (View, (f32, f32)),
+    ink: Option<Arc<Ink>>,
     first: usize,
     len: usize,
     part: Part,
@@ -94,7 +106,7 @@ pub(super) struct Slot {
 
 impl Slot {
     pub(super) fn start(d: &Drawing, frame: (View, (f32, f32))) -> Self {
-        Self { frame, first: d.prims.len(), len: 0, part: d.part, last: d.part, before: d.notes.clone(), after: Vec::new() }
+        Self { frame, ink: None, first: d.prims.len(), len: 0, part: d.part, last: d.part, before: d.notes.clone(), after: Vec::new() }
     }
 
     pub(super) fn append(&self, source: &Drawing, d: &mut Drawing) {
@@ -108,9 +120,21 @@ impl Slot {
 }
 
 impl Update {
-    pub(super) fn get(&self, id: Id, d: &Drawing) -> Option<(&Slot, &Drawing)> {
+    /// Draw a moved or turned placement from its unrotated source. Never
+    /// transform last frame's paper coordinates: repeated moves would drift.
+    pub(super) fn placed(&self, id: Id) -> Option<Arc<Ink>> {
+        let (page, _) = self.source.as_ref()?;
+        page.slots.get(&id)?.ink.clone()
+    }
+
+    pub(super) fn get(&self, id: Id, vp: &Viewport, d: &Drawing) -> Option<(&Slot, &Drawing)> {
         let (page, source) = self.source.as_ref()?;
         let slot = page.slots.get(&id)?;
+        let model = page.model.upgrade()?;
+        let Some(Element::Viewport(prior)) = model.elements.get(id) else { return None };
+        if (vp.at, vp.angle) != (prior.at, prior.angle) {
+            return None;
+        }
         let range = slot.first..slot.first.checked_add(slot.len)?;
         (slot.part == d.part
             && slot.before == d.notes
