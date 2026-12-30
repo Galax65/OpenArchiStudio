@@ -10,6 +10,7 @@
 use super::P3;
 use crate::ids::Changed;
 use crate::model::Element;
+use crate::model::Guid;
 use crate::model::Id;
 use crate::model::Model;
 use std::collections::BTreeSet;
@@ -58,6 +59,23 @@ pub fn made_again<K: Kept>(kept: &K, before: &Model, after: &Model, cancelled: &
     made_again_of(kept, before, after, &changed, cancelled)
 }
 
+/// What a door or window inherits from its host in `opening_placement`, `opening_depth_at` and `walls::hole`.
+/// Joins, trims and the top of a wall change the hole in the wall, not the insert's own solid.
+/// Compare actual base elevations too: a level can move without changing the wall record.
+fn same_opening_host(before: &Model, after: &Model, host: Guid) -> bool {
+    let (Some(a), Some(b)) = (before.wall(host), after.wall(host)) else { return false };
+    a.start == b.start
+        && a.end == b.end
+        && a.arc == b.arc
+        && a.slant == b.slant
+        && a.type_name == b.type_name
+        && a.location == b.location
+        && a.reference_offset == b.reference_offset
+        && a.opening_depth == b.opening_depth
+        && a.plan_profile == b.plan_profile
+        && before.own_base(a) == after.own_base(b)
+}
+
 /// [`made_again`], of an edit that changed elements `changed` and nothing else what is kept is made of.
 pub fn made_again_of<K: Kept>(
     kept: &K,
@@ -75,7 +93,8 @@ pub fn made_again_of<K: Kept>(
     let thickest =
         [before, after].iter().flat_map(|m| m.types.wall.values().map(|t| t.thickness)).filter(|t| t.is_finite()).fold(0.0, f64::max);
     // What it holds nothing of yet that could have something: what touches it may give it some.
-    let empty = kept.empty(after);
+    let mut empty = None;
+    let mut same_hosts = HashMap::new();
     let mut made: HashMap<Id, K::Of> = HashMap::new();
     // What is to be made next: what the edit touched, then what touches what came out otherwise.
     let mut pending: BTreeSet<Id> = changed.clone();
@@ -117,6 +136,23 @@ pub fn made_again_of<K: Kept>(
                 }
             }
         }
+        // Levels, dimensions and tags may refer to a wall or be referred to, but have no solids.
+        // A wall's referrers and the bounds of a neighbouring slab can both include every window.
+        // Keep changed inserts and targets of solid operations even when the host stayed put.
+        wanted.retain(|&id| {
+            if changed.contains(&id) {
+                return true;
+            }
+            match after.elements.get(id) {
+                Some(Element::Door(o) | Element::Window(o)) => {
+                    before.solid_target(id)
+                        || after.solid_target(id)
+                        || !*same_hosts.entry(o.host).or_insert_with(|| same_opening_host(before, after, o.host))
+                }
+                Some(e) => draws(e),
+                None => true,
+            }
+        });
         let fresh: Vec<(Id, &Element)> =
             wanted.iter().filter(|id| !made.contains_key(id)).filter_map(|id| Some((*id, after.elements.get(*id)?))).collect();
         if (made.len() + fresh.len()) * MOST > after.elements.len().max(1) {
@@ -133,7 +169,10 @@ pub fn made_again_of<K: Kept>(
                 regions.extend(now.and_then(K::bounds_of));
                 regions.extend(shaft_reach(before, *id));
                 regions.extend(shaft_reach(after, *id));
-                moved.push(*id);
+                // Both directions of the edited elements' links were already followed above.
+                if !changed.contains(id) {
+                    moved.push(*id);
+                }
             }
         }
         // Gone, it was made as nothing.
@@ -142,18 +181,18 @@ pub fn made_again_of<K: Kept>(
                 made.insert(*id, own.remove(id).unwrap_or_default());
             }
         }
+        if regions.is_empty() {
+            pending.clear();
+            continue;
+        }
         let grown: Vec<[P3; 2]> = regions.iter().map(|[lo, hi]| [lo.map(|v| v - REACH), hi.map(|v| v + REACH)]).collect();
         pending = kept.touching(&grown);
         // A wall joins another whose location line comes within the thickest wall's thickness of its end, which its own
         // box, cut back at a join, may be farther from.
         let near: Vec<([f64; 4], f64, f64)> = regions.iter().map(|[lo, hi]| ([lo[0], lo[1], hi[0], hi[1]], lo[2], hi[2])).collect();
-        if !near.is_empty() {
-            pending.extend(old.walls_near_at(&near, thickest + REACH));
-            pending.extend(new.walls_near_at(&near, thickest + REACH));
-        }
-        if !grown.is_empty() {
-            pending.extend(empty.iter().copied());
-        }
+        pending.extend(old.walls_near_at(&near, thickest + REACH));
+        pending.extend(new.walls_near_at(&near, thickest + REACH));
+        pending.extend(empty.get_or_insert_with(|| kept.empty(after)).iter().copied());
         // A placed object gets its geometry through its own definition,
         // host and explicit references. Nearby edits alone cannot alter
         // a free copy. References are followed separately in both directions

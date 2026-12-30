@@ -3147,6 +3147,15 @@ impl Gpu {
             up.bind = None;
         }
         up.room = up.room.saturating_sub(over.held + extra).max(up.held);
+        if std::env::var("OPENARCHISTUDIO_GPU_PROFILE").is_ok_and(|v| v == "1") {
+            eprintln!(
+                "profile: GPU patch {} triangles {} bytes, retained {} triangles {} bytes",
+                shown.triangles(),
+                over.held + extra,
+                up.mesh.triangles(),
+                up.held
+            );
+        }
         up.over = Some(Over { mesh: Arc::clone(shown), up: Box::new(over), bind: None });
         Ok(true)
     }

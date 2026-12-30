@@ -299,6 +299,43 @@ fn an_edit_s_patch_over_a_scene_is_read_and_picked_as_the_whole_scene() {
 }
 
 #[test]
+fn moving_and_resizing_one_window_reuses_the_other_inserts_in_its_wall() {
+    let mut s = house();
+    let wall = s.execute("wall", &json!({"points":[[0,12000],[32000,12000]],"height":3500})).unwrap()["ids"][0].as_u64().unwrap();
+    let mut windows = Vec::new();
+    for i in 0..15 {
+        let placed = s
+            .execute(
+                "object_place",
+                &json!({"object":"oas.transom-window","variant":"1500 × 1700","wall":wall,"offset":1400 + 2000 * i,"sill":800}),
+            )
+            .unwrap();
+        windows.push(placed["id"].as_u64().unwrap());
+    }
+    let id = windows[0];
+    let mut kept = Kept::of(&s);
+    let base = Arc::clone(&kept.mesh);
+    for (cmd, edit) in [
+        ("modify", json!({"id":id,"offset":1300})),
+        ("object_edit", json!({"id":id,"jamb":"start","values":{"Width":1650}})),
+        ("object_edit", json!({"id":id,"values":{"Height":1850}})),
+        ("undo", json!({})),
+        ("redo", json!({})),
+    ] {
+        kept.run(&mut s, cmd, &edit);
+        let under = kept.scene.under.as_ref().unwrap();
+        assert!(under.gone.contains(&id) && under.gone.contains(&wall));
+        assert!(windows[1..].iter().all(|other| !under.reached.contains(other)));
+        assert!(Arc::ptr_eq(&base, &kept.mesh.under.as_ref().unwrap().mesh));
+    }
+    // Changing the wall itself must still reposition its windows.
+    kept.run(&mut s, "move", &json!({"ids":[wall],"by":[0,600]}));
+    let under = kept.scene.under.as_ref().unwrap();
+    assert!(windows.iter().all(|other| under.gone.contains(other)));
+    assert_eq!(kept.made.whole, 0);
+}
+
+#[test]
 fn temporary_isolation_patches_opening_edits_undo_and_changes_of_visibility() {
     let mut project = house();
     project.execute("filter", &json!({"name": "Glazing", "categories": ["window"]})).unwrap();

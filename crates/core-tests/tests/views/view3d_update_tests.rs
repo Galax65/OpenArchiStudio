@@ -379,6 +379,57 @@ fn random_edits_of_the_other_kinds_bring_the_scene_up_to_date_as_made_whole() {
 }
 
 #[test]
+fn inserts_follow_their_wall_but_not_its_top_or_neighbouring_solids() {
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points": [[0,0],[14000,0]], "height": 3000}
+           door {"wall": 100002, "offset": 1500}
+           window {"wall": 100002, "offset": 4500}
+           window {"wall": 100002, "offset": 8000}
+           window {"wall": 100002, "offset": 11500}
+           floor {"boundary": [[0,-1200],[14000,-1200],[14000,1200],[0,1200]], "offset": 1600}
+           beam {"points": [[0,0],[14000,0]], "offset": 1800}
+           column {"at": [1500,0]}
+           wall {"points": [[14000,0],[14000,4000]], "height": 3000}"#,
+    )
+    .unwrap();
+    let wall = of(&s, "wall")[0];
+    let neighbour = of(&s, "wall")[1];
+    let floor = of(&s, "floor")[0];
+    let beam = of(&s, "beam")[0];
+    let column = of(&s, "column")[0];
+    let mut inserts = of(&s, "door");
+    inserts.extend(of(&s, "window"));
+    assert_eq!(inserts.len(), 4);
+    // Keep even the move of the wall and all its inserts below the whole-scene threshold.
+    for i in 0..32 {
+        s.execute("column", &json!({"at": [i * 1000, 18000]})).unwrap();
+    }
+    let mut scene = Scene::new(&s.model);
+    for (cmd, edit, id, follow) in [
+        ("modify", json!({"id": wall, "height": 3800}), wall, false),
+        ("modify", json!({"id": floor, "boundary": [[0,-1200],[14000,-1200],[10000,1200],[0,1200]]}), floor, false),
+        ("modify", json!({"id": beam, "offset": 1400}), beam, false),
+        ("move", json!({"ids": [column], "by": [3000,0]}), column, false),
+        ("move", json!({"ids": [wall], "by": [0,-400]}), wall, true),
+        ("modify", json!({"id": wall, "base_offset": 300}), wall, true),
+    ] {
+        let before = Arc::clone(&s.model);
+        s.execute(cmd, &edit).unwrap();
+        let MadeAgain::Some(made) = scene.made_again(&before, &s.model, &|| false) else { panic!("whole scene for {edit}") };
+        assert!(made.contains_key(&id), "{edit}");
+        if id == wall && !follow {
+            assert!(made.contains_key(&neighbour), "{edit}");
+        }
+        for insert in &inserts {
+            assert_eq!(made.contains_key(insert), follow, "{insert} for {edit}");
+        }
+        scene = scene.update(&before, &s.model);
+        same(&scene, &Scene::new(&s.model), cmd);
+    }
+}
+
+#[test]
 fn moving_a_freestanding_chair_rebuilds_only_that_chair() {
     let mut s = Session::new();
     s.script(
