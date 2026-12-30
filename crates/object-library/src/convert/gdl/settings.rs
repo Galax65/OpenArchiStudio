@@ -313,6 +313,7 @@ impl Context<'_> {
         if cells && updates.is_empty() {
             return false;
         }
+        b.driven.extend(updates.keys().filter_map(|cell| cell.split_once('[').map(|(key, _)| key.to_owned())));
         if cells && same.is_empty() {
             inputs.values.extend(updates);
             return true;
@@ -546,7 +547,7 @@ fn opening_master_compact_rows_move_the_leaf_cut_and_plan_together() {
     };
     let fixed = run(false);
     assert_eq!(fixed.builder.data["forms"].as_array().unwrap().len(), 6);
-    let result = follow_sizes(&|_| Ok(run(true)), fixed, &part);
+    let result = follow_sizes(&|_, _| Ok(run(true)), fixed, &part);
     let b = &result.builder;
     let forms = b.data["forms"].as_array().unwrap();
     assert_eq!(forms.len(), 3, "{forms:?}");

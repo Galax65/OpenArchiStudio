@@ -85,6 +85,11 @@ pub(super) struct Sections {
     /// Recovered inputs requiring an independent translation at other values.
     #[cfg(feature = "archicad")]
     pub(super) recovered: BTreeSet<String>,
+    /// Discrete inputs that determine the shape of stored arrays.
+    #[cfg(feature = "archicad")]
+    pub(super) counters: BTreeMap<String, Value>,
+    #[cfg(feature = "archicad")]
+    pub(super) driven: BTreeSet<String>,
     /// Recompute a placement's own input bounds when trying the previous set
     /// of editable inputs. The bounds themselves are never inherited.
     #[cfg(feature = "archicad")]
@@ -394,10 +399,10 @@ fn read(
                 && scripts.by_role.get("VLSC").is_some_and(|s| s.contains('['));
             if sizing || arrays {
                 let compact = selected.builder.lettering.compact;
-                let retry = |held: BTreeSet<String>| {
+                let retry = |held: BTreeSet<String>, projections: bool| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = true;
-                    builder.deferred_projection = Some(false);
+                    builder.deferred_projection = (!projections).then_some(false);
                     builder.require_both = true;
                     builder.lettering.compact = compact;
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
@@ -754,6 +759,7 @@ fn read(
             // not the source declarations or the geometry of a retry.
             let hole = part.is_opening() && !stopped.contains(&true);
             let size_trial = builder.size_trial;
+            _sections.driven = std::mem::take(&mut builder.driven);
             let size_sources = std::mem::take(&mut builder.size_sources);
             let plan_valid_if = std::mem::take(&mut builder.plan_valid_if);
             let material_lists = std::mem::take(&mut builder.material_lists);
@@ -779,6 +785,27 @@ fn read(
             // with the original branch selection, not the extra profile input.
             kept.extend(offset);
             let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain, true);
+            if placed && size_trial && !part.is_opening() && !_sections.driven.is_empty() && held.len() <= 128 {
+                let mut counters = Vec::new();
+                for label in &held {
+                    let Some(key) = label.strip_prefix("Input_") else { continue };
+                    if let Some(&("integer", number)) = scripts.fields.get(key)
+                        && number.fract() == 0.
+                        && (1. ..=4096.).contains(&number)
+                        && scripts.titles.get(key).is_some_and(|t| !t.hidden && !t.text.is_empty())
+                        && access.unrestricted(&plain, key)
+                    {
+                        counters.push(json!({"name":label,"kind":"integer","value":number}));
+                    }
+                }
+                let mut fields = json!({"parameters":counters});
+                dress(&mut fields, &scripts, dimensions(part), &lists);
+                for field in fields["parameters"].as_array().into_iter().flatten() {
+                    if let Some(key) = field["name"].as_str() {
+                        _sections.counters.insert(key.into(), field.clone());
+                    }
+                }
+            }
             let restored = access.apply(&plain, &mut def, dimensions(part), &mut issues);
             if let Some(usage) = &mut links {
                 let unused = usage["unlinked"].as_u64().unwrap_or(0).saturating_sub(restored.len() as u64);
@@ -1576,6 +1603,9 @@ struct Builder {
     size_sources: [Option<String>; 2],
     /// One final attempt to derive the dimensions of a placed opening from a macro.
     size_trial: bool,
+    /// Arrays whose coordinates followed a dimension through a parameter edit.
+    #[cfg(feature = "archicad")]
+    driven: BTreeSet<String>,
     /// Those that name an attribute of the user's: the kind of each, and what the part's own number is.
     named: BTreeMap<String, (&'static str, String)>,
 }
@@ -1633,6 +1663,8 @@ impl Builder {
             pens: Default::default(),
             size_sources: Default::default(),
             size_trial: false,
+            #[cfg(feature = "archicad")]
+            driven: BTreeSet::new(),
             named: Default::default(),
         }
     }

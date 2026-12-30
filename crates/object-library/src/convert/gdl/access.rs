@@ -551,6 +551,10 @@ impl Access {
         Ok(())
     }
 
+    pub(in crate::convert) fn unrestricted(&self, b: &Builder, key: &str) -> bool {
+        !self.partial && [false, true].into_iter().all(|hide| self.condition(b, key, hide).is_ok_and(|test| test == "0"))
+    }
+
     fn condition(&self, b: &Builder, key: &str, hide: bool) -> Result<String> {
         let mut state = "0".to_owned();
         if self.direct.as_ref().is_some_and(|names| !names.contains(key)) {

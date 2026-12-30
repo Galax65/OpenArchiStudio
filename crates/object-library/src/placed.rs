@@ -3,6 +3,7 @@
 use super::*;
 use serde_json::{Value, json};
 use std::rc::Rc;
+mod counters;
 
 /// A part's GUID and revision.
 type Key = (String, String);
@@ -450,6 +451,7 @@ fn variants(
     }
     let mut made: Vec<Placed> = Vec::new();
     let mut shapes = Vec::new();
+    let mut controls: Vec<counters::Controls> = Vec::new();
     let mut like = None;
     let mut recovered = BTreeSet::new();
     let mut sections = convert::Sections::for_variants(valid);
@@ -482,6 +484,8 @@ fn variants(
             }
         }
         let translate = |sections: &mut convert::Sections| {
+            sections.counters.clear();
+            sections.driven.clear();
             let mut script = (*data).clone();
             script.by_role.clone_from(&by_role);
             script.native.clone_from(&native);
@@ -605,16 +609,31 @@ fn variants(
         if whole {
             like = Some(held);
         }
+        let control = counters::Controls::new(
+            std::mem::take(&mut sections.counters),
+            &data,
+            fixed.iter().map(|(key, _)| key.as_str()),
+            &sections.driven,
+        );
         if let Some(i) = shapes.iter().position(|known| *known == shape) {
+            // Different dormant settings must never split an existing object.
+            if controls[i] != control {
+                controls[i] = counters::Controls::default();
+            }
             made[i].1.extend(placed);
             continue;
         }
         shapes.push(shape);
+        controls.push(control);
         let mut row = json!({"path":result.path,"whole":whole,"issues":result.issues,"definition":result.definition});
         if whole && !tiles.is_null() {
             row["surface_tiles"] = tiles.clone();
         }
         made.push((row, placed));
+    }
+    drop(shapes);
+    if !stopped() {
+        counters::combine(&mut made, &controls);
     }
     for (result, placed) in &mut made {
         if let Some(definition) = result.get_mut("definition") {

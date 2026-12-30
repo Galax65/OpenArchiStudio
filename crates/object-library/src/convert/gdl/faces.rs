@@ -13,11 +13,47 @@ pub(super) struct Faces {
     /// Local distances along the two axes of a planar PGON{2}. The
     /// logical tile dimensions are resolved only in the picture pass.
     picture: Option<Vec<[String; 2]>>,
+    // Alternative rotations can force join() to put a vertex in world
+    // coordinates. Keep the point in the source axes for a later PGON{2}
+    // only when the paths agree on it and the same axes remain in effect.
+    plane: Option<Box<LocalPlane>>,
     mapping: Option<Value>,
     custom: bool,
     edges: Vec<[usize; 2]>,
     /// Each face's outline, then its holes, by point.
     rings: Vec<Vec<Vec<usize>>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct LocalPlane {
+    frames: Vec<(String, Frame)>,
+    points: Vec<[String; 3]>,
+}
+
+impl LocalPlane {
+    fn matches(&self, paths: &[(String, Vec<Frame>)]) -> bool {
+        self.frames.len() == paths.len()
+            && self.frames.iter().zip(paths).all(|((test, frame), (condition, stack))| test == condition && stack.last() == Some(frame))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Vertex {
+    point: Option<[String; 3]>,
+    count: usize,
+}
+
+impl Vertex {
+    pub(super) fn observe(&mut self, vertex: &Faces) {
+        self.count += 1;
+        if let [(_, point)] = vertex.points.as_slice()
+            && self.count == 1
+        {
+            self.point = Some(point.clone());
+        } else if !matches!(vertex.points.as_slice(), [(_,p)] if self.point.as_ref()==Some(p)) {
+            self.point = None;
+        }
+    }
 }
 
 fn index(raw: &str) -> Result<i32> {
@@ -72,6 +108,27 @@ fn placement(b: &mut Builder, test: &str, mut yes: Vec<Value>, no: Vec<Value>) -
 }
 
 impl Faces {
+    pub(super) fn local_vertex(&mut self, paths: &[(String, Vec<Frame>)], vertex: Vertex) {
+        let Some(point) = vertex.point.filter(|_| vertex.count == paths.len()) else {
+            self.plane = None;
+            return;
+        };
+        if self.points.is_empty() {
+            let frames = paths.iter().filter_map(|(test, stack)| Some((test.clone(), stack.last()?.clone()))).collect();
+            self.plane = Some(Box::new(LocalPlane { frames, points: Vec::new() }));
+        }
+        self.check_plane(paths);
+        if let Some(plane) = &mut self.plane {
+            plane.points.push(point);
+        }
+    }
+
+    pub(super) fn check_plane(&mut self, paths: &[(String, Vec<Frame>)]) {
+        if self.plane.as_ref().is_some_and(|plane| !plane.matches(paths) || plane.points.len() != self.points.len()) {
+            self.plane = None;
+        }
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.points.is_empty() && self.edges.is_empty() && self.rings.is_empty()
     }
@@ -108,7 +165,11 @@ impl Faces {
 
     /// One set of indexed faces, with the position of each vertex selected
     /// by the original condition. Never infer correspondence by proximity.
-    pub(super) fn join(mut self, b: &mut Builder, test: &str, other: Self, mismatch: &str) -> Result<Self> {
+    pub(super) fn join(mut self, b: &mut Builder, test: &str, mut other: Self, mismatch: &str) -> Result<Self> {
+        if self.plane != other.plane {
+            self.plane = None;
+            other.plane = None;
+        }
         if self.points.len() != other.points.len()
             || self.edges != other.edges
             || self.rings != other.rings
@@ -242,7 +303,12 @@ impl Faces {
     }
 
     pub(super) fn picture_plane(&mut self, frame: &Frame, axes: &[String]) {
-        if self.rings.is_empty() && self.points.iter().all(|(f, _)| f == frame) {
+        if !self.rings.is_empty() {
+            return;
+        }
+        if let Some(plane) = &self.plane {
+            self.picture = tiles::plane(axes, plane.points.iter());
+        } else if self.points.iter().all(|(f, _)| f == frame) {
             self.picture = tiles::plane(axes, self.points.iter().map(|(_, p)| p));
         }
     }

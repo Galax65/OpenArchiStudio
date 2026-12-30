@@ -623,7 +623,7 @@ fn compatible_opening(found: &Found, next: &Found) -> bool {
 /// Replay the final controls for a placed opening or a size-driven array.
 /// Unused dimensions can be held by the search or supplied to a macro
 /// without reaching the drawing. A missing dimension cannot be restored.
-pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found {
+pub(super) fn follow_sizes(run: &dyn Fn(BTreeSet<String>, bool) -> Result<Found>, found: Found, part: &crate::Part) -> Found {
     if found.attempt.stopped.contains(&true) || found.builder.is_empty("forms") {
         return found;
     }
@@ -634,7 +634,7 @@ pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found 
         return found;
     }
     let held = found.held.iter().filter(|name| !sizes.contains(&name.as_str())).cloned().collect();
-    let Ok(next) = run(held) else { return found };
+    let Ok(next) = run(held, false) else { return found };
     if !compatible_opening(&found, &next) {
         return found;
     }
@@ -644,16 +644,38 @@ pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found 
         let source = b.size_sources.get(i).and_then(Option::as_ref);
         !before.contains(name) && (after.contains(name) || source.is_some_and(|driver| after.contains(driver)))
     });
-    if restored
-        && (part.is_opening() || rows::same_geometry(part, &found, &next))
-        && after.is_superset(&before)
-        && keeps_plan(&found.builder, b)
-        && ((!b.ordered_plan && !smaller(&found.builder, b))
-            || keeps_view_controls(&found.builder, b) && rows::equivalent(part, &found, &next))
+    if !restored
+        || !part.is_opening() && !rows::same_geometry(part, &found, &next)
+        || !after.is_superset(&before)
+        || !keeps_plan(&found.builder, b)
     {
-        next
-    } else {
-        found
+        return found;
+    }
+    if !b.ordered_plan && !smaller(&found.builder, b) {
+        return next;
+    }
+    if !keeps_view_controls(&found.builder, b) {
+        return found;
+    }
+    match rows::coverage(part, &found, &next) {
+        Some(rows::Proof::Complete) => next,
+        // A conditional COOR is normally deferred until selection. Ask
+        // for its axes now only if every other feature already matches.
+        Some(rows::Proof::NeedsProjections) if b.deferred_projection == Some(true) => {
+            if let Ok(full) = run(next.held.clone(), true)
+                && compatible_opening(&found, &full)
+                && full.attempt.depth == next.attempt.depth
+                && full.attempt.dialog == next.attempt.dialog
+                && full.attempt.stored == next.attempt.stored
+                && gdl::adds_projections(b, &full.builder)
+                && keeps_view_controls(&found.builder, &full.builder)
+                && rows::coverage(part, &found, &full) == Some(rows::Proof::Complete)
+            {
+                return full;
+            }
+            found
+        }
+        _ => found,
     }
 }
 
@@ -3351,16 +3373,88 @@ mod tests {
         };
         let fixed = || run(BTreeSet::from(["Width".to_owned()])).unwrap();
         let part = crate::Part::default();
-        let found = follow_sizes(&run, fixed(), &part);
+        let found = follow_sizes(
+            &|held, projections| {
+                assert!(!projections);
+                run(held)
+            },
+            fixed(),
+            &part,
+        );
         assert!(found.held.is_empty());
-        let found = follow_sizes(&|_| panic!("both dimensions already follow the inputs"), found, &part);
+        let found = follow_sizes(&|_, _| panic!("both dimensions already follow the inputs"), found, &part);
         assert!(found.builder.used().contains("Width"));
         let broken = |held| {
             let mut next = run(held)?;
             next.builder.data["forms"][1] = json!({"to":"Height"});
             Ok(next)
         };
-        assert!(follow_sizes(&broken, fixed(), &part).held.contains("Width"));
+        assert!(follow_sizes(&|held, _| broken(held), fixed(), &part).held.contains("Width"));
+    }
+
+    #[test]
+    fn branch_search_placed_sizes_require_the_same_axes_after_a_deferred_projection() {
+        let part = crate::Part { signature: "WSYM".into(), ..Default::default() };
+        for fault in ["", "already mapped", "missing", "axes", "pitch", "disabled", "plan"] {
+            let draw = |held: BTreeSet<String>, full: bool| -> Result<Found> {
+                let compact = !held.contains("Width");
+                let mut b = Builder::new();
+                b.input("Height", "length", json!(1200))?;
+                let width = if compact {
+                    b.input("Width", "length", json!(600))?;
+                    json!("Width")
+                } else {
+                    json!(600)
+                };
+                let mut sill = json!({"plane":"xy","profile":[[0,0],[width,0],[width,50],[0,50]],"from":0,"to":40});
+                if !compact || fault == "already mapped" || (full && fault != "missing") {
+                    let mut map = json!({"projection":"box","points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]});
+                    if compact {
+                        map["enabled"] = json!("Height > 0");
+                        if fault == "axes" {
+                            map["points"][1][0] = json!(2);
+                        }
+                        if fault == "disabled" {
+                            map["enabled"] = json!("Height < 0");
+                        }
+                    }
+                    sill["texture_map"] = map;
+                }
+                let bar = |z: i32| json!({"plane":"xy","profile":[[0,0],[width,0],[width,20],[0,20]],"from":z,"to":z+10});
+                let cut = json!({"cuts":"host","void":true,"plane":"xz","profile":[[0,0],[width,0],[width,"Height"],[0,"Height"]]});
+                b.data["forms"] = if compact {
+                    let mut row = bar(250);
+                    row["repeat"] = json!([[2, 0, 0, if fault == "pitch" { 201 } else { 200 }]]);
+                    json!([cut, sill, row])
+                } else {
+                    json!([cut, sill, bar(250), bar(450)])
+                };
+                b.data["symbols"] = json!([{"line":[[0,0],[width,0]]}]);
+                if full && fault == "plan" {
+                    b.data["symbols"][0]["line"][0][0] = json!(1);
+                }
+                b.deferred_projection = (!full).then_some(true);
+                Ok(Found {
+                    builder: b,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+                    notes: Vec::new(),
+                    held,
+                })
+            };
+            let fixed = draw(BTreeSet::from(["Width".into()]), false).unwrap();
+            let extra = std::cell::Cell::new(0);
+            let retry = |held, full| {
+                if full {
+                    extra.set(extra.get() + 1);
+                }
+                draw(held, full)
+            };
+            let got = follow_sizes(&retry, fixed, &part);
+            assert_eq!(extra.get(), if matches!(fault, "already mapped" | "pitch") { 0 } else { 1 }, "{fault}");
+            assert_eq!(got.builder.used().contains("Width"), matches!(fault, "" | "already mapped"), "{fault}");
+            assert!(got.builder.used().contains("Height"));
+            assert!(got.builder.data["forms"][1].get("texture_map").is_some());
+        }
     }
 
     #[test]

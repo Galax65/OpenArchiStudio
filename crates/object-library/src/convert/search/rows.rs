@@ -42,12 +42,36 @@ impl At {
         value.as_f64().or_else(|| self.eval(value.as_str()?))
     }
 
-    fn visible(&self, form: &Value) -> Option<bool> {
-        match form.get("visible") {
-            Some(test) => Some(self.number(test)? != 0.),
-            None => Some(true),
+    /// Resolve a guard before its array or contour. A conditional
+    /// projection can leave a visible form with its ordinary mapping.
+    /// Preserve all the coordinates of every active map.
+    fn active<'a>(&self, forms: &'a [Value]) -> Option<Vec<std::borrow::Cow<'a, Value>>> {
+        let mut active = Vec::new();
+        for form in forms {
+            let mut item = std::borrow::Cow::Borrowed(form);
+            if let Some(test) = form.get("visible") {
+                if self.number(test)? == 0. {
+                    continue;
+                }
+                item.to_mut().as_object_mut()?.remove("visible");
+            }
+            if let Some(test) = form.get("texture_map").and_then(|map| map.get("enabled")) {
+                if self.number(test)? == 0. {
+                    item.to_mut().as_object_mut()?.remove("texture_map");
+                } else {
+                    item.to_mut()["texture_map"].as_object_mut()?.remove("enabled");
+                }
+            }
+            active.push(item);
         }
+        Some(active)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Proof {
+    Complete,
+    NeedsProjections,
 }
 
 struct Compare<'a> {
@@ -125,18 +149,8 @@ impl Compare<'_> {
     /// size intervals. Require all active marks in their original order.
     /// The two drafts need not use the same local names for their guards.
     fn ordered(&self, before: &Value, after: &Value, compare: fn(&Self, &Value, &Value) -> bool) -> bool {
-        fn active(at: &At, symbols: &Value) -> Option<Vec<Value>> {
-            let mut take = Vec::new();
-            for symbol in symbols.as_array()? {
-                if at.visible(symbol)? {
-                    let mut visible = symbol.clone();
-                    visible.as_object_mut()?.remove("visible");
-                    take.push(visible);
-                }
-            }
-            Some(take)
-        }
-        let (Some(a), Some(b)) = (active(&self.old, before), active(&self.new, after)) else { return false };
+        let (Some(before), Some(after)) = (before.as_array(), after.as_array()) else { return false };
+        let (Some(a), Some(b)) = (self.old.active(before), self.new.active(after)) else { return false };
         a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| compare(self, a, b))
     }
 
@@ -182,17 +196,10 @@ impl Compare<'_> {
 
     fn form(&self, old: &Value, new: &Value, offset: Option<[f64; 3]>) -> bool {
         let (Some(a), Some(b)) = (old.as_object(), new.as_object()) else { return false };
-        if self.old.visible(old).zip(self.new.visible(new)).is_none_or(|(x, y)| x != y) {
-            return false;
-        }
-        let count = |v: &serde_json::Map<String, Value>| v.keys().filter(|k| !matches!(k.as_str(), "visible" | "repeat")).count();
-        if count(a) != count(b) {
+        if a.len() + usize::from(b.contains_key("repeat")) != b.len() {
             return false;
         }
         a.iter().all(|(key, v)| {
-            if key == "visible" {
-                return true;
-            }
             let Some(w) = b.get(key) else { return false };
             let Some(by) = offset else { return self.same(v, w) };
             let [u, v_axis, normal] = match old["plane"].as_str() {
@@ -217,9 +224,29 @@ impl Compare<'_> {
         })
     }
 
-    fn covers(&self, old: &[Value], new: &[Value]) -> Option<()> {
-        let mut prior = old.iter().peekable();
-        for form in new {
+    fn covers(&self, old: &[Value], new: &[Value]) -> Option<Proof> {
+        let mut proof = Proof::Complete;
+        let mut check = |old: &Value, new: &Value, offset| {
+            if self.form(old, new, offset) {
+                return Some(());
+            }
+            // If the only difference is an absent mapping, request a
+            // complete projection pass. It must restore these exact axes.
+            if new.get("texture_map").is_some() || old.get("texture_map").is_none() {
+                return None;
+            }
+            let mut plain = old.clone();
+            plain.as_object_mut()?.remove("texture_map");
+            self.form(&plain, new, offset).then_some(())?;
+            proof = Proof::NeedsProjections;
+            Some(())
+        };
+        let active = self.old.active(old)?;
+        if active.is_empty() || active.iter().any(|f| f.get("repeat").is_some()) {
+            return None;
+        }
+        let mut prior = active.iter();
+        for form in &self.new.active(new)? {
             if let Some(rows) = form.get("repeat") {
                 let [row] = items(rows) else { return None };
                 let [n, x, y, z] = items(row) else { return None };
@@ -230,19 +257,13 @@ impl Compare<'_> {
                 }
                 for i in 0..n as usize {
                     let by = step.map(|v| v * i as f64);
-                    self.form(prior.next()?, form, Some(by)).then_some(())?;
+                    check(prior.next()?, form, Some(by))?;
                 }
-            } else if prior.peek().is_some_and(|piece| self.form(piece, form, None)) {
-                prior.next();
             } else {
-                // A fixed comparison may have selected just one of two
-                // branches. No extra active form or cut is acceptable.
-                if form.get("void").is_some() || self.new.visible(form)? {
-                    return None;
-                }
+                check(prior.next()?, form, None)?;
             }
         }
-        prior.next().is_none().then_some(())
+        prior.next().is_none().then_some(proof)
     }
 }
 
@@ -268,23 +289,16 @@ pub(super) fn same_geometry(part: &Part, before: &Found, after: &Found) -> bool 
         && check.same(&a["plan_forms"], &b["plan_forms"])
 }
 
-pub(super) fn equivalent(part: &Part, before: &Found, after: &Found) -> bool {
+pub(super) fn coverage(part: &Part, before: &Found, after: &Found) -> Option<Proof> {
     let (a, b) = (&before.builder.data, &after.builder.data);
     let (old, new) = (items(&a["forms"]), items(&b["forms"]));
-    let ordered = after.builder.ordered_plan;
-    if old.iter().any(|f| f.get("repeat").is_some())
-        || !ordered
-            && (old.len() <= new.len()
-                || new.iter().all(|f| f.get("repeat").is_none())
-                || items(&a["symbols"]).len() != items(&b["symbols"]).len())
-    {
-        return false;
+    if !after.builder.ordered_plan && (old.len() <= new.len() || new.iter().all(|f| f.get("repeat").is_none())) {
+        return None;
     }
-    let (Some(old_at), Some(new_at)) = (At::placement(part, before), At::placement(part, after)) else { return false };
-    let check = Compare { old: old_at, new: new_at, drafts: [&before.builder, &after.builder] };
-    check.covers(old, new).is_some()
-        && check.same(&a["plan_forms"], &b["plan_forms"])
-        && if ordered { check.ordered(&a["symbols"], &b["symbols"], Compare::same) } else { check.same(&a["symbols"], &b["symbols"]) }
+    let check = Compare { old: At::placement(part, before)?, new: At::placement(part, after)?, drafts: [&before.builder, &after.builder] };
+    check.same(&a["plan_forms"], &b["plan_forms"]).then_some(())?;
+    check.ordered(&a["symbols"], &b["symbols"], Compare::same).then_some(())?;
+    check.covers(old, new)
 }
 
 #[test]
@@ -324,8 +338,43 @@ fn opening_master_compact_rows_reject_a_changed_step_pivot_cut_or_plan() {
             held: Default::default(),
         }
     };
+    let equivalent = |part: &Part, a: &Found, b: &Found| coverage(part, a, b) == Some(Proof::Complete);
     let (part, fixed) = (Part::default(), draft(false));
     assert!(equivalent(&part, &fixed, &draft(true)));
+    let (mut explicit, mut row) = (draft(false), draft(true));
+    let hidden = json!({"visible":"Span < 0","profile":[[0,0],[1,0],[0,1]],"from":0,"to":1});
+    explicit.builder.data["forms"].as_array_mut().unwrap().insert(1, hidden.clone());
+    row.builder.data["forms"].as_array_mut().unwrap().push(hidden);
+    row.builder.data["forms"][2]["repeat"] = json!([["unavailable", 1, 0, 0]]);
+    row.builder.data["symbols"].as_array_mut().unwrap().push(json!({"visible":"Span < 0","line":[[0,0],[1,0]]}));
+    assert!(equivalent(&part, &explicit, &row));
+    for which in ["forms", "symbols"] {
+        let guard = if which == "forms" { 2 } else { 1 };
+        for value in ["1", "Unknown"] {
+            row.builder.data[which][guard]["visible"] = json!(value);
+            assert!(!equivalent(&part, &explicit, &row));
+        }
+        row.builder.data[which][guard]["visible"] = json!("0");
+    }
+    explicit.builder.data["forms"][1]["visible"] = json!("1");
+    assert!(!equivalent(&part, &explicit, &row));
+    let (mut explicit, mut row) = (draft(false), draft(true));
+    let axes = json!({"points":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],"projection":"box"});
+    for obj in [&mut explicit, &mut row] {
+        let mut panel = form(800);
+        panel["texture_map"] = axes.clone();
+        obj.builder.data["forms"].as_array_mut().unwrap().insert(0, panel);
+    }
+    let key = "texture_map";
+    row.builder.data["forms"][0][key]["enabled"] = json!("Span > 0");
+    assert!(equivalent(&part, &explicit, &row));
+    row.builder.data["forms"][0][key]["points"][1][0] = json!(2);
+    assert!(!equivalent(&part, &explicit, &row));
+    row.builder.data["forms"][0][key]["points"][1][0] = json!(1);
+    row.builder.data["forms"][0][key]["enabled"] = json!("0");
+    assert!(!equivalent(&part, &explicit, &row));
+    row.builder.data["forms"][0][key]["enabled"] = json!("Unknown");
+    assert!(!equivalent(&part, &explicit, &row));
     let mut renamed = draft(true);
     renamed.builder.named.get_mut("Input_dash").unwrap().1 = "Wide".into();
     assert!(!equivalent(&part, &fixed, &renamed));

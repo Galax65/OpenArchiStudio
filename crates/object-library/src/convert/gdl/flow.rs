@@ -1756,6 +1756,9 @@ impl Context<'_> {
                 continue;
             }
             let name = op(code);
+            if b.tiles.is_some() && name == "pgon{2}" {
+                scope.faces.check_plane(&scope.paths);
+            }
             if scope.outputs.export(&name, code)? {
                 b.step()?;
                 continue;
@@ -2311,12 +2314,16 @@ impl Context<'_> {
                     let before = std::mem::take(&mut scope.faces);
                     let mut paths = std::mem::take(&mut scope.paths);
                     let mut vertex = None;
+                    let mut raw = faces::Vertex::default();
                     let result = paths.iter_mut().try_for_each(|(test, stack)| {
                         std::mem::swap(&mut scope.offsets, stack);
                         let result = self.statement(b, scope, code);
                         std::mem::swap(&mut scope.offsets, stack);
                         result?;
                         let current = std::mem::take(&mut scope.faces);
+                        if b.tiles.is_some() {
+                            raw.observe(&current);
+                        }
                         vertex = Some(match vertex.take() {
                             Some(other) => current.join(b, test, other, "conditional face").inspect_err(|_| b.choose(test))?,
                             None => current,
@@ -2327,14 +2334,27 @@ impl Context<'_> {
                     scope.faces = before;
                     result?;
                     if let Some(vertex) = vertex.filter(|v| !v.is_empty()) {
+                        if b.tiles.is_some() {
+                            scope.faces.local_vertex(&scope.paths, raw);
+                        }
                         scope.faces.append_vertex(vertex)?;
                     }
                 }
                 "vert" | "vert{2}" | "teve" if !scope.paths.is_empty() => {
                     let before = std::mem::take(&mut scope.faces);
-                    let result = self.each_way(b, scope, code, |context, b, scope| context.statement(b, scope, code));
+                    let mut raw = faces::Vertex::default();
+                    let result = self.each_way(b, scope, code, |context, b, scope| {
+                        context.statement(b, scope, code)?;
+                        if b.tiles.is_some() {
+                            raw.observe(&scope.faces);
+                        }
+                        Ok(())
+                    });
                     let vertex = std::mem::replace(&mut scope.faces, before);
                     result?;
+                    if b.tiles.is_some() {
+                        scope.faces.local_vertex(&scope.paths, raw);
+                    }
                     scope.faces.append_vertex(vertex)?;
                 }
                 // The normal does not address the vertex table. Avoid copying

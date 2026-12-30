@@ -321,8 +321,8 @@ pub(in crate::convert) fn plan(selected: &Builder, mut traced: Builder) -> Optio
     (!groups.is_empty()).then_some(Plan(groups))
 }
 
-#[test]
-fn part_picture_keeps_numeric_sections_and_logical_plane_dimensions() {
+#[cfg(test)]
+fn notice(turn: &str, shift: &str, origin: &str) -> (Entry<'static>, crate::Conversion) {
     let entry = Entry {
         path: "Notice.gsm".into(),
         part: Some(Part {
@@ -350,6 +350,7 @@ fn part_picture_keeps_numeric_sections_and_logical_plane_dimensions() {
         define texture "Graphic" image_id, panel_width, h, 1, 0
         define material "Paint" 20, 0,0,0, 0.6,0.2,0,clearance, 0,0,1,1,1,0,0,0,0,-1,-1,ind(texture,"Graphic")
         material "Paint"
+        @turn
         vert 0,0,0
         vert panel_width,0,0
         vert panel_width,0,h
@@ -358,12 +359,21 @@ fn part_picture_keeps_numeric_sections_and_logical_plane_dimensions() {
         edge 2,3,0,0,0
         edge 3,4,0,0,0
         edge 4,1,0,0,0
-        pgon{2} 4,0,0,6,0,0,0,1,0,0,0,0,1,0,1,0,1,2,3,4
+        @shift
+        pgon{2} 4,0,0,6,@x,0,0,1,0,0,@x,0,1,@x,1,0,1,2,3,4
         body 1
     "#
-        .into(),
+        .replace("@turn", turn)
+        .replace("@shift", shift)
+        .replace("@x", origin),
     );
     let made = crate::convert::translated(&Catalog::default(), &entry, Some((scripts, None))).0;
+    (entry, made)
+}
+
+#[test]
+fn part_picture_keeps_numeric_sections_and_logical_plane_dimensions() {
+    let (entry, made) = notice("", "", "0");
     let group = &made.features["surface_tiles"][0];
     assert_eq!(group["input"], "Input_panel_code", "{:?}", made.issues);
     for (i, code, id) in [(0, 3, 8), (1, 5, 12)] {
@@ -382,4 +392,19 @@ fn part_picture_keeps_numeric_sections_and_logical_plane_dimensions() {
     };
     assert_eq!((corner(1300.), corner(2400.)), (1., 1.));
     assert!(made.definition.unwrap()["forms"][0][DISTANCES].is_null());
+}
+
+#[test]
+fn part_picture_keeps_local_coordinates_only_when_projection_paths_match_the_vertices() {
+    let turn = "if panel_code = 5 then\nrotx 90\nelse\nrotx 180\nendif\nstart_x = 0";
+    for origin in ["0", "start_x"] {
+        let (_, rotated) = notice(turn, "", origin);
+        let group = &rotated.features["surface_tiles"][0];
+        assert_eq!(group["input"], "Input_panel_code", "{:?}", rotated.issues);
+        assert_eq!(group["coordinates"][0]["uv"].as_array().unwrap().len(), 4);
+        assert_eq!(group["tiles"][0]["use_alpha"], true);
+        let (_, changed) = notice(turn, "if panel_code = 5 then addz 0.4", origin);
+        assert!(changed.definition.is_some());
+        assert!(changed.features["surface_tiles"].is_null());
+    }
 }
