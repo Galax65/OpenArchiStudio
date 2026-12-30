@@ -4150,7 +4150,7 @@ msgstr ""
 msgid "Center-ends Arc: click its centre, its start, then where it ends"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Centimetres"
 msgstr ""
 
@@ -7232,23 +7232,23 @@ msgstr ""
 msgid "Crosshatch"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Cubic centimetres"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Cubic feet"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Cubic inches"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Cubic metres"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Cubic millimetres"
 msgstr ""
 
@@ -7763,7 +7763,7 @@ msgstr ""
 msgid "Defines Slope"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Degrees"
 msgstr ""
 
@@ -10559,15 +10559,15 @@ msgstr ""
 msgid "Favorites…"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Feet"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Feet and inches"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Feet per second"
 msgstr ""
 
@@ -12858,7 +12858,7 @@ msgstr ""
 msgid "Host this project"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Hours"
 msgstr ""
 
@@ -13427,7 +13427,7 @@ msgstr ""
 msgid "Inactive source criterion. Check the criteria before enabling."
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Inches"
 msgstr ""
 
@@ -14202,11 +14202,11 @@ msgstr ""
 msgid "Kick"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Kilograms per cubic metre"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Kilometres per hour"
 msgstr ""
 
@@ -16145,11 +16145,11 @@ msgstr ""
 msgid "Method:"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Metres"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Metres per second"
 msgstr ""
 
@@ -16175,11 +16175,11 @@ msgstr ""
 msgid "Midpoint"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Miles per hour"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Millimetres"
 msgstr ""
 
@@ -16230,7 +16230,7 @@ msgstr ""
 msgid "Minimum offcut"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Minutes"
 msgstr ""
 
@@ -19856,7 +19856,7 @@ msgstr ""
 msgid "Pens and Colors (Model Views)"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Percent"
 msgstr ""
 
@@ -21184,7 +21184,7 @@ msgstr ""
 msgid "Posts go at the ends, at corners and where landings start, turn and end. Between them they are no more than this far apart. On a stair they can stand on every few steps instead: the count starts again after each post."
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Pounds per cubic foot"
 msgstr ""
 
@@ -24412,7 +24412,7 @@ msgstr ""
 msgid "Second End"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Seconds"
 msgstr ""
 
@@ -26422,23 +26422,23 @@ msgstr ""
 msgid "Square Grid"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Square centimetres"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Square feet"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Square inches"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Square metres"
 msgstr ""
 
-#: crates/geometry/src/units.rs
+#: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Square millimetres"
 msgstr ""
 

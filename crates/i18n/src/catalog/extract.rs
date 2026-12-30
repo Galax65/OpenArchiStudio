@@ -172,6 +172,9 @@ const CORE: &[&str] = &[
     "crates/archicad/src",
 ];
 
+// geometry::units re-exports these types. Only their display labels belong to our UI.
+const ENGINE_UNITS: &str = "upstream/BIMCraft/crates/core/src/units.rs";
+
 pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     // The folders whose calls to `t`, `tf`, `tc` and the widget helpers are messages: both windows for the interface's template, which
     // also reads the core for its `msg!` and `ui_msg!` markers (the labels of commands and shortcuts) and for nothing else of it.
@@ -186,6 +189,7 @@ pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
         sources(&root.join(directory), &mut paths)?;
     }
     if domain == "ui" {
+        paths.insert(root.join(ENGINE_UNITS));
         for directory in CORE {
             sources(&root.join(directory), &mut paths)?;
         }
@@ -275,7 +279,11 @@ mod tests {
         egui_window(root.path());
         write(root.path(), "crates/ui-rune/src/a.rs", r#"fn f() { t("Rune words"); let _ = msg!("Rune marker"); }"#);
         core(root.path(), r#"fn g() { t("Core literal"); let _ = ui_msg!("Core marker"); }"#);
-        assert_eq!(keys(&extract(root.path(), "ui").unwrap()), BTreeSet::from(["Egui words", "Rune words", "Rune marker", "Core marker"]));
+        write(root.path(), ENGINE_UNITS, r#"fn unit() { t("Engine literal"); let _ = ui_msg!("Unit label"); }"#);
+        assert_eq!(
+            keys(&extract(root.path(), "ui").unwrap()),
+            BTreeSet::from(["Egui words", "Rune words", "Rune marker", "Core marker", "Unit label"])
+        );
     }
 
     #[test]
@@ -285,6 +293,8 @@ mod tests {
         write(root.path(), "crates/ui-rune/src/a.rs", r#"fn f() { t("Rune words"); }"#);
         assert!(extract(root.path(), "ui").is_err(), "the core's markers are missing: a template without them would lose the labels");
         core(root.path(), r#"fn g() { let _ = ui_msg!("Core marker"); }"#);
+        assert!(extract(root.path(), "ui").is_err(), "the engine's unit labels are missing");
+        write(root.path(), ENGINE_UNITS, "");
         assert!(extract(root.path(), "ui").is_ok());
     }
 
