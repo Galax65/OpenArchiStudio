@@ -287,6 +287,41 @@ fn door_object(s: &mut Session) {
 }
 
 #[test]
+fn moving_one_jamb_keeps_the_other_fixed_with_an_offset_origin() {
+    let mut s = Session::new();
+    let wall = id_of(&run(&mut s, "wall", json!({"points":[[0,0],[9000,0]],"height":3000})));
+    run(
+        &mut s,
+        "object",
+        json!({
+            "name":"Screen","library_id":"local.screen","category":"door","types":{"Base":{}},
+            "ref_planes":origin_planes([-320.,0.,0.]),
+            "parameters":[{"name":"Width","value":960},{"name":"Height","value":2100}],
+            "forms":[{"plane":"xz","profile":[["-Width/2",0],["Width/2",0],["Width/2","Height"],["-Width/2","Height"]],"from":-20,"to":20}]
+        }),
+    );
+    for (offset, flip) in [(2400, false), (6400, true)] {
+        let id = id_of(&run(&mut s, "door", json!({"wall":wall,"offset":offset,"object":"Screen","flip_hand":flip})));
+        let jambs = |m: &Model| {
+            let Some(Element::Door(o)) = m.elements.get(id) else { panic!("missing door") };
+            let hole = openarchistudio_core::walls::hole(m, m.wall(o.host).unwrap(), &m.elements[id], o).unwrap();
+            let handles = m.object_plan_grips(id);
+            assert_eq!(handles.len(), 2);
+            assert_eq!([handles[0].at.0, handles[1].at.0], [hole.s0, hole.s1]);
+            [hole.s0, hole.s1]
+        };
+        let [a, b] = jambs(&s.model);
+        for (end, width, expected) in [(-1., 1160., [a - 200., b]), (1., 820., [a, b - 140.])] {
+            let grip = s.model.opening_jamb_grip(id, end).unwrap();
+            run(&mut s, "object_edit", grip.jamb_edit(id, end, width));
+            assert_eq!(jambs(&s.model), expected);
+            run(&mut s, "undo", json!({}));
+            assert_eq!(jambs(&s.model), [a, b]);
+        }
+    }
+}
+
+#[test]
 fn a_door_keeps_its_place_along_its_wall_and_follows_the_origin_across_it() {
     let mut s = Session::new();
     let wall = id_of(&run(&mut s, "wall", json!({"points": [[0, 0], [6000, 0]]})));

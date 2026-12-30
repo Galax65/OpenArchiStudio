@@ -184,7 +184,9 @@ impl Model {
         }
         let input = p.input.as_deref();
         let grip = input.and_then(|i| i.grip);
-        if grip.is_none() && (!def.allows_overrides() || (role == InputRole::Width && self.opening_origin(o)[0] != 0.)) {
+        // opening_frame already accounts for the author's insertion
+        // point. A fixed origin offset moves with the half-width shift.
+        if grip.is_none() && !def.allows_overrides() {
             return None;
         }
         let wall = self.wall(o.host)?;
