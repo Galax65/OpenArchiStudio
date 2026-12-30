@@ -149,9 +149,6 @@ fn bounds(b: &Builder, source: &str) -> Option<List> {
                         let mut expanded = String::new();
                         if access::expand(&b.shared.list.borrow(), &term, usize::MAX, 0, &mut expanded).is_ok()
                             && words(&expanded).any(|s| matches!(s, "Width" | "Height" | "Depth") || s.starts_with("Input_"))
-                            && words(&expanded).all(|s| {
-                                matches!(s, "Width" | "Height" | "Depth" | "min" | "max" | "abs" | "if") || s.starts_with("Input_")
-                            })
                         {
                             list.expressions[i] = Some(expanded);
                         }
@@ -175,27 +172,22 @@ pub(in crate::convert) fn dimension_bound(formula: &str, dimensions: &BTreeMap<S
     if field["kind"] != "length" {
         return None;
     }
-    // These are already native expressions, including conditional clamps
-    // inserted by the parameter script. Bind each whole identifier exactly.
-    let mut bound = formula.to_owned();
-    for size in ["Width", "Height", "Depth"] {
-        bound = bound.replace(&format!("({size} / 1000)"), size);
+    use openarchistudio_oas::formula::{MAX_FORMULA, operands, parse, worked};
+    // Evaluate the expression the editor receives. Native lengths are in
+    // millimetres, including accessory sizes. A reference in an inactive
+    // arm still needs a driver when a different placement selects it.
+    let bound = format!("({formula})*1000");
+    if bound.chars().count() > MAX_FORMULA {
+        return None;
     }
-    let mut at = String::new();
-    for piece in bound.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_') {
-        let word = piece.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_');
-        if word == own {
-            return None;
-        }
-        if matches!(word, "Width" | "Height" | "Depth") || word.starts_with("Input_") {
-            at.push_str(&dimensions.get(word)?.to_string());
-            at.push_str(&piece[word.len()..]);
-        } else {
-            at.push_str(piece);
-        }
+    let tree = parse(&bound).ok()?;
+    let mut names = Vec::new();
+    operands(&tree, &mut names, false).ok()?;
+    if names.is_empty() || names.iter().any(|name| name == own || !dimensions.contains_key(name)) {
+        return None;
     }
-    let value = settled(&Shared::default(), &None, &at)? * 1000.;
-    (if low { now + 1e-6 >= value } else { now - 1e-6 <= value }).then(|| format!("({formula})*1000"))
+    let value = worked(&bound, &tree, &mut |key| dimensions.get(key).copied().ok_or_else(String::new)).ok()?;
+    (if low { now + 1e-6 >= value } else { now - 1e-6 <= value }).then_some(bound)
 }
 
 /// The name a list is for, and what follows it: a text, or a variable that has one.
@@ -330,17 +322,32 @@ pub(in crate::convert) fn told(
         && loaded.macros.borrow().values().any(|(_, called)| has_ui(called))
         && scripts.by_role.get("1DSC").is_some_and(|s| words(s).any(|w| w.eq_ignore_ascii_case("call")));
     let rules = source.contains("lock") || source.contains("hideparameter") || source.contains("call");
-    if !rules && !ui && !delegated && !source.contains("values") {
+    let sizing = dialog && b.size_trial && b.opening && host::delegates_sizes(scripts);
+    if !rules && !ui && !delegated && !sizing && !source.contains("values") {
         return Default::default();
     }
     let mut issues = Vec::new();
     let mut vars = b.vars.clone();
+    let mut inherited = None;
     // An opening may calculate a reserved dimension from A or B. Reuse
     // assignments verified against its table before collecting its bounds.
     if dialog && b.opening && loaded.settled.borrow().as_ref().is_some_and(|s| s.iter().any(|name| name.starts_with("ac_"))) {
         let mut ctx = Context::for_part(catalog, loaded, &mut issues, entry, scripts, b);
+        // Only a size replay retained by selection can contribute the
+        // delegated settings. Share its symbolic pass with the dialog.
+        if sizing {
+            ctx.access.get_or_insert_default().delegated = true;
+            ctx.lists = Some(Lists::default());
+        }
         let mut settled = vars.clone();
         if ctx.settle(b, entry, scripts, &mut settled) {
+            if sizing {
+                let mut access = ctx.access.take().unwrap_or_default();
+                let allowed = access.verified_rules();
+                let mut lists = ctx.lists.take().unwrap_or_default().finish(b);
+                lists.retain(|name, _| allowed.contains(name));
+                inherited = Some((access, lists));
+            }
             for (name, value) in settled.values {
                 if name.starts_with("ac_") && scripts.fields.get(&name).is_some_and(|(kind, _)| *kind == "length") {
                     vars.insert(name, value);
@@ -354,12 +361,18 @@ pub(in crate::convert) fn told(
         access: rules.then(access::Access::default),
         ..Context::for_part(catalog, loaded, &mut issues, entry, scripts, b)
     };
-    if rules || source.contains("values") {
-        context.settings(b, entry, scripts, &vars);
-    }
-    let lists = context.lists.take().map(|lists| lists.finish(b)).unwrap_or_default();
+    let lists = if let Some((access, lists)) = inherited {
+        context.access = Some(access);
+        context.lists = None;
+        lists
+    } else {
+        if rules || source.contains("values") {
+            context.settings(b, entry, scripts, &vars);
+        }
+        context.lists.take().map(|lists| lists.finish(b)).unwrap_or_default()
+    };
     if ui || delegated {
-        context.read_dialog(b, entry, scripts, &vars, delegated);
+        context.read_dialog(b, entry, scripts, &vars, delegated, &lists);
     }
     (lists, context.access.unwrap_or_default())
 }

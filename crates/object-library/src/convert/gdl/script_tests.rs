@@ -4548,6 +4548,35 @@ fn dynamic_cut_method_removes_only_a_proven_common_scale_from_an_oblique_sweep()
 }
 
 #[test]
+fn placement_nominal_width_drives_the_plan_and_oblique_cut_with_a_declared_minimum() {
+    let read = |lower: &str| {
+        let sizes_mm = [("A".into(), 800.), ("B".into(), 1200.)].into();
+        let part = Part { signature: "WSYM".into(), placeable: true, sizes_mm, ..Part::default() };
+        let entry = Entry { path: "Sloping reveal.gsm".into(), part: Some(part), ..Entry::default() };
+        let mut own = source::Scripts::default();
+        own.by_role.insert("VLSC".into(), format!("values 'a' range [{lower}, ]"));
+        own.by_role.insert("2DSC".into(), "line2 0,0,a,0".into());
+        own.by_role.insert(
+            "3DSC".into(),
+            "block a,b,0.07
+wallniche 4,1,18,-a,0,-2*a,0.1, 0,0,7, a,0,7, a,b,7, 0,b,7"
+                .into(),
+        );
+        let (made, ..) = crate::convert::translated(&Catalog::default(), &entry, Some((own, None)));
+        let object = made.definition.unwrap_or_else(|| panic!("{:?}", made.issues));
+        let width = object["parameters"].as_array().unwrap().iter().find(|p| p["name"] == "Width").unwrap().clone();
+        assert!(object["forms"].as_array().unwrap().iter().any(|form| form["cuts"] == "host"));
+        (width, object["symbols"].to_string())
+    };
+    let (width, plan) = read("0.3");
+    assert_eq!(width["input"]["min"], 300.);
+    assert_eq!(width["value"], 800.);
+    assert!(plan.contains("Width"));
+    // The zero vector has no direction. The default alone is insufficient.
+    assert!(read("0").0["formula"].is_string());
+}
+
+#[test]
 fn dynamic_cut_method_splits_a_nonzero_vertical_axis_only_for_the_guarded_vector() {
     let script = "if flag then
         how = 3
@@ -5528,12 +5557,19 @@ fn placement_varying_measurement_keeps_the_range_of_a_dependent_length() {
     assert!(read("gap + 0.2").get("max_expr").is_none());
 
     let field = json!({"name":"Bar","kind":"length","value":250.});
-    let vars = BTreeMap::from([("Width".to_owned(), 0.9), ("Input_panes".to_owned(), 2.)]);
+    let vars = BTreeMap::from([("Width".to_owned(), 900.), ("Input_panes".to_owned(), 2.), ("Input_pitch".to_owned(), 250.)]);
     let clamp = "if(((Width / 1000))<(0.6),0.6,(Width / 1000))";
     let high = format!("({clamp})-((Input_panes)*(0.1))");
     assert!(lists::dimension_bound(&high, &vars, &field, false).is_some());
     assert!(lists::dimension_bound(&high, &vars, &field, true).is_none());
     assert!(lists::dimension_bound(&high, &BTreeMap::new(), &field, false).is_none());
+    let bound = "((Width / 1000))-((Input_panes)*(Input_pitch / 1000))";
+    assert!(lists::dimension_bound(bound, &vars, &field, false).is_some());
+    assert!(lists::dimension_bound(bound, &vars, &field, true).is_none());
+    for missing in ["Input_missing", "Bar", "unknown(Width)"] {
+        let skipped = format!("if(Input_panes,{bound},{missing})");
+        assert!(lists::dimension_bound(&skipped, &vars, &field, false).is_none());
+    }
 }
 
 #[test]

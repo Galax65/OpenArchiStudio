@@ -1459,6 +1459,10 @@ impl Context<'_> {
         let panel = role == "UISC"
             && self.access.as_ref().is_some_and(|access| access.delegated)
             && scripts.by_role.get("UISC").is_some_and(|s| !s.trim().is_empty());
+        let sizing = role == "VLSC"
+            && self.access.as_ref().is_some_and(|access| access.delegated)
+            && self.stack.len() == 1
+            && scripts.by_role.get("VLSC").is_some_and(|s| !s.trim().is_empty());
         let mut replaced = None;
         let mut params = Variables { values: scripts.constants.clone(), ..Default::default() };
         for (k, &(kind, x)) in &scripts.fields {
@@ -1478,7 +1482,7 @@ impl Context<'_> {
             {
                 // ALL passes the caller's parameters, never temporary variables.
                 // Explicit named arguments following ALL take precedence.
-                if panel && scope.in_master && self.stack.len() == 1 && b.guard.is_none() {
+                if (panel || sizing) && scope.in_master && self.stack.len() == 1 && b.guard.is_none() {
                     replaced = Some(BTreeSet::new());
                 }
                 for key in &scope.parameters {
@@ -1519,6 +1523,8 @@ impl Context<'_> {
         }
         if panel && let Some(access) = &mut self.access {
             access.forwarded(replaced)?;
+        } else if sizing && let Some(access) = &mut self.access {
+            access.forwarded_rules(&scope.parameters, &params, replaced);
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
@@ -2345,6 +2351,15 @@ impl Context<'_> {
                 }
             }
             b.vars.insert(PEN.into(), pen);
+            return Ok(());
+        }
+        // The size replay belongs to one directly called parameter script.
+        // The same names in helper scripts need not be the caller's inputs.
+        if scope.role == "VLSC"
+            && self.access.as_ref().is_some_and(|access| access.delegated)
+            && (scope.in_master || self.stack.len() != 2)
+            && matches!(op.as_str(), "values" | "values{2}" | "lock" | "unlock" | "hideparameter")
+        {
             return Ok(());
         }
         if let Some(access) = &mut self.access

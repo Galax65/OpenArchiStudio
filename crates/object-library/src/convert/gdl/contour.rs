@@ -302,6 +302,7 @@ impl Path {
                 Some(apart) if apart.abs() > 1e-9 => return Some(false),
                 Some(_) => {}
                 None if cases::settled(&b.shared, &b.guard, &format!("({a})<>({c})")) == Some(1.) => return Some(false),
+                None if cases::separate(&b.shared, &b.guard, a, c) => return Some(false),
                 None => same = false,
             }
         }

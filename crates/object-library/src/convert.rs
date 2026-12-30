@@ -85,6 +85,10 @@ pub(super) struct Sections {
     /// Recovered inputs requiring an independent translation at other values.
     #[cfg(feature = "archicad")]
     pub(super) recovered: BTreeSet<String>,
+    /// Recompute a placement's own input bounds when trying the previous set
+    /// of editable inputs. The bounds themselves are never inherited.
+    #[cfg(feature = "archicad")]
+    prove_bounds: bool,
 }
 
 #[cfg(feature = "archicad")]
@@ -277,6 +281,24 @@ fn read(
                 }
                 Ok(builder)
             };
+            let opening_bounds = |builder: &mut Builder, held: &BTreeSet<String>| -> Result<()> {
+                let mut probe = draft(held)?;
+                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
+                let mut settings = builder.data.clone();
+                dress(&mut settings, &scripts, dimensions(part), &lists);
+                let mut limits = InputLimits::read(&settings);
+                // Use only the static ranges emitted on the opening's
+                // two dimensions and the minima of its integer fields.
+                // A formula evaluated at today's size is not a bound.
+                limits.choices.clear();
+                limits.bounds.retain(|name, _| {
+                    matches!(name.as_str(), "Width / 1000" | "Height / 1000") || name.starts_with("Input_") && !name.contains(' ')
+                });
+                if !limits.bounds.is_empty() {
+                    builder.shared.use_limits(Some(std::rc::Rc::new(limits)));
+                }
+                Ok(())
+            };
             let sizing = placed && part.is_opening() && host::delegates_sizes(&scripts);
             let run = |held: BTreeSet<String>, probe: bool, require_both: bool, structure: Option<search::Structure>| {
                 let draw = |fixed: &BTreeSet<String>, compact| {
@@ -296,6 +318,9 @@ fn read(
                         builder.shape.clone_from(&structure);
                     }
                     builder.require_both = require_both;
+                    if _sections.prove_bounds && like == Some(fixed) {
+                        opening_bounds(&mut builder, fixed)?;
+                    }
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok::<_, String>((builder, attempt, notes))
                 };
@@ -367,7 +392,7 @@ fn read(
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held })
                 };
-                selected = search::follow_sizes(&retry, selected);
+                selected = search::follow_sizes(&retry, selected, part);
             }
             // A buffer length or closing edge may only be ambiguous outside
             // the part's declared inputs. Give the selected set one more pass
@@ -463,7 +488,15 @@ fn read(
                 && whole.data["parameters"].as_array().is_some_and(|params| {
                     params.iter().any(|p| p["kind"] == "integer" && p["name"].as_str().is_some_and(|k| selected.held.contains(k)))
                 });
-            if (rows || !_sections.varying.is_empty()) && selected.builder.shared.limits.is_none() {
+            // Nominal sizes are stored on the part and host separately from
+            // the scalar table. They can be editable even when every instance
+            // has the same size, or when there is only one placement.
+            let newly_fixed = |name: &str| selected.held.contains(name) && like.is_none_or(|prior| !prior.contains(name));
+            let nominal = placed && MAIN_SIZES.iter().any(|name| newly_fixed(name));
+            // The wall record also supplies the frame setback. Two otherwise
+            // identical placements can differ only in this dimension.
+            let setback = placed && part.opening.as_ref().is_some_and(|o| o.reveal_mm.is_some()) && newly_fixed(host::REVEAL);
+            if (rows || nominal || setback || !_sections.varying.is_empty()) && selected.builder.shared.limits.is_none() {
                 let mut differing = std::mem::take(&mut _sections.varying);
                 if rows && let Ok(mut probe) = draft(&selected.held) {
                     let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
@@ -478,7 +511,7 @@ fn read(
                 }
                 differing.retain(|name| loaded.words.borrow().contains(name));
                 let sizes = dimensions(part);
-                let changed = differing
+                let mut changed: BTreeSet<_> = differing
                     .into_iter()
                     .map(|name| {
                         sizes
@@ -487,6 +520,12 @@ fn read(
                             .map_or_else(|| format!("Input_{name}"), |(_, input)| (*input).to_owned())
                     })
                     .collect();
+                if nominal {
+                    changed.extend(MAIN_SIZES.iter().map(|name| (*name).to_owned()));
+                }
+                if setback {
+                    changed.insert(host::REVEAL.to_owned());
+                }
                 let compact = selected.builder.lettering.compact;
                 let size_trial = selected.builder.size_trial;
                 let intersections = selected.builder.defer_intersections;
@@ -500,24 +539,14 @@ fn read(
                     builder.limit = builder.limit.min(steps);
                     // Count settings can select a branch of a profile whose
                     // direction depends on the opening's allowed dimensions.
-                    if rows && part.is_opening() {
-                        let mut probe = draft(&held)?;
-                        let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
-                        let mut settings = builder.data.clone();
-                        dress(&mut settings, &scripts, dimensions(part), &lists);
-                        let mut limits = InputLimits::read(&settings);
-                        // Trust only unconditional count minima, independent of
-                        // the current size and the active leaf of the dialog.
-                        limits.choices.clear();
-                        limits.bounds.retain(|name, _| name.starts_with("Input_") && !name.contains(' '));
-                        if !limits.bounds.is_empty() {
-                            builder.shared.use_limits(Some(std::rc::Rc::new(limits)));
-                        }
+                    if (rows || nominal || setback) && part.is_opening() {
+                        opening_bounds(&mut builder, &held)?;
                     }
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held })
                 };
                 _sections.recovered = search::varying_inputs(&retry, &mut selected, &whole, &changed);
+                _sections.prove_bounds = !_sections.recovered.is_empty() && selected.builder.shared.limits.is_some();
             }
             // Extra axes must never compete with a shape for the size budget
             // or change which controls stay editable. Try once with exactly the
@@ -698,6 +727,7 @@ fn read(
             // needed an input. Inspect the final branches and plan prefix,
             // not the source declarations or the geometry of a retry.
             let hole = part.is_opening() && !stopped.contains(&true);
+            let size_trial = builder.size_trial;
             let size_sources = std::mem::take(&mut builder.size_sources);
             let material_lists = std::mem::take(&mut builder.material_lists);
             builder.keep_plan_points(&mut issues);
@@ -716,6 +746,7 @@ fn read(
                 host::stand(&mut def, part, &attempt.depth, &held, size_sources)?;
             }
             let mut plain = draft(&kept)?;
+            plain.size_trial = size_trial;
             // Lists and access follow this placement. The next one must start
             // with the original branch selection, not the extra profile input.
             kept.extend(offset);
@@ -861,11 +892,11 @@ fn dress(def: &mut Value, scripts: &source::Scripts, sizes: [(&str, &str); 3], l
         .filter(|p| p["formula"].is_null())
         .filter_map(|p| {
             let name = p["name"].as_str()?;
-            let value = p["value"].as_f64()?;
-            if matches!(name, "Width" | "Height" | "Depth") && p["kind"] == "length" {
-                return Some((name.to_owned(), value / 1000.));
-            }
-            (p["kind"] == "integer" && name.starts_with("Input_")).then(|| (name.to_owned(), value))
+            let value = p["value"].as_f64().or_else(|| p["value"].as_bool().map(f64::from))?;
+            let dimension = matches!(name, "Width" | "Height" | "Depth") && p["kind"] == "length";
+            let input =
+                name.starts_with("Input_") && matches!(p["kind"].as_str(), Some("integer" | "length" | "yesno" | "number" | "angle"));
+            (dimension || input).then(|| (name.to_owned(), value))
         })
         .collect();
     for input in def["parameters"].as_array_mut().into_iter().flatten().filter(|input| input["formula"].is_null()) {

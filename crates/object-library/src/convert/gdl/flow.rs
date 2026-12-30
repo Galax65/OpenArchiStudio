@@ -1071,6 +1071,8 @@ pub(super) struct Scope<'a> {
     paths: Paths,
     pub(super) inherited_cuts: usize,
     pub(super) parameters: Vec<String>,
+    /// Local arrays written for the next interpretation while reading VALUES.
+    outputs: counted::Outputs,
     pub(super) returned: Vec<Binding>,
     pub(super) buffer: Buffer,
     pub(super) faces: Faces,
@@ -1108,6 +1110,7 @@ impl<'a> Scope<'a> {
             in_master: false,
             shared_label: false,
             parameters: Vec::new(),
+            outputs: Default::default(),
             returned: Vec::new(),
             buffer: Default::default(),
             faces: Faces::default(),
@@ -1682,6 +1685,10 @@ impl Context<'_> {
                 continue;
             }
             let name = op(code);
+            if scope.outputs.export(&name, code)? {
+                b.step()?;
+                continue;
+            }
             b.site =
                 selection::Site::at(scope.role, scope.in_master ^ scope.shared_label, *line, &name, self.stack.len().saturating_sub(1));
             let (i, alt) = if matches!(name.as_ref(), "if" | "for" | "while" | "do" | "repeat") {
@@ -2029,6 +2036,22 @@ impl Context<'_> {
                         lines = &rest[i + 1 + usize::from(unwound)..];
                         continue;
                     }
+                    if scope.role == "VLSC"
+                        && self.lists.is_some()
+                        // A placement may also be collecting the settings
+                        // for its profile. It must read that script in full.
+                        && !b.size_trial
+                        && !scope.in_master
+                        && !scope.shared_label
+                        && first == "1"
+                        && step == 1.
+                        && depth < 39
+                        && self.deep < 200
+                        && counted::output(b, scope, &rest[..i], &var, stop, &last)?
+                    {
+                        lines = &rest[i + 1..];
+                        continue;
+                    }
                     if first == "1"
                         && step == 1.
                         && number(&last).is_err()
@@ -2112,6 +2135,7 @@ impl Context<'_> {
                         if exit.next != Next::Run {
                             return Ok(Exit { next: exit.next, dead, back });
                         }
+                        scope.outputs.check(test)?;
                     }
                     lines = &rest[i + 1..];
                 }
@@ -2456,6 +2480,7 @@ impl Context<'_> {
             if exit.next != Next::Run {
                 return Ok(Exit { next: exit.next, dead, back });
             }
+            scope.outputs.check(test)?;
             let value = expr(b, test)?;
             let known = number(&value).ok().or_else(|| cases::settled(&b.shared, &b.guard, &value));
             if known.is_some_and(|x| (x != 0.) == until) || known.is_none() && past_end(b, &value, until) {

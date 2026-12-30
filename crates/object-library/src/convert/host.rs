@@ -21,7 +21,7 @@ pub(crate) fn frame_depth(opening: &Opening, scripts: &source::Scripts) -> Optio
 }
 
 /// What a part says of its place, unless a project does.
-fn told(part: &Part) -> [(&'static str, f64); 2] {
+pub(super) fn told(part: &Part) -> [(&'static str, f64); 2] {
     let own = |value: fn(&Opening) -> Option<f64>, other: f64| part.opening.as_ref().and_then(value).unwrap_or(other);
     [(WALL, own(|o| o.wall_thickness_mm, THICKNESS)), (REVEAL, own(|o| o.reveal_mm, 0.))]
 }
@@ -60,6 +60,11 @@ pub(super) fn whole() -> BTreeSet<String> {
     ["Width", "Height", REVEAL, WALL].map(String::from).into()
 }
 
+pub(super) fn face(part: &Part, depth: &str) -> String {
+    let turned = part.opening.as_ref().is_some_and(|o| o.reveal_side == Some(true));
+    if turned { format!("{REVEAL} + ({depth}) - Wall Thickness / 2") } else { format!("Wall Thickness / 2 - {REVEAL}") }
+}
+
 /// Turn what the scripts drew into a door or a window: its hole, its sizes and where it sits in the wall. `depth` is how
 /// thick its frame is, in millimetres. An input `held` when the scripts ran can't be another one now.
 pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<String>, sources: [Option<String>; 2]) -> Result<()> {
@@ -92,9 +97,7 @@ pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<S
     if list.len() > MAX_INPUTS {
         return Err("too many inputs for an opening".into());
     }
-    let turned = part.opening.as_ref().is_some_and(|o| o.reveal_side == Some(true));
-    let face = if turned { format!("{REVEAL} + ({depth}) - Wall Thickness / 2") } else { format!("Wall Thickness / 2 - {REVEAL}") };
-    let mut locals = vec![json!({"name":FACE,"formula":face})];
+    let mut locals = vec![json!({"name":FACE,"formula":face(part, depth)})];
     if !held.contains(WALL) {
         locals.insert(0, json!({"name":WALL,"formula":"Wall Thickness"}));
     }

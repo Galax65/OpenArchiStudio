@@ -2,6 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::{Builder, MAIN_SIZES, MAX_FORMS, MAX_LOCALS, MAX_SYMBOLS, Result, blank, gdl, host};
+mod rows;
 
 /// How many inputs a part starts with. The others are given to it as long as its scripts still run.
 const FEW: usize = 64;
@@ -535,11 +536,14 @@ pub(super) fn opening_counts(run: Draw, names: &[String], pens: &[String], like:
 }
 
 fn keeps_opening(found: &Found, next: &Found) -> bool {
+    compatible_opening(found, next) && !smaller(&found.builder, &next.builder)
+}
+
+fn compatible_opening(found: &Found, next: &Found) -> bool {
     let b = &next.builder;
     next.attempt.stopped == [false; 2]
         && next.held.is_subset(&found.held)
         && b.unset.borrow().is_subset(&found.builder.unset.borrow())
-        && !smaller(&found.builder, b)
         && host_cuts(&found.builder) == host_cuts(b)
         && b.shared.list.borrow().len() + 2 <= MAX_LOCALS
         && !exceeds_model(b)
@@ -548,7 +552,7 @@ fn keeps_opening(found: &Found, next: &Found) -> bool {
 /// An opening that was translated with fixed profile dimensions may delegate
 /// its settings to a macro. Try the final controls once with those settings.
 /// A library conversion and intermediate probes never pay for this replay.
-pub(super) fn follow_sizes(run: Run, found: Found) -> Found {
+pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found {
     if found.attempt.stopped.contains(&true) || found.builder.is_empty("forms") {
         return found;
     }
@@ -559,7 +563,7 @@ pub(super) fn follow_sizes(run: Run, found: Found) -> Found {
     }
     let held = found.held.iter().filter(|name| !sizes.contains(&name.as_str())).cloned().collect();
     let Ok(next) = run(held) else { return found };
-    if !keeps_opening(&found, &next) {
+    if !compatible_opening(&found, &next) {
         return found;
     }
     let b = &next.builder;
@@ -567,7 +571,15 @@ pub(super) fn follow_sizes(run: Run, found: Found) -> Found {
     let restored = sizes.into_iter().zip(&b.size_sources).any(|(name, source)| {
         !before.contains(name) && (after.contains(name) || source.as_ref().is_some_and(|driver| after.contains(driver)))
     });
-    if restored && after.is_superset(&before) && keeps_plan(&found.builder, b) { next } else { found }
+    if restored
+        && after.is_superset(&before)
+        && keeps_plan(&found.builder, b)
+        && (!smaller(&found.builder, b) || keeps_view_controls(&found.builder, b) && rows::equivalent(part, &found, &next))
+    {
+        next
+    } else {
+        found
+    }
 }
 
 /// Estimate how many alternatives are worth expanding before picking the
@@ -3149,16 +3161,17 @@ mod tests {
             })
         };
         let fixed = || run(BTreeSet::from(["Width".to_owned()])).unwrap();
-        let found = follow_sizes(&run, fixed());
+        let part = crate::Part::default();
+        let found = follow_sizes(&run, fixed(), &part);
         assert!(found.held.is_empty());
-        let found = follow_sizes(&|_| panic!("both dimensions already follow the inputs"), found);
+        let found = follow_sizes(&|_| panic!("both dimensions already follow the inputs"), found, &part);
         assert!(found.builder.used().contains("Width"));
         let broken = |held| {
             let mut next = run(held)?;
             next.builder.data["forms"][1] = json!({"to":"Height"});
             Ok(next)
         };
-        assert!(follow_sizes(&broken, fixed()).held.contains("Width"));
+        assert!(follow_sizes(&broken, fixed(), &part).held.contains("Width"));
     }
 
     #[test]

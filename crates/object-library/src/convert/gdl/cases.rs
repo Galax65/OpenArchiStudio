@@ -270,6 +270,11 @@ impl Cases<'_, '_> {
         if let Some(inner) = algebra::inner(text) {
             return self.node(inner, depth + 1);
         }
+        // A guarded interval can stand for a whole expression, including
+        // a difference of two lengths. Match it before splitting the sum.
+        if let Some(node) = self.named.get(text) {
+            return Some(*node);
+        }
         if let Some((a, op, b)) = algebra::sides(text) {
             let (x, y) = (self.node(a, depth + 1)?, self.node(b, depth + 1)?);
             let told = self.tells[x].0 && self.tells[y].0;
@@ -356,9 +361,6 @@ impl Cases<'_, '_> {
                 }
                 _ => self.push(Node::Open),
             };
-        }
-        if let Some(node) = self.named.get(text) {
-            return Some(*node);
         }
         let node = match self.terms.lookup(text) {
             Some(formula) => self.node(formula, depth + 1)?,
@@ -508,6 +510,71 @@ pub(super) fn excluded_by_choices(shared: &Shared, guard: &Option<String>, test:
         }
     }
     false
+}
+
+/// Two ends of a contour may separate only while a recess is deep
+/// enough to draw it. A conjunct bounds exactly its operand, never a
+/// similar expression or one arm of a disjunction. This proof only uses
+/// intervals and does not participate in branch selection or its cache.
+pub(super) fn separate(shared: &Shared, guard: &Option<String>, a: &str, b: &str) -> bool {
+    let Some(test) = guard else { return false };
+    let list = shared.list.borrow();
+    let mut terms = Terms { list: &list, incomplete: true, ..Default::default() };
+    let mut cases =
+        Cases { shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+    let mut parts = Vec::new();
+    let mut left = PARTS;
+    if cases.all_of(test, 0, &mut parts, &mut left).is_none() {
+        return false;
+    }
+    for clause in &parts {
+        let condition = cases.terms.lookup(bare(clause)).unwrap_or(clause);
+        let Some((left, op, right)) = algebra::sides(bare(condition)) else { continue };
+        if !matches!(op, "<" | "<=" | ">" | ">=") {
+            continue;
+        }
+        let (key, level, lower) = match (numeric(left), numeric(right)) {
+            (None, Some(x)) => (bare(left), x, op.starts_with('>')),
+            (Some(x), None) => (bare(right), x, op.starts_with('<')),
+            _ => continue,
+        };
+        if !level.is_finite() {
+            continue;
+        }
+        let i = if let Some(&known) = cases.named.get(key) {
+            known
+        } else {
+            let Some(i) = cases.push(Node::Open) else { return false };
+            cases.named.insert(key.to_owned(), i);
+            i
+        };
+        let span = &mut cases.spans[i];
+        if lower {
+            span.0 = span.0.max(level);
+        } else {
+            span.1 = span.1.min(level);
+        }
+        if span.0 > span.1 {
+            return false;
+        }
+    }
+    if cases.named.is_empty() {
+        return false;
+    }
+    let (Some(x), Some(y)) = (cases.node(a, 0), cases.node(b, 0)) else { return false };
+    apart("<>", cases.spans[x], cases.spans[y]) == Some(1.)
+}
+
+#[test]
+fn branch_search_clip_uses_only_an_unconditional_bound_of_the_same_clearance() {
+    let shared = Shared::default();
+    let ends = |test: &str| separate(&shared, &Some(test.into()), "(-0.2)-(((x)-(y))*(0.6))", "(0.2)+(((x)-(y))*(0.6))");
+    assert!(ends("and((flag)=(1),((x)-(y))>(0.01))"));
+    assert!(ends("(0.01)<=((x)-(y))"));
+    assert!(!ends("((x)-(y))<=(0.01)"));
+    assert!(!ends("((x)-(z))>(0.01)"));
+    assert!(!ends("or((flag)=(1),((x)-(y))>(0.01))"));
+    assert!(!ends("and(((x)-(y))>(1),((x)-(y))<(0))"));
 }
 
 fn ask(shared: &Shared, terms: &mut Terms<'_>, test: &str, formula: &str) -> Option<f64> {

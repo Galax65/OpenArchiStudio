@@ -19,14 +19,14 @@ impl Budget {
     }
 }
 
-pub(super) struct Step<'a> {
+struct Step<'a> {
     left: &'a Budget,
     iteration: usize,
     carry: f64,
 }
 
-impl Step<'_> {
-    pub(super) fn charge(&self) -> Result<(), String> {
+impl openarchistudio_oas::formula::Step for Step<'_> {
+    fn charge(&self) -> Result<(), String> {
         let Some(left) = self.left.0.get().checked_sub(1) else {
             return Err(format!("fold operation limit ({OPERATIONS})"));
         };
@@ -34,7 +34,7 @@ impl Step<'_> {
         Ok(())
     }
 
-    pub(super) fn slot(&self, name: &str) -> Option<f64> {
+    fn slot(&self, name: &str) -> Option<f64> {
         if self.iteration == 0 {
             None
         } else if name.eq_ignore_ascii_case("iteration") {

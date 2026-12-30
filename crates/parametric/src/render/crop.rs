@@ -461,7 +461,7 @@ mod tests {
         let result = mask.clip(picture);
         assert_eq!(result.len(), 1);
         assert!(matches!(&result[0], Prim::Image { rgba, source: None, .. }
-            if rgba.chunks_exact(4).enumerate().all(|(i, p)| (p[3] == 0) == ((2..6).contains(&(i / 8)) && i % 8 < 6))));
+            if rgba.as_chunks::<4>().0.iter().enumerate().all(|(i, p)| (p[3] == 0) == ((2..6).contains(&(i / 8)) && i % 8 < 6))));
     }
 
     #[test]

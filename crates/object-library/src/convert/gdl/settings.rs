@@ -432,6 +432,148 @@ fn opening_master_delegates_the_parameter_script_to_its_macro() {
 }
 
 #[test]
+fn opening_master_compact_rows_move_the_leaf_cut_and_plan_together() {
+    use crate::convert::search::{Found, follow_sizes};
+    use openarchistudio_oas::formula::eval;
+    let sizes_mm = [("A".into(), 950.), ("B".into(), 2220.)].into();
+    let part = Part { signature: "DSYM".into(), sizes_mm, placeable: true, ..Part::default() };
+    let entry = |path: &str| Entry { path: path.into(), part: Some(part.clone()), ..Entry::default() };
+    let catalog = Catalog { entries: vec![entry("Screen.gsm")], ..Catalog::default() };
+    let loaded = Loaded::default();
+    let mut called = source::Scripts::default();
+    called.by_role.insert("VLSC".into(), "parameters ac_span = a - 0.05, ac_rise = b - 0.02".into());
+    called.by_role.insert(
+        "3DSC".into(),
+        "wallhole 4,1, 0,0,15, ac_span,0,15, ac_span,ac_rise,15, 0,ac_rise,15
+        block ac_span, ac_rise, 0.04
+        n=int(ac_rise*2)
+        for i=1 to n
+            block ac_span,0.06,0.01
+            addy 0.3
+        next i
+        del n"
+            .into(),
+    );
+    called.by_role.insert("2DSC".into(), "line2 0,0,ac_span,0".into());
+    loaded.macros.borrow_mut().insert(("screen".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+    let mut scripts = source::Scripts::default();
+    scripts.by_role.insert("1DSC".into(), "call 'Screen' parameters all".into());
+    let sizes = [("a", "Width", 950.), ("b", "Height", 2220.)];
+    let profile = [("ac_span", 900.), ("ac_rise", 2200.)];
+    for (key, size) in sizes.map(|(key, _, size)| (key, size)).into_iter().chain(profile) {
+        scripts.scalar(key, "length", size).unwrap();
+    }
+    let run = |trial| {
+        let mut builder = Builder::new();
+        builder.shared.on = true;
+        builder.size_trial = trial;
+        for (key, name, size) in sizes {
+            builder.input(name, "length", json!(size)).unwrap();
+            builder.vars.insert(key.into(), format!("({name} / 1000)"));
+        }
+        for (key, size) in profile {
+            builder.vars.insert(key.into(), (size / 1000.).to_string());
+        }
+        let mut notes = Vec::new();
+        let attempt = translate(&catalog, &loaded, &entry("Door.gsm"), &scripts, &mut builder, &mut notes, false).unwrap();
+        assert_eq!(attempt.stopped, [false; 2], "{notes:?}");
+        Found { builder, notes, attempt, held: BTreeSet::new() }
+    };
+    let fixed = run(false);
+    assert_eq!(fixed.builder.data["forms"].as_array().unwrap().len(), 6);
+    let result = follow_sizes(&|_| Ok(run(true)), fixed, &part);
+    let b = &result.builder;
+    let forms = b.data["forms"].as_array().unwrap();
+    assert_eq!(forms.len(), 3, "{forms:?}");
+    assert_eq!(forms[0]["cuts"], "host");
+    for (width, height, count) in [(950., 2220., 4.), (1150., 2620., 5.)] {
+        let mut values = BTreeMap::from([("Width".to_owned(), width), ("Height".to_owned(), height)]);
+        for (name, formula) in b.shared.list.borrow().iter() {
+            if let Ok(value) = eval(formula, &mut |k| values.get(k).copied().ok_or_else(String::new)) {
+                values.insert(name.clone(), value);
+            }
+        }
+        let number = |x: &Value| {
+            x.as_f64().unwrap_or_else(|| eval(x.as_str().unwrap(), &mut |k| values.get(k).copied().ok_or_else(String::new)).unwrap())
+        };
+        for form in &forms[..2] {
+            let points = form["profile"].as_array().unwrap();
+            for (i, end) in [width - 50., height - 20.].into_iter().enumerate() {
+                assert!(points.iter().any(|point| (number(&point[i]) - end).abs() < 1e-6));
+            }
+        }
+        assert!((number(&b.data["symbols"][0]["line"][1][0]) - (width - 50.)).abs() < 1e-6);
+        assert_eq!(number(&forms[2]["repeat"][0][0]), count);
+    }
+}
+
+#[test]
+fn opening_master_sizing_rules_belong_only_to_the_direct_parameters_all_call() {
+    let read = |master: &str, selected: bool| {
+        let part = Part { signature: "DSYM".into(), placeable: true, ..Part::default() };
+        let entry = |path: &str| Entry { path: path.into(), part: Some(part.clone()), ..Entry::default() };
+        let catalog = Catalog { entries: vec![entry("Opening.gsm"), entry("Helper.gsm")], ..Catalog::default() };
+        let loaded = Loaded::default();
+        let mut provider = source::Scripts::default();
+        provider.by_role.insert(
+            "VLSC".into(),
+            "parameters ac_inner = a - 0.1
+            values 'a' range [0.4, 1.8]
+            values 'b' range [1.2, 2.7]
+            values 'extra' range [1, 10]
+            lock all, 'a'
+            hideparameter 'a'
+            call 'Helper' parameters all"
+                .into(),
+        );
+        let mut helper = source::Scripts::default();
+        helper.by_role.insert("VLSC".into(), "values 'a' range [0.1, 0.2]\nlock 'a'".into());
+        for (index, (key, script)) in [("opening", provider), ("helper", helper)].into_iter().enumerate() {
+            loaded.macros.borrow_mut().insert((key.into(), String::new(), String::new()), (index, std::rc::Rc::new(script)));
+        }
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("1DSC".into(), master.into());
+        let mut b = Builder::new();
+        b.opening = true;
+        b.shared.on = true;
+        for (key, name, size) in [("a", "Width", 900.), ("b", "Height", 2100.)] {
+            scripts.scalar(key, "length", size).unwrap();
+            b.input(name, "length", json!(size)).unwrap();
+            b.vars.insert(key.into(), format!("({name} / 1000)"));
+        }
+        scripts.scalar("ac_inner", "length", 800.).unwrap();
+        b.vars.insert("ac_inner".into(), "0.8".into());
+        let caller = entry("Caller.gsm");
+        let mut issues = Vec::new();
+        let mut vars = b.vars.clone();
+        b.size_trial = true;
+        let mut ctx = Context::for_part(&catalog, &loaded, &mut issues, &caller, &scripts, &b);
+        assert!(ctx.settle(&mut b, &caller, &scripts, &mut vars));
+        b.vars.insert("ac_inner".into(), "0.8".into());
+        b.size_trial = selected;
+        let (lists, access) = lists::told(&catalog, &loaded, &caller, &scripts, &mut b, true);
+        let mut def = b.data.clone();
+        access.apply(&b, &mut def, crate::convert::dimensions(&part), &mut issues);
+        (lists, def["parameters"].take())
+    };
+    let all = "call 'Opening' parameters all";
+    let (lists, inputs) = read(all, true);
+    assert_eq!(lists["a"].range, Some([Some(0.4), Some(1.8)]));
+    assert!(lists.contains_key("b") && !lists.contains_key("extra"));
+    assert_eq!(inputs[0]["input"]["hidden"], "1");
+    assert!(inputs[0]["input"]["locked"].is_null());
+    assert_eq!(inputs[1]["input"]["locked"], "1");
+    let (lists, inputs) = read("call 'Opening' parameters all, b=b", true);
+    assert!(lists.contains_key("a") && !lists.contains_key("b"));
+    assert!(inputs[1]["input"]["locked"].is_null());
+    for (master, selected) in [(all, false), ("call 'Opening' parameters a=a, b=b", true)] {
+        let (lists, inputs) = read(master, selected);
+        assert!(lists.is_empty());
+        assert!(inputs[0]["input"]["hidden"].is_null() && inputs[1]["input"]["locked"].is_null());
+    }
+}
+
+#[test]
 fn opening_master_keeps_the_custom_controls_that_supply_the_nominal_size() {
     let check = |width: f64| {
         let sizes_mm = [("A", width), ("B", 2200.)].map(|(name, mm)| (name.to_owned(), mm)).into();

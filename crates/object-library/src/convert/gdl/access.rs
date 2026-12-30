@@ -25,6 +25,7 @@ struct Page {
 struct Field {
     name: String,
     page: Page,
+    direct: bool,
     guard: Option<String>,
     rect: Option<Rect>,
     row: Option<Row>,
@@ -33,10 +34,71 @@ struct Field {
     group: String,
 }
 
+/// One selected cell of a text popup. Its value, not its position in
+/// the image table, identifies the item in the parameter script's list.
+struct Selection {
+    name: String,
+    page: u32,
+    value: i32,
+    title: String,
+}
+
+impl Selection {
+    fn read(b: &Builder, name: &str, page: u32, args: &[&str]) -> Option<Self> {
+        let value = b.vars.get(name)?.parse::<i32>().ok()?;
+        let cells = args.get(13..)?;
+        if !(6..=96).contains(&cells.len()) || !cells.len().is_multiple_of(3) {
+            return None;
+        }
+        let mut matched = cells
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|cell| expr::expr(b, cell[2]).and_then(|v| number(&v)).is_ok_and(|v| v == f64::from(value)));
+        let cell = matched.next()?;
+        if matched.next().is_some() {
+            return None;
+        }
+        let title = expr::rhs(b, cell[1])
+            .and_then(|text| string(&text))
+            .ok()
+            .filter(|text| expr::settled(b, text) && !text.chars().any(char::is_control))
+            .map(|text| source::line(&text))
+            .unwrap_or_default();
+        Some(Self { name: name.into(), page, value, title })
+    }
+
+    // A held model option can also have a popup. Do not visit its other
+    // states. Outside the dialog only declarations of this field are safe.
+    fn exclude_used(choices: &mut Vec<Self>, scripts: &source::Scripts) {
+        for (role, script) in &scripts.by_role {
+            if choices.is_empty() || !matches!(role.as_str(), "1DSC" | "2DSC" | "3DSC" | "VLSC") {
+                continue;
+            }
+            let script = script.to_ascii_lowercase();
+            choices.retain(|choice| {
+                let key = choice.name.as_str();
+                !script.contains(key)
+                    || script.split(['\r', '\n']).all(|line| {
+                        if line.trim_start().starts_with('!') || !line.contains(key) || !words(line).any(|word| word == key) {
+                            return true;
+                        }
+                        let mut tokens = words(line);
+                        role == "VLSC"
+                            && matches!(tokens.next(), Some("values" | "lock" | "unlock" | "hideparameter"))
+                            && tokens.next() == Some(key)
+                            && !tokens.any(|word| word == key)
+                    })
+            });
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::convert) struct Access {
     rules: Vec<Rule>,
     fields: Vec<Field>,
+    selections: Vec<Selection>,
     page: Page,
     layout: Layout,
     unknown_page: bool,
@@ -45,6 +107,7 @@ pub(in crate::convert) struct Access {
     names: usize,
     pub(super) delegated: bool,
     replaced: Option<BTreeSet<String>>,
+    direct: Option<BTreeSet<String>>,
     pub(super) partial: bool,
 }
 
@@ -102,27 +165,45 @@ fn page(b: &Builder, raw: &str) -> Result<Page> {
 }
 
 impl Context<'_> {
-    pub(super) fn read_dialog(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, vars: &Variables, delegated: bool) {
+    pub(super) fn read_dialog(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        vars: &Variables,
+        delegated: bool,
+        lists: &BTreeMap<String, lists::List>,
+    ) {
         b.vars.clone_from(vars);
         self.dialog = true;
         self.access.get_or_insert_default().delegated = delegated;
+        let complete = self.read_pages(b, entry, scripts, vars);
+        let access = self.access.get_or_insert_default();
+        access.partial |= access.layout.arrange(&mut access.fields);
+        if complete && !delegated && !access.selections.is_empty() {
+            self.read_selections(b, entry, scripts, vars, lists);
+        }
+    }
+
+    fn read_pages(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, vars: &Variables) -> bool {
         let origin = self.origins[0].clone();
         let complete = self.run(b, entry, scripts, "UISC", origin.clone()).is_ok();
         let access = self.access.get_or_insert_default();
         if !complete {
             access.incomplete_dialog();
-            return;
+            return false;
         }
         // A UI_PAGE can declare a tab whose fields only exist while it is
         // selected. Discover the tree once, then read each other tab with
         // its own master, macro arguments and guards. Never treat a local
         // variable or a macro's private default as a caller's page switch.
-        let Some(current) = access.current else { return };
+        let Some(current) = access.current else { return false };
         if vars.get(CURRENT_PAGE).and_then(|v| v.parse().ok()) != Some(current) {
             access.partial = true;
-            return;
+            return false;
         }
         access.fields.retain(|f| f.page.id == current);
+        access.selections.retain(|s| s.page == current);
         for id in access.layout.other_pages(current) {
             // All pages share the original operation, source and field
             // limits. Charge copying the input table on every additional pass.
@@ -138,19 +219,131 @@ impl Context<'_> {
             access.unknown_page = false;
             access.replaced = None;
             let start = access.fields.len();
+            let first = access.selections.len();
             b.vars.clone_from(vars);
             b.vars.insert(CURRENT_PAGE.into(), id.to_string());
             let complete = self.run(b, entry, scripts, "UISC", origin.clone()).is_ok();
             let access = self.access.get_or_insert_default();
             if !complete || access.current != Some(id) {
                 access.fields.truncate(start);
+                access.selections.truncate(first);
                 access.partial = true;
             }
         }
+        true
+    }
+
+    fn read_selections(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        vars: &Variables,
+        lists: &BTreeMap<String, lists::List>,
+    ) {
+        let mut normal = self.access.take().unwrap_or_default();
+        let mut choices = std::mem::take(&mut normal.selections);
+        let mut remaining = 16;
+        choices.retain(|selected| {
+            let key = &selected.name;
+            let Some(list) = lists.get(key) else { return false };
+            key.is_ascii()
+                && list.range.is_none()
+                && (2..=remaining).contains(&list.items.len())
+                && list.items.iter().any(|&(v, _)| v == f64::from(selected.value))
+                && list.items.iter().all(|&(v, _)| v == f64::from(v as i32))
+                && vars.get(key).and_then(|v| v.parse().ok()) == Some(selected.value)
+                && scripts.fields.get(key).is_some_and(|&(kind, _)| kind == "integer")
+                && normal.condition(b, key, false).is_ok_and(|v| v == "0")
+                && normal.fields.iter().filter(|f| f.name == *key).count() == 1
+        });
+        Selection::exclude_used(&mut choices, scripts);
+        for (_, script) in self.loaded.macros.borrow().values() {
+            if choices.is_empty() {
+                break;
+            }
+            Selection::exclude_used(&mut choices, script);
+        }
+        let previous = std::mem::take(&mut b.vars);
+        let mut count = normal.fields.len() + normal.rules.len();
+        for selected in choices {
+            let key = &selected.name;
+            let Some(list) = lists.get(key) else { continue };
+            if list.items.len() > remaining {
+                normal.partial = true;
+                continue;
+            }
+            // Re-evaluate the original part, never the macro in isolation.
+            // A fresh layout prevents captions at the same coordinates on
+            // different selections from labelling one another's fields.
+            remaining -= list.items.len();
+            let id = selected.page;
+            let mut variants = Vec::new();
+            for &(value, ref label) in &list.items {
+                if value == f64::from(selected.value) {
+                    let title = if selected.title.is_empty() { label } else { &selected.title };
+                    // The current selection's fields are already in normal.
+                    variants.push((title.clone(), Vec::new()));
+                    continue;
+                }
+                b.steps += vars.len();
+                if b.step().is_err() {
+                    break;
+                }
+                self.access = Some(Access { requested: Some(id), ..Access::default() });
+                b.vars.clone_from(vars);
+                b.vars.insert(CURRENT_PAGE.into(), id.to_string());
+                b.vars.insert(key.clone(), value.to_string());
+                let complete = self.run(b, entry, scripts, "UISC", self.origins[0].clone()).is_ok();
+                let mut other = self.access.take().unwrap_or_default();
+                count += other.fields.len();
+                if !complete || count >= 1024 || other.current != Some(id) {
+                    break;
+                }
+                let Some(choice) = other.selections.iter().find(|s| s.name == *key && s.page == id && f64::from(s.value) == value) else {
+                    break;
+                };
+                normal.partial |= other.partial;
+                normal.partial |= other.layout.arrange(&mut other.fields);
+                let title = if choice.title.is_empty() { label } else { &choice.title };
+                variants.push((title.clone(), other.fields));
+            }
+            let mut titles = BTreeSet::new();
+            if variants.len() != list.items.len() || variants.iter().any(|(title, _)| title.is_empty() || !titles.insert(title)) {
+                normal.partial = true;
+                continue;
+            }
+            normal.group_selection(id, variants);
+        }
+        b.vars = previous;
+        self.access = Some(normal);
     }
 }
 
 impl Access {
+    /// Only plain fields unique to a single selection belong in its group.
+    /// Keep shared controls once, and use VALUES order even when the file
+    /// was saved with a different item selected.
+    fn group_selection(&mut self, id: u32, mut variants: Vec<(String, Vec<Field>)>) {
+        let mut counts = BTreeMap::<String, usize>::new();
+        for field in self.fields.iter().filter(|f| f.page.id == id).chain(variants.iter().flat_map(|(_, fields)| fields)) {
+            *counts.entry(field.name.clone()).or_default() += 1;
+        }
+        let unique = |f: &Field| f.direct && f.page.id == id && counts.get(&f.name) == Some(&1);
+        let Some(start) = self.fields.iter().position(unique) else { return };
+        for (title, fields) in &mut variants {
+            if fields.is_empty() {
+                fields.extend(self.fields.extract_if(.., |f| unique(f)));
+            } else {
+                fields.retain(unique);
+            }
+            for field in fields {
+                field.group = if field.group.is_empty() { title.clone() } else { source::line(&format!("{title} / {}", field.group)) };
+            }
+        }
+        self.fields.splice(start..start, variants.into_iter().flat_map(|(_, fields)| fields));
+    }
+
     /// Only one direct call with PARAMETERS ALL has a known correspondence
     /// to this object's inputs. Helper macros with no panel do not own it.
     pub(super) fn forwarded(&mut self, replaced: Option<BTreeSet<String>>) -> Result<()> {
@@ -159,6 +352,36 @@ impl Access {
         }
         self.replaced = replaced;
         Ok(())
+    }
+
+    /// Only the direct inputs forwarded by one unconditional PARAMETERS ALL
+    /// may inherit the macro's ranges or access rules, including LOCK ALL.
+    pub(super) fn forwarded_rules(&mut self, names: &[String], params: &Variables, replaced: Option<BTreeSet<String>>) {
+        let Some(replaced) = replaced.filter(|_| self.direct.is_none()) else {
+            self.partial = true;
+            return;
+        };
+        let bound = |key: &&String| {
+            if replaced.contains(*key) || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                return false;
+            }
+            let input = match key.as_str() {
+                "a" => "Width".to_owned(),
+                "b" => "Height".to_owned(),
+                _ => format!("Input_{key}"),
+            };
+            params.get(*key).is_some_and(|v| v == &input || v == &format!("({input} / 1000)"))
+        };
+        self.direct = Some(names.iter().filter(bound).cloned().collect());
+    }
+
+    pub(super) fn verified_rules(&mut self) -> &BTreeSet<String> {
+        self.delegated = false;
+        let direct = self.direct.get_or_insert_default();
+        if self.partial {
+            direct.clear();
+        }
+        direct
     }
 
     pub(super) fn incomplete_dialog(&mut self) {
@@ -300,8 +523,27 @@ impl Access {
                 } else {
                     self.layout.visit(&page)?;
                 }
+                let literal = !self.unknown_page && b.guard.is_none() && caption(field).is_some_and(|s| s.eq_ignore_ascii_case(&name));
+                if literal
+                    && op == "ui_infield{3}"
+                    && args.get(5) == Some(&"8")
+                    && let Some(selection) = Selection::read(b, &name, page.id, &args)
+                {
+                    self.selections.push(selection);
+                }
+                let direct = literal && op == "ui_infield" && args.len() == 5;
                 self.partial |= rect.is_none();
-                self.fields.push(Field { name, page, guard: b.guard.clone(), rect, row, tooltip, caption: label, group: String::new() });
+                self.fields.push(Field {
+                    name,
+                    page,
+                    direct,
+                    guard: b.guard.clone(),
+                    rect,
+                    row,
+                    tooltip,
+                    caption: label,
+                    group: String::new(),
+                });
             }
             _ if op.starts_with("ui_") => self.partial = true,
             _ => {}
@@ -311,6 +553,9 @@ impl Access {
 
     fn condition(&self, b: &Builder, key: &str, hide: bool) -> Result<String> {
         let mut state = "0".to_owned();
+        if self.direct.as_ref().is_some_and(|names| !names.contains(key)) {
+            return Ok(state);
+        }
         for rule in self.rules.iter().filter(|r| r.hide == hide && r.names.contains(key) != r.except) {
             state = match (rule.unlock, &rule.guard, state.as_str()) {
                 (true, None, _) | (true, _, "0") => "0".into(),
@@ -338,7 +583,6 @@ impl Access {
             return Vec::new();
         }
         let Some(params) = def.get_mut("parameters").and_then(Value::as_array_mut) else { return Vec::new() };
-        self.partial |= self.layout.arrange(&mut self.fields);
         // Empty names are list headings and separators, never missing inputs.
         self.fields.retain(|f| !f.name.is_empty());
         let mut fields = Inputs {
@@ -683,6 +927,73 @@ mod tests {
             if !short {
                 assert_eq!(access.fields[1].name, "bars");
                 assert!(b.unset.borrow().is_empty(), "{:?}", b.unset);
+            }
+        }
+    }
+
+    #[test]
+    fn input_panels_finite_selector_follows_the_original_call_without_switching_the_model() {
+        let entry = |path: &str| Entry { path: path.into(), part: Some(Part::default()), ..Entry::default() };
+        let catalog = Catalog { entries: vec![entry("Panel.gsm")], ..Catalog::default() };
+        for (initial, binding, rules, model, both) in [
+            (9, "pick", "", "", true),
+            (4, "pick", "", "", true),
+            (9, "pick", "lock 'pick'", "", false),
+            (9, "pick", "", "block pick,1,1", false),
+            (9, "9", "", "", false),
+        ] {
+            let loaded = Loaded::default();
+            let mut caller = source::Scripts::default();
+            let mut b = Builder::new();
+            for key in ["east", "west"] {
+                caller.scalar(key, "integer", 3.).unwrap();
+                b.input(&format!("Input_{key}"), "integer", json!(3)).unwrap();
+                b.vars.insert(key.into(), format!("Input_{key}"));
+            }
+            caller.scalar(CURRENT_PAGE, "integer", 2.).unwrap();
+            b.vars.insert(CURRENT_PAGE.into(), "2".into());
+            caller.scalar("pick", "integer", f64::from(initial)).unwrap();
+            b.vars.insert("pick".into(), initial.to_string());
+            let mut panel = source::Scripts::default();
+            panel.scalar("pick", "integer", 9.).unwrap();
+            panel.by_role.insert(
+                "UISC".into(),
+                "ui_infield{3} 'pick',0,0,120,18,8,'',0,1,20,20,0,0,1,'West',4,2,'East',9\n\
+                 if pick = 9 then\nui_outfield 'Columns',0,30,50,18\nui_infield 'east',52,30,60,18\n\
+                 else\nui_outfield 'Rows',0,30,50,18\nui_infield 'west',52,30,60,18\nendif"
+                    .into(),
+            );
+            loaded.macros.borrow_mut().insert(("panel".into(), String::new(), String::new()), (0, std::rc::Rc::new(panel)));
+            caller.by_role.insert("3DSC".into(), model.into());
+            caller.by_role.insert("VLSC".into(), format!("values 'pick' 9,4\nhideparameter 'east','west'\nlock 'west'\n{rules}"));
+            caller.by_role.insert(
+                "UISC".into(),
+                format!(
+                    "ui_current_page gs_ui_current_page\nui_page 2,-1,'Outer'\nui_page 3,2,'Panel'\n\
+                         if gs_ui_current_page = 3 then call 'Panel' parameters pick={binding}"
+                ),
+            );
+            let mut def = b.data.clone();
+            let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b, true);
+            assert_eq!(b.vars.get("pick"), Some(&initial.to_string()));
+            assert!(access.apply(&b, &mut def, [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")], &mut Vec::new()).is_empty());
+            let fields = def["parameters"].as_array().unwrap();
+            assert_eq!(fields.len(), 2);
+            let east = &fields[0]["input"];
+            let west = &fields[1]["input"];
+            assert_eq!(east["hidden"], "1");
+            assert_eq!(west["hidden"], "1");
+            assert_eq!(west["locked"], "1");
+            assert_eq!(east["controls"][0]["caption"], "Columns");
+            if both {
+                assert_eq!(east["controls"][0]["group"], "East");
+                assert_eq!(west["controls"][0]["group"], "West");
+                assert_eq!(west["controls"][0]["caption"], "Rows");
+                assert_eq!(west["controls"][0]["title"], "Outer / Panel");
+                assert_eq!(east["controls"][0]["order"], 1);
+                assert_eq!(west["controls"][0]["order"], 2);
+            } else {
+                assert!(west["controls"].is_null());
             }
         }
     }
