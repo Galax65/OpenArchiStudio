@@ -71,6 +71,7 @@ pub(crate) struct StairDraft {
     /// Whether its stairs begin and end with a riser (else with a tread level with the floor).
     begin_riser: bool,
     end_riser: bool,
+    free_waist: bool,
     /// What carries its treads, as the core names it.
     construction: &'static str,
     /// Whether a stringed stair's stringers go round its landings too.
@@ -188,6 +189,7 @@ impl StairDraft {
             numbers: kind.numbers,
             begin_riser: !kind.start_tread,
             end_riser: !kind.end_tread,
+            free_waist: kind.free_waist,
             construction: {
                 let w = word(serde_json::to_value(built));
                 CONSTRUCTIONS.iter().find(|(k, ..)| *k == w).map_or("monolithic", |(k, ..)| k)
@@ -249,6 +251,7 @@ impl StairDraft {
         p["numbers"] = json!(self.numbers);
         p["start_tread"] = json!(!self.begin_riser);
         p["end_tread"] = json!(!self.end_riser);
+        p["free_waist"] = json!(self.free_waist);
         p["profile"] = json!(if self.construction == "monolithic" {
             PROFILES.iter().find(|(_, l)| t(l) == self.profile).map_or("square", |(k, _)| k)
         } else {
@@ -271,6 +274,7 @@ impl StairDraft {
         let c = self.construction;
         match key {
             "waist" => c == "monolithic",
+            "waist_start" | "tread_gap" | "riser_gap" => c == "monolithic" && self.free_waist,
             "tread_thickness" | "riser_thickness" => c != "monolithic",
             "nosing" => c != "monolithic" || self.slanted(),
             "stringer_width" | "stringer_depth" => c == "stringers",
@@ -345,6 +349,22 @@ impl StairDraft {
             &mut self.end_riser,
             t("Finish with a riser onto the floor above. Off, the last tread is level with that floor."),
         );
+        if self.construction == "monolithic" && !self.slanted() {
+            let was = self.free_waist;
+            tb.check(t(msg!("Extend the slab below the floor")), &mut self.free_waist);
+            if self.free_waist && !was {
+                self.begin_riser = true;
+                self.end_riser = false;
+            } else if !self.begin_riser || self.end_riser {
+                self.free_waist = false;
+            }
+            if self.free_waist {
+                size(tb, "waist_start", msg!("Start Offset"), "");
+                tb.group(msg!("Gap"));
+                size(tb, "tread_gap", msg!("Tread"), "");
+                size(tb, "riser_gap", msg!("Riser"), "");
+            }
+        }
         tb.group(msg!("Finishes"));
         tb.note(t("A finish laid over the treads and risers, such as stone or timber. Risers are measured from finish to finish."));
         size(tb, "tread_cover", msg!("Tread Finish Thickness"), msg!("How thick the finish on each tread and landing is. 0 for none."));

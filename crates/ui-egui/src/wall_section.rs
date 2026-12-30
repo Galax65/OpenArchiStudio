@@ -18,7 +18,51 @@ pub(crate) struct Draft {
 }
 
 fn rectangle(x: f64, width: f64, height: f64, material: Option<String>) -> Skin {
-    Skin { material, outline: vec![P2(x, 0.), P2(x + width, 0.), P2(x + width, height), P2(x, height)] }
+    Skin { material, exterior_edges: None, outline: vec![P2(x, 0.), P2(x + width, 0.), P2(x + width, height), P2(x, height)] }
+}
+
+/// A split gives both halves their old role. When removing a corner,
+/// keep the merged edge selected if either of its halves was selected.
+fn split_edge(skin: &mut Skin, vertex: usize) {
+    let r = &mut skin.outline;
+    let p = (r[vertex] + r[(vertex + 1) % r.len()]) * 0.5;
+    let edge = vertex + 1;
+    r.insert(edge, p);
+    if let Some(selected) = &mut skin.exterior_edges {
+        let extend = selected.contains(&edge);
+        *selected = selected.iter().map(|&i| if i > edge { i + 1 } else { i }).collect();
+        if extend {
+            selected.insert(edge + 1);
+        }
+    }
+}
+
+fn remove_corner(skin: &mut Skin, vertex: usize) {
+    skin.outline.remove(vertex);
+    if let Some(selected) = &mut skin.exterior_edges {
+        *selected = selected
+            .iter()
+            .map(|&i| {
+                if vertex == 0 && i == 1 {
+                    skin.outline.len()
+                } else if i > vertex {
+                    i - 1
+                } else {
+                    i
+                }
+            })
+            .collect();
+    }
+}
+
+fn choose_exterior(skin: &mut Skin, vertex: usize, enabled: bool) {
+    let mut edges = skin.exterior_edges.take().unwrap_or_else(|| skin.automatic_exterior());
+    if enabled {
+        edges.insert(vertex + 1);
+    } else {
+        edges.remove(&(vertex + 1));
+    }
+    skin.exterior_edges = Some(edges);
 }
 
 impl Draft {
@@ -41,7 +85,7 @@ impl Draft {
         Some(Self {
             section: Some(Section {
                 name: name.to_owned(),
-                skins: vec![Skin { outline: outline.clone(), material: Some(ty.material.clone()) }],
+                skins: vec![Skin { outline: outline.clone(), material: Some(ty.material.clone()), exterior_edges: None }],
             }),
             skin: 0,
             vertex: 0,
@@ -135,24 +179,23 @@ impl Draft {
                     });
             });
         }
-        let r = &mut skin.outline;
         ui.horizontal(|ui| {
             ui.label(t("Point"));
+            let len = skin.outline.len();
             let mut j = self.vertex + 1;
-            if ui.add(egui::DragValue::new(&mut j).range(1..=r.len())).changed() {
+            if ui.add(egui::DragValue::new(&mut j).range(1..=len)).changed() {
                 self.vertex = j - 1;
             }
-            ui.label(format!("/ {}", r.len()));
-            if ui.add_enabled(materials.is_some() || r.len() < 512, egui::Button::new("+")).on_hover_text(t("Insert")).clicked() {
-                let p = (r[self.vertex] + r[(self.vertex + 1) % r.len()]) * 0.5;
+            ui.label(format!("/ {len}"));
+            if ui.add_enabled(materials.is_some() || len < 512, egui::Button::new("+")).on_hover_text(t("Insert")).clicked() {
+                split_edge(skin, self.vertex);
                 self.vertex += 1;
-                r.insert(self.vertex, p);
             }
-            if ui.add_enabled(r.len() > 3, egui::Button::new("−")).on_hover_text(t("Remove")).clicked() {
-                r.remove(self.vertex);
-                self.vertex = self.vertex.min(r.len() - 1);
+            if ui.add_enabled(skin.outline.len() > 3, egui::Button::new("−")).on_hover_text(t("Remove")).clicked() {
+                remove_corner(skin, self.vertex);
+                self.vertex = self.vertex.min(skin.outline.len() - 1);
             }
-            let p = &mut r[self.vertex];
+            let p = &mut skin.outline[self.vertex];
             if response.dragged() {
                 let delta = response.drag_delta() / scale;
                 p.0 += f64::from(delta.x);
@@ -163,6 +206,20 @@ impl Draft {
                 ui.add(egui::DragValue::new(v).speed(1.).range(-1e6..=1e6).max_decimals(3).suffix(" mm"));
             }
         });
+        if materials.is_some() {
+            ui.horizontal(|ui| {
+                let edge = self.vertex + 1;
+                ui.label(format!("{edge} → {}", edge % skin.outline.len() + 1));
+                let mut selected =
+                    skin.exterior_edges.as_ref().map_or_else(|| skin.automatic_exterior().contains(&edge), |s| s.contains(&edge));
+                if ui.checkbox(&mut selected, t("Exterior face")).changed() {
+                    choose_exterior(skin, self.vertex, selected);
+                }
+                if ui.add_enabled(skin.exterior_edges.is_some(), egui::Button::new(t("Automatic"))).clicked() {
+                    skin.exterior_edges = None;
+                }
+            });
+        }
     }
 }
 
@@ -196,6 +253,7 @@ pub fn paint(ui: &Ui, rect: Rect, model: &Model, section: &Section, selected: Op
         if let Some((k, v)) = selected
             && k == i
         {
+            painter.line_segment([points[v], points[(v + 1) % points.len()]], Stroke::new(4., pal().accent));
             for (j, &p) in points.iter().enumerate() {
                 painter.circle_filled(p, if v == j { 4.5 } else { 2. }, if v == j { pal().accent } else { pal().text });
             }
@@ -206,4 +264,27 @@ pub fn paint(ui: &Ui, rect: Rect, model: &Model, section: &Section, selected: Op
         ));
     }
     (centre, scale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn wall_section_exterior_selection_tracks_the_edited_corner() {
+        let mut skin = rectangle(0., 250., 800., None);
+        choose_exterior(&mut skin, 1, false);
+        assert_eq!(skin.exterior_edges, Some(BTreeSet::new()));
+        choose_exterior(&mut skin, 3, true);
+        split_edge(&mut skin, 3);
+        assert_eq!(skin.exterior_edges, Some(BTreeSet::from([4, 5])));
+        remove_corner(&mut skin, 0);
+        assert_eq!(skin.exterior_edges, Some(BTreeSet::from([3, 4])));
+        remove_corner(&mut skin, 3);
+        assert_eq!(skin.exterior_edges, Some(BTreeSet::from([3])));
+        skin.exterior_edges = None;
+        split_edge(&mut skin, 1);
+        assert_eq!(skin.exterior_edges, None);
+    }
 }

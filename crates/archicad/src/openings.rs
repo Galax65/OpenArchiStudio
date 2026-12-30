@@ -286,7 +286,7 @@ impl Project<'_> {
         } else {
             let from_back = v.byte(119)? == v.byte(120)?;
             s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(at + 48)?);
-            self.panels(&mut s, p, window, width, height, host.surface)
+            self.panels(&mut s, p, window, width, height)
         };
         let name = match result {
             Ok(label) => label,
@@ -297,8 +297,8 @@ impl Project<'_> {
                 format!("{} · Габарит", if window { "Окно" } else { "Дверь" })
             }
         };
-        // The seating depth belongs to the frame. The opening, arch infill
-        // and casing still span the host, even for an inset outside the wall.
+        // Only the frame follows the seating depth. A shaped opening
+        // cuts across the host even when the frame stands outside it.
         if s.dims.get("Depth").is_some() && s.dims.get(PANEL).is_some() {
             item["flip_facing"] = json!((v.byte(119)? != 0) ^ host.reversed);
         }
@@ -308,7 +308,7 @@ impl Project<'_> {
         self.objects.register(kind, &name, s, Some((id, item)));
         Ok(())
     }
-    fn panels(&self, s: &mut Shape, mut p: Params, window: bool, width: f64, height: f64, host: usize) -> Result<String> {
+    fn panels(&self, s: &mut Shape, mut p: Params, window: bool, width: f64, height: f64) -> Result<String> {
         let frame = p.first(&["ifc_liningthickness", "gs_frame_width"], 0.);
         let depth = p.first(&["ifc_liningdepth", "gs_frame_thk"], 0.);
         if !window && !p.panels.is_empty() && frame == 0. && p.get("glass_area_mm2") > 0. {
@@ -378,7 +378,6 @@ impl Project<'_> {
             {
                 return Ok("Арочная дверь с раскладкой".into());
             }
-            s.dims["Surround"] = json!(self.finish(host)?);
             require(window || !s.dims["Glazing"].is_null(), "arch infill")?;
             return Ok(curved(s, window, circle, arch && spring >= height - frame).into());
         }
@@ -478,14 +477,20 @@ fn curved(s: &mut Shape, window: bool, circle: bool, shallow: bool) -> &'static 
         json!([x, z])
     };
     let end = if circle { 32 } else { 16 };
+    // The host keeps its own layers and finishes around the head. Cut
+    // the outer rim itself instead of filling the corners of a rectangle
+    // with an imitation wall inside the object.
+    let mut profile: Vec<_> = (0..if circle { end } else { end + 1 }).map(|i| point(i, false)).collect();
+    if !circle {
+        profile.extend([json!([L, 0]), json!([R, 0])]);
+    }
+    s.forms.push(json!({"plane":"xz", "void":true, "cuts":"host", "profile":profile,
+        "from":"-Wall Thickness / 2 - 1", "to":"Wall Thickness / 2 + 1"}));
     for start in (0..end).step_by(8) {
         let range = start..=start + 8;
         let mut rim: Vec<_> = range.clone().map(|i| point(i, false)).collect();
-        let mut surround = vec![json!([if matches!(start, 0 | 24) { R } else { L }, if start < 16 { "Height" } else { "0" }])];
-        surround.extend_from_slice(&rim);
         rim.extend(range.rev().map(|i| point(i, true)));
         s.forms.push(json!({"plane":"xz","profile":rim,"from":BACK,"to":FACE,"material":FRAME}));
-        s.forms.push(json!({"plane":"xz","profile":surround,"from":"-Wall Thickness / 2","to":"Wall Thickness / 2","material":"Surround"}));
     }
     let mut glass: Vec<_> = (0..if circle { 32 } else { 17 }).map(|i| point(i, true)).collect();
     if !circle {
@@ -509,6 +514,51 @@ fn curved(s: &mut Shape, window: bool, circle: bool, shallow: bool) -> &'static 
         "Арочное окно"
     } else {
         "Арочная дверь"
+    }
+}
+
+#[test]
+fn curved_frame_cut_follows_both_sizes_and_leaves_the_wall_above_its_corners() {
+    for (window, circle, shallow) in [(true, true, false), (true, false, false), (true, false, true), (false, false, false)] {
+        let mut shape = Shape {
+            dims: json!({"Width":1200,"Height":1200,"Frame":60,"Depth":90,"Reveal":20,
+                "Glass":8,"FrameFinish":"","PanelFinish":""}),
+            ..Default::default()
+        };
+        if !circle {
+            shape.dims["Shoulder"] = json!(if shallow { 1160 } else { 750 });
+        }
+        if window {
+            shape.dims["Sill Height"] = json!(400);
+        } else {
+            shape.dims["Glazing"] = json!("");
+        }
+        curved(&mut shape, window, circle, shallow);
+        let mut objects = ObjectDefinitions::default();
+        objects.register(if window { "window" } else { "door" }, "Crown", shape, None);
+        let mut session = Session::new();
+        objects.install(&mut session, &Progress::new(), &mut Compatibility::default()).unwrap();
+        let def = &session.model.objects["Crown"];
+        for (width, height, wall) in [(1200., 1200., 240.), (1400., 1200., 280.), (1200., 1215., 420.)] {
+            let input = BTreeMap::from([("Width".to_owned(), json!(width)), ("Height".to_owned(), json!(height))]);
+            let values = def.values_in("Standard", &input, wall).unwrap();
+            let voids = def.host_voids(&values).unwrap();
+            assert_eq!(voids.len(), 1);
+            let mut corners = voids[0].iter().flatten();
+            assert!(corners.clone().any(|p| p[0].abs() < 0.001 && (p[2] - height).abs() < 0.001 && p[1] > wall / 2.));
+            assert!(corners.clone().any(|p| (p[0] - width / 2.).abs() < 0.001 && p[1] < -wall / 2.));
+            assert!(corners.all(|p| p[2] < height - 0.001 || p[0].abs() < 0.001));
+            assert_eq!(
+                def.pieces(&values).unwrap().len(),
+                if circle {
+                    5
+                } else if window {
+                    6
+                } else {
+                    7
+                }
+            );
+        }
     }
 }
 

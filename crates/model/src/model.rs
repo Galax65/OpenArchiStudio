@@ -4650,6 +4650,18 @@ fn is_ceiling_height(x: &f64) -> bool {
 pub struct StairType {
     #[serde(default)]
     pub waist: f64,
+    /// Straight, upright flights with the last tread on the upper floor:
+    /// continue the inclined underside to both vertical ends, independently of the floors.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free_waist: bool,
+    /// Horizontal distance from the first finished nosing to the foot of the slab. Zero follows the first structural riser.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub waist_start: f64,
+    /// Space under the tread finish and behind the riser finish. Neither is solid.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tread_gap: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub riser_gap: f64,
     #[serde(default)]
     pub tread_thickness: f64,
     #[serde(default)]
@@ -4866,6 +4878,20 @@ impl CutMark {
 }
 
 impl StairType {
+    /// A clear-span waist is measured from the finished tread fronts.
+    /// Landings, winders and sketched stairs have their own junctions.
+    pub fn free_flight(&self, st: &Stair) -> bool {
+        self.free_waist
+            && self.monolithic()
+            && self.profile.is_square()
+            && self.end_tread
+            && !self.start_tread
+            && st.landings.is_empty()
+            && st.path.is_empty()
+            && st.sketch.is_empty()
+            && st.spiral.is_none()
+    }
+
     /// What carries its treads: as it says, else as its sizes say.
     pub fn built(&self) -> Construction {
         self.construction.unwrap_or(if self.waist > 0.0 {
@@ -5406,7 +5432,10 @@ pub struct RailPart {
     pub bend: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub corner: f64,
-    /// How far it runs on past the railing's start and past its end, level, the way the line goes there.
+    /// Whether the extensions continue the terminal slopes. Otherwise they run level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub extend_along: bool,
+    /// Length along the chosen direction past each end of the rail.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub extend_start: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -10035,13 +10064,14 @@ impl Model {
         }
         let purpose = walls::takeoff(self, id);
         let voids = walls::takeoff_voids(self, id, purpose);
-        let beams = walls::beam_seats(self, id, None);
+        let mut sides = Vec::new();
+        let beams = walls::collect_seats(self, id, None, Some(&mut sides));
         let measured = |body: &[crate::view3d::Solid], z: f64, edges: Option<&[walls::Finish]>| {
             let mut folds = walls::Folds::default();
             let sums = body.iter().map(|part| {
                 let faces = part.triangles();
                 let (_, volume, area) = crate::view3d::shell_measures(&faces, Some(z));
-                (volume, area, edges.map_or(0., |edges| walls::exterior_area(edges, &faces, &mut folds)))
+                (volume, area, edges.map_or(0., |edges| walls::exterior_area(edges, &faces, &mut folds, &sides)))
             });
             let (v, a, f) = sums.fold((0., 0., 0.), |(v, a, f), (dv, da, df)| (v + dv, a + da, f + df));
             (v, a, f - folds.covered())
@@ -10059,13 +10089,13 @@ impl Model {
             });
         let gross = walls::body_prisms(self, id, None, false, true, purpose);
         let stepped = stepped || (matches!(purpose, walls::Purpose::Model) && walls::rebated_face(self, w, &gross));
-        let exterior = walls::exterior_segments(self, w, purpose, stepped);
+        let exterior = walls::exterior_segments(self, w, purpose, stepped || !sides.is_empty());
         let mut folds = walls::Folds::default();
         let gross = gross
             .into_iter()
             .map(|prism| {
                 if let Some(edges) = &exterior {
-                    walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles(), &mut folds)
+                    walls::exterior_area(edges, &crate::view3d::wall_prism(self, id, prism).triangles(), &mut folds, &[])
                 } else {
                     walls::prism_volume(&prism) / thickness
                 }
@@ -10101,7 +10131,7 @@ impl Model {
             && voids.is_empty()
             && let Some(section) = self.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref())
         {
-            plan = section.projected(self, w, vec![walls::outline(self, id)]).iter().map(|r| geom::area(r).abs()).sum();
+            plan = section.projected(self, id, None, vec![walls::outline(self, id)]).iter().map(|r| geom::area(r).abs()).sum();
         }
         let area = exterior.map_or(net / thickness, |_| finish.abs());
         Some(Quantities { areas: Areas { net: area, openings: (gross.abs() - area).max(0.0) }, plan: Some(plan), volume: net })
@@ -12932,6 +12962,9 @@ impl Model {
     pub fn check_stair_type(&self, n: &str, t: &StairType) -> Result<(), String> {
         let parts = [
             ("waist", t.waist),
+            ("waist_start", t.waist_start),
+            ("tread_gap", t.tread_gap),
+            ("riser_gap", t.riser_gap),
             ("tread_thickness", t.tread_thickness),
             ("riser_thickness", t.riser_thickness),
             ("nosing", t.nosing),
@@ -15804,7 +15837,17 @@ impl Model {
                 // Every storey: a multistorey stair's upper ones have the risers their own heights ask, and plan and 3D lay
                 // them all out.
                 for (i, (_, _, rise)) in self.storeys(st).into_iter().enumerate() {
-                    let (n, _, _) = self.flight_of(st, rise);
+                    let (n, each, _) = self.flight_of(st, rise);
+                    if let Some(t) = self.types.stair.get(&st.type_name).filter(|t| t.free_flight(st))
+                        && (t.waist_start > 0. && t.waist_start < t.cover_nosing + t.riser_cover
+                            || t.waist_start >= st.tread
+                            || t.cover_nosing + t.riser_cover + t.riser_gap >= st.tread
+                            || t.tread_cover + t.tread_gap >= each)
+                    {
+                        return Err(format!(
+                            "{who}: the slab foot must clear the first riser finish and fit the tread, and the finish and its gap must fit the step"
+                        ));
+                    }
                     if !(2..=MAX_RISERS).contains(&n) {
                         let storey = if i == 0 { String::new() } else { format!(" in its storey {}", i + 1) };
                         return Err(format!(
@@ -17326,6 +17369,45 @@ mod tests {
             framing_edits: Vec::new(),
             imported: None,
         })
+    }
+
+    #[test]
+    fn an_overhanging_vault_trims_to_the_visible_panel_above_the_inner_return() -> Result<(), String> {
+        use crate::shells::{Path, Shell, Sweep};
+        let mut m = Model::new("Site");
+        let level = m.guid(100000);
+        m.types.shell.insert("Sheet".into(), ShellType { thickness: 10., layers: Vec::new() });
+        let vault = m.insert(Element::Shell(Shell {
+            type_name: "Sheet".into(),
+            level,
+            offset: 700.,
+            at: P2(0., -500.),
+            profile: Path { points: vec![P2(1000., 0.), P2(-1000., 0.)], arcs: vec![182.] },
+            sweep: Sweep::Extruded { along: [0., 2000., 0.] },
+            segments: Some(36),
+            edge_angle: 90.,
+            ..Default::default()
+        }));
+        let Element::Wall(mut w) = wall(level, P2(500., 0.), P2(999., 0.)) else { return Err("expected a wall".into()) };
+        w.attach_top = Some(m.guid(vault));
+        w.trim_top = true;
+        let id = m.insert(Element::Wall(w));
+        m.resolve();
+        // One degree past vertical at each end. The next tangent is
+        // ten degrees further around the barrel. Use its plane even
+        // where the lower return also projects onto the wall.
+        let over = 1_f64.to_radians();
+        let angle = 9_f64.to_radians();
+        let radius = 1000. / over.cos();
+        let at = |x: f64| 700. + 1000. * over.tan() + (radius - x * angle.cos()) / angle.sin();
+        let w = m.wall(id).unwrap();
+        for x in [986., 990.7, 995.] {
+            let z = walls::top_at(&m, w, x - w.start.0);
+            assert!((z - at(x)).abs() < 0.001, "{x}: {z}");
+        }
+        let body = walls::prisms(&m, id, true);
+        assert!(body.iter().all(|p| p.ring.iter().all(|&q| p.top.at(q) > 780.)));
+        Ok(())
     }
 
     #[test]

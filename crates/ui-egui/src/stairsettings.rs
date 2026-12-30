@@ -102,6 +102,12 @@ impl BimApp {
               "nosing":k.nosing,"material":k.material,"landing_stringers":k.landing_stringers,"tread_cover":k.tread_cover,
               "riser_cover":k.riser_cover,"cover_nosing":k.cover_nosing,"cover_side":k.cover_side,"cover_material":k.cover_material,
               "finish_profile":k.finish_profile,"numbers":k.numbers,"walk_rounded":k.walk_rounded,"plan":k.plan});
+            p["free_waist"] = json!(k.free_waist);
+            p["waist_start"] = json!(k.waist_start);
+            p["tread_gap"] = json!(k.tread_gap);
+            p["riser_gap"] = json!(k.riser_gap);
+            p["start_tread"] = json!(k.start_tread);
+            p["end_tread"] = json!(k.end_tread);
             if k.rules != old.rules {
                 p["rules"] = json!({"riser_min":k.rules.riser_min,"riser_max":k.rules.riser_max,
                 "going_min":k.rules.going_min,"going_max":k.rules.going_max,"step_min":k.rules.step_min,"step_max":k.rules.step_max,
@@ -345,7 +351,22 @@ impl BimApp {
                                                 k.construction = Some(method);
                                             }
                                             match method {
-                                                Construction::Monolithic => row(ui, msg!("Waist thickness"), &mut k.waist),
+                                                Construction::Monolithic => {
+                                                    row(ui, msg!("Waist thickness"), &mut k.waist);
+                                                    if k.profile.is_square() {
+                                                        if ui
+                                                            .checkbox(&mut k.free_waist, t(msg!("Extend the slab below the floor")))
+                                                            .changed()
+                                                            && k.free_waist
+                                                        {
+                                                            k.start_tread = false;
+                                                            k.end_tread = true;
+                                                        }
+                                                        if k.free_waist {
+                                                            row(ui, msg!("Start Offset"), &mut k.waist_start);
+                                                        }
+                                                    }
+                                                }
                                                 Construction::Stringers => {
                                                     row(ui, "Width", &mut k.stringer_width);
                                                     row(ui, "Depth", &mut k.stringer_depth);
@@ -370,6 +391,9 @@ impl BimApp {
                                         section(ui, msg!("Tread"), true, |ui| {
                                             row(ui, msg!("Nosing"), &mut k.nosing);
                                             finish_row(ui, msg!("Tread finish thickness"), &mut k.tread_cover);
+                                            if k.free_waist && k.monolithic() && k.profile.is_square() {
+                                                row(ui, msg!("Gap"), &mut k.tread_gap);
+                                            }
                                             row(ui, msg!("Finish projection"), &mut k.cover_nosing);
                                             row(ui, msg!("Side projection"), &mut k.cover_side);
                                             ui.horizontal(|ui| {
@@ -385,6 +409,9 @@ impl BimApp {
                                         });
                                         section(ui, msg!("Riser"), true, |ui| {
                                             finish_row(ui, msg!("Riser finish thickness"), &mut k.riser_cover);
+                                            if k.free_waist && k.monolithic() && k.profile.is_square() {
+                                                row(ui, msg!("Gap"), &mut k.riser_gap);
+                                            }
                                         });
                                         material(ui, &m, msg!("Finish material"), &mut k.cover_material);
                                     }

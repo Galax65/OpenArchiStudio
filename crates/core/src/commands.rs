@@ -1816,7 +1816,9 @@ pub static ALL: &[Command] = &[
          `type` names its stair type (`type` with category stair: `waist` for a slab under its steps, a monolithic stair; \
          else `tread_thickness`, `riser_thickness`, `nosing`, and `stringer_width` by `stringer_depth` for stringers down its \
          sides; `profile` \"square\" or \"slanted\", a monolithic stair's riser leaning back from the tread's front edge by \
-         `nosing`; `start_tread` and `end_tread` true to begin with a tread level with the floor before the first riser, and \
+         `nosing`; `free_waist` on straight monolithic flights with square risers and a final tread carries the sloping \
+         underside to the vertical ends. `waist_start` sets the foot back from the first nosing (0 follows the riser). `tread_gap` and `riser_gap` \
+         leave space behind the finishes. `start_tread` and `end_tread` true to begin with a tread level with the floor before the first riser, and \
          to end with one level with the floor above after the last (else, as it starts, with a riser); `carriage_width` by `carriage_depth` for a stringer down the middle under the treads; `post`, the diameter of a \
          spiral's post at its centre; `material` for its structure; `tread_cover`, `riser_cover`, `cover_nosing` and `cover_side` for finishes laid \
          over it, of `cover_material`, a riser measured finish to finish; `numbers` true to number its treads in plan; `line_visible` and `line_hidden` the line styles its plan draws what shows and what is hidden in, Medium Lines and Hidden Lines when not given; `fill` a fill pattern for what shows; `construction` \"monolithic\", \"stringers\", \"carriage\" or \"treads\", what carries the treads \
@@ -2459,8 +2461,10 @@ pub static ALL: &[Command] = &[
          | spacing?, layout?, thickness?, depth?, material?, bottom_plates?, top_plates?, kings?, jacks?, window_rough?, door_rough?, headers?, \
          sill_plates?, corner?, tee?, blocking?, stock?, rim?, lap?, bridging?, trimmers?, under_partitions?, ridge?} creates the type, or \
          changes it everywhere it's used. \
-         A straight wall's `wall_section` ({name, skins: [{outline: [[x,z], ...], material?}]}, null to remove) sweeps a section in mm \
+         A straight wall's `wall_section` ({name, skins: [{outline: [[x,z], ...], material?, exterior_edges?}]}, null to remove) sweeps a section in mm \
          from the inside face towards the outside face, scaled to the type thickness and wall height. \
+         Optional `exterior_edges` on each skin lists the one-based outline edges for its net face area. \
+         Omit for automatic selection or use an empty list for no exterior strips. \
          A wall type's `framing` (a framing type's name, null for none) frames every wall of it: one of its structure layers \
          must be marked `framed` (its layers' `framed: true`, one at most), and that layer is kept as thick as the framing \
          type's `depth`. A framing type (see `frame`; all mm, every field optional, a new one starting from 2x4 at 16\" for a bearing wall) has \

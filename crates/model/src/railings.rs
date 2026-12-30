@@ -489,8 +489,14 @@ pub fn build(t: &RailingType, line: Vec<(P2, f64)>, ground: &Ground, flip: bool)
         // Rails apart where the line steps: each a sweep of its own, the higher running on over the lower.
         let pieces = path::rails(&moved, r, t.transition == Transition::Separate);
         let last = pieces.len().saturating_sub(1);
-        for (k, path) in pieces.into_iter().enumerate() {
-            let path = path::extended(&path, if k == 0 { r.extend_start } else { 0.0 }, if k == last { r.extend_end } else { 0.0 });
+        for (k, mut path) in pieces.into_iter().enumerate() {
+            let start = if k == 0 { r.extend_start } else { 0. };
+            let end = if k == last { r.extend_end } else { 0. };
+            if r.extend_along {
+                path::along(&mut path, start, end);
+            } else {
+                path = path::extended(&path, start, end);
+            }
             out.push(Part {
                 piece: Piece::Sweep { path, profile: profile.clone(), width: r.width, depth: d, round },
                 material: r.material.clone(),
@@ -1560,6 +1566,28 @@ mod tests {
             ..PostPart::default()
         };
         RailingType { height: 900., posts: vec![post, bars], ..RailingType::default() }
+    }
+
+    #[test]
+    fn rail_extensions_follow_the_local_pitch_only_when_requested() {
+        let rail = RailPart { name: "Edge".into(), width: 25., height: 920., extend_start: 80., extend_end: 40., ..RailPart::default() };
+        let mut t = RailingType { height: 920., rails: vec![rail], ..RailingType::default() };
+        let profile = |t: &RailingType| {
+            let parts = build(t, vec![(P2(0., 0.), 0.), (P2(400., 0.), 300.)], &Ground::none(), false);
+            let Piece::Sweep { path, .. } = &parts[0].piece else { panic!("missing rail") };
+            path.clone()
+        };
+        let flat = profile(&t);
+        assert_eq!(flat.len(), 4);
+        assert_eq!(flat[0][2], flat[1][2]);
+        assert_eq!(flat[2][2], flat[3][2]);
+        t.rails[0].extend_along = true;
+        let angled = profile(&t);
+        assert_eq!(angled.len(), 2);
+        for (point, base, x, z) in [(angled[0], flat[1], -64., -48.), (angled[1], flat[2], 32., 24.)] {
+            assert!((point[0] - base[0] - x).abs() < 1e-8);
+            assert!((point[2] - base[2] - z).abs() < 1e-8);
+        }
     }
 
     #[test]

@@ -51,7 +51,7 @@ struct Section {
 
 fn stringer(v: Data<'_>, side: f64, value: impl Fn(&str) -> Option<f64>) -> Result<Section> {
     let at = fields(v, true)?;
-    // Nonzero placement number, visible side support, matching section
+    // Nonzero placement number, side support record, matching section
     // and fixed reveal above the nosing line used by the native solver.
     require(
         v.int(at + 5)? > 0
@@ -73,6 +73,68 @@ fn stringer(v: Data<'_>, side: f64, value: impl Fn(&str) -> Option<f64>) -> Resu
         "unconfirmed stair stringer dimensions",
     )?;
     Ok(Section { width, depth })
+}
+
+// Slabs have their own version table. Unlike tread and riser records,
+// they have not been shortened by element_fields.
+fn slab_fields(v: Data<'_>) -> Result<usize> {
+    require(v.short(55)? == 3 && v.id(59)? == v.id(0)? && v.short(75)? == 9, "stair slab version")?;
+    let text = match v.short(53)? {
+        130 => 118,
+        131 if v.int(111)? == 98 => 118 + 9 * 4 + 98,
+        _ => return Err("unsupported stair slab version".into()),
+    };
+    v.text(text)?;
+    Ok(text + 4 + 2 * v.int(text)?)
+}
+
+// A straight span with the same vertical cut settings at both ends.
+// Do not guess which setback to use for unequal return profiles.
+fn free_slab(v: Data<'_>, at: usize) -> Result<(f64, f64)> {
+    require(
+        v.int(at + 5)? > 0 && v.int(at + 9)? == 0 && v.short(at + 13)? == 513 && v.int(at + 15)? == 20 && v.int(at + 19)? == 2,
+        "stair slab",
+    )?;
+    let waist = v.mm(at + 23)?;
+    let setback = v.mm(at + 146)?;
+    require(waist > 0. && setback > 0., "empty flight slab")?;
+    for end in [at + 123, at + 171] {
+        require(
+            v.int(end)? == 1
+                && v.short(end + 4)? == 2
+                && v.byte(end + 6)? == 0
+                && v.mm(end + 15)? == 0.
+                && v.mm(end + 23)? == setback
+                && v.mm(end + 31)? == setback
+                && v.short(end + 39)? == 3
+                && v.byte(end + 41)? == 0
+                && v.int(end + 42)? == 1,
+            "unsupported flight end",
+        )?;
+    }
+    Ok((waist, setback))
+}
+
+fn flight_slab(db: &Records, owner: Id, edges: [Id; 2]) -> Result<(f64, f64)> {
+    let stair = db.get(owner);
+    let mut placed = None;
+    for id in db.many(stair, "stair-slab") {
+        let v = db.get(id);
+        let at = slab_fields(v)?;
+        if v.int(at + 5)? == 0 {
+            continue;
+        }
+        require(
+            placed.is_none()
+                && db.link(v, "stair")? == owner
+                && db.many(v, "tread") == edges
+                && edges.iter().all(|&end| db.link(db.get(end), "stair-slab") == Ok(id)),
+            "ambiguous flight slab",
+        )?;
+        relation(stair, 0xb44a14ad199cb342825706cf2a9e886f, &[id])?;
+        placed = Some(free_slab(v, at)?);
+    }
+    placed.ok_or_else(|| "no placed flight slab".into())
 }
 
 impl Flight {
@@ -136,18 +198,41 @@ impl Flight {
                     && thickness < self.each
                     && riser > 0.
                     && riser < self.going
-                    && b.mm(bt + 25)? == riser
-                    && a.mm(at + 21)? == riser,
+                    && a.mm(at + 21)? >= 0.
+                    && b.mm(bt + 25)? >= 0.,
                 "unsupported tread or riser",
             )?;
             self.placement(symbol(step, "tread")?, k, 0.)?;
             self.placement(symbol(face, "riser")?, k, thickness)?;
-            let current = (thickness, riser, a.mm(at + 29)?);
+            let current = (thickness, riser, a.mm(at + 29)?, a.mm(at + 21)?, b.mm(bt + 25)?);
             require(sizes.is_none_or(|old| old == current), "varying stair steps")?;
             sizes = Some(current);
         }
-        let (tread_thickness, riser_thickness, nosing) = sizes.ok_or("empty flight")?;
+        let (tread_thickness, riser_thickness, nosing, tread_gap, riser_gap) = sizes.ok_or("empty flight")?;
         require(nosing >= 0. && nosing + riser_thickness < self.going, "overlapping stair nosing")?;
+        // Both side records can remain attached to a monolithic flight.
+        // Its own span and both terminal treads must identify the same slab.
+        if let Ok((waist, waist_start)) = flight_slab(db, owner, edges)
+            && waist_start >= nosing + riser_thickness
+            && waist_start < self.going
+            && nosing + riser_thickness + riser_gap < self.going
+            && tread_thickness + tread_gap < self.each
+        {
+            return Ok(StairType {
+                construction: Some(Construction::Monolithic),
+                end_tread: true,
+                free_waist: true,
+                waist,
+                waist_start,
+                tread_cover: tread_thickness,
+                riser_cover: riser_thickness,
+                cover_nosing: nosing,
+                tread_gap,
+                riser_gap,
+                ..StairType::default()
+            });
+        }
+        require(tread_gap == riser_thickness && riser_gap == riser_thickness, "unsupported stringer finish")?;
         Ok(StairType {
             construction: Some(Construction::Stringers),
             end_tread: true,
@@ -181,7 +266,8 @@ fn insert(s: &mut Session, t: &StairType) -> Result<String> {
         "type",
         &json!({
             "category":"stair","name":name,"construction":t.construction,"end_tread":t.end_tread,
-            "waist":t.waist,"tread_cover":t.tread_cover,"riser_cover":t.riser_cover,
+            "waist":t.waist,"tread_cover":t.tread_cover,"riser_cover":t.riser_cover,"cover_nosing":t.cover_nosing,
+            "free_waist":t.free_waist,"waist_start":t.waist_start,"tread_gap":t.tread_gap,"riser_gap":t.riser_gap,
             "stringer_width":t.stringer_width,"stringer_depth":t.stringer_depth,
             "tread_thickness":t.tread_thickness,"riser_thickness":t.riser_thickness,"nosing":t.nosing
         }),
@@ -191,7 +277,7 @@ fn insert(s: &mut Session, t: &StairType) -> Result<String> {
 
 pub(super) fn type_for(project: &mut Project<'_>, owner: Id, flight: Flight) -> Result<Option<String>> {
     let Ok(t) = flight.read(project.db, owner) else { return Ok(None) };
-    if project.session.model.check_stair_type("side stringers", &t).is_err() {
+    if project.session.model.check_stair_type("straight flight", &t).is_err() {
         return Ok(None);
     }
     insert(&mut project.session, &t).map(Some)
@@ -256,6 +342,114 @@ mod tests {
         assert!(flight.placement(Data(&placement), 2, 0.).is_err());
         placement[145..153].fill(0);
         assert!(flight.placement(Data(&placement), 2, 30.).is_err());
+    }
+
+    #[test]
+    fn straight_stair_components_verify_placement_directory_and_both_end_cuts() {
+        for revision in [130u16, 131] {
+            let mut data = vec![0; 118];
+            data[53..55].copy_from_slice(&revision.to_le_bytes());
+            data[55] = 3;
+            data[75] = 9;
+            if revision == 131 {
+                data[111] = 98;
+                data.resize(252, 0);
+            }
+            let label = "Span Ω";
+            data.extend((label.encode_utf16().count() as u32).to_le_bytes());
+            data.extend(label.encode_utf16().flat_map(u16::to_le_bytes));
+            let at = data.len();
+            data.resize(at + 222, 0);
+            data[at + 5] = 3;
+            data[at + 13] = 1;
+            data[at + 14] = 2;
+            data[at + 15] = 20;
+            data[at + 19] = 2;
+            data[at + 23..at + 31].copy_from_slice(&0.16f64.to_le_bytes());
+            for end in [at + 123, at + 171] {
+                for (i, n) in [(0, 1), (4, 2), (39, 3), (42, 1)] {
+                    data[end + i] = n;
+                }
+                for i in [23, 31] {
+                    data[end + i..end + i + 8].copy_from_slice(&0.048f64.to_le_bytes());
+                }
+            }
+            assert_eq!(slab_fields(Data(&data)).unwrap(), at);
+            assert_eq!(free_slab(Data(&data), at).unwrap(), (160., 48.));
+            data[at + 5] = 0;
+            assert!(free_slab(Data(&data), at).is_err());
+            data[at + 5] = 3;
+            data[at + 202..at + 210].copy_from_slice(&0.061f64.to_le_bytes());
+            assert!(free_slab(Data(&data), at).is_err());
+            assert!(slab_fields(Data(&data[..115])).is_err());
+        }
+    }
+
+    #[test]
+    fn straight_stair_components_keep_the_waist_and_its_facing_after_reload_and_undo() {
+        let t = StairType {
+            construction: Some(Construction::Monolithic),
+            waist: 160.,
+            waist_start: 48.,
+            free_waist: true,
+            end_tread: true,
+            tread_cover: 28.,
+            riser_cover: 14.,
+            cover_nosing: 12.,
+            tread_gap: 7.,
+            riser_gap: 9.,
+            ..StairType::default()
+        };
+        let mut s = Session::new();
+        let name = insert(&mut s, &t).unwrap();
+        assert_eq!(insert(&mut s, &t).unwrap(), name);
+        let reply = construct(
+            &mut s,
+            "stair",
+            &json!({"type":name,"start":[0.,0.],"angle":0.,"height":900.,"width":1100.,"riser":180.,"tread":240.,"railings":false}),
+        )
+        .unwrap();
+        let source = 0x9f505087e4104dddb9e4f76236661dee;
+        crate::identify(&mut s, &reply, source).unwrap();
+        s.model_mut().resolve();
+        crate::sync_attributes(s.model_mut());
+        s.model.check().unwrap();
+        let (m, left) = Model::read(&s.model.to_json().unwrap()).unwrap();
+        assert!(left.is_empty());
+        assert_eq!(m.types.stair[&name], t);
+        let id = crate::native_guid(source);
+        let profile = |m: &Model| {
+            let Some(Element::Stair(st)) = m.elements.get(id) else { panic!("missing flight") };
+            let parts = stairs::parts(m, st).unwrap();
+            let base = m.stair_span(st).0;
+            let (ring, lo, hi) = &parts[0];
+            (parts.len(), ring[0].0, ring[1].0, lo.at(ring[0]) - base, hi.z - base)
+        };
+        assert_eq!(profile(&m), (5, 48., 275., -225.25, 145.));
+        let Some(Element::Stair(st)) = m.elements.get(id) else { panic!("missing flight") };
+        let covers = stairs::covers(&m, st);
+        assert_eq!(covers.len(), 10);
+        assert_eq!((covers[0].0[0].0, covers[0].0[1].0), (0., 266.));
+        assert_eq!((covers[1].0[0].0, covers[1].0[1].0), (12., 26.));
+        assert_eq!((covers[8].0[0].0, covers[8].0[1].0), (960., 1200.));
+        // Independent section integral: five steps over a single inclined
+        // underside and five separate pairs of facing boards.
+        let volume: f64 = stairs::parts(&m, st)
+            .unwrap()
+            .into_iter()
+            .chain(covers)
+            .map(|(ring, lo, hi)| {
+                let mid = (ring[0] + ring[2]) * 0.5;
+                (ring[1] - ring[0]).cross(ring[3] - ring[0]) * (hi.at(mid) - lo.at(mid))
+            })
+            .sum();
+        assert!((volume - 421_097_600.).abs() < 1e-5);
+        s.execute("type", &json!({"category":"stair","name":name,"waist":180.,"waist_start":60.})).unwrap();
+        assert_eq!(profile(&s.model), (5, 60., 275., -241.25, 145.));
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(profile(&s.model), profile(&m));
+        s.execute("redo", &json!({})).unwrap();
+        assert_eq!(profile(&s.model).1, 60.);
     }
 
     #[test]

@@ -1944,6 +1944,57 @@ fn run_stringers(run: &Run, t: &crate::model::StairType) -> Option<(f64, f64)> {
     t.side_stringers().filter(|_| run.length > 0.0).map(|(w, d)| (w.min(run.width / 2.0), d))
 }
 
+/// The axis starts at the finished tread front. Each riser finish stands
+/// behind its nosing. Leave the bedding clear both above and in front of
+/// the steps. One inclined plane runs under the whole flight, including the
+/// terminal tread, with the waist measured square to that plane.
+fn free_flights(t: &crate::model::StairType, layout: &Layout, finish: bool) -> Vec<Solid3> {
+    let mut out = Vec::new();
+    let (fin, rc) = (t.tread_cover, t.riser_cover);
+    let lip = t.cover_nosing;
+    let inset = lip + rc + t.riser_gap;
+    for run in &layout.runs {
+        let going = run.going();
+        if run.risers < 2 || going <= 0. {
+            continue;
+        }
+        let each = (run.z.1 - run.z.0) / f64::from(run.risers);
+        let slope = each / going;
+        let g = run.u * slope;
+        let bottom = Plane { z: run.z.0 - fin - t.tread_gap - t.slab() * slope.hypot(1.) - slope * inset - g.dot(run.start), g };
+        let rect = |a: f64, b: f64, over: f64| {
+            let side = run.u.perp() * (run.width / 2. + over);
+            let left = run.start + run.u * a;
+            let right = run.start + run.u * b;
+            vec![left - side, right - side, right + side, left + side]
+        };
+        for i in 0..run.risers {
+            let last = i + 1 == run.risers;
+            let x = f64::from(i) * going;
+            let top = run.z.0 + f64::from(i + 1) * each;
+            if finish {
+                if fin > 0. {
+                    let depth = going + if last { 0. } else { lip + rc };
+                    profiled(&mut out, t.finish_profile, fin, top, depth, |a, b| rect(x + a, x + b, t.cover_side));
+                }
+                if rc > 0. {
+                    out.push((rect(x + lip, x + lip + rc, 0.), Plane::flat(top - each), Plane::flat(top - fin)));
+                }
+            } else {
+                let a = if i == 0 && t.waist_start > 0. { t.waist_start } else { x + inset };
+                let b = x + going + if last { 0. } else { inset };
+                out.push((rect(a, b, 0.), bottom, Plane::flat(top - fin - t.tread_gap)));
+            }
+        }
+    }
+    out
+}
+
+/// Projection of the finished tread beyond its riser face.
+pub fn nosing(t: &crate::model::StairType, st: &Stair) -> f64 {
+    if t.free_flight(st) { t.cover_nosing } else { reach(t) }
+}
+
 /// A stair's solids as its type builds it, each a ring in plan between two planes; none for a stair of no type, which is
 /// solid down to its level. With a waist: each tread from its top down to the slab's sloping underside, and each landing
 /// that thick. With none: treads standing free, risers between them where the type has any, and a stringer down each
@@ -1965,6 +2016,9 @@ pub fn parts_tagged(m: &Model, st: &Stair) -> Option<Vec<Tagged>> {
     let t = m.types.stair.get(&st.type_name)?;
     let (_, first_each, _) = m.flight(st);
     let l = stair(m, st);
+    if t.free_flight(st) {
+        return Some(free_flights(t, &l, false).into_iter().map(|(ring, lo, hi)| (PartKind::Runs, ring, lo, hi)).collect());
+    }
     let base = m.stair_span(st).0;
     // The heights its storeys stand at: a run from one of them stands on that floor.
     let floors: Vec<f64> = m.storeys(st).into_iter().map(|s| s.1).collect();
@@ -2408,6 +2462,9 @@ pub fn covers(m: &Model, st: &Stair) -> Vec<(Vec<P2>, Plane, Plane)> {
         return Vec::new();
     }
     let l = stair(m, st);
+    if t.free_flight(st) {
+        return free_flights(t, &l, true);
+    }
     let floors: Vec<f64> = m.storeys(st).into_iter().map(|s| s.1).collect();
     // A riser there is to cover: a monolithic stair's, or a type with risers.
     let risers = rc > 0.0 && (t.monolithic() || t.riser_thickness > 0.0);

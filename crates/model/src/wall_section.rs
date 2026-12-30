@@ -4,13 +4,16 @@
 
 use crate::geom;
 use crate::geom::P2;
+use crate::model::Id;
 use crate::model::Model;
 use crate::model::Wall;
+use crate::walls::Index;
 use crate::walls::Plane;
 use crate::walls::Prism;
 use crate::walls::faces;
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 /// Minimum resolvable transverse or vertical span of a section, in mm.
 pub(crate) const MIN_SPAN: f64 = 0.01;
@@ -28,6 +31,18 @@ pub struct Skin {
     pub outline: Vec<P2>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
+    /// One-based sides of this contour to measure as exterior. No selection
+    /// uses the rising outside edges. An explicit empty set measures none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exterior_edges: Option<BTreeSet<usize>>,
+}
+
+impl Skin {
+    /// In the original vertex order, including clockwise contours.
+    pub fn automatic_exterior(&self) -> BTreeSet<usize> {
+        let sign = geom::area(&self.outline).signum();
+        geom::ring_edges(&self.outline).enumerate().filter_map(|(i, (p, q))| ((q.1 - p.1) * sign > 1e-6).then_some(i + 1)).collect()
+    }
 }
 
 impl Section {
@@ -54,6 +69,9 @@ impl Section {
             if r.len() < 3 || r.iter().any(|p| !(p.0.abs() <= 1e6 && p.1.abs() <= 1e6)) || geom::area(r).abs() < 0.01 {
                 return Err("invalid wall section outline".into());
             }
+            if skin.exterior_edges.as_ref().is_some_and(|edges| edges.iter().any(|e| !(1..=r.len()).contains(e))) {
+                return Err("invalid wall section exterior edge".into());
+            }
         }
         let (lo, hi) = self.bounds();
         if hi.0 - lo.0 < MIN_SPAN || hi.1 - lo.1 < MIN_SPAN {
@@ -64,7 +82,7 @@ impl Section {
 
     /// Cut the transverse profile at plan height. Merge adjacent strips
     /// before clipping the plan, so separate skins share one outer contour.
-    pub(crate) fn at_height(&self, m: &Model, w: &Wall, z: f64, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+    pub(crate) fn at_height(&self, m: &Model, w: &Wall, z: f64, parts: Vec<Vec<P2>>, ends: [bool; 2]) -> Vec<Vec<P2>> {
         let (lo, hi) = self.bounds();
         let base = m.base_z(w);
         let rise = m.top_z(w) - base;
@@ -75,6 +93,7 @@ impl Section {
         let (outer, inner) = faces(m, w);
         let offset = |x: f64| inner + (x - lo.0) * (outer - inner) / (hi.0 - lo.0);
         let mut spans = Vec::new();
+        let mut rectangles = Vec::new();
         for skin in &self.skins {
             let mut xs = Vec::new();
             for (&p, &q) in skin.outline.iter().zip(skin.outline.iter().cycle().skip(1)) {
@@ -83,12 +102,21 @@ impl Section {
                 }
             }
             xs.sort_by(f64::total_cmp);
+            if ends != [false; 2]
+                && let [a, b] = xs.as_slice()
+                && rectangle(&skin.outline).is_some()
+            {
+                rectangles.push((*a, *b));
+            }
             spans.extend(xs.as_chunks().0.iter().map(|&[a, b]| (a, b)));
         }
-        Self::clip_spans(w, spans, parts)
+        Self::clip_spans(w, spans, parts, ends, &rectangles)
     }
 
-    pub fn projected(&self, m: &Model, w: &Wall, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+    pub fn projected(&self, m: &Model, id: Id, index: Option<&Index>, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+        let Some(w) = m.wall(id) else { return Vec::new() };
+        let ends = crate::walls::section_returns(m, id, index);
+        let mut rectangles = Vec::new();
         let (lo, hi) = self.bounds();
         let (outer, inner) = faces(m, w);
         let x = |p: &P2| inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0);
@@ -98,13 +126,16 @@ impl Section {
             .map(|skin| {
                 let start = skin.outline.iter().map(x).fold(f64::INFINITY, f64::min);
                 let end = skin.outline.iter().map(x).fold(f64::NEG_INFINITY, f64::max);
+                if ends != [false; 2] && rectangle(&skin.outline).is_some() {
+                    rectangles.push((start, end));
+                }
                 (start, end)
             })
             .collect();
-        Self::clip_spans(w, spans, parts)
+        Self::clip_spans(w, spans, parts, ends, &rectangles)
     }
 
-    fn clip_spans(w: &Wall, mut spans: Vec<(f64, f64)>, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+    fn clip_spans(w: &Wall, mut spans: Vec<(f64, f64)>, parts: Vec<Vec<P2>>, ends: [bool; 2], rectangles: &[(f64, f64)]) -> Vec<Vec<P2>> {
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for (start, end) in spans {
@@ -122,7 +153,8 @@ impl Section {
         for (a, b) in merged {
             for part in &parts {
                 let r = geom::clip(part, |p| x(p) - a);
-                let r = geom::clip(&r, |p| b - x(p));
+                let mut r = geom::clip(&r, |p| b - x(p));
+                extend_caps(w, ends, rectangles, &mut r);
                 if r.len() >= 3 && geom::area(&r).abs() > 1e-6 {
                     out.push(r);
                 }
@@ -151,16 +183,21 @@ impl Section {
     /// actual triangles are measured after openings and joins.
     pub(crate) fn exterior(&self, m: &Model, w: &Wall) -> Vec<(P2, P2, Option<P2>)> {
         let mut rings: Vec<_> = self.contours(m, w).collect();
+        let mut reversed = Vec::with_capacity(rings.len());
         for r in &mut rings {
-            if geom::area(r) < 0. {
-                r.reverse()
+            let flip = geom::area(r) < 0.;
+            if flip {
+                // Keep the first corner in place. Edge 1 becomes edge n.
+                r[1..].reverse();
             }
+            reversed.push(flip);
         }
         let mut edges = Vec::new();
         for (i, ring) in rings.iter().enumerate() {
-            for (p, q) in geom::ring_edges(ring) {
+            for (j, (p, q)) in geom::ring_edges(ring).enumerate() {
                 let v = q - p;
-                if v.1 <= 1e-6 {
+                let edge = if reversed[i] { ring.len() - j } else { j + 1 };
+                if self.skins[i].exterior_edges.as_ref().map_or(v.1 <= 1e-6, |chosen| !chosen.contains(&edge)) {
                     continue;
                 }
                 let others = || rings.iter().enumerate().filter_map(|(j, r)| (i != j).then_some(r));
@@ -204,11 +241,12 @@ impl Section {
 
     /// Divide a non-convex section into strips where both outline edges are
     /// linear. Split at every X vertex, pairing crossings by the even-odd rule.
-    pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>) -> Vec<Prism> {
+    pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>, ends: [bool; 2]) -> Vec<Prism> {
         let n = (w.end - w.start).unit().perp();
         let x = |p: P2| (p - w.start).dot(n);
         let mut out = Vec::new();
         for (skin_id, r) in self.contours(m, w).enumerate() {
+            let rect = if ends == [false; 2] { None } else { rectangle(&r) };
             let mut xs: Vec<_> = r.iter().map(|p| p.0).collect();
             xs.sort_by(f64::total_cmp);
             xs.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
@@ -228,7 +266,8 @@ impl Section {
                 for pair in planes.as_chunks::<2>().0 {
                     for prism in &body {
                         let ring = geom::clip(&prism.ring, |p| x(p) - a);
-                        let ring = geom::clip(&ring, |p| b - x(p));
+                        let mut ring = geom::clip(&ring, |p| b - x(p));
+                        extend_caps(w, ends, rect.as_slice(), &mut ring);
                         if ring.len() < 3 {
                             continue;
                         }
@@ -248,6 +287,76 @@ impl Section {
             }
         }
         out
+    }
+}
+
+/// A solid rectangle can include collinear vertices at other skin joints.
+/// Recesses and rounds need their own intersections, not a bounding box.
+fn rectangle(r: &[P2]) -> Option<(f64, f64)> {
+    let [l, b, h, t] = geom::ring_box(r, 0.);
+    (((h - l) * (t - b) - geom::area(r).abs()).abs() < 1e-6).then_some((l, h))
+}
+
+/// Work across the cap, preserving the existing sweep outside rectangular
+/// returns. A top view can see a narrow projecting skin over a wider one,
+/// so keep the outermost station on each interval of their combined span.
+fn extend_caps(w: &Wall, ends: [bool; 2], rectangles: &[(f64, f64)], ring: &mut Vec<P2>) {
+    if rectangles.is_empty() {
+        return;
+    }
+    let u = (w.end - w.start).unit();
+    let length = w.end.dist(w.start);
+    let s = |p: P2| (p - w.start).dot(u);
+    let x = |p: P2| (p - w.start).dot(u.perp());
+    let mut outline = Vec::new();
+    let mut seen = [false; 2];
+    for (p, q) in geom::ring_edges(ring) {
+        let (a, b) = (x(p), x(q));
+        if (a - b).abs() < 1e-7 {
+            continue;
+        }
+        let end = s(p) > length / 2.;
+        let k = usize::from(end);
+        if seen[k] || (s(q) > length / 2.) != end {
+            return;
+        }
+        seen[k] = true;
+        if !ends[k] {
+            outline.extend([p, q]);
+            continue;
+        }
+        if !rectangles.iter().any(|&(lo, hi)| lo < a.max(b) - 1e-7 && hi > a.min(b) + 1e-7) {
+            return;
+        }
+        let mut stops = vec![a, b];
+        for &(lo, hi) in rectangles {
+            stops.extend([lo, hi].into_iter().filter(|v| *v > a.min(b) + 1e-7 && *v < a.max(b) - 1e-7));
+        }
+        stops.sort_by(f64::total_cmp);
+        stops.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+        if a > b {
+            stops.reverse()
+        }
+        for pair in stops.windows(2) {
+            let middle = (pair[0] + pair[1]) * 0.5;
+            let station = rectangles
+                .iter()
+                .filter(|&&(lo, hi)| lo <= middle && middle <= hi)
+                .map(|&(lo, hi)| if end { hi } else { lo })
+                .reduce(f64::min);
+            for &v in pair {
+                let point = match station {
+                    Some(t) => (if end { w.end - u * t } else { w.start + u * t }) + u.perp() * v,
+                    None => p + (q - p) * ((v - a) / (b - a)),
+                };
+                if outline.last().is_none_or(|p| point.dist(*p) > 1e-7) {
+                    outline.push(point);
+                }
+            }
+        }
+    }
+    if seen == [true; 2] && outline.len() >= 4 {
+        *ring = outline;
     }
 }
 

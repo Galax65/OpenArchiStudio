@@ -2671,7 +2671,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 products.insert(id, ent);
                 let (risers, riser, _) = m.flight(st);
                 let kind = m.types.stair.get(&st.type_name);
-                let nosing = kind.map_or(0.0, stairs::reach);
+                let nosing = kind.map_or(0.0, |t| stairs::nosing(t, st));
                 let waist = kind.map_or(0.0, |t| t.slab());
                 let held = crate::codes::limits(m, st).rules;
                 let treads = if st.spiral.is_some() {

@@ -46,11 +46,38 @@ fn directory(v: Data<'_>, at: usize, words: usize) -> Result<usize> {
     }
 }
 
-fn section_height(v: Data<'_>, handrail: bool) -> Result<f64> {
-    let class = if handrail { 55 } else { 51 };
+fn labelled(v: Data<'_>, class: usize) -> Result<usize> {
     let text = class + 74 + directory(v, class, 8)?;
     v.text(text)?;
-    let end = text + 4 + v.int(text)? * 2;
+    Ok(text + 4 + v.int(text)? * 2)
+}
+
+// A straight extension of the profile along the end stretch. Other returns,
+// hooks and connector angles cannot be represented by an extra length.
+fn extension(v: Data<'_>) -> Result<f64> {
+    let at = labelled(v, 51)?;
+    require(
+        v.byte(at)? == 0
+            && v.int(at + 1)? == 1
+            && v.mm(at + 13)? == 0.
+            && v.int(at + 21)? == 1
+            && v.number(at + 25)? == 90.
+            && v.bytes(at + 33, 20)? == [0; 20]
+            && v.int(at + 53)? == 1
+            && v.mm(at + 57)? == 0.
+            && v.int(at + 65)? == 2
+            && v.mm(at + 69)? == 0.
+            && v.int(at + 77)? == 1,
+        "unsupported rail termination",
+    )?;
+    let length = v.mm(at + 5)?;
+    require(length > 0. && length <= openarchistudio_core::model::MAX_COORD, "invalid rail extension")?;
+    Ok(length)
+}
+
+fn section_height(v: Data<'_>, handrail: bool) -> Result<f64> {
+    let class = if handrail { 55 } else { 51 };
+    let end = labelled(v, class)?;
     require(v.bytes(end, 5)? == [0; 5] && v.mm(end + 13)? == 0., "unsupported rail height or offset")?;
     v.mm(end + 5)
 }
@@ -140,6 +167,8 @@ struct Row {
     bars: Vec<P2>,
     bar: Option<Section>,
     rails: Option<Vec<RailPart>>,
+    ends: Vec<(usize, Id, f64)>,
+    uncertain_links: bool,
     offset: Option<f64>,
     spacing: Option<f64>,
     start: Option<f64>,
@@ -154,6 +183,44 @@ fn check_centres(actual: &[P2], expected: &[P2]) -> Result<()> {
     )
 }
 
+fn post_link(v: Data<'_>, depth: f64) -> Result<bool> {
+    let at = labelled(v, 51)?;
+    Ok(v.byte(at)? == 0
+        && v.short(at + 1)? == 2
+        && v.int(at + 3)? == 0
+        && v.int(at + 7)? == u32::MAX as usize
+        && v.mm(at + 11)? == 0.
+        && v.mm(at + 19)? == depth / 2.
+        && v.byte(at + 27)? == 0)
+}
+
+fn bar_link(v: Data<'_>, clearance: Option<f64>) -> Result<bool> {
+    let at = labelled(v, 51)?;
+    Ok(v.byte(at)? == 0 && v.short(at + 1)? == 1 && Some(v.mm(at + 3)?) == clearance)
+}
+
+// In this layout slots 0 and -1 attach the post to the cap and the
+// base. The infill spans slots 2 and 3. The second rail is measured at
+// its centre, the handrail at its top. Keep both live height references.
+fn link_uprights(post: &mut PostPart, bar: &mut PostPart, rails: &[RailPart], clearance: f64) {
+    // Native order groups the handrail before the intermediate rails.
+    let [top, hand, _, upper] = rails else { return };
+    if top.depth != post.depth
+        || (top.height - hand.height - clearance).abs() > POINT_TOLERANCE
+        || upper.height >= hand.height
+        || top.shape != PartShape::Circle
+        || bar.shape != PartShape::Circle
+        || post.shape != PartShape::Circle
+    {
+        return;
+    }
+    post.top_offset = top.depth / 2.;
+    bar.bottom = Some(upper.name.clone());
+    bar.bottom_offset = -upper.depth / 2.;
+    bar.top = Some(hand.name.clone());
+    bar.top_offset = hand.depth;
+}
+
 fn native_type(s: &Session, row: Row, line: Vec<(P2, f64)>, height: f64) -> Result<RailingType> {
     let offset = row.offset.ok_or("missing railing offset")?;
     let mut post = row.post.ok_or("missing post")?.upright("Post", offset, PostKind::Post);
@@ -166,6 +233,9 @@ fn native_type(s: &Session, row: Row, line: Vec<(P2, f64)>, height: f64) -> Resu
     post.top = Some(top.name.clone());
     bar.top = Some(top.name.clone());
     bar.bottom_offset = start;
+    if !row.uncertain_links {
+        link_uprights(&mut post, &mut bar, &rails, start);
+    }
     let t = RailingType { height, rails, posts: vec![post, bar], transition: row.transition, ..RailingType::default() };
     railings::check_type(&s.model, "railing", &t)?;
     let length = line.windows(2).map(|w| w[0].0.dist(w[1].0)).sum();
@@ -226,6 +296,7 @@ fn posts(project: &Project<'_>, row: &mut Row, node: Id, vertical: bool) -> Resu
         "ambiguous post pair",
     )?;
     let (xy, section) = upright(project, id, "post")?;
+    row.uncertain_links |= !post_link(placed, section.depth).unwrap_or(false);
     agree(&mut row.post, section)?;
     row.posts.push(xy);
     Ok(())
@@ -277,6 +348,7 @@ fn bars(project: &Project<'_>, row: &mut Row, segment: Id) -> Result<()> {
         for id in bars {
             require(db.link(db.get(id), "baluster-set")? == key, "foreign baluster")?;
             let (xy, section) = upright(project, id, "baluster")?;
+            row.uncertain_links |= !bar_link(db.get(id), row.start).unwrap_or(false);
             agree(&mut row.bar, section)?;
             row.bars.push(xy);
         }
@@ -333,7 +405,36 @@ fn terminal_break(nodes: &[Id], line: &[(P2, f64)], many: impl Fn(Id, &str) -> V
     confirmed
 }
 
-fn rail_group(project: &Project<'_>, segment: Id, owner: P2, offset: f64, height: f64) -> Result<Vec<RailPart>> {
+// Follow only reciprocal links from the placed rail, never the end
+// prototypes on the node. Save its index after sorting the profiles.
+fn terminal(db: &Records, element: Id, kind: &str, end_kind: &str, tail: Id) -> Option<(Id, f64)> {
+    let v = db.get(tail);
+    let node = db.link(v, "railing-node").ok()?;
+    if db.link(v, kind).ok()? != element || !db.many(db.get(node), end_kind).contains(&tail) {
+        return None;
+    }
+    Some((node, extension(v).ok()?))
+}
+
+fn apply_extensions(row: &mut Row, nodes: &[Id]) {
+    let nodes = match (row.transition, nodes) {
+        (Transition::Separate, [used @ .., _]) => used,
+        _ => nodes,
+    };
+    let (Some(rails), [first, .., last]) = (&mut row.rails, nodes) else { return };
+    for (index, r) in rails.iter_mut().enumerate() {
+        let length = |node| {
+            let mut candidates = row.ends.iter().filter(|(i, id, _)| *i == index && id == node);
+            let d = candidates.next()?.2;
+            candidates.next().is_none().then_some(d)
+        };
+        r.extend_start = length(first).unwrap_or_default();
+        r.extend_end = length(last).unwrap_or_default();
+        r.extend_along = r.extend_start > 0. || r.extend_end > 0.;
+    }
+}
+
+fn rail_group(project: &Project<'_>, segment: Id, owner: P2, offset: f64, height: f64, row: &mut Row) -> Result<Vec<RailPart>> {
     let db = project.db;
     let mut result = Vec::new();
     for (kind, ends, links) in GROUPS {
@@ -353,21 +454,34 @@ fn rail_group(project: &Project<'_>, segment: Id, owner: P2, offset: f64, height
                 "handrail" => ("Handrail", section_height(v, true)?),
                 _ => ("Rail", section_height(v, false)?),
             };
-            let z = z + params.get("ac_rail_boundingbox_top");
+            let reference = params.get("ac_rail_boundingbox_top");
+            row.uncertain_links |=
+                if kind == "rail" { part.shape != PartShape::Rectangle || reference != part.depth / 2. } else { reference != 0. };
+            let z = z + reference;
             require(z > 0. && z <= height, "unsupported rail anchor")?;
-            group.push(part.finish(project, &params, "boverriderailsurface", "matrail").rail(label, offset, z));
+            group.push((id, part.finish(project, &params, "boverriderailsurface", "matrail").rail(label, offset, z)));
         }
         if kind == "toprail" {
-            require(group.len() == 1 && group[0].height == height, "missing top rail")?;
+            require(group.len() == 1 && group[0].1.height == height, "missing top rail")?;
         }
-        group.sort_by(|a, b| a.height.total_cmp(&b.height));
+        row.uncertain_links |= if kind == "rail" { group.len() != 2 || group[0].1.height >= group[1].1.height } else { group.len() != 1 };
+        group.sort_by(|a, b| a.1.height.total_cmp(&b.1.height));
         if group.len() > 1 {
-            require(group.windows(2).all(|pair| pair[0].height != pair[1].height), "multiple rails at one height")?;
-            for (i, p) in group.iter_mut().enumerate() {
+            require(group.windows(2).all(|pair| pair[0].1.height != pair[1].1.height), "multiple rails at one height")?;
+            for (i, (_, p)) in group.iter_mut().enumerate() {
                 p.name = format!("{} {}", p.name, i + 1);
             }
         }
-        result.extend(group);
+        for (id, part) in group {
+            if kind != "rail" {
+                for e in db.many(db.get(id), ends) {
+                    if let Some((node, length)) = terminal(db, id, kind, ends, e) {
+                        row.ends.push((result.len(), node, length));
+                    }
+                }
+            }
+            result.push(part);
+        }
     }
     Ok(result)
 }
@@ -406,7 +520,8 @@ fn placed(project: &Project<'_>, nodes: &[Id], segments: &[Id], path: &[[f64; 2]
         require((cross.abs() - offset.abs()).abs() <= POINT_TOLERANCE, "unconfirmed segment offset")?;
         let offset = offset.abs().copysign(cross);
         agree(&mut row.offset, offset)?;
-        agree(&mut row.rails, rail_group(project, id, owner, offset, height)?)?;
+        let rails = rail_group(project, id, owner, offset, height, &mut row)?;
+        agree(&mut row.rails, rails)?;
         bars(project, &mut row, id)?;
     }
     Ok(row)
@@ -425,6 +540,7 @@ pub(crate) fn component_type(
         if terminal_break(nodes, &line, |id, kind| project.db.many(project.db.get(id), kind)) {
             row.transition = Transition::Separate;
         }
+        apply_extensions(&mut row, nodes);
         native_type(&project.session, row, line, height)
     });
     let Ok(t) = t else { return Ok(None) };
@@ -516,8 +632,76 @@ mod tests {
             start: Some(108.),
             offset: Some(off),
             rails: Some(rails),
+            ends: Vec::new(),
+            uncertain_links: false,
         };
         (row, vec![(P2(0., 0.), 0.), (P2(360., 0.), 180.), (P2(540., 0.), 180.)])
+    }
+
+    #[test]
+    fn railing_components_bind_straight_extensions_to_the_two_active_nodes() {
+        for revision in [130, 131] {
+            let mut bytes = component(revision, 51, 8, "Edge β", 0.185);
+            let at = bytes.len() - 21;
+            bytes.resize(at + 81, 0);
+            for (p, n) in [(1, 1), (21, 1), (53, 1), (65, 2), (77, 1)] {
+                bytes[at + p] = n;
+            }
+            bytes[at + 25..at + 33].copy_from_slice(&90f64.to_le_bytes());
+            assert_eq!(extension(Data(&bytes)).unwrap(), 185.);
+            bytes[at + 21] = 3;
+            assert!(extension(Data(&bytes)).is_err());
+            assert!(extension(Data(&bytes[..at + 5])).is_err());
+        }
+        let (mut row, _) = sample();
+        row.ends = vec![(0, 1, 125.), (0, 3, 200.), (0, 4, 50.), (1, 1, 40.), (1, 1, 45.)];
+        row.transition = Transition::Separate;
+        apply_extensions(&mut row, &[1, 2, 3, 4]);
+        let rails = row.rails.unwrap();
+        assert_eq!((rails[0].extend_start, rails[0].extend_end), (125., 200.));
+        assert!(rails[0].extend_along);
+        assert!(!rails[1].extend_along);
+    }
+
+    #[test]
+    fn railing_components_keep_uprights_attached_to_the_confirmed_profiles() {
+        for revision in [130, 131] {
+            let mut bytes = component(revision, 51, 8, "P", 0.);
+            let at = bytes.len() - 21;
+            bytes.resize(at + 28, 0);
+            bytes[at + 1] = 2;
+            bytes[at + 7..at + 11].copy_from_slice(&u32::MAX.to_le_bytes());
+            bytes[at + 19..at + 27].copy_from_slice(&0.022f64.to_le_bytes());
+            assert!(post_link(Data(&bytes), 44.).unwrap());
+            assert!(!post_link(Data(&bytes), 40.).unwrap());
+            bytes[at + 1] = 1;
+            bytes[at + 3..at + 11].copy_from_slice(&0.108f64.to_le_bytes());
+            assert!(bar_link(Data(&bytes), Some(108.)).unwrap());
+            assert!(!bar_link(Data(&bytes), Some(98.)).unwrap());
+        }
+        let make = |uncertain| {
+            let (mut row, line) = sample();
+            let rails = row.rails.as_mut().unwrap();
+            rails.insert(1, Section::new(32., 28., 1.).unwrap().rail("Grip", -30., 852.));
+            rails.push(Section::new(22., 14., 1.).unwrap().rail("Upper", -30., 227.));
+            row.uncertain_links = uncertain;
+            let t = native_type(&Session::new(), row, line.clone(), 960.).unwrap();
+            (t, line)
+        };
+        let (mut t, line) = make(false);
+        let heights = |t: &RailingType, which| {
+            let parts = railings::build(t, line.clone(), &Ground::none(), false);
+            let Piece::Tube(g) = &parts.iter().find(|p| p.which == Which::Post(which)).unwrap().piece else { panic!("no upright") };
+            (g.a[2], g.b[2])
+        };
+        assert_eq!(heights(&t, 0), (0., 938.));
+        assert_eq!(heights(&t, 1), (280., 912.));
+        t.rails[1].height -= 15.;
+        t.rails[3].height += 30.;
+        assert_eq!(heights(&t, 1), (310., 897.));
+        let (fallback, _) = make(true);
+        assert!(fallback.posts[1].bottom.is_none());
+        assert_eq!(fallback.posts[0].top_offset, 0.);
     }
 
     #[test]
@@ -601,8 +785,11 @@ mod tests {
     #[test]
     fn railing_components_round_trip_as_one_editable_native_row() {
         let mut s = Session::new();
-        let (row, line) = sample();
+        let (mut row, line) = sample();
+        row.ends = vec![(0, 1, 75.), (0, 3, 170.)];
+        apply_extensions(&mut row, &[1, 2, 3]);
         let t = native_type(&s, row, line, 960.).unwrap();
+        assert_eq!((t.rails[0].extend_along, t.rails[0].extend_start, t.rails[0].extend_end), (true, 75., 170.));
         let name = insert(&mut s, &t).unwrap();
         assert_eq!(insert(&mut s, &t).unwrap(), name);
         let reply = construct(&mut s, "railing", &json!({"type":name,"path":[[0,0],[360,0],[540,0]],"node_offsets":[0,180,180]})).unwrap();

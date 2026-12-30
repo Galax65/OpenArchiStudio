@@ -137,9 +137,7 @@ fn monolithic(db: &Records, owner: Id, rises: &[Placed], treads: &[Placed]) -> R
     let mut waist = None;
     for id in db.many(db.get(owner), "stair-slab") {
         let v = db.get(id);
-        require(v.short(53)? == 130 && v.short(55)? == 3 && v.id(59)? == v.id(0)? && v.short(75)? == 9, "stair slab version")?;
-        v.text(118)?;
-        let at = 122 + 2 * v.int(118)?;
+        let at = super::slab_fields(v)?;
         if v.int(at + 5)? == 0 {
             continue; // prototype
         }

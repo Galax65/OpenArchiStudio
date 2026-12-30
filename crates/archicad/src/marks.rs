@@ -961,6 +961,32 @@ mod tests {
     }
 
     #[test]
+    fn a_flush_beam_crossing_the_finish_cancels_the_thin_return_only_on_its_own_face() {
+        let mut s = Session::new();
+        s.execute("material", &json!({"name":"Coat","color":"#b9bbc1"})).unwrap();
+        for (name, priority) in [("Core", 300), ("Insert", 500)] {
+            s.execute("material", &json!({"name":name,"building":{"finish":"Coat","priority":priority,"foreground":1}})).unwrap();
+        }
+        let layers = json!([{"function":"structure","thickness":400,"material":"Core"}]);
+        s.execute("type", &json!({"category":"wall","name":"Board","layers":layers})).unwrap();
+        s.execute("type", &json!({"category":"beam","name":"Band","width":100,"depth":250,"material":"Insert"})).unwrap();
+        let panel = json!({"type":"Board","points":[[0,0],[2000,0]],"height":3000,"location":"exterior-finish","takeoff_order":[3,9]});
+        let id = s.execute("wall", &panel).unwrap()["ids"][0].as_u64().unwrap();
+        let beam = json!({"type":"Band","points":[[-100,-50.1],[2100,-49.9]],"offset":1000,"justify":"centre"});
+        let band = s.execute("beam", &beam).unwrap()["ids"][0].as_u64().unwrap();
+        let q = s.model.quantities(id).unwrap();
+        assert!((q.areas.net - 2000. * 2750.).abs() < 0.01, "{}", q.areas.net);
+        // The beam remains in its actual position. A thin taper under
+        // the finish still contributes volume, unlike the exposed area.
+        assert!(q.volume > 2000. * (3000. * 400. - 250. * 100.));
+        s.execute("move", &json!({"ids":[band],"by":[0,-0.5]})).unwrap();
+        let buried = s.model.quantities(id).unwrap();
+        assert!((buried.areas.net - buried.volume / 400.).abs() < 0.01);
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(s.model.quantities(id).unwrap().areas.net, q.areas.net);
+    }
+
+    #[test]
     fn polygon_wall_takes_a_sloping_beam_by_its_drawn_outline_and_material_priority() {
         let mut s = Session::new();
         s.execute("material", &json!({"name":"Finish","color":"#9d9688"})).unwrap();

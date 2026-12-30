@@ -101,6 +101,21 @@ pub fn rail(line: &[(P2, f64)], r: &RailPart) -> Vec<P3> {
     round(&kept, r.corner, r.bend, if r.shape == PartShape::Circle { r.width } else { r.width.max(d) })
 }
 
+/// Extend the end stretches along their own tangents. Use the original
+/// endpoints for both directions even on a single sloping segment.
+pub(super) fn along(path: &mut [P3], start: f64, end: f64) {
+    let [a, b, ..] = path else { return };
+    let v = mul(unit(sub(*a, *b)), start);
+    let [.., y, z] = path else { return };
+    let w = mul(unit(sub(*z, *y)), end);
+    if let Some(first) = path.first_mut() {
+        *first = add(*first, v);
+    }
+    if let Some(last) = path.last_mut() {
+        *last = add(*last, w);
+    }
+}
+
 /// `path` run on level, `start` before its first point and `end` past its last, the way it goes in plan there.
 pub fn extended(path: &[P3], start: f64, end: f64) -> Vec<P3> {
     let mut out = path.to_vec();

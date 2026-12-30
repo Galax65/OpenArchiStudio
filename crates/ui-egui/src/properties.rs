@@ -858,6 +858,9 @@ fn type_rows(category: &str) -> &'static [(&'static str, &'static str, &'static 
         "ramp" => &[(C, "thickness", msg!("Thickness"))],
         "stair" => &[
             (C, "waist", msg!("Monolithic Slab Thickness")),
+            (C, "waist_start", msg!("Start Offset")),
+            (F, "tread_gap", msg!("Tread")),
+            (F, "riser_gap", msg!("Riser")),
             (C, "tread_thickness", msg!("Tread Thickness")),
             (C, "riser_thickness", msg!("Riser Thickness")),
             (C, "nosing", msg!("Nosing Length")),

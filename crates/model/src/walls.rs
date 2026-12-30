@@ -988,13 +988,94 @@ pub fn cap_heights(m: &Model, id: Id, index: Option<&Index>) -> Vec<f64> {
     zs
 }
 
+/// Outside return of a sectional wall in an opening of a third wall.
+/// The member running along the opening must actually be cut by its host:
+/// a nearby wall or a crossing on its own does not establish a return.
+pub(crate) fn section_returns(m: &Model, id: Id, index: Option<&Index>) -> [bool; 2] {
+    const EPS: f64 = 0.001;
+    let straight = |w: &Wall| {
+        w.location == Location::ExteriorFinish
+            && w.reference_offset.abs() <= EPS
+            && w.arc == 0.
+            && w.slant == 0.
+            && w.plan_profile.is_empty()
+            && w.profile.is_empty()
+            && !w.trim_top
+            && w.top_cuts.is_empty()
+            && w.attach_base.is_none()
+            && w.attach_top.is_none()
+            && w.contacts.is_empty()
+            && w.curtain.is_none()
+            && w.panel_of.is_none()
+    };
+    let Some(w) = m.wall(id).filter(|w| w.takeoff_order.is_some() && w.join && straight(w)) else { return [false; 2] };
+    let width = m.thickness(w);
+    let at = |end: bool| -> Option<bool> {
+        let (arms, true) = arms(m, id, end, index, &|_| true, true, None) else { return None };
+        if arms.len() != 4 {
+            return None;
+        }
+        let incoming = arms.iter().find(|a| !a.through && a.at_end)?;
+        let outgoing = arms.iter().find(|a| !a.through && !a.at_end)?;
+        let back = arms.iter().find(|a| a.through)?;
+        let (a, b, host) = (m.wall(incoming.id)?, m.wall(outgoing.id)?, m.wall(back.id)?);
+        if a.type_name != b.type_name
+            || a.level != b.level
+            || a.end.dist(b.start) > EPS
+            || a.takeoff_order?[0] != b.takeoff_order?[0]
+            || b.takeoff_order? >= a.takeoff_order?
+            || incoming.way.dot(outgoing.way).abs() > 1e-6
+            || incoming.way.cross(outgoing.way) >= 0.
+            || (m.base_z(a) - m.base_z(b)).abs() > EPS
+            || (m.top_z(a) - m.top_z(b)).abs() > EPS
+            || [a, b].iter().any(|u| !straight(u) || u.start.dist(u.end) <= 2. * width + TOL)
+            || [incoming, outgoing].iter().any(|arm| has_inserts(m, m.guid(arm.id)))
+            || !straight(host)
+            || !host.solid_cuts.is_empty()
+            || m.types.wall.get(&host.type_name)?.wall_section.is_some()
+            || m.base_z(host) > m.base_z(a) + EPS
+            || m.top_z(host) < m.top_z(a) - EPS
+        {
+            return None;
+        }
+        let axis = host.axis();
+        let (station, offset) = axis.station(a.end);
+        if station.min(axis.length() - station) <= width + TOL || offset > EPS || offset - width < -back.thick - EPS {
+            return None;
+        }
+        let (along, across) = if a.solid_cuts == [m.guid(back.id)] {
+            (a, b)
+        } else if b.solid_cuts == [m.guid(back.id)] {
+            (b, a)
+        } else {
+            return None;
+        };
+        if !across.solid_cuts.is_empty()
+            || axis.tangent(station).dot((along.end - along.start).unit()) < 1. - 1e-10
+            || !openings_of(m, back.id, index).any(|e| {
+                let (Element::Door(o) | Element::Window(o)) = e else { return false };
+                hole(m, host, e, o).is_some_and(|h| {
+                    h.s0 <= station - width && h.s1 >= station + width && h.bottom <= m.base_z(a) + EPS && h.top >= m.top_z(a) - EPS
+                })
+            })
+        {
+            return None;
+        }
+        // The departing member keeps the far edge. The arriving one can
+        // reach the near edge only along the opening. Across the opening
+        // its existing stop against the host remains in force.
+        Some(!end || !a.solid_cuts.is_empty())
+    };
+    [false, true].map(|end| at(end).unwrap_or(false))
+}
+
 /// What a plan cutting at height `z` cuts of wall `id`: its outline there ([`outline_at`]), in parts where an edited profile
 /// leaves it only some stretches at that height.
 pub fn plan_cut(m: &Model, id: Id, index: Option<&Index>, z: f64) -> Vec<Vec<P2>> {
     let Some(w) = m.wall(id) else { return Vec::new() };
     let parts = profile::clip(w, z - m.own_base(w), &outline_at_in(m, id, index, z));
     match m.types.wall.get(&w.type_name).and_then(|ty| ty.wall_section.as_ref()) {
-        Some(section) => section.at_height(m, w, z, parts),
+        Some(section) => section.at_height(m, w, z, parts, section_returns(m, id, index)),
         None => parts,
     }
 }
@@ -1315,7 +1396,7 @@ impl Folds {
 /// Match the finished triangles to the selected faces. A cut may split
 /// one edge and triangulation may span several collinear ones. Clip to
 /// each finite segment so adjacent finishes never overlap.
-pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]], folds: &mut Folds) -> f64 {
+pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]], folds: &mut Folds, sides: &[BeamSide]) -> f64 {
     use crate::view3d::{cross, dot, sub};
     let mut total = 0.;
     for (edge, &Finish { origin, along, across, length, fold }) in edges.iter().enumerate() {
@@ -1328,7 +1409,9 @@ pub(crate) fn exterior_area(edges: &[Finish], tris: &[[crate::view3d::P3; 3]], f
                     folds.triangle(edge, from.map(|p| P2(dot(along, p), dot(across, p))), distance, gap, len);
                 }
             }
-            if from.iter().any(|&q| dot(normal, q).abs() > 0.001) {
+            // Signed projections cancel the two sides of the thin
+            // wedge that a nearly flush beam leaves at its crossing.
+            if from.iter().any(|&q| dot(normal, q).abs() > 0.001) && !sides.iter().any(|s| s.covers(tri)) {
                 continue;
             }
             let side = from.map(|p| P2(dot(along, p), dot(across, p)));
@@ -1721,6 +1804,9 @@ fn canopy(m: &Model, e: &Element) -> Option<Vec<(Vec<P2>, Plane)>> {
             return None;
         }
         faces.push((footprint.to_vec(), p));
+    }
+    if let Element::Shell(shell) = e {
+        spring::exposed_panels(shell, &mut faces);
     }
     (!faces.is_empty()).then_some(faces)
 }
@@ -2338,9 +2424,88 @@ pub(crate) fn floor_seats(
     out
 }
 
+/// A beam side is eligible only when its plane crosses the finish
+/// within joining tolerance at both ends. Retain the actual side
+/// triangles so a parallel recess cannot be counted along with it.
+pub(crate) struct BeamSide {
+    origin: P2,
+    normal: P2,
+    triangles: Vec<[P2; 3]>,
+}
+
+impl BeamSide {
+    fn new(m: &Model, w: &Wall, g: &crate::runs::Geom, cuts: &[Vec<[crate::view3d::P3; 3]>]) -> Option<Self> {
+        if cuts.is_empty()
+            || w.takeoff_order.is_none()
+            || w.arc != 0.
+            || w.slant != 0.
+            || !w.plan_profile.is_empty()
+            || m.types.wall.get(&w.type_name)?.wall_section.is_some()
+            || g.round
+            || g.in_plan
+            || g.width <= TOL
+            || g.width >= m.thickness(w) - TOL
+        {
+            return None;
+        }
+        let [a, b] = [g.a, g.b].map(|p| P2(p[0], p[1]));
+        let axis = (w.end - w.start).unit();
+        let left = axis.perp();
+        let outward = (b - a).unit().perp();
+        let normal = if outward.dot(left) < 0. { outward * -1. } else { outward };
+        let offset = normal * (g.width * 0.5);
+        let distance = |p: P2| (p + offset - w.start).dot(left) - faces(m, w).0;
+        let (x, y) = (distance(a), distance(b));
+        if x.abs().max(y.abs()) > TOL || x * y > 0. || a.dist(b) <= TOL {
+            return None;
+        }
+        // An intersection beyond the actual length of this wall is not a contact.
+        if x != y {
+            let crossing = (a + offset + (b - a) * (x / (x - y)) - w.start).dot(axis);
+            if !(0. ..=w.start.dist(w.end)).contains(&crossing) {
+                return None;
+            }
+        }
+        let mut face = Self { origin: a + offset, normal, triangles: Vec::new() };
+        for tri in cuts.iter().flatten() {
+            if let Some(side) = face.project(tri)
+                && geom::area(&side).abs() > 1e-6
+            {
+                face.triangles.push(side);
+            }
+        }
+        (!face.triangles.is_empty()).then_some(face)
+    }
+
+    fn project(&self, tri: &[crate::view3d::P3; 3]) -> Option<[P2; 3]> {
+        let at = tri.map(|[x, y, _]| P2(x, y) - self.origin);
+        if at.iter().any(|&p| p.dot(self.normal).abs() > 0.001) {
+            return None;
+        }
+        Some(std::array::from_fn(|i| P2(at[i].dot(self.normal.perp()), tri[i][2])))
+    }
+
+    fn covers(&self, tri: &[crate::view3d::P3; 3]) -> bool {
+        let Some(side) = self.project(tri) else { return false };
+        let inside = |&p: &P2| {
+            self.triangles.iter().any(|t| geom::contains(t, p) || geom::ring_edges(t).any(|(a, b)| geom::dist_to_segment(p, a, b) <= 0.001))
+        };
+        side.iter().all(inside) && inside(&((side[0] + side[1] + side[2]) * (1. / 3.)))
+    }
+}
+
 /// Use the uncut sweep here. Its own operators can depend on this wall.
 /// A later solid operation must not feed back into the automatic join.
 pub(crate) fn beam_seats(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
+    collect_seats(m, id, index, None)
+}
+
+pub(crate) fn collect_seats(
+    m: &Model,
+    id: Id,
+    index: Option<&Index>,
+    mut sides: Option<&mut Vec<BeamSide>>,
+) -> Vec<Vec<[crate::view3d::P3; 3]>> {
     let Some(w) = m.wall(id) else { return Vec::new() };
     if !joins_as_solid(w) || m.type_layers("wall", &w.type_name).len() != 1 {
         return Vec::new();
@@ -2359,6 +2524,7 @@ pub(crate) fn beam_seats(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[c
         }
         let Some(e) = m.elements.get(beam) else { continue };
         let Some(g) = m.run_geom(e) else { continue };
+        let first = out.len();
         if g.half_angle == 0. {
             let Some(Element::Beam(r)) = m.elements.get(beam) else { continue };
             let mut plain = r.clone();
@@ -2372,16 +2538,21 @@ pub(crate) fn beam_seats(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[c
                     out.push(tris);
                 }
             }
-            continue;
-        }
-        let [a, z] = g.arc_bounds();
-        if z[0] <= b[0] || z[1] <= b[1] || a[0] >= b[2] || a[1] >= b[3] || z[2] <= lo || a[2] >= hi {
-            continue;
-        }
-        if w.trim_top {
-            out.extend(g.arc_parts(3).into_iter().map(|(tris, _)| tris));
         } else {
-            out.push(g.arc_mesh().0);
+            let [a, z] = g.arc_bounds();
+            if z[0] <= b[0] || z[1] <= b[1] || a[0] >= b[2] || a[1] >= b[3] || z[2] <= lo || a[2] >= hi {
+                continue;
+            }
+            if w.trim_top {
+                out.extend(g.arc_parts(3).into_iter().map(|(tris, _)| tris));
+            } else {
+                out.push(g.arc_mesh().0);
+            }
+        }
+        if let Some(finish) = sides.as_deref_mut()
+            && let Some(side) = BeamSide::new(m, w, &g, &out[first..])
+        {
+            finish.push(side);
         }
     }
     out
@@ -3467,7 +3638,8 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         && w.arc == 0.
         && let Some(section) = m.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref())
     {
-        out = section.sweep(m, w, out);
+        let ends = if matches!(purpose, Purpose::Model | Purpose::Framed) { section_returns(m, id, index) } else { [false; 2] };
+        out = section.sweep(m, w, out, ends);
     }
     for (end, cap) in [(false, first), (true, last)] {
         if let Some(MeasuredEnd::Lap { joint, .. }) = cap {

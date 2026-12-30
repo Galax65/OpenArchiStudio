@@ -10324,6 +10324,11 @@ msgstr "Удлинить в начале"
 msgid "Extend into wall (to core)"
 msgstr "Продлить в стену до сердцевины"
 
+#: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/stairtype.rs
+msgid "Extend the slab below the floor"
+msgstr "Продлить плиту ниже пола"
+
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs

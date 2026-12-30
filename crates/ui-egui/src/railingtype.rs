@@ -333,8 +333,13 @@ impl RailingEditor {
                 section(ui, msg!("Ends"), |ui| {
                     row(ui, msg!("Extend at the start"), |ui| length(ui, &mut r.extend_start, units));
                     row(ui, msg!("Extend at the end"), |ui| length(ui, &mut r.extend_end, units));
+                    row(ui, msg!("Apply slope"), |ui| {
+                        ui.checkbox(&mut r.extend_along, "");
+                    });
                 });
-                hint(ui, msg!("The rail goes on past the end of the railing by this much, level. Each railing can add more."));
+                if !r.extend_along {
+                    hint(ui, msg!("The rail goes on past the end of the railing by this much, level. Each railing can add more."));
+                }
                 part_params(ui, m, "railingrail", Scope::Type, &mut r.params);
             }
             Some(Which::Post(i)) => {

@@ -2,14 +2,13 @@
 //! last panel. The nominal height there would leave a detached post atop
 //! the supporting wall. Only discard it when the two solids meet along
 //! the spring line alone, with no shared vertical face.
-use super::{Element, Id, Index, Model, P2, Prism, Wall, contact, faces, has_inserts};
+use super::{Element, Id, Index, Model, P2, Plane, Prism, Wall, contact, faces, has_inserts};
 use crate::geom::{area, contains, dist_to_segment, ring_edges};
-use crate::shells::Sweep;
+use crate::shells::{Shell, Sweep};
 
 const EPS: f64 = 0.001;
 
-fn spring(m: &Model, id: Id, w: &Wall, index: Option<&Index>) -> Option<f64> {
-    let Element::Shell(shell) = m.elements.get(w.attach_top?)? else { return None };
+fn barrel(shell: &Shell) -> Option<(f64, f64)> {
     let Sweep::Extruded { along } = shell.sweep else { return None };
     let [a, b] = shell.profile.points.as_slice() else { return None };
     let [turn] = shell.profile.arcs.as_slice() else { return None };
@@ -21,7 +20,38 @@ fn spring(m: &Model, id: Id, w: &Wall, index: Option<&Index>) -> Option<f64> {
         || !shell.holes.is_empty()
         || shell.outline.is_some()
         || !shell.solid_cuts.is_empty()
-        || w.takeoff_order.is_none()
+    {
+        return None;
+    }
+    Some((a.1, turn * (a.0 - b.0).signum()))
+}
+
+/// Beyond a half turn, part of the inner skin can face upwards again.
+/// An upward normal alone cannot make it a trim surface. Only omit a
+/// panel when one strictly higher convex panel covers its entire plan.
+/// The shell itself keeps both faces, including any visible overhang.
+pub(super) fn exposed_panels(shell: &Shell, panels: &mut Vec<(Vec<P2>, Plane)>) {
+    let Some((_, turn)) = barrel(shell) else { return };
+    if turn <= 180. {
+        return;
+    }
+    for i in (0..panels.len()).rev() {
+        let (part, plane) = &panels[i];
+        let covered = panels.iter().any(|(face, above)| {
+            part.iter().all(|&q| {
+                above.at(q) > plane.at(q) + EPS && (contains(face, q) || ring_edges(face).any(|(a, b)| dist_to_segment(q, a, b) <= 1e-6))
+            })
+        });
+        if covered {
+            panels.remove(i);
+        }
+    }
+}
+
+fn spring(m: &Model, id: Id, w: &Wall, index: Option<&Index>) -> Option<f64> {
+    let Element::Shell(shell) = m.elements.get(w.attach_top?)? else { return None };
+    let (rise, _) = barrel(shell)?;
+    if w.takeoff_order.is_none()
         || w.arc != 0.
         || w.slant != 0.
         || !w.profile.is_empty()
@@ -33,7 +63,7 @@ fn spring(m: &Model, id: Id, w: &Wall, index: Option<&Index>) -> Option<f64> {
     {
         return None;
     }
-    let z = m.elevation(shell.level) + shell.offset + a.1;
+    let z = m.elevation(shell.level) + shell.offset + rise;
     let mut supports = w.contacts.iter().filter_map(|&g| m.wall(g).map(|other| (g, other)));
     let (g, other) = supports.next()?;
     if supports.next().is_some()

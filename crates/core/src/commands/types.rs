@@ -303,6 +303,10 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
             let part = |key: &str, was: f64| num(c, p, key).map(|v| v.unwrap_or(was));
             let t = crate::model::StairType {
                 waist: part("waist", old.waist)?,
+                free_waist:match p.get("free_waist"){v if absent(v)=>old.free_waist,_=>flag(c,p,"free_waist")?,},
+                waist_start:part("waist_start",old.waist_start)?,
+                tread_gap:part("tread_gap",old.tread_gap)?,
+                riser_gap:part("riser_gap",old.riser_gap)?,
                 tread_thickness: part("tread_thickness", old.tread_thickness)?,
                 riser_thickness: part("riser_thickness", old.riser_thickness)?,
                 nosing: part("nosing", old.nosing)?,
@@ -417,7 +421,7 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
                 p,
                 "rails",
                 old.rails,
-                "[{name, shape?: rectangle|circle, width, depth?, height, offset?, material?, bend?, corner?, extend_start?, extend_end?, params?}, …]",
+                "[{name, shape?: rectangle|circle, width, depth?, height, offset?, material?, bend?, corner?, extend_start?, extend_end?, extend_along?, params?}, …]",
             )?;
             let posts = part(
                 c,

@@ -1285,8 +1285,8 @@ fn seen_below(m: &Model, elements: &[(Id, &Element)], r: &PlanRange, look: &Look
             (r.depth - flush < top && top <= r.cut).then_some((id, outline, top))
         })
         .flat_map_iter(|(id, outline, top)| {
-            let parts = match m.wall(id).and_then(|w| Some((w, m.types.wall.get(&w.type_name)?.wall_section.as_ref()?))) {
-                Some((w, section)) => section.projected(m, w, vec![outline]),
+            let parts = match m.wall(id).and_then(|w| m.types.wall.get(&w.type_name)?.wall_section.as_ref()) {
+                Some(section) => section.projected(m, id, index, vec![outline]),
                 None => vec![outline],
             };
             parts.into_iter().map(move |part| (id, part, top))
@@ -8742,7 +8742,7 @@ fn flights(d: &mut Drawing, m: &Model, st: &Stair, l: &stairs::Layout, cut: f64,
     let mark = kind.map_or(crate::model::CutMark::default(), |t| t.cut_mark);
     // Seen from above, a tread's front edge stands out past its riser by its nosing; and a stringer's inner edge runs
     // inside each side.
-    let nosing = kind.map_or(0.0, stairs::reach);
+    let nosing = kind.filter(|t| !t.free_flight(st)).map_or(0.0, stairs::reach);
     let stringer = kind.and_then(|t| t.side_stringers()).map_or(0.0, |(w, _)| w);
     for run in &l.runs {
         let half = run.width / 2.0;

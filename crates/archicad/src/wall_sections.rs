@@ -37,7 +37,13 @@ fn attribute(db: &Records, index: usize) -> Option<String> {
 pub(super) fn read(db: &Records, wall: Data<'_>, materials: &HashMap<usize, String>) -> Result<Section> {
     let v = db.one(wall, "wall-section")?;
     let name = attribute(db, v.int(51)?).ok_or("missing wall section attribute")?;
-    let skins = outlines(v, 527)?.into_iter().map(|(index, outline)| Skin { outline, material: materials.get(&index).cloned() }).collect();
+    let skins = outlines(v, 527)?
+        .into_iter()
+        .map(|(index, mut skin)| {
+            skin.material = materials.get(&index).cloned();
+            skin
+        })
+        .collect();
     let section = Section { name, skins };
     section.check()?;
     Ok(section)
@@ -82,7 +88,7 @@ pub(super) fn beam(db: &Records, owner: Data<'_>, segment: super::Id) -> Result<
 fn beam_outline(v: Data<'_>, mirror: usize) -> Result<BeamSection> {
     let mut skins = outlines(v, 525)?;
     require(skins.len() == 1, "multiple beam section skins")?;
-    let (material, mut outline) = skins.remove(0);
+    let (material, Skin { mut outline, .. }) = skins.remove(0);
     // The source's transverse axis points right looking along the beam.
     // The native axis points left, and passes through the section's centre.
     require(mirror <= 1, "invalid beam section reflection")?;
@@ -99,7 +105,30 @@ fn beam_outline(v: Data<'_>, mirror: usize) -> Result<BeamSection> {
     Ok(BeamSection { name: None, material, outline, centre, size: [a - x, b - y] })
 }
 
-fn outlines(v: Data<'_>, mut pos: usize) -> Result<Vec<(usize, Vec<P2>)>> {
+/// The edge table describes the unsampled contour. In particular two
+/// semicircles can be its top and bottom, with no side at all. A chord
+/// subdivision must not make new exterior strips in that case.
+fn exterior_flags(v: Data<'_>, last: usize, limit: usize, n: usize, arcs: &BTreeMap<usize, f64>) -> Option<Vec<bool>> {
+    if arcs.is_empty() || last + 225 + 16 * n != limit {
+        return None;
+    }
+    (0..n - 2)
+        .map(|i| {
+            let at = last + 230 + 16 * i;
+            let flags = v.int(at).ok()?;
+            if v.int(at - 4).ok()? != 1 || flags > 0x1ff || (flags & 2 != 0) != arcs.contains_key(&(i + 1)) {
+                return None;
+            }
+            match flags & 0x1e0 {
+                0x40 => Some(true),
+                0x20 | 0x80 | 0x100 => Some(false),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+fn outlines(v: Data<'_>, mut pos: usize) -> Result<Vec<(usize, Skin)>> {
     require(v.0.len() <= 16_777_216, "section size")?;
     let mut skins = Vec::new();
     let mut ids = BTreeSet::new();
@@ -139,8 +168,11 @@ fn outlines(v: Data<'_>, mut pos: usize) -> Result<Vec<(usize, Vec<P2>)>> {
         };
         require((pt(0)? - pt(n - 2)?).length() < 0.001, "open section outline")?;
         let mut outline = Vec::new();
+        let flags = exterior_flags(v, last, pos + 22 + size, n, &sweeps);
+        let mut exterior_edges = BTreeSet::new();
         for i in 0..n - 2 {
             let a = pt(i)?;
+            let first = outline.len() + 1;
             if let Some(&angle) = sweeps.get(&(i + 1)) {
                 let arc = Curve::arc(a, pt(i + 1)?, angle.to_degrees()).samples();
                 outline.extend(arc.iter().take(arc.len().saturating_sub(1)).map(|&(_, p)| p));
@@ -148,9 +180,16 @@ fn outlines(v: Data<'_>, mut pos: usize) -> Result<Vec<(usize, Vec<P2>)>> {
                 outline.push(a);
             }
             require(outline.len() <= remaining, "section complexity")?;
+            if flags.as_ref().is_some_and(|s| s[i]) {
+                exterior_edges.extend(first..=outline.len());
+            }
         }
         remaining -= outline.len();
-        skins.push((v.int(p - 57)?, outline));
+        let mut skin = Skin { outline, material: None, exterior_edges: None };
+        if flags.is_some() && exterior_edges != skin.automatic_exterior() {
+            skin.exterior_edges = Some(exterior_edges);
+        }
+        skins.push((v.int(p - 57)?, skin));
         if ids.is_empty() {
             break;
         }
@@ -169,7 +208,7 @@ mod tests {
     #[test]
     fn wall_reference_offset_uses_the_unmodified_sections_insertion_point() {
         let outline = vec![P2(-130., -40.), P2(50., -40.), P2(50., 80.), P2(-100., 80.), P2(-130., 25.)];
-        let section = Section { name: "Cornice".into(), skins: vec![Skin { outline, material: None }] };
+        let section = Section { name: "Cornice".into(), skins: vec![Skin { outline, material: None, exterior_edges: None }] };
         let (location, shift) = placement(&section, 180., 120.);
         assert_eq!((location, shift), ("centre", P2(-40., -40.)));
         assert_eq!(placement(&section, 190., 120.).1, P2(0., 0.));
@@ -200,7 +239,7 @@ mod tests {
         });
         let corner = outline_at(&s.model, first, 600.);
         let outline = vec![P2(90., 0.), P2(130., 0.), P2(130., 200.), P2(90., 200.)];
-        let section = Section { name: "Band".into(), skins: vec![Skin { outline, material: None }] };
+        let section = Section { name: "Band".into(), skins: vec![Skin { outline, material: None, exterior_edges: None }] };
         let (location, origin) = placement(&section, 40., 200.);
         s.execute("type", &json!({"category":"wall","name":"Band","thickness":40.,"wall_section":section})).unwrap();
         let result = s
@@ -225,6 +264,65 @@ mod tests {
         assert!(cap_heights(&s.model, second, None).is_empty());
     }
 
+    #[test]
+    fn wall_section_returns_join_each_rectangle_at_the_live_opening() {
+        use openarchistudio_core::walls::{outline, plan_cut, prisms};
+        let mut s = Session::new();
+        s.execute(
+            "type",
+            &json!({"category":"wall","name":"Ledge","thickness":120.,
+            "wall_section":{"name":"Ledge","skins":[
+                {"outline":[[0,0],[120,0],[120,180],[90,180],[30,180],[0,180]]},
+                {"outline":[[30,180],[90,180],[90,900],[30,900]]}
+            ]}}),
+        )
+        .unwrap();
+        let mut add = |points: [[i32; 2]; 2], rank: u32| {
+            let mut props = json!({"points":points,"height":3000,"location":"exterior-finish"});
+            if rank != 0 {
+                props["type"] = json!("Ledge");
+                props["takeoff_order"] = json!([4, rank]);
+                props["height"] = json!(900);
+            }
+            s.execute("wall", &props).unwrap()["ids"][0].as_u64().unwrap()
+        };
+        let left = add([[20, 3000], [20, -3000]], 0);
+        let right = add([[1580, -3000], [1580, 3000]], 0);
+        let a = add([[0, 1400], [0, 0]], 3);
+        let b = add([[0, 0], [1600, 0]], 2);
+        let c = add([[1600, 0], [1600, 1400]], 1);
+        for (wall, id) in [(left, a), (right, c)] {
+            s.execute("door", &json!({"wall":wall,"offset":3000})).unwrap();
+            s.execute("modify", &json!({"id":id,"solid_cuts":[wall]})).unwrap();
+        }
+        let m = &s.model;
+        let index = m.wall_index();
+        let range = |rings: Vec<Vec<P2>>| openarchistudio_core::geom::ring_box(&rings.concat(), 0.);
+        let cut = |id, z| range(plan_cut(m, id, Some(&index), z));
+        assert_eq!(cut(a, 30.)[1], 0.);
+        assert_eq!(cut(a, 500.)[1], -30.);
+        assert_eq!(cut(b, 30.)[0], -120.);
+        assert_eq!(cut(b, 500.)[0], -90.);
+        assert_eq!(cut(b, 500.)[2], 1580.);
+        assert_eq!(cut(c, 500.)[1], -90.);
+        let section = m.types.wall["Ledge"].wall_section.as_ref().unwrap();
+        let top = section.projected(m, a, None, vec![outline(m, a)]);
+        assert_eq!(top.len(), 1);
+        assert!((openarchistudio_core::geom::area(&top[0]).abs() - (120. * 1400. + 60. * 30.)).abs() < 1e-6);
+        for (i, x) in [(0, -120.), (1, -90.)] {
+            let parts = prisms(m, b, false).into_iter().filter(|p| p.section_skin == Some(i)).map(|p| p.ring).collect();
+            assert_eq!(range(parts)[0], x);
+        }
+        let q = m.quantities(b).unwrap();
+        assert!((q.volume - (120. * 180. * 1700. + 60. * 720. * 1670.)).abs() < 1e-3);
+        assert!((q.areas.net - (180. * 1700. + 720. * 1670.)).abs() < 1e-3);
+        assert_eq!(m.wall(b).unwrap().start, P2(0., 0.));
+        s.execute("modify", &json!({"id":a,"solid_cuts":[]})).unwrap();
+        assert!(range(plan_cut(&s.model, b, None, 500.))[0] > -90.);
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(range(plan_cut(&s.model, b, None, 500.))[0], -90.);
+    }
+
     fn shelf() -> Vec<u8> {
         let mut bytes = vec![0u8; 1000];
         bytes[525] = 6;
@@ -245,6 +343,74 @@ mod tests {
         bytes[781] = 2;
         bytes[789] = 7;
         bytes
+    }
+
+    #[test]
+    fn section_arc_faces_keep_their_source_role_and_an_explicit_empty_selection() {
+        let mut bytes = shelf();
+        let base = 570;
+        let p = base + 91;
+        bytes.truncate(p);
+        let n = 4;
+        let end = p + 16 * (n - 1);
+        let last = end + 6 + 2 * 16;
+        let limit = last + 225 + 16 * n;
+        bytes.resize(limit, 0);
+        let put = |bytes: &mut [u8], at: usize, x: usize| bytes[at..at + 4].copy_from_slice(&(x as u32).to_le_bytes());
+        put(&mut bytes, base + 18, limit - base - 22);
+        put(&mut bytes, p - 20, n);
+        for (i, x) in [-0.06, 0., 0.06, 0., -0.06, 0.].into_iter().enumerate() {
+            bytes[p + 8 * i..p + 8 * i + 8].copy_from_slice(&f64::to_le_bytes(x));
+        }
+        put(&mut bytes, end + 2, 2);
+        for (i, role) in [0x80, 0x20].into_iter().enumerate() {
+            let pos = end + 6 + 16 * i;
+            put(&mut bytes, pos, i + 1);
+            put(&mut bytes, pos + 4, i + 2);
+            bytes[pos + 8..pos + 16].copy_from_slice(&std::f64::consts::PI.to_le_bytes());
+            put(&mut bytes, last + 226 + 16 * i, 1);
+            put(&mut bytes, last + 230 + 16 * i, role | 2);
+        }
+        bytes[last] = 1;
+        put(&mut bytes, last + 2, 2);
+        put(&mut bytes, last + 10, n - 1);
+        let read = |b: &[u8]| outlines(Data(b), 525).unwrap().remove(0).1;
+        let skin = read(&bytes);
+        assert!(skin.outline.len() > 4 && !skin.automatic_exterior().is_empty());
+        assert_eq!(skin.exterior_edges, Some(BTreeSet::new()));
+        let mut section = Section { name: "Tubular".into(), skins: vec![skin] };
+        let check = |section: &Section| {
+            let saved = json!(section);
+            let mut s = Session::new();
+            s.execute("type", &json!({"category":"wall","name":"Panel","thickness":120.,"wall_section":saved})).unwrap();
+            let id =
+                s.execute("wall", &json!({"type":"Panel","height":120,"points":[[0,0],[1500,0]]})).unwrap()["ids"][0].as_u64().unwrap();
+            let (reopened, omitted) = Model::read(&s.model.to_json().unwrap()).unwrap();
+            assert!(omitted.is_empty());
+            let saved_skin = &reopened.types.wall.get("Panel").unwrap().wall_section.as_ref().unwrap().skins[0];
+            assert_eq!(saved_skin.exterior_edges, section.skins[0].exterior_edges);
+            assert_eq!(saved_skin.outline.len(), section.skins[0].outline.len());
+            reopened.quantities(id).unwrap()
+        };
+        let explicit = check(&section);
+        assert_eq!(explicit.areas.net, 0.);
+        assert!(explicit.volume > 0.);
+        section.skins[0].exterior_edges = None;
+        assert!(json!(section)["skins"][0].get("exterior_edges").is_none());
+        let auto = check(&section);
+        assert!(auto.areas.net > 0.);
+        assert_eq!(explicit.volume, auto.volume);
+        put(&mut bytes, last + 230, 0x42);
+        let selected = read(&bytes);
+        assert_eq!(selected.exterior_edges, Some((1..=selected.outline.len() / 2).collect()));
+        put(&mut bytes, last + 230, 0x62);
+        assert_eq!(read(&bytes).exterior_edges, None);
+        // Clockwise numbering still refers to the original first side.
+        section.skins[0].outline = vec![P2(0., 0.), P2(0., 60.), P2(120., 120.), P2(120., 0.)];
+        section.skins[0].exterior_edges = Some(BTreeSet::from([1]));
+        assert!((check(&section).areas.net - 60. * 1500.).abs() < 0.01);
+        section.skins[0].exterior_edges = Some(BTreeSet::from([0]));
+        assert!(section.check().is_err());
     }
 
     #[test]

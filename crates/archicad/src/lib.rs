@@ -173,7 +173,6 @@ struct Wall {
     id: Value,
     level: i32,
     length: f64,
-    surface: usize,
     reversed: bool,
     base_offset: f64,
 }
@@ -1246,7 +1245,6 @@ impl<'a> Project<'a> {
                     level: floor,
                     length: hosting.as_ref().map_or_else(|| (x - u).hypot(y - w), |axis| (axis.ends[1] - axis.ends[0]).length()),
                     offsets: hosting.map(|axis| axis.offsets).unwrap_or_default(),
-                    surface: self.materials[&base],
                     reversed,
                     base_offset: wall_base,
                 },
@@ -1327,7 +1325,11 @@ impl<'a> Project<'a> {
         });
         let reason = if let Some(name) = stair_components::type_for(self, id, flight)? {
             params["type"] = json!(name);
-            "straight flight with paired stringers, terminal tread and simplified nosings, joints, profiles and finishes"
+            if self.session.model.types.stair.get(&name).is_some_and(|t| t.free_waist) {
+                "straight monolithic flight with a terminal tread, simplified joints and finishes"
+            } else {
+                "straight flight with paired stringers, terminal tread and simplified nosings, joints, profiles and finishes"
+            }
         } else {
             "straight flight, standard supports and nosings"
         };

@@ -2287,6 +2287,7 @@ msgid "Apply removes the values of {}. Elements that have one: {}."
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/railingtype.rs
 msgid "Apply slope"
 msgstr ""
 
@@ -2705,6 +2706,7 @@ msgstr ""
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/settings.rs
+#: crates/ui-egui/src/wall_section.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Automatic"
@@ -10324,6 +10326,11 @@ msgstr ""
 msgid "Extend into wall (to core)"
 msgstr ""
 
+#: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/stairtype.rs
+msgid "Extend the slab below the floor"
+msgstr ""
+
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
@@ -10340,6 +10347,7 @@ msgid "Exterior casing"
 msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
+#: crates/ui-egui/src/wall_section.rs
 msgid "Exterior face"
 msgstr ""
 
@@ -11755,6 +11763,8 @@ msgid "Gable Ends"
 msgstr ""
 
 #: crates/ui-egui/src/linestyles/creator.rs
+#: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/stairtype.rs
 msgid "Gap"
 msgstr ""
 
@@ -23076,7 +23086,9 @@ msgstr ""
 msgid "Rise"
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/stairtype.rs
 msgid "Riser"
 msgstr ""
 
@@ -26275,6 +26287,8 @@ msgid "Start Marker"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/stairtype.rs
 msgid "Start Offset"
 msgstr ""
 
@@ -29669,7 +29683,9 @@ msgid "Transparent cut fill"
 msgstr ""
 
 #: crates/model/src/schedule.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/stairtype.rs
 msgid "Tread"
 msgstr ""
 

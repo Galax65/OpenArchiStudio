@@ -354,7 +354,7 @@ pub fn stair_findings(m: &Model, st: &Stair) -> Vec<Finding> {
     }
     // How far a tread stands out over the riser below it, finish to finish; and whether its risers are open.
     if let Some(t) = m.types.stair.get(&st.type_name) {
-        let nosing = stairs::reach(t);
+        let nosing = stairs::nosing(t, st);
         if nosing < rules.nosing_min - EPS {
             out.push(Finding {
                 rule: "nosing_min",
