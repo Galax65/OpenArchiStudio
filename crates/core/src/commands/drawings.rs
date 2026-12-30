@@ -1269,6 +1269,11 @@ pub(super) fn place(s: &mut Session, p: &Value) -> R {
         anchor,
         transparent: flag(c, p, "transparent")?,
         hide_title: flag(c, p, "hide_title")?,
+        title_layout: p
+            .get("title_layout")
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value(v.clone()).map_err(|e| bad(c, e.to_string())))
+            .transpose()?,
         border: flag(c, p, "border")?,
     };
     let at = match at {

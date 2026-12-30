@@ -3459,6 +3459,59 @@ impl Sheet {
     }
 }
 
+/// A horizontal title above a drawing. Distances are on the sheet, in mm.
+/// The rule's midpoint follows the top centre of the turned frame.
+/// A missing width follows that frame too. An empty name uses the view's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ViewportTitle {
+    pub text: String,
+    pub offset: P2,
+    pub width: Option<f64>,
+    pub align: crate::object::Align,
+    pub font: String,
+    pub size: f64,
+    pub pen: u8,
+    pub line_pen: Option<u8>,
+    pub show_scale: bool,
+}
+
+impl Default for ViewportTitle {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            offset: P2(0., 2.),
+            width: None,
+            align: crate::object::Align::Center,
+            font: crate::text::TextType::default().font,
+            size: 3.,
+            pen: 1,
+            line_pen: None,
+            show_scale: true,
+        }
+    }
+}
+
+impl ViewportTitle {
+    pub fn lettering(&self) -> crate::text::TextType {
+        crate::text::TextType { font: self.font.clone(), size: self.size, pen: Some(self.pen), ..Default::default() }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if self.text.chars().count() > MAX_TEXT
+            || self.text.chars().any(char::is_control)
+            || self.align == crate::object::Align::Justify
+            || self.line_pen == Some(0)
+            || self.pen == 0
+            || self.width.is_some_and(|w| !(w > 0. && w <= MAX_COORD))
+            || ![self.offset.0, self.offset.1].iter().all(|n| n.abs() <= MAX_COORD)
+        {
+            return Err("invalid viewport title".into());
+        }
+        self.lettering().check_who("viewport title")
+    }
+}
+
 /// A view on a sheet: a level's plan, a section, an elevation, a schedule or a 3D view, its middle
 /// `at` mm from the paper's bottom left corner, at 1 : `scale` (a schedule keeps its own size).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -3483,6 +3536,8 @@ pub struct Viewport {
     pub transparent: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_title: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_layout: Option<Box<ViewportTitle>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub border: bool,
     /// Reference point for size, rotation and coordinate edits, row major from upper left.
@@ -15859,6 +15914,9 @@ impl Model {
                 point(&who, v.at)?;
                 if !(v.scale.is_finite() && (1.0..=100_000.0).contains(&v.scale)) {
                     return Err(format!("{who}: scale 1 : {} isn't between 1 : 1 and 1 : 100000", v.scale));
+                }
+                if let Some(title) = &v.title_layout {
+                    title.check().map_err(|why| format!("{who}: {why}"))?;
                 }
                 if let Some(n) = v.detail_number {
                     if n == 0 || !matches!(self.elements.get(v.view), Some(Element::Section(_))) {

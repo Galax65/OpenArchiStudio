@@ -2332,7 +2332,9 @@ pub static ALL: &[Command] = &[
         "place",
         ui_msg!("Place View"),
         "{sheet: number or id, view: a level's, section's, elevation's, schedule's or 3D view's name or id, at?: [x, y], \
-         scale?, angle?, azimuth?, elevation?, detail_number?: positive integer} puts the view on the sheet at 1 : `scale` (by \
+         scale?, angle?, azimuth?, elevation?, detail_number?: positive integer, hide_title?, title_layout?: {text?, \
+         offset?: [x, y] from top centre in mm, width?, align?: left|center|right, font?, size?, pen?, line_pen?: pen or null, \
+         show_scale?} for an upper title (modify with title_layout: null to restore the default)} puts the view on the sheet at 1 : `scale` (by \
          default the view's own, see `scale`; an \
          unscaled 3D view uses the finest offered project scale from the default up that fits the sheet's room, or the coarsest \
          if none fits; a schedule keeps its size), its middle `at` mm from the paper's bottom left corner (by default in a free \

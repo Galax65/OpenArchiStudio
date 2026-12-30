@@ -151,7 +151,20 @@ impl Project<'_> {
             if right > left {
                 let at = P2(origin.0 + (left + right) * 0.5 / vp.scale, vp.at.1);
                 let crop = Some([P2(left - zero, lo.1), P2(right - zero, hi.1)]);
-                parts.push(Element::Viewport(Viewport { view, at, crop, ..vp.clone() }));
+                let mut piece = Viewport { view, at, crop, ..vp.clone() };
+                // One title spans the original drawing, including all its steps.
+                if !steps.is_empty() {
+                    if parts.is_empty() {
+                        if let Some(title) = &mut piece.title_layout {
+                            title.offset.0 += vp.at.0 - at.0;
+                            title.width.get_or_insert((hi.0 - lo.0) / vp.scale);
+                        }
+                    } else {
+                        piece.title_layout = None;
+                        piece.hide_title = true;
+                    }
+                }
+                parts.push(Element::Viewport(piece));
                 left = right;
             }
         }

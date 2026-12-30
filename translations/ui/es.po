@@ -1631,6 +1631,7 @@ msgid "Aligned: let go, then click the padlock to lock it there."
 msgstr ""
 
 #: crates/ui-egui/src/notes/format.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Alignment"
 msgstr ""
 
@@ -2692,6 +2693,7 @@ msgstr ""
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/sectiontypes.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/settings.rs
@@ -4111,6 +4113,7 @@ msgstr "Centímetros"
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/objects/author.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Centre"
 msgstr "Centro"
 
@@ -7270,6 +7273,7 @@ msgstr ""
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/footer.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Custom"
@@ -14386,6 +14390,7 @@ msgstr ""
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Left"
 msgstr "Izquierda"
@@ -14642,6 +14647,7 @@ msgstr "Desfase de límite"
 
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Line"
@@ -16805,6 +16811,7 @@ msgstr "NO DELIMITADA"
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/pyaddins.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/wall_section.rs
@@ -18253,6 +18260,7 @@ msgstr "Desactivado: ningún agente puede acceder a esta ventana"
 #: crates/ui-egui/src/linestyles/creator.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/sketch.rs
 #: crates/ui-egui/src/viewrange.rs
 #: crates/ui-egui/src/workplane.rs
@@ -19551,6 +19559,7 @@ msgstr ""
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/pen_palette.rs
 #: crates/ui-egui/src/pen_sets.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Pen"
@@ -22705,6 +22714,7 @@ msgstr "Reserva"
 #: crates/ui-egui/src/graphics.rs
 #: crates/ui-egui/src/lineweights.rs
 #: crates/ui-egui/src/objectstyles.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-egui/src/view_house.rs
 msgid "Reset"
@@ -23012,6 +23022,7 @@ msgstr "Cumbrera"
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/spots.rs
 msgid "Right"
@@ -27391,6 +27402,7 @@ msgstr "Color del texto"
 #: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Font"
@@ -27434,6 +27446,7 @@ msgstr ""
 #: crates/ui-egui/src/notes/format.rs
 #: crates/ui-egui/src/notes.rs
 #: crates/ui-egui/src/sectiontypes.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Text Size"
@@ -31514,6 +31527,7 @@ msgstr ""
 #: crates/ui-egui/src/orbit/placement.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-rune/src/app/types.rs
 #: crates/ui-rune/src/ui/types.rs

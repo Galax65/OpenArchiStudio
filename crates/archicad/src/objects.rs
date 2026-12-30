@@ -18,7 +18,7 @@ pub(super) const MAX_ROW_CHAIRS: usize = 32;
 // its local insertion point. Normalize the reflection before comparing anchors.
 type Anchors = HashMap<(Id, Id, bool), Option<[i8; 2]>>;
 
-fn bounds_record(v: Data<'_>, x: f64, y: f64) -> Result<[f64; 4]> {
+pub(super) fn bounds_record(v: Data<'_>, x: f64, y: f64) -> Result<[f64; 4]> {
     let [l, r, b, t] = [v.number(48)?, v.number(56)?, v.number(64)?, v.number(72)?];
     require((v.number(114)? - x).hypot(v.number(122)? - y) < 0.0001 && l < r && b < t, "component footprint")?;
     Ok([l, r, b, t])

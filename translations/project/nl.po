@@ -434,6 +434,10 @@ msgstr "Gras"
 msgid "Gravel"
 msgstr "Grind"
 
+#: crates/archicad/src/objects/grid.rs
+msgid "Grid"
+msgstr "Stramien"
+
 #: crates/model/src/grids.rs
 #: crates/parametric/src/lines.rs
 msgid "Grid - ASME Chain"
@@ -719,7 +723,6 @@ msgid "Membrane"
 msgstr "Membraan"
 
 #: crates/core/src/commands/types.rs
-#: crates/model/src/commands.rs
 #: crates/model/src/curtain.rs
 #: crates/model/src/model.rs
 #: crates/model/src/quantities.rs

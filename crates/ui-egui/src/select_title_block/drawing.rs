@@ -1,7 +1,8 @@
 //! A placed drawing has a layer and paper coordinates of its own. Its contents belong to the source view.
 use super::*;
 use egui::{Color32, DragValue, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use openarchistudio_core::model::Viewport;
+use openarchistudio_core::model::{Viewport, ViewportTitle};
+use openarchistudio_core::object::Align;
 use openarchistudio_core::{graphics, sheet};
 
 mod frame;
@@ -16,6 +17,7 @@ pub(super) struct Placement {
     transparent: bool,
     border: bool,
     title: bool,
+    title_layout: Option<Box<ViewportTitle>>,
     follow: bool,
     pub(super) layer: Option<u32>,
     size: Option<P2>,
@@ -24,6 +26,60 @@ pub(super) struct Placement {
     failed: Option<String>,
     frozen: bool,
 }
+fn title_settings(ui: &mut Ui, style: &mut ViewportTitle, name: &str, scale: &str, width: f64) {
+    ui.horizontal(|ui| {
+        ui.label(t(msg!("Name")));
+        ui.add(egui::TextEdit::singleline(&mut style.text).hint_text(name).desired_width(ui.available_width()));
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut style.show_scale, scale);
+        let mut line = style.line_pen.is_some();
+        if ui.checkbox(&mut line, t(msg!("Line"))).changed() {
+            style.line_pen = line.then_some(style.pen);
+        }
+        if let Some(pen) = &mut style.line_pen {
+            ui.label(t(msg!("Pen")));
+            ui.add(DragValue::new(pen).range(1..=255));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t(msg!("Alignment")));
+        ui.selectable_value(&mut style.align, Align::Left, t(msg!("Left")));
+        ui.selectable_value(&mut style.align, Align::Center, t(msg!("Centre")));
+        ui.selectable_value(&mut style.align, Align::Right, t(msg!("Right")));
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t(msg!("Text Font")));
+        ui.add(egui::TextEdit::singleline(&mut style.font).desired_width(160.));
+        ui.label(t(msg!("Text Size")));
+        ui.add(DragValue::new(&mut style.size).speed(0.1).range(0.1..=100.).suffix(" mm"));
+        ui.label(t(msg!("Pen")));
+        ui.add(DragValue::new(&mut style.pen).range(1..=255));
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t(msg!("Width")));
+        let mut automatic = style.width.is_none();
+        if ui.checkbox(&mut automatic, t(msg!("Automatic"))).changed() {
+            style.width = (!automatic).then_some(width);
+        }
+        if let Some(w) = &mut style.width {
+            ui.add(DragValue::new(w).speed(0.5).range(0.1..=1e6).suffix(" mm"));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t(msg!("Offset")));
+        for (axis, v) in [("X", &mut style.offset.0), ("Y", &mut style.offset.1)] {
+            ui.label(axis);
+            ui.add(DragValue::new(v).speed(0.1).suffix(" mm"));
+        }
+        if ui.button(t(msg!("Reset"))).clicked() {
+            style.width = None;
+            style.offset = ViewportTitle::default().offset;
+            style.align = Align::Center;
+        }
+    });
+}
+
 impl Placement {
     fn delta(&self, size: P2) -> P2 {
         sheet::anchor_offset(self.anchor, self.angle, size)
@@ -60,6 +116,9 @@ impl Placement {
         }
         if self.title == v.hide_title {
             p["hide_title"] = json!(!self.title);
+        }
+        if self.title_layout != v.title_layout {
+            p["title_layout"] = json!(self.title_layout);
         }
         if p.as_object().is_some_and(|fields| fields.len() > 1) {
             out.push(("modify", p));
@@ -114,6 +173,7 @@ impl BimApp {
             transparent: v.transparent,
             border: v.border,
             title: !v.hide_title,
+            title_layout: v.title_layout.clone(),
             follow: v.follow_scale,
             layer: Some(m.project_layer(id)),
             size: None,
@@ -365,8 +425,18 @@ impl BimApp {
                 ui.checkbox(&mut item.title, t(msg!("Show drawing title")));
                 ui.add_enabled_ui(item.title, |ui| {
                     controls::well().show(ui, |ui| {
-                        let width = ui.available_width();
                         let scale = if item.follow { source_scale } else { item.scale };
+                        let mut custom = item.title_layout.is_some();
+                        if ui.checkbox(&mut custom, t(msg!("Custom"))).changed() {
+                            item.title_layout = custom.then(Box::default);
+                        }
+                        if let Some(style) = item.title_layout.as_deref_mut() {
+                            let (sin, cos) = item.angle.to_radians().sin_cos();
+                            let width = item.size.map_or(100., |p| p.0 * cos.abs() + p.1 * sin.abs());
+                            title_settings(ui, style, m.view_name(v.view).unwrap_or("—"), &m.units.scale(scale), width);
+                            return;
+                        }
+                        let width = ui.available_width();
                         ui.horizontal(|ui| {
                             ui.add_sized([width - 100., 22.], egui::Label::new(m.view_name(v.view).unwrap_or("—")).truncate());
                             ui.label(format!("1:{scale:.0}"));

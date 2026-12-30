@@ -2,6 +2,7 @@
 mod index;
 mod rooms;
 mod sections;
+mod titles;
 
 use super::*;
 use openarchistudio_core::{
@@ -214,6 +215,7 @@ fn after_font(v: Data<'_>, first: usize) -> Result<usize> {
 /// the drawing title. The source scale is beyond a separate font record.
 pub(super) struct DrawingPosition<'a> {
     v: Data<'a>,
+    title: usize,
     at: usize,
 }
 
@@ -226,7 +228,7 @@ impl<'a> DrawingPosition<'a> {
         require(v.int(end + 4)? == corners && v.int(end + 10)? == corners + 1, "drawing polygon directory")?;
         let title = end + 93 + 8 * corners;
         let at = after_text(v, title)? + 10;
-        Ok(Self { v, at })
+        Ok(Self { v, at, title })
     }
 
     pub(super) fn angle(&self) -> Result<f64> {
@@ -1725,6 +1727,7 @@ impl Project<'_> {
         let angle = position.angle()?;
         let scale = position.scale()?;
         let sheet = native_guid(sheet);
+        let source_scale = info.scale;
         info.placements.push(SourcePlacement { id: native_guid(id), sheet, origin, frame, scale, angle });
         require(
             m.plan_view(source).is_some()
@@ -1778,6 +1781,14 @@ impl Project<'_> {
         };
         let at = (frame[0] + frame[1]) * 0.5;
         let crop = frame.map(|p| (p - origin) * scale);
+        let title_layout = match titles::read(db, id, &position, frame, scale) {
+            Ok(title) => title.map(Box::new),
+            Err(e) => {
+                self.report.partial(id, &format!("drawing title: {e}"));
+                None
+            }
+        };
+        let follow_scale = title_layout.is_some() && (source_scale - scale).abs() < 1e-6 && (position.magnification()? - 1.).abs() < 1e-8;
         let vp = Viewport {
             manual_update: false,
             external_only: true,
@@ -1788,11 +1799,12 @@ impl Project<'_> {
             at,
             scale,
             angle,
-            follow_scale: false,
+            follow_scale,
             detail_number: None,
             crop: Some(crop),
             transparent: true,
-            hide_title: true,
+            hide_title: title_layout.is_none(),
+            title_layout,
             border: v.int(181)? != 0,
             anchor: 4,
         };

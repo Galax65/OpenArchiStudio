@@ -193,6 +193,7 @@ mod tests {
             anchor: 4,
             transparent: false,
             hide_title: true,
+            title_layout: None,
             border: false,
         }));
         (m, id)

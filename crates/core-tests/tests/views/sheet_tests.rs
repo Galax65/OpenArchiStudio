@@ -8,6 +8,66 @@ use openarchistudio_core::render::png;
 use openarchistudio_core::sheet::*;
 
 #[test]
+fn drawing_title_moves_resets_and_follows_scale_after_reopen_and_undo() {
+    use openarchistudio_core::model::Model;
+    use openarchistudio_core::render::{Part, Prim};
+    use serde_json::json;
+    let mut s = Session::new();
+    s.script(
+        r#"wall {"points":[[0,0],[2000,0]]}
+sheet {"name":"Plot","title_block":"none"}
+place {"sheet":"A101","view":"Level 1","crop":[[-1000,-1000],[3000,3000]],"at":[100,100],"title_layout":{"text":"Court","offset":[5,8],"width":70,"size":3.5,"show_scale":true,"line_pen":6}}"#,
+    )
+    .unwrap();
+    let sheet = s.model.sheets()[0];
+    let id = s.model.elements.iter().find_map(|(&k, e)| matches!(e, Element::Viewport(_)).then_some(k)).unwrap();
+    let title = |m: &Model| {
+        let d = draw(m, sheet).unwrap();
+        let mut words = Vec::new();
+        let mut rules = Vec::new();
+        for (i, p) in d.prims.iter().enumerate() {
+            if d.owners[i] != Some(id) {
+                continue;
+            }
+            match p {
+                Prim::Text { layout, .. } => words.push(layout.lines.iter().flat_map(|l| l.chars.iter().map(|c| c.ch)).collect::<String>()),
+                Prim::Line { pts, .. } if d.parts[i] == Part::IndexedPen(6) => {
+                    rules.push([d.view.mm(pts[0]), d.view.mm(pts[1])]);
+                }
+                _ => {}
+            }
+        }
+        (words, rules)
+    };
+    let check = |m: &Model, x: f64, y: f64, w: f64, scale: &str| {
+        let (words, rules) = title(m);
+        assert!(words.iter().any(|s| s == scale));
+        assert_eq!(words.iter().filter(|s| s.as_str() == "Court").count(), 1);
+        assert_eq!(rules.len(), 1);
+        for (p, edge) in rules[0].into_iter().zip([x - w * 0.5, x + w * 0.5]) {
+            assert!((p.0 - edge).abs() < 0.001 && (p.1 - y).abs() < 0.001);
+        }
+    };
+    check(&s.model, 105., 128., 70., "1:100");
+    s.execute("modify", &json!({"id":id,"at":[150,115]})).unwrap();
+    s.execute("scale", &json!({"view":"Level 1","scale":50})).unwrap();
+    let reopened = Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    check(&reopened, 155., 163., 70., "1:50");
+    // Releasing the width and position keeps the style and custom label.
+    s.execute("modify", &json!({"id":id,"title_layout":{"width":null,"offset":[0,2]}})).unwrap();
+    check(&s.model, 150., 157., 80., "1:50");
+    s.execute("undo", &json!({})).unwrap();
+    check(&s.model, 155., 163., 70., "1:50");
+    s.execute("modify", &json!({"id":id,"title_layout":{"line_pen":null}})).unwrap();
+    let (words, rules) = title(&s.model);
+    assert!(words.iter().any(|s| s == "Court") && rules.is_empty());
+    s.execute("modify", &json!({"id":id,"title_layout":null})).unwrap();
+    let (words, rules) = title(&s.model);
+    assert!(!words.iter().any(|s| s == "Court") && rules.is_empty());
+    assert!(s.execute("modify", &json!({"id":id,"title_layout":{"width":-4.}})).is_err());
+}
+
+#[test]
 fn drawing_update_freezes_only_the_chosen_copy_on_reopen_and_print() {
     use openarchistudio_core::model::Model;
     use serde_json::json;

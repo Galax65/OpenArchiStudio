@@ -34,6 +34,7 @@ pub mod detail;
 
 mod ink;
 pub mod panel;
+mod title;
 mod update;
 pub use update::{drawing_status, prepare_drawings, with_displayed_drawings};
 mod reuse;
@@ -337,7 +338,14 @@ fn footprint(m: &Model, view: impl Key, scale: f64, angle: f64, detail_number: O
 }
 
 fn placed_footprint(m: &Model, v: &Viewport) -> Option<[f64; 4]> {
-    footprint_of(m, v.view, v.scale, v.angle, v.detail_number, placed_size(m, v, v.scale)?, v.hide_title)
+    let size = placed_size(m, v, v.scale)?;
+    let mut bounds = footprint_of(m, v.view, v.scale, v.angle, v.detail_number, size, v.hide_title || v.title_layout.is_some())?;
+    if !v.hide_title
+        && let Some(title) = &v.title_layout
+    {
+        title::Title::new(m, v, title, bounds[2], bounds[3]).include(&mut bounds);
+    }
+    Some(bounds)
 }
 
 fn footprint_of(
@@ -1222,6 +1230,18 @@ fn compose(m: &Model, id: impl Key, mut reuse: Option<&mut reuse::Update>) -> Op
             continue;
         }
         d.part(Part::Projection);
+        if let Some(title) = &vp.title_layout {
+            // Use the physical crop before rounding the image out to whole pixels.
+            let size = vp.crop.filter(|_| !vp.manual_update).map_or_else(
+                || P2(f64::from(view.width) / DENSITY, f64::from(view.height) / DENSITY),
+                |[lo, hi]| (hi - lo) * (1. / vp.scale),
+            );
+            if let Some(bounds) = footprint_of(m, vp.view, vp.scale, vp.angle, vp.detail_number, size, true) {
+                d.own(Some(vid));
+                title::Title::new(m, vp, title, bounds[2], bounds[3]).draw(&mut d, m, vp.at);
+            }
+            continue;
+        }
         // The title, under the turned frame's bounds: the view's name over a line, its scale under that.
         let name = viewport_title(m, vp.view, vp.detail_number);
         let name = if let Some(info) = &sheet.info { Cow::Owned(format!("{}  {name}", info.drawings.label(offset + index))) } else { name };

@@ -434,6 +434,10 @@ msgstr "Cỏ"
 msgid "Gravel"
 msgstr "Sỏi"
 
+#: crates/archicad/src/objects/grid.rs
+msgid "Grid"
+msgstr "Lưới trục"
+
 #: crates/model/src/grids.rs
 #: crates/parametric/src/lines.rs
 msgid "Grid - ASME Chain"
@@ -719,7 +723,6 @@ msgid "Membrane"
 msgstr "Màng"
 
 #: crates/core/src/commands/types.rs
-#: crates/model/src/commands.rs
 #: crates/model/src/curtain.rs
 #: crates/model/src/model.rs
 #: crates/model/src/quantities.rs
