@@ -237,6 +237,7 @@ fn dialog(s: &Session, p: &Value) -> Result<PreparedDrawings, String> {
             | "detail"
             | "renovation_filters"
             | "graphic_overrides"
+            | "model_options"
             | "pen_sets"
             | "master_layout"
             | "browser_move"

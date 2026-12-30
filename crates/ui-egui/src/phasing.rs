@@ -346,8 +346,7 @@ impl BimApp {
                     let mixed = selection.iter().any(|&id| only(id) != active);
                     let all = t(msg!("All relevant filters"));
                     ui.label(t(msg!("Show on renovation filter")));
-                    egui::ComboBox::from_id_salt("element-renovation")
-                        .width(ui.available_width() - 2.)
+                    crate::dropdown::field(ui, "element-renovation")
                         .selected_text(if mixed { t(msg!("Mixed")) } else { active.unwrap_or(all) })
                         .show_ui(ui, |ui| {
                             for v in std::iter::once(None).chain(m.phase_filters.keys().map(|n| Some(n.as_str()))) {
@@ -498,7 +497,7 @@ impl BimApp {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let l = ui.label(t("Option set:"));
-                    let c = ComboBox::from_id_salt("option-set").selected_text(&d.set).width(220.0).show_ui(ui, |ui| {
+                    let c = crate::dropdown::field(ui, "option-set").selected_text(&d.set).show_ui(ui, |ui| {
                         for n in model.option_sets.keys() {
                             if ui.selectable_label(*n == d.set, n).clicked() {
                                 pick = Some((n.clone(), String::new()));
@@ -754,7 +753,7 @@ fn project_phasing(ui: &mut Ui, d: &mut PhasingDialog, m: &Model, run: &mut Pend
 fn phase_filters(ui: &mut Ui, d: &mut PhasingDialog, m: &Model, run: &mut Pending, pick: &mut Option<String>) {
     ui.horizontal(|ui| {
         let l = ui.label(t("Phase filter:"));
-        let c = ComboBox::from_id_salt("phase-filter-name").selected_text(&d.filter).width(260.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, "phase-filter-name", 260.0).selected_text(&d.filter).show_ui(ui, |ui| {
             for n in m.phase_filters.keys() {
                 if ui.selectable_label(*n == d.filter, n).clicked() {
                     *pick = Some(n.clone());
@@ -783,7 +782,7 @@ fn phase_filters(ui: &mut Ui, d: &mut PhasingDialog, m: &Model, run: &mut Pendin
         for s in Status::ALL {
             let l = ui.label(t(status_name(s)));
             let now = f.of(s);
-            let c = ComboBox::from_id_salt(("phase-filter-status", s.name())).selected_text(t(presentation_name(now))).width(200.0);
+            let c = crate::dropdown::sized(ui, ("phase-filter-status", s.name()), 200.0).selected_text(t(presentation_name(now)));
             let c = c.show_ui(ui, |ui| {
                 for p in PRESENTATIONS {
                     if ui.selectable_label(p == now, t(presentation_name(p))).clicked() && p != now {

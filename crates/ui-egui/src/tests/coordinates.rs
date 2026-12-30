@@ -515,3 +515,82 @@ fn location_specify_coordinates_rotate_project_north_and_spot_coordinate_have_th
         assert_eq!(h.state().tool, Tool::SpotCoordinate(None), "PC: Spot Coordinate (rev {rev})");
     }
 }
+
+#[test]
+fn saved_window_reopens_the_same_tab_without_fighting_manual_zoom_or_changing_the_crop() {
+    let mut h = app(r#"wall {"points":[[0,0],[3600,0]]}
+graphics {"view":"Level 1","zoom":[[2500,-800],[5500,1800]],"rotation":24}"#);
+    let id = h.state().plan_key().unwrap();
+    let v = h.state().canvas.view(id).unwrap();
+    assert_eq!((v.cx, v.cy, v.angle), (4000., 500., 24.));
+    assert!(h.state().session.model.crop_of(id).is_none());
+    h.state_mut().canvas.set_view(id, 100., 200., 0.03);
+    h.run();
+    assert_eq!(h.state().canvas.view(id).unwrap().cx, 100.);
+    h.state_mut().open_sheet(Sheet::Plan(id));
+    h.run();
+    let reopened = h.state().canvas.view(id).unwrap();
+    assert_eq!((reopened.cx, reopened.cy, reopened.angle), (4000., 500., 24.));
+    h.state_mut().canvas.fit(id);
+    h.run();
+    assert!((h.state().canvas.view(id).unwrap().cx - 4000.).abs() > 100.);
+    h.state_mut().session.execute("graphics", &json!({"view":id,"zoom":null,"zoom_fit":true,"rotation":0})).unwrap();
+    h.run();
+    assert_eq!(h.state().canvas.view(id).unwrap().angle, 0.);
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    h.run();
+    let restored = h.state().canvas.view(id).unwrap();
+    assert_eq!((restored.cx, restored.cy, restored.angle), (4000., 500., 24.));
+    let m = &h.state().session.model;
+    let read = openarchistudio_core::model::Model::from_json(&m.to_json().unwrap()).unwrap();
+    let published = openarchistudio_core::render::saved_window(&read, id, 900, 520).unwrap();
+    assert_eq!((published.cx, published.cy, published.angle, published.scale), (4000., 500., 24., 0.2));
+    assert!(read.crop_of(id).is_none());
+}
+
+#[test]
+fn saved_window_ignore_preserves_previous_plan_on_screen_only_and_combines_with_fit() {
+    let mut h = app(r#"graphics {"view":"Level 1","rotation":35}
+graphics {"view":"Level 2","rotation":-20,"zoom":[[1000,-1000],[6000,2000]],"zoom_ignore":true}"#);
+    let from = h.state().plan_key().unwrap();
+    let to = h.state().session.model.view_named("Level 2").unwrap();
+    h.state_mut().canvas.set_view(from, 300., -400., 0.15);
+    h.state_mut().open_sheet(Sheet::Plan(to));
+    h.run();
+    let shown = h.state().canvas.view(to).unwrap();
+    assert_eq!((shown.cx, shown.cy, shown.scale, shown.angle), (300., -400., 0.15, 35.));
+    let v = openarchistudio_core::sheet::framing(&h.state().session.model, to, 100.).unwrap();
+    assert_eq!((v.cx, v.cy, v.angle), (3500., 500., -20.));
+    let result = h.state_mut().session.execute("graphics", &json!({"view":to,"zoom_fit":true})).unwrap();
+    assert_eq!(result["zoom_fit"], true);
+    assert_eq!(result["zoom_ignore"], true);
+    assert!(openarchistudio_core::render::saved_window(&h.state().session.model, to, 800, 400).is_none());
+    h.state_mut().open_sheet(Sheet::Plan(from));
+    h.run();
+    h.state_mut().open_sheet(Sheet::Plan(to));
+    h.run();
+    assert_eq!(h.state().canvas.view(to).unwrap().scale, 0.15);
+    for args in [
+        json!({"view":to,"zoom":[[100,0],[10,10]]}),
+        json!({"view":to,"zoom":[[0,1],[10,1]]}),
+        json!({"view":to,"rotation":400}),
+        json!({"view":to,"zoom_fit":1}),
+    ] {
+        assert!(h.state_mut().session.execute("graphics", &args).is_err());
+    }
+}
+
+#[test]
+fn saved_window_uses_section_stations_and_leaves_the_cut_alone() {
+    let mut h = app(r#"wall {"points":[[0,0],[4100,0]]}
+section {"start":[-2000,-500],"end":[7000,-500],"name":"Study"}
+graphics {"view":"Study","zoom":[[1000,0],[5000,3500]]}"#);
+    let id = h.state().session.model.view_named("Study").unwrap();
+    let crop = h.state().session.model.section(id).unwrap().crop;
+    h.state_mut().open_sheet(Sheet::Section(id));
+    h.run();
+    let view = h.state().canvas.view(id).unwrap();
+    assert_eq!((view.cx, view.cy), (3000., 1750.));
+    assert_eq!(h.state().session.model.section(id).unwrap().crop, crop);
+    assert!(h.state_mut().session.execute("graphics", &json!({"view":id,"rotation":90})).is_err());
+}

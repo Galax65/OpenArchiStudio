@@ -8,6 +8,8 @@ mod container;
 #[cfg(feature = "archicad")]
 mod placed;
 #[cfg(feature = "archicad")]
+pub use binary::view_parameters;
+#[cfg(feature = "archicad")]
 pub use container::{library_assets, tile_names};
 #[cfg(feature = "archicad")]
 pub use placed::placed_parts;
@@ -205,6 +207,9 @@ pub struct Entry<'a> {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Catalog<'a> {
+    #[cfg(feature = "archicad")]
+    #[serde(skip)]
+    model_options: BTreeMap<&'static str, BTreeMap<String, placed::ModelOptions>>,
     #[cfg(feature = "archicad")]
     #[serde(skip)]
     picture_sources: BTreeSet<PathBuf>,

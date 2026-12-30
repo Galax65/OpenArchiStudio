@@ -14,6 +14,7 @@ use crate::BimApp;
 use crate::lang::{t, tf};
 use crate::popup::{self, Modal};
 
+const OPTION_WIDTH: f32 = 240.0;
 const TABS: [&str; 5] = ["Overview", "Line Weights", "Sheets & Margins", "Object Styles", "Dimensions & Annotations"];
 
 /// A name for a copy of `base` that the project doesn't have.
@@ -129,7 +130,7 @@ fn overview_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool) {
             .collect();
         let mut now = def.default_units.name().to_string();
         ui.add_enabled_ui(editable, |ui| {
-            ComboBox::from_id_salt("standard-default-units").selected_text(&now).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "standard-default-units", OPTION_WIDTH).selected_text(&now).show_ui(ui, |ui| {
                 for name in &names {
                     ui.selectable_value(&mut now, name.clone(), name);
                 }
@@ -142,7 +143,7 @@ fn overview_tab(ui: &mut Ui, def: &mut StandardDefinition, editable: bool) {
         ui.label(RichText::new(t("Projection Method")).strong());
         let mut projection = def.projection.name().to_string();
         ui.add_enabled_ui(editable, |ui| {
-            ComboBox::from_id_salt("standard-projection").selected_text(&projection).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "standard-projection", OPTION_WIDTH).selected_text(&projection).show_ui(ui, |ui| {
                 for (_, name) in [
                     (ProjectionMethod::FirstAngle, ProjectionMethod::FirstAngle.name()),
                     (ProjectionMethod::ThirdAngle, ProjectionMethod::ThirdAngle.name()),
@@ -262,7 +263,7 @@ fn units_option(ui: &mut Ui, salt: &str, units: &mut Option<Units>) {
         )
         .collect();
     let mut now = units.map_or_else(|| project.clone(), |u| u.name().to_string());
-    ComboBox::from_id_salt((salt, "units")).selected_text(&now).show_ui(ui, |ui| {
+    crate::dropdown::sized(ui, (salt, "units"), OPTION_WIDTH).selected_text(&now).show_ui(ui, |ui| {
         for name in &names {
             ui.selectable_value(&mut now, name.clone(), name);
         }
@@ -279,7 +280,7 @@ fn decimals_option(ui: &mut Ui, salt: &str, decimals: &mut Option<u8>, units: Op
     }
     let names: Vec<String> = std::iter::once(project.clone()).chain((0..=6).map(|d| d.to_string())).collect();
     let mut now = decimals.map_or_else(|| project.clone(), |d| d.to_string());
-    ComboBox::from_id_salt((salt, "decimals")).selected_text(&now).show_ui(ui, |ui| {
+    crate::dropdown::sized(ui, (salt, "decimals"), OPTION_WIDTH).selected_text(&now).show_ui(ui, |ui| {
         for name in &names {
             ui.selectable_value(&mut now, name.clone(), name);
         }
@@ -301,7 +302,7 @@ struct TextForm<'a> {
 fn text_rows(ui: &mut Ui, salt: &str, f: &mut TextForm<'_>, fonts: &[String]) {
     let mut font = f.font.clone();
     let l = ui.label(t("Text Font"));
-    ComboBox::from_id_salt((salt, "type-font")).selected_text(&font).width(240.0).height(320.0).show_ui(ui, |ui| {
+    crate::dropdown::sized(ui, (salt, "type-font"), OPTION_WIDTH).selected_text(&font).height(320.0).show_ui(ui, |ui| {
         for name in fonts {
             ui.selectable_value(&mut font, name.clone(), name);
         }
@@ -330,7 +331,7 @@ fn text_rows(ui: &mut Ui, salt: &str, f: &mut TextForm<'_>, fonts: &[String]) {
 }
 
 fn level_type_fields(ui: &mut Ui, name: &str, t: &mut LevelType, fonts: &[String]) {
-    Grid::new((name, "level-type-fields")).num_columns(2).min_col_width(140.0).show(ui, |ui| {
+    Grid::new((name, "level-type-fields")).num_columns(2).min_col_width(180.0).show(ui, |ui| {
         ui.label("Units");
         units_option(ui, name, &mut t.units);
         ui.end_row();
@@ -348,7 +349,7 @@ fn level_type_fields(ui: &mut Ui, name: &str, t: &mut LevelType, fonts: &[String
             LevelSymbol::AnnotationObject => 3,
         };
         let names = [t0("None"), t0("Triangle"), t0("Circle"), t0("Annotation")];
-        ComboBox::from_id_salt((name, "level-symbol")).selected_text(&names[symbol]).show_ui(ui, |ui| {
+        crate::dropdown::sized(ui, (name, "level-symbol"), OPTION_WIDTH).selected_text(&names[symbol]).show_ui(ui, |ui| {
             for (i, label) in names.iter().enumerate() {
                 ui.selectable_value(&mut symbol, i, label);
             }
@@ -377,7 +378,7 @@ fn level_type_fields(ui: &mut Ui, name: &str, t: &mut LevelType, fonts: &[String
 }
 
 fn spot_type_fields(ui: &mut Ui, name: &str, t: &mut SpotElevationType, fonts: &[String]) {
-    Grid::new((name, "spot-type-fields")).num_columns(2).min_col_width(140.0).show(ui, |ui| {
+    Grid::new((name, "spot-type-fields")).num_columns(2).min_col_width(180.0).show(ui, |ui| {
         ui.label("Units");
         units_option(ui, name, &mut t.units);
         ui.end_row();
@@ -392,7 +393,7 @@ fn spot_type_fields(ui: &mut Ui, name: &str, t: &mut SpotElevationType, fonts: &
             SpotElevationSymbol::AnnotationObject => 3,
         };
         let names = [t0("None"), t0("Triangle"), t0("Rectangle"), t0("Annotation")];
-        ComboBox::from_id_salt((name, "spot-symbol")).selected_text(&names[symbol]).show_ui(ui, |ui| {
+        crate::dropdown::sized(ui, (name, "spot-symbol"), OPTION_WIDTH).selected_text(&names[symbol]).show_ui(ui, |ui| {
             for (i, label) in names.iter().enumerate() {
                 ui.selectable_value(&mut symbol, i, label);
             }
@@ -428,7 +429,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
     Grid::new((name, "dimension-type-fields")).num_columns(2).min_col_width(180.0).show(ui, |ui| {
         ui.label("Dimension String Type");
         let mut string = dim.string;
-        ComboBox::from_id_salt((name, "dim-str"))
+        crate::dropdown::sized(ui, (name, "dim-str"), OPTION_WIDTH)
             .selected_text(match string {
                 DimString::Continuous => t("Continuous"),
                 DimString::Baseline => t("Baseline"),
@@ -444,7 +445,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
 
         ui.label("Tick Mark");
         let markers = crate::dimtypes::MARKERS;
-        ComboBox::from_id_salt((name, "dim-tick"))
+        crate::dropdown::sized(ui, (name, "dim-tick"), OPTION_WIDTH)
             .selected_text(markers.iter().find(|(value, _)| *value == dim.tick).map_or("", |(_, label)| t(label)))
             .show_ui(ui, |ui| {
                 for &(value, label) in markers {
@@ -475,7 +476,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.label(t("Witness Line Control"));
         let mut witness = dim.witness;
         let modes = crate::dimtypes::WITNESSES;
-        ComboBox::from_id_salt((name, "dim-witness"))
+        crate::dropdown::sized(ui, (name, "dim-witness"), OPTION_WIDTH)
             .selected_text(modes.iter().find(|(w, _)| *w == witness).map_or("", |(_, label)| t(label)))
             .show_ui(ui, |ui| {
                 for &(value, label) in modes {
@@ -506,7 +507,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
         ui.label("Text Font");
         let mut font = dim.font.clone();
-        ComboBox::from_id_salt((name, "dim-font")).selected_text(&font).width(240.0).height(320.0).show_ui(ui, |ui| {
+        crate::dropdown::sized(ui, (name, "dim-font"), OPTION_WIDTH).selected_text(&font).height(320.0).show_ui(ui, |ui| {
             for font_name in fonts {
                 ui.selectable_value(&mut font, font_name.clone(), font_name);
             }
@@ -536,7 +537,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
         ui.label(t(openarchistudio_i18n::msg!("Text position")));
         let positions = crate::dimtypes::POSITIONS;
-        ComboBox::from_id_salt((name, "dim-position"))
+        crate::dropdown::sized(ui, (name, "dim-position"), OPTION_WIDTH)
             .selected_text(positions.iter().find(|(pos, _)| *pos == dim.text_position).map_or("", |(_, label)| t(label)))
             .show_ui(ui, |ui| {
                 for &(value, label) in positions {
@@ -546,7 +547,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         ui.end_row();
         ui.label("Text Background");
         let mut background = dim.background;
-        ComboBox::from_id_salt((name, "dim-background"))
+        crate::dropdown::sized(ui, (name, "dim-background"), OPTION_WIDTH)
             .selected_text(match background {
                 Background::Opaque => t("Opaque"),
                 Background::Transparent => t("Transparent"),
@@ -574,7 +575,7 @@ fn dimension_type_fields(ui: &mut Ui, name: &str, dim: &mut DimensionType, fonts
         }
         ui.label("Read Convention");
         let mut read = dim.read;
-        ComboBox::from_id_salt((name, "dim-read"))
+        crate::dropdown::sized(ui, (name, "dim-read"), OPTION_WIDTH)
             .selected_text(match read {
                 Read::UpThenLeft => t("Up, then Left"),
                 Read::UpThenRight => t("Up, then Right"),

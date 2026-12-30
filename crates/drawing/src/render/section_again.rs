@@ -113,7 +113,7 @@ impl SectionWork {
     /// where an edit reaches too far to tell, and none when `cancelled`: either way left as it was, the whole work of `after`
     /// to be made in the first case.
     pub fn update_in_place(&mut self, before: &Model, after: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<bool> {
-        if !self.is_of(before) {
+        if !self.is_of(before) || !self.of.options.is_of(after) {
             return Some(false);
         }
         if self.near.is_none() {

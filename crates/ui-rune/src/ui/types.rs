@@ -11,6 +11,8 @@ use crate::lang::t;
 
 /// The dialog's width, points.
 const WIDTH: f32 = 560.0;
+/// The section table needs seven fields (610 points), gaps, padding and Remove.
+const SECTIONS_WIDTH: f32 = 760.0;
 
 fn line(k: &Kit, name: &str, control: El) -> El {
     row()
@@ -61,7 +63,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .label(t("Framing Rule").to_string())
             .current(Some(rule.current.as_str()))
             .appearance(SelectAppearance::Field)
-            .width(300.0)
+            .fill()
             .open(rule.open)
             .on_toggle(|s: &mut App| s.toggle_framing_list("rule"))
             .on_close(|s: &mut App| s.close_framing_list())
@@ -266,7 +268,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     };
     Dialog::new("types", title)
         .description(format!("{}: {}", d.key.category, d.key.name))
-        .width(WIDTH)
+        .width(if d.sections.is_some() { SECTIONS_WIDTH } else { WIDTH })
         .fit()
         .open(true)
         .on_close(|s: &mut App| s.close_type())

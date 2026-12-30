@@ -1,8 +1,6 @@
 //! Editable project constructions. Renames, deletes and property changes share one undo step.
 use crate::{BimApp, lang::t, objects::section, popup, renames, style::pal};
-use egui::{
-    Align, Button, Color32, ComboBox, Context, DragValue, Grid, Id, Layout, RichText, ScrollArea, Sense, Slider, TextEdit, Ui, vec2,
-};
+use egui::{Align, Button, Color32, Context, DragValue, Grid, Id, Layout, RichText, ScrollArea, Sense, Slider, TextEdit, Ui, vec2};
 use openarchistudio_core::model::{BuildingMaterial, FillOrientation, Material, Model};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
@@ -259,7 +257,7 @@ impl Dialog {
             let wide = (ui.available_width() - 133.).max(120.);
             ui.horizontal(|ui| {
                 sample(ui, m, &row.pattern, 38., i16::from(b.foreground), b.background);
-                ComboBox::from_id_salt("construction-fill").width(wide).selected_text(&row.pattern).show_ui(ui, |ui| {
+                crate::dropdown::sized(ui, "construction-fill", wide).selected_text(&row.pattern).show_ui(ui, |ui| {
                     ui.add(TextEdit::singleline(&mut self.filter).hint_text(t(msg!("Search fills"))));
                     let q = self.filter.trim().to_lowercase();
                     for (n, p) in m.fill_patterns.iter().filter(|(n, p)| p.usage.cut && n.to_lowercase().contains(&q)) {
@@ -284,17 +282,26 @@ impl Dialog {
                 (FillOrientation::Layer, msg!("Fit to layer")),
             ];
             ui.horizontal(|ui| {
-                ui.label(t(msg!("Fill orientation")));
+                ui.allocate_ui(egui::vec2(38., 22.), |ui| {
+                    let (r, response) = ui.allocate_exact_size(egui::vec2(38., 22.), egui::Sense::hover());
+                    crate::icons::paint(
+                        ui.painter(),
+                        crate::icons::Icon::Coordinates,
+                        r.shrink2(egui::vec2(9., 1.)),
+                        ui.visuals().text_color(),
+                    );
+                    response.on_hover_text(t(msg!("Fill orientation")));
+                });
                 let label = options.iter().find(|(k, _)| *k == b.orientation).unwrap_or(&options[0]).1;
-                ComboBox::from_id_salt("construction-origin").selected_text(t(label)).show_ui(ui, |ui| {
+                crate::dropdown::sized(ui, "construction-origin", wide).selected_text(t(label)).show_ui(ui, |ui| {
                     for (o, s) in options {
                         ui.selectable_value(&mut b.orientation, o, t(s));
                     }
                 });
             });
             ui.horizontal(|ui| {
-                chip(ui, m, &b.finish);
-                ComboBox::from_id_salt("construction-surface").width(wide + 22.).selected_text(&b.finish).show_ui(ui, |ui| {
+                ui.allocate_ui(egui::vec2(38., 22.), |ui| chip(ui, m, &b.finish));
+                crate::dropdown::sized(ui, "construction-surface", wide).selected_text(&b.finish).show_ui(ui, |ui| {
                     ui.add(TextEdit::singleline(&mut self.surfaces).hint_text(t(msg!("Search surfaces"))));
                     let q = self.surfaces.trim().to_lowercase();
                     for (n, x) in m.materials.iter().filter(|(n, x)| x.building.is_none() && n.to_lowercase().contains(&q)) {

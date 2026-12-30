@@ -1,6 +1,7 @@
 //! Versioned object source mapping. Both import and authoring share this boundary.
 //! The caller validates the result against the project model before installing it.
 pub mod formula;
+pub mod model_options;
 pub mod number;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

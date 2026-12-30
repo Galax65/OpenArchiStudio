@@ -20,6 +20,8 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 pub mod again;
+pub mod parts;
+use crate::model_options::{PartDetail, Parts};
 pub use again::Kept;
 pub use again::Made as MadeAgain;
 pub use again::Reach;
@@ -995,6 +997,17 @@ pub fn solids_by_batch(
     among: Option<&BTreeSet<Id>>,
     joins: u32,
     cancelled: &(dyn Fn() -> bool + Sync),
+    put: impl FnMut(Vec<Solid>),
+) -> Option<()> {
+    batches(m, among, joins, cancelled, Parts::default(), put)
+}
+
+fn batches(
+    m: &Model,
+    among: Option<&BTreeSet<Id>>,
+    joins: u32,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    parts: Parts,
     mut put: impl FnMut(Vec<Solid>),
 ) -> Option<()> {
     if cancelled() {
@@ -1008,7 +1021,7 @@ pub fn solids_by_batch(
         return None;
     }
     let Some(pool) = (elements.len() >= 1000).then(render_pool).flatten() else {
-        put(solids_in(m, &elements, Some(&index)));
+        put(parts::solids(m, &elements, Some(&index), parts));
         return Some(());
     };
     use rayon::prelude::*;
@@ -1016,7 +1029,11 @@ pub fn solids_by_batch(
         // Collect indexed chunks before flattening: triangle order, depth ties and
         // picking are identical to the serial path. Each job owns its object cache.
         let parts = pool.install(|| {
-            batch.par_chunks(16).with_max_len(1).map(|chunk| (!cancelled()).then(|| solids_in(m, chunk, Some(&index)))).collect::<Vec<_>>()
+            batch
+                .par_chunks(16)
+                .with_max_len(1)
+                .map(|chunk| (!cancelled()).then(|| parts::solids(m, chunk, Some(&index), parts)))
+                .collect::<Vec<_>>()
         });
         put(parts.into_iter().collect::<Option<Vec<_>>>()?.into_iter().flatten().collect());
     }
@@ -1092,6 +1109,16 @@ pub fn solids_and_extremes_among(
     joins: u32,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Option<Made> {
+    parts_and_extremes(m, among, joins, cancelled, Parts::default())
+}
+
+fn parts_and_extremes(
+    m: &Model,
+    among: Option<&BTreeSet<Id>>,
+    joins: u32,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    parts: Parts,
+) -> Option<Made> {
     if cancelled() {
         return None;
     }
@@ -1119,7 +1146,7 @@ pub fn solids_and_extremes_among(
                     placed.push((id, points));
                 }
                 _ => {
-                    let own = solids_in_with(m, &[(id, e)], Some(&index), &mut components);
+                    let own = make_solids(m, &[(id, e)], Some(&index), &mut components, true, parts);
                     if !own.is_empty() {
                         placed.push((id, extremes(own.iter().flat_map(Solid::corners))));
                     }
@@ -1795,7 +1822,7 @@ pub fn tri_box(tris: &[[P3; 3]]) -> (P3, P3) {
 }
 
 /// A curtain wall as its panels and mullions, each in its type's material.
-fn curtain_solids(out: &mut Vec<Solid>, m: &Model, id: Id, w: &crate::model::Wall) {
+fn curtain_solids(out: &mut Vec<Solid>, m: &Model, id: Id, w: &crate::model::Wall, detail: crate::model_options::CurtainParts) {
     use crate::curtain;
     let l = curtain::layout(m, w);
     let looks: Vec<(Rgb, u32)> = l
@@ -1813,13 +1840,26 @@ fn curtain_solids(out: &mut Vec<Solid>, m: &Model, id: Id, w: &crate::model::Wal
     for piece in l.pieces() {
         let Some(p) = l.parts.get(piece.first) else { continue };
         let (Some(s), Some(&(color, tex))) = (l.shapes.get(p.shape as usize), looks.get(p.shape as usize)) else { continue };
+        let mode = detail.detail(s.kind);
+        if mode == PartDetail::Hidden {
+            continue;
+        }
         let [along, up, across] = piece.centre;
         let [da, dz, dc] = piece.size.map(|x| x / 2.0);
         let ax = f.axes(along, p.turn);
         let o3 = f.at(along, up, across);
         // A part in its own axes, `[along, across, up]` from its centre, in the model.
         let world = |c: [f64; 3]| std::array::from_fn(|k| o3[k] + ax[0][k] * c[0] + ax[1][k] * c[1] + ax[2][k] * c[2]);
-        if s.is_cut() {
+        if mode == PartDetail::Schematic {
+            let grid = |a: f64, z: f64| world([a, -across, z]);
+            let pts = [grid(-da, -dz), grid(da, -dz), grid(da, dz), grid(-da, dz)];
+            // A single face on the grid plane has no physical depth.
+            // Panel edges remain visible without covering the grid.
+            let tex = if s.kind == curtain::PartKind::Panel { PANEL | (100 << 24) } else { MULLION };
+            parts::quad(out, id, (color, tex), pts, 0);
+            continue;
+        }
+        if s.is_cut() && mode == PartDetail::Full {
             let tris = s.tris().into_iter().map(|t| t.map(world)).collect();
             out.push(Solid::Mesh { owner: id, color, tex, tris, caps: 0, round: false, shared: false, cut: true, vis: 0, part: 0 });
             continue;
@@ -1870,13 +1910,13 @@ pub fn solids_in_with(
     index: Option<&walls::Index>,
     components: &mut crate::component_geometry::Components,
 ) -> Vec<Solid> {
-    make_solids(m, elements, index, components, true)
+    make_solids(m, elements, index, components, true, Parts::default())
 }
 
 /// Original shape before associative operations. Visibility filters are a
 /// property of the drawing, not of the operands in this construction.
 pub(crate) fn native_solids(m: &Model, id: Id, e: &Element) -> Vec<Solid> {
-    make_solids(m, &[(id, e)], None, &mut crate::component_geometry::Components::new(m), false)
+    make_solids(m, &[(id, e)], None, &mut crate::component_geometry::Components::new(m), false, Parts::default())
 }
 
 fn make_solids(
@@ -1885,6 +1925,7 @@ fn make_solids(
     index: Option<&walls::Index>,
     components: &mut crate::component_geometry::Components,
     finished: bool,
+    parts: Parts,
 ) -> Vec<Solid> {
     let mut out = Vec::new();
     for &(id, e) in elements {
@@ -1903,7 +1944,7 @@ fn make_solids(
             continue;
         }
         match e {
-            Element::Wall(w) if crate::curtain::pattern(m, w).is_some() => curtain_solids(&mut out, m, id, w),
+            Element::Wall(w) if crate::curtain::pattern(m, w).is_some() => curtain_solids(&mut out, m, id, w, parts.curtain),
             Element::Wall(_) => {
                 let body = wall_solids(m, id, index);
                 if finished
@@ -2145,40 +2186,44 @@ fn make_solids(
             // riser of a run climbs onto a landing, or the floor above.
             // A stair of a type, built as the type says.
             // Its structure in its material, the finishes over it in theirs.
-            Element::Stair(st) if m.types.stair.contains_key(&st.type_name) => {
+            Element::Stair(st) if parts.stair.schematic || m.types.stair.contains_key(&st.type_name) => {
                 let t = m.types.stair.get(&st.type_name);
                 let paint = |name: &str| (m.materials.get(name).map_or(SLAB, |x| Rgb(x.color[0], x.color[1], x.color[2])), skin(m, name));
                 let structure = t.map_or(String::new(), |t| t.material.clone());
                 let finish =
                     t.map_or(String::new(), |t| if t.cover_material.is_empty() { t.material.clone() } else { t.cover_material.clone() });
-                let finishes = stairs::covers(m, st).into_iter().map(|(r, b, t)| (stairs::PartKind::Finishes, r, b, t)).collect();
-                for (name, solids) in [(structure, stairs::parts_tagged(m, st).unwrap_or_default()), (finish, finishes)] {
-                    let solids: Vec<(stairs::PartKind, Vec<P2>, Plane, Plane)> = solids;
-                    let (color, tex) = paint(&name);
-                    // A triangle under a sloping plane is a piece of a curved flight's underside: the pieces' undersides
-                    // are one smooth surface, and the sides two of them share are inside the stair, left out.
-                    let piece = |ring: &[P2], bottom: &Plane| ring.len() == 3 && bottom.g.length() > 1e-9;
-                    let key = |a: P2, b: P2| {
-                        let k = |q: P2| ((q.0 * 100.0).round() as i64, (q.1 * 100.0).round() as i64);
-                        if k(a) < k(b) { (k(a), k(b)) } else { (k(b), k(a)) }
-                    };
-                    type Edge = ((i64, i64), (i64, i64));
-                    let mut shared: HashMap<Edge, u32> = HashMap::new();
-                    for (_, ring, _, _) in solids.iter().filter(|(_, r, b, _)| piece(r, b)) {
-                        for (a, b) in geom::ring_edges(ring) {
-                            *shared.entry(key(a, b)).or_default() += 1;
+                if parts.stair.schematic {
+                    parts::stair(&mut out, m, id, st, paint(&finish));
+                } else {
+                    let finishes = stairs::covers(m, st).into_iter().map(|(r, b, t)| (stairs::PartKind::Finishes, r, b, t)).collect();
+                    for (name, solids) in [(structure, stairs::parts_tagged(m, st).unwrap_or_default()), (finish, finishes)] {
+                        let solids: Vec<(stairs::PartKind, Vec<P2>, Plane, Plane)> = solids;
+                        let (color, tex) = paint(&name);
+                        // A triangle under a sloping plane is a piece of a curved flight's underside: the pieces' undersides
+                        // are one smooth surface, and the sides two of them share are inside the stair, left out.
+                        let piece = |ring: &[P2], bottom: &Plane| ring.len() == 3 && bottom.g.length() > 1e-9;
+                        let key = |a: P2, b: P2| {
+                            let k = |q: P2| ((q.0 * 100.0).round() as i64, (q.1 * 100.0).round() as i64);
+                            if k(a) < k(b) { (k(a), k(b)) } else { (k(b), k(a)) }
+                        };
+                        type Edge = ((i64, i64), (i64, i64));
+                        let mut shared: HashMap<Edge, u32> = HashMap::new();
+                        for (_, ring, _, _) in solids.iter().filter(|(_, r, b, _)| piece(r, b)) {
+                            for (a, b) in geom::ring_edges(ring) {
+                                *shared.entry(key(a, b)).or_default() += 1;
+                            }
                         }
+                        out.extend(solids.into_iter().map(|(kind, ring, bottom, top)| {
+                            let curve = piece(&ring, &bottom).then(|| {
+                                let inside = geom::ring_edges(&ring)
+                                    .enumerate()
+                                    .filter(|(_, (a, b))| shared.get(&key(*a, *b)).is_some_and(|n| *n > 1))
+                                    .fold(0u32, |m, (i, _)| m | (1 << i));
+                                (P2(f64::from(inside), 0.0), -1.0)
+                            });
+                            Solid::Prism { owner: id, color, tex, ring, bottom, top, curve, part: u32::from(kind.tag()), vis: 0 }
+                        }));
                     }
-                    out.extend(solids.into_iter().map(|(kind, ring, bottom, top)| {
-                        let curve = piece(&ring, &bottom).then(|| {
-                            let inside = geom::ring_edges(&ring)
-                                .enumerate()
-                                .filter(|(_, (a, b))| shared.get(&key(*a, *b)).is_some_and(|n| *n > 1))
-                                .fold(0u32, |m, (i, _)| m | (1 << i));
-                            (P2(f64::from(inside), 0.0), -1.0)
-                        });
-                        Solid::Prism { owner: id, color, tex, ring, bottom, top, curve, part: u32::from(kind.tag()), vis: 0 }
-                    }));
                 }
                 // Its headroom, the room clear over its treads and landings: hidden unless a view shows it.
                 let headroom = stairs::clearance(m, st);
@@ -2300,11 +2345,35 @@ fn make_solids(
             }
             // Each rail, post, baluster and panel in its material's colour; a round one a tube.
             Element::Railing(rl) => {
+                if parts.railing.detail == PartDetail::Hidden {
+                    continue;
+                }
+                if parts.railing.detail == PartDetail::Schematic {
+                    parts::railing(&mut out, m, id, rl);
+                    continue;
+                }
                 for part in crate::railings::parts(m, rl) {
                     let color = m.materials.get(&part.material).map_or(RAIL, |x| Rgb(x.color[0], x.color[1], x.color[2]));
                     let tex = skin(m, &part.material);
                     // Its category's tag, so a view hides and shows rails, posts, balusters and panels apart.
                     let tag = u32::from(crate::graphics::railing_tag(part.at.kind));
+                    if parts.railing.detail == PartDetail::Simplified {
+                        let bounds = part.piece.prisms();
+                        if !bounds.is_empty() {
+                            out.extend(bounds.into_iter().map(|(ring, bottom, top)| Solid::Prism {
+                                owner: id,
+                                color,
+                                tex,
+                                ring,
+                                bottom,
+                                top,
+                                curve: None,
+                                part: tag,
+                                vis: 0,
+                            }));
+                            continue;
+                        }
+                    }
                     out.push(match part.piece {
                         crate::railings::Piece::Prism(ring, bottom, top) => {
                             Solid::Prism { owner: id, color, tex, ring, bottom, top, curve: None, part: tag, vis: 0 }

@@ -37,7 +37,7 @@ pub(super) fn combo(ui: &mut Ui, m: &Model, id: Id, chosen: &mut Option<String>,
         t(NONE).to_owned()
     };
     let name = chosen.as_deref().map_or(inherited.as_str(), |s| if s.is_empty() { t(NONE) } else { s });
-    egui::ComboBox::from_id_salt(("renovation", id)).width(ui.available_width().clamp(115., 275.)).selected_text(name).show_ui(ui, |ui| {
+    crate::dropdown::field(ui, ("renovation", id)).selected_text(name).show_ui(ui, |ui| {
         ui.selectable_value(chosen, None, inherited);
         if drawing {
             ui.selectable_value(chosen, Some(String::new()), t(NONE));

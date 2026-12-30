@@ -16,6 +16,7 @@ const SWATCHES: [[u8; 3]; 8] =
     [underlay::COLOR, [220, 50, 47], [211, 54, 130], [108, 113, 196], [38, 139, 210], [42, 161, 152], [133, 153, 0], [128, 128, 128]];
 /// The width of the labels, points.
 const LABEL: f32 = 150.0;
+const PICK: f32 = 260.0;
 
 fn hex(c: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
@@ -134,10 +135,10 @@ impl Discipline for UnderlaySet {
         let on = |f: fn(&Underlay) -> bool| held.is_some_and(f);
         let mut rows = vec![
             Self::check("on", "Show Underlay", on(|u| u.on), held.is_some()),
-            vec![Cell::text(t("View"), LABEL), Cell::Pick { pick: 0, width: 260.0 }],
+            vec![Cell::text(t("View"), LABEL), Cell::Pick { pick: 0, width: PICK }],
         ];
         let Some(u) = held else { return vec![Section::new("", rows)] };
-        rows.push(vec![Cell::text(t("Color"), LABEL), Cell::Pick { pick: 1, width: 130.0 }]);
+        rows.push(vec![Cell::text(t("Color"), LABEL), Cell::Pick { pick: 1, width: PICK }]);
         rows.push(Self::check("fills", "Show fills and patterns", u.fills, true));
         rows.push(Self::check("hide", "Hide annotation", u.hide_annotation, true));
         rows.push(Self::check("front", "In front of the view", u.front, true));

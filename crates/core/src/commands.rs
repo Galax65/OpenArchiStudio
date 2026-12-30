@@ -2919,9 +2919,11 @@ pub static ALL: &[Command] = &[
          and inheritance markers stay). If that moves the shared eave datum, the first call refuses with the signed change in mm; \
          repeat with `allow_eave_change: true` only after accepting that height change. No mutation or history on refusal. \
          A plan's (a level's or a plan view's) `view_range` merges \
-         {top?, cut?, bottom?, depth?: mm, top_from?, bottom_from?, depth_from?: associated|above|below|unlimited|{level: \
+         {top?, cut?, bottom?, depth?: mm, absolute_limit?: mm or null, top_from?, bottom_from?, depth_from?: associated|above|below|project_zero|unlimited|{stories: n}|{level: \
          id|GUID}}: each plane an offset over the level it is measured from (the plan's own, the next up or down, one \
-         named, or no limit); the cut plane is the plan's own level's, and a top of null from its own level is the level above. \
+         named, project zero, or no limit). A signed story count is 2 to 32767 above for the top or negative below for bottom and depth. \
+         The cut plane follows the plan's own level. A top of null from its own level means the level above. \
+         The optional absolute lower limit is measured from project zero for elements with symbol.absolute_limit. \
          The planes must run top ≥ cut plane ≥ bottom ≥ view depth where they are. A viewport's `angle` is its turn on the \
          sheet, absolute degrees counter-clockwise about its middle (0 to 360); with `ids`, a warning says when the turned \
          view or its title reaches past the paper",
@@ -3964,10 +3966,11 @@ pub static ALL: &[Command] = &[
     ),
     edit("document_3d",ui_msg!("3D Document"),"{name?: string, view?: id, replace?: id, reference?: string, ids?: [id] or null for all elements, azimuth?, elevation?, target?: [x,y,z], width?, height?, scale?, lens?, section_box?, sheet?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}}. Capture a live vector projection with its own sun, optionally restricted to ids. Replace keeps the document's views, lighting, dimensions and drawings unless overridden.",document_3d),
     edit("selection_groups",ui_msg!("Grouping"),"{ids?: element ids, action?: group | ungroup | members}. Group independent elements, dissolve one nesting level, or expand the selection. With no parameters inspect the project hierarchy.",selection_groups),
-    edit("renovation_filters", ui_msg!("Renovation Filters"), "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
-    edit("graphic_overrides",ui_msg!("Graphic Overrides"),"{catalogue?: {rules, combinations}, target?: view or viewport id, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
-    edit("pen_sets",ui_msg!("Pen set"),"{view?: id, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
-    edit("layers",ui_msg!("Layers"),"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations, stand_ins?: {standard layer 1..11 the project hasn't: the layer in its place}}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, display?: projected | projected_overhead | symbolic | overhead, or a shell's projected | outlines, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. On walls symbol.fill_pen sets the cut hatch foreground, null inherits each material’s pen. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
+    edit("renovation_filters", ui_msg!("Renovation Filters"), "{catalogue?: {name: phase filter}, renamed?: {old: new}, target?: view or viewport id or {3D}, set?: name | null}. With ids instead of target, restrict elements to one filter, or null for all. Drawings inherit on null. An empty string disables. Omit parameters to inspect the project filters.",renovation_filters),
+    edit("graphic_overrides",ui_msg!("Graphic Overrides"),"{catalogue?: {rules, combinations}, target?: view or viewport id or {3D}, set?: key | null}. Ordered shared rules, first match per attribute. Zero disables, null inherits. Omit parameters to inspect the catalogue and assignments.",graphic_overrides),
+    edit("model_options",ui_msg!("Model View Options"),"{catalogue?: {sets: {guid: {name, construction?, libraries?}}, plan?: guid, model?: guid}} reads or replaces the model view combinations. Use graphics to assign a combination to a saved view.",model_options),
+    edit("pen_sets",ui_msg!("Pen set"),"{view?: id or {3D}, drawing?: id, layout?: true, set?: key, save_as?: name, rename?: name, remove?: true, number?: 1..255, entry?: {rgb?,mm?,description?}, ids?: [id], catalogue?: sets}. Named colours and print widths. Set 0 restores inheritance. Use number with ids to assign an element pen, 0 to clear.",pen_sets),
+    edit("layers",ui_msg!("Layers"),"{view?: id or {3D}, combination?: key, catalogue?: {layers, combinations, stand_ins?: {standard layer 1..11 the project hasn't: the layer in its place}}, ids?: [id], layer?: key, display_order?: 1..14 | front | forward | backward | back | null, symbol?: {stories?, absolute_limit?: bool, display?: projected | projected_overhead | symbolic | overhead, or a shell's projected | outlines, pen?, fill_pen?, line_style?}} reads or changes project layers and saved view settings. Set symbol.stories to home or relevant for elements on a story. Use symbol.absolute_limit on walls, columns, beams, roofs, shells and morphs for the plan’s fixed lower limit. On walls symbol.fill_pen sets the cut hatch foreground, null inherits each material’s pen. Shared markers use the active plan as home. Layouts share one independent combination.",project_layers),
     edit(
         "graphics",
         ui_msg!("Visibility/Graphics"),
@@ -3979,8 +3982,14 @@ pub static ALL: &[Command] = &[
          sun?: {shadows?, contours?, azimuth?: 0..360, altitude?: 0.1..90, strength?: 0..100}, \
          background_grid?: {visible?, main?: {enabled?, color?: [r,g,b], pen?: 0..16}, sub?: {enabled?, color?, pen?}, \
          spacing?: [X,Y] (mm), divisions?: [X,Y] (1..1000), rotation?: degrees (-360..360)} | null, \
-         orientation?: project_north|true_north (a plan's: which north is up; true north turns it on screen by the active \
-         location's angle to true north, never the model), reset?: true} what a view hides and how it draws the rest; with \
+         structure?: entire_model|without_finishes|core_only|load_bearing_core_only, \
+         stories_3d?: {first: guid, last: guid, cut?: bool} | null (3D views and documents, whole intersecting elements unless cut, null shows all stories), \
+         dimension_format?: {units: mm|cm|m|in|ft|ft-in, decimals?: integer, trim_zeros?: bool} | null (dimension lengths in this view and its sheets, \
+         null follows the project, explicit units on a dimension type take precedence), \
+         model_options?: guid | null, view_code?: text | null, view_name_from_source?: bool, orientation?: project_north|true_north (a plan's: which north is up; true north turns it on screen by the active \
+         location's angle to true north, never the model), zoom?: [[x0,y0],[x1,y1]]|null (2D window in mm, center in model \
+         coordinates and size along the displayed axes), rotation?: plan degrees counterclockwise (-360..360), zoom_fit?: bool \
+         (fit visible contents), zoom_ignore?: bool (keep the current window when opening only), reset?: true} what a view hides and how it draws the rest; with \
          none of those, the view's settings as they are. A grid's element override may set `grid_extent`: [start, end] in mm \
          of elevation, for this section or projected elevation only. A category hidden (walls, floors, rooms, grids, dimensions, levels…, \
          in any case, singular or plural) leaves all its elements out of that view, and `hide_elements` the elements given. \
@@ -4143,7 +4152,7 @@ pub static ALL: &[Command] = &[
         ui_msg!("View Template"),
         "{name, from?: a level's, section's, elevation's or 3D view's name or id, like?: another template's name, \
          kind?: plan | section | 3d | null, rename?, controls?: [categories, filters, range, \
-         phase, options, scale, detail, style, background_grid, stairs], stairs?: {below?, same?, above?} | null, view_range?: {top?, cut?, bottom?, depth?, top_from?, bottom_from?, depth_from?}, phase?, phase_filter?, options?, \
+         phase, options, scale, detail, style, background_grid, stairs], stairs?: {below?, same?, above?} | null, view_range?: {top?, cut?, bottom?, depth?, absolute_limit?, top_from?, bottom_from?, depth_from?}, phase?, phase_filter?, options?, \
          scale?: 1 | … | 100000, detail?: coarse | medium | fine, visual_style?: shaded | hidden_line | wireframe, \
          background_grid?: grid settings as in graphics, hide?, show?, categories?, filters?, reset?, delete?: true} a view template: settings under a name for \
          views to follow with `graphics {template}`. `kind` is the views it is for (plans, elevations and sections, or 3D \
@@ -4156,7 +4165,7 @@ pub static ALL: &[Command] = &[
          into how its plans show stairs as `stair_display` takes them (null: as each type says). `hide`, `show`, `categories`, `filters`, \
          `phase`, `phase_filter`, `options`, `scale`, `detail`, `visual_style`, `background_grid` and `reset` change it as they change a view; \
          `view_range` merges into its range, its planes measured from the level of each plan that follows it (associated, \
-         above, below or unlimited; never a level named, as `modify` may give a plan's). Changed, every view following it follows. Gone, they keep their own settings. \
+         above, below, {stories: n}, project_zero or unlimited; never a level named, as `modify` may give a plan's). Changed, every view following it follows. Gone, they keep their own settings. \
          `name` alone reads one",
         view_template,
     ),

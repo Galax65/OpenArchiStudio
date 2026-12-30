@@ -579,7 +579,7 @@ pub(super) fn row_profiles(
 
 /// A control can survive in the model yet disappear from the plan or vice
 /// versa. Check the dependencies of each drawing through its own locals.
-fn keeps_view_controls(before: &Builder, after: &Builder) -> bool {
+pub(super) fn keeps_view_controls(before: &Builder, after: &Builder) -> bool {
     let controls = |b: &Builder, keys: &[&str]| {
         let mut formulas = Vec::new();
         for &key in keys {

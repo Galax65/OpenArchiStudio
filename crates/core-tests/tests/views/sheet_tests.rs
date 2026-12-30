@@ -8,6 +8,56 @@ use openarchistudio_core::render::png;
 use openarchistudio_core::sheet::*;
 
 #[test]
+fn view_dimension_format_follows_the_sheet_without_changing_lengths() {
+    use openarchistudio_core::model::Model;
+    use openarchistudio_core::render::{Prim, plan};
+    use serde_json::json;
+    let mut s = Session::new();
+    let walls = s.execute("wall", &json!({"points":[[0,0],[6100,0],[6100,2800],[0,2800]],"closed":true})).unwrap();
+    let dimension = s
+        .execute(
+            "dimension",
+            &json!({
+                "refs":[{"id":walls["ids"][1],"face":"centre"},{"id":walls["ids"][3],"face":"centre"}],
+                "at":[0,-500]
+            }),
+        )
+        .unwrap();
+    let dim = dimension["id"].as_u64().unwrap();
+    let level = s.model.levels()[0].0;
+    let other = s.model.levels()[1].0;
+    let initial = s.model.dimension_format(other);
+    let sheet = s.execute("sheet", &json!({"title_block":"none"})).unwrap()["id"].as_u64().unwrap();
+    s.execute("place", &json!({"sheet":sheet,"view":level,"crop":[[-1000,-1700],[7500,3700]],"at":[120,95],"hide_title":true})).unwrap();
+    let read = |m: &Model, expected: &str| {
+        let Some(Element::Dimension(d)) = m.elements.get(dim) else { panic!("missing dimension") };
+        assert_eq!(m.dimension_values(d), vec![6100.]);
+        assert_eq!(m.dimension_labels(d), [expected]);
+        assert_eq!(m.dimension_format(other), initial);
+        assert!(plan(m, level, 960, 600).dimension_labels.iter().any(|label| label.owner == dim && label.text == expected));
+        assert!(draw(m, sheet).unwrap().prims.iter().any(|p| {
+            let Prim::Text { layout, .. } = p else { return false };
+            layout.lines.iter().flat_map(|l| l.chars.iter().map(|c| c.ch)).eq(expected.chars())
+        }));
+    };
+    let before = initial.units.length_to(6100., initial.decimals);
+    read(&s.model, &before);
+    let profile = json!({"units":"m","decimals":3});
+    let result = s.execute("graphics", &json!({"view":level,"dimension_format":profile})).unwrap();
+    assert_eq!(result["dimension_format"], profile);
+    read(&s.model, "6.100");
+    let trimmed = json!({"units":"m","decimals":3,"trim_zeros":true});
+    s.execute("graphics", &json!({"view":level,"dimension_format":trimmed})).unwrap();
+    let reopened = Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    read(&reopened, "6.1");
+    assert!(s.execute("graphics", &json!({"view":level,"dimension_format":{"units":"mm","decimals":12}})).is_err());
+    s.execute("graphics", &json!({"view":level,"dimension_format":null})).unwrap();
+    read(&s.model, &before);
+    s.execute("undo", &json!({})).unwrap();
+    read(&s.model, "6.1");
+}
+
+#[test]
 fn drawing_title_moves_resets_and_follows_scale_after_reopen_and_undo() {
     use openarchistudio_core::model::Model;
     use openarchistudio_core::render::{Part, Prim};

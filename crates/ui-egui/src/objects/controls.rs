@@ -66,6 +66,12 @@ pub(super) fn bar(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&mut U
     let icon = match label {
         "Preview and Positioning" | "Geometry and Positioning" => Icon::Coordinates,
         "Object Parameters" => Icon::Component,
+        "Construction element options" => Icon::Column,
+        "Curtain wall options" => Icon::CurtainSegment,
+        "Stair options" => Icon::Stair,
+        "Railing options" => Icon::Railing,
+        "Stories to show in 3D" | "3D only" => Icon::View3D,
+        "2D / 3D Documents" => Icon::Plan,
         "Door and opening settings" => Icon::Door,
         "Window and opening settings" => Icon::Window,
         "Floor plan and section" | "Floor Plan Display" => Icon::Plan,

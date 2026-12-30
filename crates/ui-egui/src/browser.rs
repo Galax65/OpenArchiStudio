@@ -2403,6 +2403,7 @@ impl BimApp {
         if let Some(id) = r.element
             && openarchistudio_core::graphics::graphics_of(m, id).is_some()
         {
+            node.label = m.view_caption(id, &node.label);
             let settings = if matches!(m.elements.get(id),Some(openarchistudio_core::model::Element::View3D(v)) if v.document.is_some()) {
                 node.menu.insert(0, (msg!("Duplicate 3D Document"), Act::Duplicate(id, "detailing")));
                 msg!("3D Document Settings")

@@ -1,4 +1,5 @@
 //! AC27 and AC30 public view definitions and references from live paper drawings.
+mod dimensions;
 mod index;
 mod rooms;
 mod sections;
@@ -37,6 +38,250 @@ fn sheet_index_frame_recognises_only_measured_clipping_allowances() {
     let b = [P2(-0.01, -50.), P2(88., 0.01)];
     assert_eq!(index_frame(b, P2(0., 0.), &[10., 40.]), [P2(0., -50.), P2(88., 0.)]);
     assert_eq!(index_frame(b, P2(2., 3.), &[10., 40.]), b);
+}
+
+/// The saved bounds are in project coordinates. In a vertical drawing
+/// station zero is the projection of the start of the section line.
+fn window_from_zoom(record: Data<'_>, zero: f64, g: &mut openarchistudio_core::graphics::Graphics) -> Result<()> {
+    // Only the untransformed record is established. An unknown orientation
+    // must not place the opening window somewhere else in the model.
+    let [x, y, a, sx, sy] = [record.real(48)?, record.real(56)?, record.real(64)?, record.real(72)?, record.real(80)?];
+    require([x, y, a, sx, sy] == [0., 0., 0., 1., 1.], "unsupported view transform")?;
+    match record.byte(47)? {
+        1 => {
+            let bounds = pair(record, 90)?.map(|p| P2(p.0 - zero, p.1));
+            require(bounds.iter().all(|p| p.0.abs() <= openarchistudio_core::model::MAX_COORD), "view station")?;
+            g.zoom = Some(bounds);
+            g.zoom_fit = false;
+        }
+        0 => {
+            let empty = [record.real(90)?, record.real(98)?, record.real(106)?, record.real(114)?];
+            require(empty == [1e35, 1e35, -1e35, -1e35], "unknown view extent")?;
+            g.zoom = None;
+            g.zoom_fit = true;
+        }
+        _ => return Err("unknown view window".into()),
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_zoom_uses_local_stations_and_distinguishes_empty_from_invalid() {
+    let mut bytes = [0u8; 177];
+    let write = |bytes: &mut [u8], list: &[f64]| {
+        for (i, n) in list.iter().enumerate() {
+            bytes[8 * i..8 * i + 8].copy_from_slice(&n.to_le_bytes());
+        }
+    };
+    write(&mut bytes[48..], &[0., 0., 0., 1., 1.]);
+    write(&mut bytes[90..], &[10.5, -1., 32., 6.25]);
+    bytes[47] = 1;
+    let mut g = openarchistudio_core::graphics::Graphics::default();
+    window_from_zoom(Data(&bytes), 2500., &mut g).unwrap();
+    assert_eq!(g.zoom, Some([P2(8000., -1000.), P2(29500., 6250.)]));
+    assert!(!g.zoom_fit);
+    bytes[47] = 0;
+    assert!(window_from_zoom(Data(&bytes), 0., &mut g).is_err());
+    write(&mut bytes[90..], &[1e35, 1e35, -1e35, -1e35]);
+    window_from_zoom(Data(&bytes), 0., &mut g).unwrap();
+    assert!(g.zoom_fit && g.zoom.is_none());
+    bytes[47] = 1;
+    assert!(window_from_zoom(Data(&bytes), 0., &mut g).is_err());
+    write(&mut bytes[90..], &[1., 2., 3., 5.]);
+    write(&mut bytes[64..], &[1.]);
+    assert!(window_from_zoom(Data(&bytes), 0., &mut g).is_err());
+    assert!(window_from_zoom(Data(&bytes[..43]), 0., &mut g).is_err());
+}
+
+/// API_FloorPlanCutDefinition with packed offsets. The first three
+/// elevations are relative to the owning, upper and lower storeys.
+/// A separate absolute limit only affects elements using that option.
+fn floor_cut(v: Data<'_>) -> Result<(Id, openarchistudio_core::model::ViewRange)> {
+    use openarchistudio_core::view_range::{Base, Plane, ViewRange};
+    let n = v.0.len();
+    require(
+        matches!(n, 131 | 164)
+            && v.short(39)? == 3
+            && matches!(v.short(41)?, 130 | 131)
+            && v.int(43)? == 3
+            && v.short(51)? == 1
+            && v.int(91)? == n - 95
+            && v.short(95)? == 1
+            && v.byte(n - 34)? == 0x12
+            && v.id(n - 33)? == 0x31097ec76927444897baf0e6ae72d69b
+            && v.byte(n - 1)? == 0,
+        "floor plan cut record",
+    )?;
+    let [cut, top, bottom] = v.point(53)?;
+    let (above, below, absolute) = (v.short(77)?, v.short(79)?, v.mm(81)?);
+    require(above <= i16::MAX as usize && below <= i16::MAX as usize, "floor plan story count")?;
+    let upper = match above {
+        0 => Base::Associated,
+        1 => Base::Above,
+        n => Base::Stories(n as i16),
+    };
+    let lower = match below {
+        0 => Base::Associated,
+        1 => Base::Below,
+        n => Base::Stories(-(n as i16)),
+    };
+    let range = ViewRange { cut, absolute_limit: Some(absolute), ..Default::default() }
+        .with(Plane::Top, upper, top)
+        .with(Plane::Bottom, lower, bottom)
+        .with(Plane::Depth, lower, bottom);
+    Ok((v.id(n - 17)?, range))
+}
+
+fn apply_floor_cut(db: &Records, options: Data<'_>, m: &mut Model, id: Id, report: &mut Compatibility) {
+    let ids = db.many(options, "view-plan-cut");
+    if ids.is_empty() {
+        return;
+    }
+    let Some(level) = m.plan_level(native_guid(id)) else { return };
+    let &[key] = ids.as_slice() else {
+        report.partial(id, "ambiguous floor plan cut");
+        return;
+    };
+    let Ok((parent, mut range)) = floor_cut(db.get(key)) else {
+        report.partial(id, "unsupported floor plan cut");
+        return;
+    };
+    if !db.is(parent, "view-options") || !std::ptr::eq(db.get(parent).0, options.0) {
+        report.partial(id, "mismatched floor plan cut owner");
+        return;
+    }
+    let h = m.range_heights(m.guid(level), &range);
+    let partial = h.bottom > h.cut || (range.top.is_some() && h.top < h.cut);
+    if partial {
+        if range.cut < 0. {
+            report.partial(id, "inconsistent floor plan range");
+            return;
+        }
+        range = openarchistudio_core::model::ViewRange { cut: range.cut, absolute_limit: range.absolute_limit, ..Default::default() };
+    }
+    match m.elements.get_mut(native_guid(id)) {
+        Some(Element::Level(l)) => l.view_range = range,
+        Some(Element::PlanView(p)) => p.view_range = range,
+        _ => return,
+    }
+    if partial {
+        report.partial(id, "floor plan cut retained with partial range limits");
+    }
+}
+
+#[test]
+fn floor_cut_preserves_local_distant_and_absolute_limits() {
+    use openarchistudio_core::view_range::{Base, Plane};
+    for n in [131, 164] {
+        let mut row = vec![0u8; n];
+        row[39] = 3;
+        row[41] = if n == 131 { 130 } else { 131 };
+        row[43] = 3;
+        row[51] = 1;
+        row[53..61].copy_from_slice(&1.375f64.to_le_bytes());
+        row[61..69].copy_from_slice(&0.2f64.to_le_bytes());
+        row[69..77].copy_from_slice(&(-0.2f64).to_le_bytes());
+        row[77] = 1;
+        row[91] = (n - 95) as u8;
+        row[95] = 1;
+        row[n - 34] = 0x12;
+        row[n - 33..n - 17].copy_from_slice(&0x31097ec76927444897baf0e6ae72d69bu128.to_be_bytes());
+        row[n - 17..n - 1].copy_from_slice(&91u128.to_be_bytes());
+        let (owner, r) = floor_cut(Data(&row)).unwrap();
+        assert_eq!((owner, r.cut, r.absolute_limit), (91, 1375., Some(0.)));
+        assert_eq!(r.plane(Plane::Top), (Base::Above, 200.));
+        assert_eq!(r.plane(Plane::Bottom), (Base::Associated, -200.));
+        assert_eq!(r.depth, r.bottom);
+        row[53..61].copy_from_slice(&9.5f64.to_le_bytes());
+        row[77] = 4;
+        row[79] = 3;
+        row[81..89].copy_from_slice(&(-2.75f64).to_le_bytes());
+        let (_, r) = floor_cut(Data(&row)).unwrap();
+        assert_eq!((r.cut, r.absolute_limit), (9500., Some(-2750.)));
+        assert_eq!(r.plane(Plane::Top), (Base::Stories(4), 200.));
+        assert_eq!(r.plane(Plane::Bottom), (Base::Stories(-3), -200.));
+        assert_eq!(r.plane(Plane::Depth), r.plane(Plane::Bottom));
+        let mut m = Model::new("Studio");
+        let (id, level) = m.levels()[0];
+        let cut = level.elevation + r.cut;
+        let Some(Element::Level(level)) = m.elements.get_mut(id) else { panic!("missing lower story") };
+        level.view_range = r;
+        m.check().unwrap();
+        let h = m.plan_range(id);
+        assert_eq!((h.top, h.cut, h.bottom, h.depth), (f64::INFINITY, cut, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let reopened = Model::from_json(&m.to_json().unwrap()).unwrap();
+        assert_eq!(reopened.view_range_of(id), r);
+        row[78] = 128;
+        assert!(floor_cut(Data(&row)).is_err());
+        row[78] = 0;
+        row[53..61].copy_from_slice(&f64::NAN.to_le_bytes());
+        assert!(floor_cut(Data(&row)).is_err());
+        assert!(floor_cut(Data(&row[..100])).is_err());
+    }
+}
+
+/// The structure option is local to the view. Its 16-bit enum precedes
+/// a timestamp and the reverse link to the options that own this row.
+fn read_structure(v: Data<'_>) -> Result<(Id, openarchistudio_core::graphics::StructureDisplay)> {
+    use openarchistudio_core::graphics::StructureDisplay;
+    require(
+        v.0.len() == 93
+            && v.short(39)? == 1
+            && matches!(v.short(41)?, 130 | 131)
+            && v.int(43)? == 3
+            && v.int(53)? == 36
+            && v.short(57)? == 1
+            && v.byte(59)? == 0x12
+            && v.id(60)? == 0xd7fb8f344d565b4292531ff91da62831
+            && v.byte(92)? == 0,
+        "structure display record",
+    )?;
+    // API_StructureDisplay values, not the order of the labels in the menu.
+    let mode = match v.short(47)? {
+        0 => StructureDisplay::EntireModel,
+        1 => StructureDisplay::CoreOnly,
+        2 => StructureDisplay::WithoutFinishes,
+        3 => StructureDisplay::LoadBearingCoreOnly,
+        _ => return Err("unknown structure display".into()),
+    };
+    Ok((v.id(76)?, mode))
+}
+
+pub(super) fn structure_option(db: &Records, options: Data<'_>) -> Result<Option<openarchistudio_core::graphics::StructureDisplay>> {
+    let ids = db.many(options, "view-structure");
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let &[id] = ids.as_slice() else { return Err("ambiguous structure display".into()) };
+    let (parent, mode) = read_structure(db.get(id))?;
+    require(db.is(parent, "view-options") && std::ptr::eq(db.get(parent).0, options.0), "mismatched structure display owner")?;
+    Ok(Some(mode))
+}
+
+#[test]
+fn structure_display_recognises_versioned_values_and_rejects_bad_headers() {
+    use openarchistudio_core::graphics::StructureDisplay::*;
+    let mut row = [0u8; 93];
+    row[39] = 1;
+    row[43] = 3;
+    row[53] = 36;
+    row[57] = 1;
+    row[59] = 0x12;
+    row[60..76].copy_from_slice(&0xd7fb8f344d565b4292531ff91da62831u128.to_be_bytes());
+    row[76..92].copy_from_slice(&67u128.to_be_bytes());
+    for version in [130, 131] {
+        row[41] = version;
+        for (i, mode) in [EntireModel, CoreOnly, WithoutFinishes, LoadBearingCoreOnly].into_iter().enumerate() {
+            row[47] = i as u8;
+            assert_eq!(read_structure(Data(&row)).unwrap(), (67, mode));
+        }
+    }
+    for (offset, invalid) in [(47, 4), (48, 1), (39, 0), (41, 132), (60, 0), (59, 0), (57, 2)] {
+        let mut bad = row;
+        bad[offset] = invalid;
+        assert!(read_structure(Data(&bad)).is_err());
+    }
+    assert!(read_structure(Data(&row[..92])).is_err());
 }
 
 fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
@@ -448,6 +693,7 @@ fn read(db: &Records, id: Id, folder: &str) -> Result<(SourceView, Option<i32>, 
             layers: get("view-layers"),
             pens: get("view-pens"),
             model_options: get("view-model"),
+            model_options_id: library::combination_id(db, options).map(native_guid),
             overrides: get("view-overrides"),
             dimensions: get("view-dimensions"),
             renovation: get("view-renovation"),
@@ -1068,6 +1314,7 @@ impl Project<'_> {
             layers: String::new(),
             pens: String::new(),
             model_options: String::new(),
+            model_options_id: None,
             overrides: String::new(),
             dimensions: String::new(),
             renovation: String::new(),
@@ -1464,6 +1711,16 @@ impl Project<'_> {
                         continue;
                     }
                 };
+                if let Some(key) = data.model_options_id {
+                    match self.session.model.model_options.sets.get(&key) {
+                        None => {
+                            data.model_options_id = None;
+                            self.report.partial(id, "missing model options combination");
+                        }
+                        Some(set) if data.model_options.is_empty() => data.model_options.clone_from(&set.name),
+                        Some(_) => {}
+                    }
+                }
                 if let Some(level) = level {
                     if data.name.trim().is_empty()
                         && let Some(storey) = self.levels.get(&level)
@@ -1564,6 +1821,51 @@ impl Project<'_> {
                     g.sun.azimuth = azimuth.rem_euclid(360.);
                     g.sun.altitude = altitude.clamp(0.1, 90.);
                 }
+                if let Ok(options) = db.one(db.get(id), "view-source").and_then(|v| db.one(v, "view-options")) {
+                    if level.is_some() {
+                        apply_floor_cut(db, options, self.session.model_mut(), id, &mut self.report);
+                    }
+                    let structure = structure_option(db, options).unwrap_or_else(|why| {
+                        self.report.partial(id, &why);
+                        None
+                    });
+                    let numbers = dimensions::format(db, options).unwrap_or_else(|why| {
+                        self.report.partial(id, &why);
+                        None
+                    });
+                    for &key in std::iter::once(&data.id).chain(self.section_steps.get(&data.id).into_iter().flatten()) {
+                        if let Some(g) =
+                            self.session.model_mut().elements.get_mut(key).and_then(openarchistudio_core::graphics::graphics_mut)
+                        {
+                            if let Some(mode) = structure {
+                                g.structure = mode;
+                            }
+                            if let Some(format) = numbers {
+                                g.dimension_format = Some(format);
+                            }
+                        }
+                    }
+                }
+                // Store the initial screen position on the live view only.
+                // Keep the source bounds and every placed drawing's independent clip.
+                if (level.is_some() || matches!(data.kind.as_str(), "section-source" | "elevation-source"))
+                    && let Ok(record) =
+                        db.one(db.get(id), "view-source").and_then(|v| db.one(v, "view-options")).and_then(|v| db.one(v, "view-zoom"))
+                {
+                    let views = std::iter::once(&data.id).chain(self.section_steps.get(&data.id).into_iter().flatten());
+                    let m = self.session.model_mut();
+                    for &key in views {
+                        let Some(e) = m.elements.get_mut(key) else { continue };
+                        let (zero, g) = match e {
+                            Element::PlanView(p) => (0., &mut p.graphics),
+                            Element::Section(s) | Element::Elevation(s) => (s.start.dot((s.end - s.start).unit()), &mut s.graphics),
+                            _ => continue,
+                        };
+                        if let Err(e) = window_from_zoom(record, zero, g) {
+                            self.report.partial(id, &format!("initial window unavailable: {e}"));
+                        }
+                    }
+                }
                 sources.push(data);
             }
             if !rows.is_empty() && !folder.trim().is_empty() {
@@ -1584,6 +1886,29 @@ impl Project<'_> {
                 if let Some(s) = m.section(id) {
                     let step = SourceView { id, name: s.name.clone(), placements: Vec::new(), ..source.clone() };
                     sources.push(step);
+                }
+            }
+        }
+        for s in &sources {
+            if let Some(key) = s.model_options_id
+                && let Some(view) = m.elements.get_mut(s.id)
+                && let Some(g) = openarchistudio_core::graphics::graphics_mut(view)
+            {
+                g.model_options_id = Some(key);
+            }
+        }
+        if let Some((story, options)) = layers::plan_window(db) {
+            apply_floor_cut(db, options, m, story, &mut self.report);
+            if let Some(Element::Level(level)) = m.elements.get_mut(native_guid(story)) {
+                match dimensions::format(db, options) {
+                    Ok(Some(format)) => level.graphics.dimension_format = Some(format),
+                    Err(why) => self.report.partial(story, &why),
+                    Ok(None) => {}
+                }
+                match structure_option(db, options) {
+                    Ok(Some(mode)) => level.graphics.structure = mode,
+                    Err(why) => self.report.partial(story, &why),
+                    Ok(None) => {}
                 }
             }
         }

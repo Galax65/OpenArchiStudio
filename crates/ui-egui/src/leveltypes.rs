@@ -60,6 +60,7 @@ fn text_rows(tb: &mut Table, f: &mut TextForm<'_>, find: &mut String, fonts: &[S
         ComboBox::from_id_salt("elevation-type-font")
             .selected_text(f.font.as_str())
             .width(ui.available_width())
+            .truncate()
             .height(320.0)
             .show_ui(ui, |ui| {
                 ui.add(TextEdit::singleline(find).hint_text(t("Search fonts")).desired_width(180.0));

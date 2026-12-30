@@ -3,6 +3,109 @@
 use super::*;
 
 #[test]
+fn model_view_options_cancel_is_local_and_ok_creates_one_undo_step() {
+    let mut h = harness(BOX, 0.25, true);
+    let id = 100000;
+    let key = openarchistudio_core::ids::Guid::new();
+    h.state_mut().run("model_options", json!({"catalogue":{"plan":key,"sets":{(key.to_string()):{"name":"Sketch"}}}}));
+    h.run();
+    for apply in [false, true] {
+        h.state_mut().edit_model_options(json!(id));
+        h.run();
+        if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+            h.render().unwrap().save(std::path::Path::new(&folder).join("options.png")).unwrap();
+        }
+        h.get_by_value("Show full doors").click();
+        h.run();
+        press(&mut h, "Hide on floor plans");
+        press(&mut h, if apply { "OK" } else { "Cancel" });
+        assert!(h.state().select_title_block.is_none());
+        let m = &h.state().session.model;
+        let set = &m.model_options.sets[&key];
+        assert_eq!(set.construction.doors.showing == openarchistudio_core::model_options::Showing::Hidden, apply);
+        assert_eq!(openarchistudio_core::graphics::graphics_of(m, id).unwrap().model_options_id, apply.then_some(key));
+    }
+    h.state_mut().run("undo", json!({}));
+    h.run();
+    let m = &h.state().session.model;
+    assert_eq!(m.model_options.sets[&key].construction, Default::default());
+    assert_eq!(openarchistudio_core::graphics::graphics_of(m, id).unwrap().model_options_id, None);
+}
+
+#[test]
+fn saved_window_settings_keep_the_working_3d_view_virtual_until_an_edit_is_applied() {
+    let mut h = harness(BOX, 0.25, true);
+    let key = h.state().session.model.guid(100000);
+    h.state_mut().edit_source_view(key);
+    h.run();
+    let column = h.get_by_value("Entire model").rect();
+    for value in ["All layers", "Fine", "Automatic", "Default", "No Overrides", "No renovation filter", "Project settings", "Original zoom"]
+    {
+        let aligned = h.get_all_by_role(Role::ComboBox).any(|n| {
+            let r = n.rect();
+            n.value().as_deref() == Some(value) && (r.left() - column.left()).abs() < 1. && (r.right() - column.right()).abs() < 1.
+        });
+        assert!(aligned, "{value} should line up with {column:?}");
+    }
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("plan-view.png")).unwrap();
+    }
+    press(&mut h, "Cancel");
+    h.state_mut().open_3d(None);
+    h.run();
+    for apply in [false, true] {
+        assert!(h.state().session.model.default_3d().is_none());
+        h.state_mut().edit_working_3d();
+        h.run();
+        if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+            h.render().unwrap().save(std::path::Path::new(&folder).join("view3d.png")).unwrap();
+        }
+        h.get_by_value("Entire model").click();
+        h.run();
+        press(&mut h, "Without finishes");
+        press(&mut h, if apply { "OK" } else { "Cancel" });
+        assert!(h.state().select_title_block.is_none());
+    }
+    let m = &h.state().session.model;
+    let g = openarchistudio_core::graphics::graphics_of(m, m.default_3d().unwrap()).unwrap();
+    assert_eq!(g.structure, openarchistudio_core::graphics::StructureDisplay::WithoutFinishes);
+    h.state_mut().run("undo", json!({}));
+    h.run();
+    assert!(h.state().session.model.default_3d().is_none());
+}
+
+#[test]
+fn model_view_combinations_can_be_edited_in_russian_and_discarded_with_the_parent_view() {
+    use crate::lang::Lang;
+    let mut h = harness(BOX, 0.25, true);
+    let id = 100000;
+    let key = h.state().session.model.guid(id);
+    h.state_mut().lang = Lang::Russian;
+    h.state_mut().edit_source_view(key);
+    h.run();
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("view-ru.png")).unwrap();
+    }
+    press(&mut h, "…");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("options-ru.png")).unwrap();
+    }
+    h.get_by_value("Полный показ окон").click();
+    h.run();
+    press(&mut h, "Только проём");
+    if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+        h.render().unwrap().save(std::path::Path::new(&folder).join("opening-ru.png")).unwrap();
+    }
+    let (ok, cancel) = (crate::lang::t("OK"), crate::lang::t("Cancel"));
+    press(&mut h, ok);
+    assert!(h.state().session.model.model_options.is_default());
+    press(&mut h, cancel);
+    let m = &h.state().session.model;
+    assert!(m.model_options.is_default());
+    assert!(openarchistudio_core::graphics::graphics_of(m, id).unwrap().model_options_id.is_none());
+}
+
+#[test]
 fn document_from_3d_window() {
     let mut h = harness(BOX, 0.25, true);
     h.state_mut().open_3d(None);

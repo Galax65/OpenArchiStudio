@@ -32,6 +32,10 @@ pub enum Base {
     Above,
     /// The next level down from the plan's; none below, no limit.
     Below,
+    /// Two or more storeys from the plan, positive above, negative below.
+    Stories(i16),
+    /// A fixed elevation in the project coordinate system.
+    ProjectZero,
     /// No limit: the top as high as the model goes, the bottom and the view depth as low.
     Unlimited,
     /// A level named, by GUID.
@@ -74,6 +78,10 @@ pub struct ViewRange {
     pub bottom_from: Base,
     #[serde(skip_serializing_if = "Base::is_associated")]
     pub depth_from: Base,
+    /// Independent lower bound, measured from project zero. Only elements
+    /// requesting an absolute projection use it. Zero is a valid bound.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub absolute_limit: Option<f64>,
 }
 
 impl Default for ViewRange {
@@ -86,6 +94,7 @@ impl Default for ViewRange {
             top_from: Base::Associated,
             bottom_from: Base::Associated,
             depth_from: Base::Associated,
+            absolute_limit: None,
         }
     }
 }
@@ -153,6 +162,7 @@ pub struct PlanRange {
     pub cut: f64,
     pub bottom: f64,
     pub depth: f64,
+    pub absolute_limit: Option<f64>,
 }
 
 /// Where an element stands in a plan's view range, by its lowest and highest points: what the plan draws of it.
@@ -169,6 +179,17 @@ pub enum Zone {
 }
 
 impl PlanRange {
+    /// Apply a separate lower display limit only to projections requesting
+    /// it. No halftone band is drawn under an absolute limit.
+    pub fn for_projection(self, m: &Model, id: crate::model::Id) -> Self {
+        if let Some(depth) = self.absolute_limit
+            && m.plan_symbol(id).is_some_and(|s| s.absolute_limit)
+        {
+            return Self { bottom: depth, depth, ..self };
+        }
+        self
+    }
+
     /// Where an element whose lowest point is `bottom` and highest `top` stands, mm; none, where the plan doesn't see it: all
     /// of it over the top, or under the view depth. One whose top touches the bottom is in projection, and one whose top
     /// touches the view depth in the underlay.
@@ -215,6 +236,20 @@ impl Model {
             Base::Associated => self.elevation(level) + offset,
             Base::Above => self.level_above(level).map_or(f64::INFINITY, |a| self.elevation(a) + offset),
             Base::Below => self.level_below(level).map_or(f64::NEG_INFINITY, |b| self.elevation(b) + offset),
+            Base::ProjectZero => offset,
+            Base::Stories(n) => {
+                let origin = self.elevation(level);
+                let mut levels = self.levels();
+                // Several named levels may describe the same elevation.
+                levels.dedup_by(|a, b| (a.1.elevation - b.1.elevation).abs() <= TOL);
+                let nth = usize::from(n.unsigned_abs()).saturating_sub(1);
+                let other = if n > 0 {
+                    levels.into_iter().filter(|(_, l)| l.elevation > origin + TOL).nth(nth)
+                } else {
+                    levels.into_iter().rev().filter(|(_, l)| l.elevation < origin - TOL).nth(nth)
+                };
+                other.map_or(none, |(_, l)| l.elevation + offset)
+            }
             Base::Unlimited => none,
             // A level that isn't there (`Model::check` says so) is the plan's own.
             Base::Level(g) => self.level(g).map_or(self.elevation(level), |l| l.elevation) + offset,
@@ -224,7 +259,13 @@ impl Model {
     /// The heights of range `r` in a plan of `level`, as they are: the top may be under the cut plane.
     pub fn range_heights(&self, level: Guid, r: &ViewRange) -> PlanRange {
         let z = |p| self.plane_height(level, r, p);
-        PlanRange { top: z(Plane::Top), cut: z(Plane::Cut), bottom: z(Plane::Bottom), depth: z(Plane::Depth) }
+        PlanRange {
+            top: z(Plane::Top),
+            cut: z(Plane::Cut),
+            bottom: z(Plane::Bottom),
+            depth: z(Plane::Depth),
+            absolute_limit: r.absolute_limit,
+        }
     }
 
     /// Whether the view range plan `key` has, its own or its template's, is sound: the levels it names are levels, and its
@@ -249,6 +290,8 @@ impl Model {
                 Base::Associated => "its own level".to_string(),
                 Base::Above => "the level above".to_string(),
                 Base::Below => "the level below".to_string(),
+                Base::ProjectZero => "project zero".to_string(),
+                Base::Stories(n) => format!("{n:+} stories"),
                 Base::Unlimited => return "unlimited".to_string(),
                 Base::Level(g) => self.level(g).map_or_else(|| g.to_string(), |l| format!("`{}`", l.name)),
             };
@@ -275,10 +318,20 @@ pub(crate) fn range_ok(who: &str, r: &ViewRange, template: bool) -> Result<(), S
     for (what, v) in [("cut", r.cut), ("bottom", r.bottom), ("depth", r.depth)].into_iter().chain(r.top.map(|t| ("top", t))) {
         crate::model::coord(&format!("{who} view range {what}"), v)?;
     }
+    if let Some(z) = r.absolute_limit {
+        crate::model::coord(&format!("{who} absolute display limit"), z)?;
+    }
+    for p in [Plane::Top, Plane::Bottom, Plane::Depth] {
+        if let (Base::Stories(n), _) = r.plane(p)
+            && (n.unsigned_abs() < 2 || n == i16::MIN || (n > 0) != (p == Plane::Top))
+        {
+            return Err(format!("{who} view range {}: use a positive story count above or negative below, magnitude 2 to 32767", p.name()));
+        }
+    }
     if template && r.levels().next().is_some() {
         return Err(format!(
             "{who} view range names a level; a template's planes are measured from the level of each plan that follows it: \
-             associated, above, below or unlimited"
+             associated, above, below, stories, project_zero or unlimited"
         ));
     }
     // The planes measured from the plan's own level can be put in order without a plan; the others, in each plan.

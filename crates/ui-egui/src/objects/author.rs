@@ -68,7 +68,7 @@ impl Draft {
 
     fn fields(&mut self, ui: &mut Ui, m: &Model) {
         let prev = self.selected;
-        ComboBox::from_id_salt("object-template").width(300.).selected_text(&self.templates[self.selected].0).show_ui(ui, |ui| {
+        crate::dropdown::field(ui, "object-template").selected_text(&self.templates[self.selected].0).show_ui(ui, |ui| {
             for (i, (name, _)) in self.templates.iter().enumerate() {
                 ui.selectable_value(&mut self.selected, i, name);
             }
@@ -79,7 +79,7 @@ impl Draft {
         ui.label(t("Name"));
         ui.text_edit_singleline(&mut self.name);
         ui.label(t(msg!("Variant")));
-        ComboBox::from_id_salt("object-size").width(210.).selected_text(&self.variant).show_ui(ui, |ui| {
+        crate::dropdown::field(ui, "object-size").selected_text(&self.variant).show_ui(ui, |ui| {
             for key in self.object.types.keys() {
                 ui.selectable_value(&mut self.variant, key.clone(), key);
             }
@@ -92,7 +92,7 @@ impl Draft {
                 ui.push_id(i, |ui| {
                     ui.label(format!("{} · {}", detail.object, detail.type_name));
                     if let Some(part) = self.object.nested.iter().find(|f| f.name == detail.object) {
-                        ComboBox::from_id_salt("detail-size").width(210.).selected_text(&detail.type_name).show_ui(ui, |ui| {
+                        crate::dropdown::field(ui, "detail-size").selected_text(&detail.type_name).show_ui(ui, |ui| {
                             for name in part.object.types.keys() {
                                 ui.selectable_value(&mut detail.type_name, name.clone(), name);
                             }
@@ -120,19 +120,20 @@ impl Draft {
                 let range = p.input_range(states.get(&p.name));
                 ui.push_id(&p.name, |ui| {
                     ui.label(p.input.as_ref().and_then(|s| s.title(crate::lang::get().code())).unwrap_or_else(|| t(&p.name)));
+                    let field_width = ui.available_width();
                     if let Some(data) = p.input.as_ref().filter(|s| !s.choices.is_empty()) {
                         let text = |v: &Value| crate::properties::choice_word(data, v);
-                        ComboBox::from_id_salt("choices").selected_text(text(&value)).show_ui(ui, |ui| {
+                        crate::dropdown::field(ui, "choices").selected_text(text(&value)).show_ui(ui, |ui| {
                             for v in data.choices.iter().filter(|v| range.allows(v)) {
                                 ui.selectable_value(&mut value, v.clone(), text(v));
                             }
                         });
                     } else if p.kind == Kind::Material {
                         let mut name = value.as_str().unwrap_or_default().to_owned();
-                        crate::attributes::material_parameter(ui, m, 230., &mut name);
+                        crate::attributes::material_parameter(ui, m, field_width, &mut name);
                         value = json!(name);
                     } else if p.kind.entry().is_some() {
-                        crate::attributes::named_parameter(ui, m, p.kind, 230., &mut value);
+                        crate::attributes::named_parameter(ui, m, p.kind, field_width, &mut value);
                     } else if p.kind.text() {
                         let mut s = value.as_str().unwrap_or_default().to_owned();
                         if ui.text_edit_singleline(&mut s).changed() {

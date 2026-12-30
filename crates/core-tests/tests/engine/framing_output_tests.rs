@@ -456,3 +456,72 @@ fn an_unframed_compound_walls_finish_hidden_leaves_its_core_cut_in_plan_and_sect
     assert!(across(930.0, 1200.0), "the block, cut");
     assert!(!across(1100.0, 1200.0) && !across(1025.0, 1200.0) && !across(855.0, 1200.0), "no brick, insulation or plaster");
 }
+
+#[test]
+fn structure_display_keeps_the_same_wall_and_joint_in_plan_section_and_pick() {
+    let mut s = Session::new();
+    let w = first(&run(&mut s, "wall", json!({"points":[[0,0],[4200,0],[4200,2600]],"height":2800,"type":"Exterior - 300mm"})));
+    let join = openarchistudio_core::walls::outline(&s.model, w);
+    let id = s.model.view_named("Level 1").unwrap();
+    let view = View { cx: 1900., cy: 0., width: 800, height: 400, scale: 0.6, angle: 0. };
+    let sec = section(&mut s, [1050., -1000.], [1050., 1000.]);
+    let render_bands = |s: &Session| {
+        let d = render::draw(&s.model, id, view);
+        [100., 25., -70.].map(|y| d.pick_all(view.px(P2(1900., y)), 0.5).contains(&w))
+    };
+    for (mode, want) in [
+        ("entire_model", [true, true, true]),
+        ("without_finishes", [false, true, true]),
+        ("core_only", [false, false, true]),
+        ("entire_model", [true, true, true]),
+    ] {
+        let reply = run(&mut s, "graphics", json!({"view":id,"structure":mode}));
+        assert_eq!(reply["structure"], mode);
+        assert_eq!(render_bands(&s), want, "picked layers at {mode}");
+        run(&mut s, "graphics", json!({"view":sec,"structure":mode}));
+        let fill = section_fills(&s, sec, w);
+        assert_eq!([1100., 1025., 930.].map(|x| fill(x, 1200.)), want, "section at {mode}");
+        assert_eq!(openarchistudio_core::walls::outline(&s.model, w), join);
+    }
+    run(&mut s, "graphics", json!({"view":id,"hide":["wallthermal"],"structure":"without_finishes"}));
+    assert_eq!(render_bands(&s), [false, false, true]);
+    run(&mut s, "graphics", json!({"view":id,"structure":"entire_model"}));
+    assert_eq!(render_bands(&s), [true, false, true], "manual overrides survive");
+    run(&mut s, "layers", json!({"ids":[w],"layer":10}));
+    run(&mut s, "layers", json!({"view":id,"combination":1}));
+    run(&mut s, "graphics", json!({"view":id,"structure":"core_only"}));
+    assert_eq!(render_bands(&s), [false; 3], "a hidden project layer wins");
+    assert!(Look::of(&s.model, sec).shows(w), "the section keeps its own layers");
+}
+
+#[test]
+fn structure_display_bearing_is_per_instance_and_survives_undo_and_save() {
+    use openarchistudio_core::graphics::{LOAD_BEARING, STRUCTURAL_FUNCTION, StructureDisplay};
+    let mut s = Session::new();
+    run(&mut s, "parameter", json!({"name":STRUCTURAL_FUNCTION,"kind":"text","categories":["wall"]}));
+    let mut make = |y| first(&run(&mut s, "wall", json!({"points":[[0,y],[3500,y]],"type":"Exterior - 300mm"})));
+    let [a, b, c] = [0, 1200, 2400].map(&mut make);
+    run(&mut s, "modify", json!({"ids":[a],"params":{(STRUCTURAL_FUNCTION):LOAD_BEARING}}));
+    run(&mut s, "modify", json!({"ids":[b],"params":{(STRUCTURAL_FUNCTION):"Non-load-bearing"}}));
+    let id = s.model.view_named("Level 1").unwrap();
+    let visible = |m: &openarchistudio_core::model::Model| {
+        let look = Look::of(m, id);
+        [a, b, c].map(|k| look.shows(k))
+    };
+    assert_eq!(visible(&s.model), [true; 3]);
+    run(&mut s, "graphics", json!({"view":id,"structure":"load_bearing_core_only"}));
+    assert_eq!(visible(&s.model), [true, false, false]);
+    assert!(Look::of(&s.model, id).hides_layer(openarchistudio_core::model::Function::Finish));
+    let read = openarchistudio_core::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert_eq!(visible(&read), [true, false, false]);
+    let g = openarchistudio_core::graphics::graphics_of(&read, id).unwrap();
+    assert_eq!(g.structure, StructureDisplay::LoadBearingCoreOnly);
+    assert_eq!(openarchistudio_core::graphics::Graphics::for_camera(Some(g)).structure, g.structure);
+    run(&mut s, "modify", json!({"ids":[b],"params":{(STRUCTURAL_FUNCTION):LOAD_BEARING}}));
+    assert_eq!(visible(&s.model), [true, true, false]);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(visible(&s.model), [true, false, false]);
+    run(&mut s, "undo", json!({}));
+    assert_eq!(visible(&s.model), [true; 3]);
+    assert!(s.execute("graphics", &json!({"view":id,"structure":"not_a_mode"})).is_err());
+}

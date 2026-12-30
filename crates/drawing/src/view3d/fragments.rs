@@ -31,7 +31,7 @@ pub struct Fragment {
 impl Fragment {
     fn make(m: &Model, id: Id, e: &Element, components: &mut crate::component_geometry::Components) -> Self {
         // These categories read no wall index, host geometry or spatial neighbours.
-        let solids = solids_in_with(m, &[(id, e)], None, components);
+        let solids = parts::with_components(m, &[(id, e)], None, components);
         let points = (!solids.is_empty()).then(|| extremes(solids.iter().flat_map(Solid::corners)));
         let bounds = points.as_ref().and_then(|p| super::bounds(p.iter().copied()));
         Self { solids: solids.into_iter().map(Arc::new).collect(), points, bounds }
@@ -212,7 +212,7 @@ impl SectionCache {
                     boxes.push(super::bounds(points.iter().copied()));
                     placed.push((id, points));
                 } else {
-                    let own = solids_in_with(m, &[(id, e)], Some(&index), &mut components);
+                    let own = parts::with_components(m, &[(id, e)], Some(&index), &mut components);
                     if !own.is_empty() {
                         uncached += 1;
                         let points = extremes(own.iter().flat_map(Solid::corners));

@@ -66,7 +66,7 @@ fn length(ui: &mut Ui, v: &mut f64, units: Units) {
 /// A drop-down of `options`, by what each reads as.
 fn pick<T: Clone + PartialEq>(ui: &mut Ui, salt: &str, value: &mut T, options: &[(T, String)]) {
     let now = options.iter().find(|(v, _)| v == value).map(|(_, l)| l.clone()).unwrap_or_default();
-    egui::ComboBox::from_id_salt(("railing-edit", salt)).selected_text(now).width(190.0).show_ui(ui, |ui| {
+    crate::dropdown::sized(ui, ("railing-edit", salt), 190.).selected_text(now).show_ui(ui, |ui| {
         for (v, l) in options {
             if ui.selectable_label(v == value, l).clicked() {
                 *value = v.clone();
@@ -1039,7 +1039,7 @@ impl BimApp {
                 .material
                 .clone()
                 .unwrap_or_else(|| if by_type.is_empty() { tf("By type ({})", &[&none]) } else { tf("By type ({})", &[&by_type]) });
-            egui::ComboBox::from_id_salt("railing-part-material").selected_text(shown).width(190.0).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "railing-part-material", 190.).selected_text(shown).show_ui(ui, |ui| {
                 if ui.selectable_label(edit.material.is_none(), t("By type")).clicked() {
                     changes = Some(json!({"material": null}));
                 }

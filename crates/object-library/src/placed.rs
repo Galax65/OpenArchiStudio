@@ -7,6 +7,32 @@ mod counters;
 
 /// A part's GUID and revision.
 type Key = (String, String);
+/// The view's parameter tables are separate from the placement parameters.
+pub type ModelGlobals<'a> = [openarchistudio_oas::model_options::ProjectLibrary<'a>];
+
+#[derive(Debug)]
+pub(super) struct ModelOptions {
+    pub(super) revision: String,
+    pub(super) fields: BTreeMap<String, (&'static str, f64)>,
+    pub(super) text: BTreeMap<String, String>,
+}
+
+impl ModelOptions {
+    pub(super) fn read(revision: &str, table: &[u8]) -> Result<Self> {
+        let mut scripts = source::Scripts::default();
+        binary::placed(table, &mut Part::default(), &mut scripts)?;
+        let text = scripts
+            .constants
+            .into_iter()
+            .filter_map(|(name, value)| {
+                let name = name.strip_prefix("string:")?;
+                (!name.contains('[')).then(|| (name.to_owned(), value))
+            })
+            .collect();
+        Ok(Self { revision: revision.to_owned(), fields: scripts.fields, text })
+    }
+}
+
 /// The table of parameters a project stores for each placement, and what it says of the wall of a door or a window.
 pub type Tables = BTreeMap<Key, BTreeMap<u128, (Vec<u8>, Value)>>;
 /// A translation, and the values of its inputs in each placement it is of.
@@ -200,12 +226,13 @@ pub fn placed_parts(
     partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<Key, Vec<Placed>>> {
-    with_assets(paths, tables, project, partial, cancelled, None)
+    with_assets(paths, tables, &mut [], project, partial, cancelled, None)
 }
 
 pub(super) fn with_assets(
     paths: &[PathBuf],
     tables: &Tables,
+    globals: &mut ModelGlobals<'_>,
     project: &[(u128, String, &[u8])],
     partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
@@ -214,12 +241,29 @@ pub(super) fn with_assets(
     let lower = |(guid, revision): &Key| (guid.to_ascii_lowercase(), revision.to_ascii_lowercase());
     let ids = tables.keys().map(|key| lower(key).0).collect();
     let existing: Vec<_> = paths.iter().filter(|p| p.exists()).map(PathBuf::as_path).collect();
-    if tables.is_empty() || existing.is_empty() && project.is_empty() {
+    if tables.is_empty() && globals.is_empty() || existing.is_empty() && project.is_empty() {
         return Ok(BTreeMap::new());
     }
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     let mut catalog = inspect_budgeted(&existing, cancelled, Catalog { selection: Some(ids), ..Default::default() }, &mut budget)?;
     project_parts(&mut catalog, project, &mut budget, partial, cancelled)?;
+    for g in globals.iter().filter(|g| g.plan || g.model) {
+        if cancelled() {
+            return Err("cancelled".into());
+        }
+        budget.take(g.table.len())?;
+        for (role, active) in [("2DSC", g.plan), ("3DSC", g.model)] {
+            if active {
+                match ModelOptions::read(&g.library.revision, g.table) {
+                    Ok(options) => {
+                        catalog.model_options.entry(role).or_default().insert(g.library.guid.clone(), options);
+                    }
+                    Err(why) => partial(g.id, &why),
+                }
+            }
+        }
+    }
+    convert::options::describe(&catalog, globals, cancelled)?;
     let mut index = BTreeMap::new();
     for entry in &catalog.entries {
         if let Some(p) = entry.part.as_ref().filter(|p| p.placeable && entry.error.is_none()) {

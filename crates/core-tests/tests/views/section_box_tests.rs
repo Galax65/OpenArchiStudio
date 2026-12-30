@@ -373,3 +373,99 @@ fn a_dependent_view_follows_the_box_as_its_parent_does_and_the_flag_is_saved() {
     assert_eq!(back.shown_range(view).cut, 1500.0);
     assert!(s.execute("modify", &json!({"id": view, "section_box": "yes"})).is_err());
 }
+
+#[test]
+fn stories_3d_validate_levels_and_keep_the_default_view_lazy() {
+    let mut s = Session::new();
+    let first = s.model.guid(s.model.levels()[0].0);
+    let last = s.model.guid(s.model.levels()[1].0);
+    let range = json!({"first": first,"last":last,"cut":true});
+    assert_eq!(run(&mut s, "graphics", json!({"view":"{3D}"}))["stories_3d"], Value::Null);
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":null}));
+    fails(&mut s, "graphics", json!({"view":"Level 1","stories_3d":range}));
+    fails(&mut s, "graphics", json!({"view":"{3D}","stories_3d":{"first":last,"last":first}}));
+    fails(&mut s, "graphics", json!({"view":"{3D}","stories_3d":{"first":first,"last":openarchistudio_core::model::Guid::new()}}));
+    assert!(s.model.default_3d().is_none());
+    assert_eq!(run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":range}))["stories_3d"], range);
+    let back = openarchistudio_core::model::Model::read(&s.model.to_json().unwrap()).unwrap().0;
+    let id = back.default_3d().unwrap();
+    let refs = back.elements.get(id).unwrap().refs();
+    assert!(refs.contains(&first) && refs.contains(&last));
+    let band = Look::of(&back, id).story_band().unwrap();
+    assert!(band.cut && band.top.is_none());
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":null}));
+    assert!(Look::of_3d(&s.model).story_band().is_none());
+    run(&mut s, "undo", json!({}));
+    assert_eq!(run(&mut s, "graphics", json!({"view":"{3D}"}))["stories_3d"], range);
+}
+
+#[test]
+fn stories_3d_keep_crossings_and_intersect_manual_cuts() {
+    let mut s = Session::new();
+    let first = s.model.guid(s.model.levels()[0].0);
+    let last = s.model.guid(s.model.levels()[1].0);
+    let split = s.model.elevation(last);
+    let short = run(&mut s, "wall", json!({"points":[[0,0],[2400,0]],"height":split}))["ids"][0].as_u64().unwrap();
+    let high = run(&mut s, "wall", json!({"points":[[3000,0],[5400,0]],"level":"Level 2","height":1500}))["ids"][0].as_u64().unwrap();
+    let crossing = run(&mut s, "wall", json!({"points":[[6000,0],[8400,0]],"height":split+1500.}))["ids"][0].as_u64().unwrap();
+    let low = json!({"first":first,"last":first,"cut":false});
+    let upper = json!({"first":last,"last":last,"cut":false});
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":low}));
+    let look = Look::of_3d(&s.model);
+    let scene = Scene::for_look(&s.model, &look);
+    let cam = scene.fit(AZIMUTH, ELEVATION, 600, 400);
+    let pick = |x, z| {
+        let (x, y, _) = cam.project([x, 0., z]);
+        (x, y)
+    };
+    let a = pick(7200., split + 750.);
+    let b = pick(7200., split - 750.);
+    let masked = scene.look_in_stories(&look);
+    assert!(masked.shows(short) && masked.shows(crossing) && !masked.shows(high));
+    assert!(masked.section_box().is_none());
+    let image = scene.render_in(&cam, &[], &look);
+    assert_eq!(image.pick(a.0, a.1), Some(crossing));
+    assert!(scene.hit(&cam, a, &look).is_some());
+    let mesh = gpu::Mesh::new(&scene, &look).unwrap();
+    assert_eq!(mesh.triangles(), scene.shown(&look));
+    assert!(scene.facets(&look).all(|f| f.owner != high));
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":upper}));
+    let upper_look = Look::of_3d(&s.model);
+    let masked = scene.look_in_stories(&upper_look);
+    assert!(!masked.shows(short) && masked.shows(high) && masked.shows(crossing));
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":{"first":first,"last":first,"cut":true}}));
+    let look = Look::of_3d(&s.model);
+    let image = scene.render_in(&cam, &[], &look);
+    assert_eq!((image.pick(a.0, a.1), image.pick(b.0, b.1)), (None, Some(crossing)));
+    assert!(scene.hit(&cam, a, &look).is_none());
+    let manual = ([-500., -500., 500.], [9000., 500., split + 600.]);
+    run(&mut s, "section_box", json!({"min":manual.0,"max":manual.1}));
+    let look = Look::of_3d(&s.model);
+    assert_eq!(look.manual_section_box(), Some(manual));
+    assert_eq!(look.section_box(), Some((manual.0, [9000., 500., split])));
+    let outside = look.with_section_box(Some(([-500., -500., split + 100.], manual.1)));
+    assert!(scene.hit(&cam, b, &outside).is_none());
+    assert!(scene.hit(&cam, a, &outside).is_none());
+    let before = s.model.clone();
+    run(&mut s, "modify", json!({"id":crossing,"height":1200}));
+    let after = scene.update(&before, &s.model);
+    assert!(!after.look_in_stories(&masked).shows(crossing));
+}
+
+#[test]
+fn stories_3d_document_inherits_its_range_and_keeps_its_own_settings() {
+    let mut s = Session::new();
+    let first = s.model.guid(s.model.levels()[0].0);
+    let low = run(&mut s, "wall", json!({"points":[[0,0],[2400,0]],"height":1800}))["ids"][0].as_u64().unwrap();
+    let high = run(&mut s, "wall", json!({"points":[[3000,0],[5400,0]],"level":"Level 2","height":1800}))["ids"][0].as_u64().unwrap();
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":{"first":first,"last":first}}));
+    let id = run(&mut s, "document_3d", json!({"name":"Study","target":[2700,0,2400],"width":9600,"height":7600,"scale":50}))["id"]
+        .as_u64()
+        .unwrap();
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":null}));
+    let view = openarchistudio_core::sheet::draw_view(&s.model, id, 50.).unwrap();
+    assert!(view.owners.contains(&Some(low)) && !view.owners.contains(&Some(high)));
+    run(&mut s, "graphics", json!({"view":id,"stories_3d":null}));
+    let whole = openarchistudio_core::sheet::draw_view(&s.model, id, 50.).unwrap();
+    assert!(whole.owners.contains(&Some(low)) && whole.owners.contains(&Some(high)));
+}

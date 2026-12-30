@@ -46,6 +46,7 @@ pub mod document;
 
 pub mod gpu;
 mod lining;
+mod stories;
 
 /// Indexed by the same surface slot as a texture, including matt finishes
 /// without an image. The lookup is shared by the CPU and the GPU.
@@ -361,7 +362,7 @@ pub fn solids_and_extremes(m: &Model) -> Made {
 }
 
 pub(crate) fn solids_and_extremes_cancellable(m: &Model, joins: u32, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Made> {
-    solids_and_extremes_among(m, None, joins, cancelled)
+    parts::section(m, joins, cancelled)
 }
 
 /// The internal-coordinate boxes of the named elements' 3D geometry. Elements without geometry have no entry.
@@ -379,7 +380,7 @@ pub(crate) fn element_solids(m: &Model, elements: &[(Id, &Element)], index: &wal
             match e {
                 Element::Component(_) => out.push((id, (Vec::new(), Some(lazy_points(m, id, e, &mut components))))),
                 _ => {
-                    let own = solids_in_with(m, &[(id, e)], Some(index), &mut components);
+                    let own = parts::with_components(m, &[(id, e)], Some(index), &mut components);
                     let points = (!own.is_empty()).then(|| extremes(own.iter().flat_map(Solid::corners)));
                     out.push((id, (own, points)));
                 }
@@ -444,7 +445,7 @@ pub(crate) fn solids_and_extremes_deferred(m: &Model, cancelled: &(dyn Fn() -> b
                 boxes.push(Some(reach));
                 deferred.push(true);
             } else {
-                let own = solids_in_with(m, &[(id, e)], Some(&index), &mut components);
+                let own = parts::with_components(m, &[(id, e)], Some(&index), &mut components);
                 if !own.is_empty() {
                     let points = extremes(own.iter().flat_map(Solid::corners));
                     boxes.push(bounds(points.iter().copied()));
@@ -555,8 +556,15 @@ pub fn reaching_voids(m: &Model, id: Id) -> Vec<(Id, Vec<Vec<[P3; 3]>>)> {
 /// The rings in plan where the level plane at height `z_at(centre)` cuts each void that a component on a face of `host`
 /// cuts it with: `z_at` given the middle of the void's box in plan, so a plan finds the hole just inside the face it sees.
 pub(crate) fn host_holes(m: &Model, host: Id, z_at: impl Fn(P2) -> Option<f64>) -> Vec<Vec<P2>> {
+    visible_host_holes(m, host, z_at, |_| true)
+}
+
+pub(crate) fn visible_host_holes(m: &Model, host: Id, z_at: impl Fn(P2) -> Option<f64>, show: impl Fn(Id) -> bool) -> Vec<Vec<P2>> {
     let mut out = Vec::new();
-    for (_, voids) in m.hosted_voids(host) {
+    for (id, voids) in m.hosted_voids(host) {
+        if !show(id) {
+            continue;
+        }
         for v in voids {
             let (lo, hi) = tri_box(&v);
             let Some(z) = z_at(P2((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0)) else { continue };
@@ -579,6 +587,11 @@ fn curtain_copies(
     shapes: &mut Vec<Vec<[P3; 3]>>,
 ) -> Vec<(usize, crate::component_geometry::ComponentInstance)> {
     use crate::curtain;
+    // The full-detail instancing offsets are only valid for a full
+    // curtain. A scheme or a simplified profile has other triangles.
+    if m.model_options.model_parts(None).curtain != Default::default() {
+        return Vec::new();
+    }
     let l = curtain::layout(m, w);
     let f = &l.surface;
     let mut out = Vec::with_capacity(l.parts.len());
@@ -1530,6 +1543,9 @@ fn by_elements(solids: Vec<Solid>, n: usize) -> Vec<Vec<Solid>> {
 /// every picture of it is drawn from.
 pub struct Scene {
     joins: u32,
+    model_options_id: Option<crate::ids::Guid>,
+    options: Option<crate::model_options::Revision>,
+    story_mask: std::sync::Mutex<Option<Arc<crate::graphics::StoryMask>>>,
     pub tris: tris::Tris,
     pub planes: Vec<u32>,
     pub smooth: Vec<Option<Arc<[P3; 3]>>>,
@@ -2053,8 +2069,10 @@ impl Scene {
     }
 
     /// True if the same model can supply this view without re-cutting the solids.
-    pub fn fits_joins(&self, look: &Look) -> bool {
+    pub fn fits(&self, m: &Model, look: &Look) -> bool {
         self.joins == look.joins
+            && self.model_options_id == look.model_options_id
+            && self.options.as_ref().is_some_and(|o| o.is_for(m, look.model_options_id))
     }
 
     pub fn for_look(m: &Model, look: &Look) -> Scene {
@@ -2062,7 +2080,10 @@ impl Scene {
     }
 
     pub fn for_look_cancellable(m: &Model, look: &Look, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
-        Self::new_among_cancellable(m, None, look.joins, cancelled)
+        let snapshot = m.with_geometry_options(look.model_options_id);
+        let mut scene = Self::new_among_cancellable(snapshot.as_ref(), None, look.joins, cancelled)?;
+        scene.model_options_id = look.model_options_id;
+        Some(scene)
     }
 
     /// Build a view snapshot, releasing superseded work between its expensive stages.
@@ -2093,6 +2114,8 @@ impl Scene {
         if cancelled() {
             return None;
         }
+        let snapshot = m.with_geometry_options(None);
+        let m = snapshot.as_ref();
         let mut made = Making::empty(m);
         // A batch at a time, its elements' triangles made, their faces named and painted, on every core; then put in their
         // order on this one, their planes numbered and each copy of a shape among them held once. The whole scene's triangles,
@@ -2116,7 +2139,7 @@ impl Scene {
                 made.one(m, r);
             }
         };
-        solids_by_batch(m, among, joins, cancelled, |batch| {
+        parts::by_batch(m, among, joins, cancelled, |batch| {
             let mut solids = std::mem::take(&mut carried);
             solids.extend(batch);
             let last = solids.last().map(Solid::owner);
@@ -2151,6 +2174,9 @@ impl Scene {
         let mappings = mapping::Maps::for_scene(m, &made.spans, &made.tris, &made.skins, cancelled)?;
         Some(Scene {
             joins,
+            model_options_id: None,
+            options: Some(crate::model_options::Revision::of(m)),
+            story_mask: Default::default(),
             tris: made.tris,
             planes: made.planes,
             smooth: made.smooth,
@@ -2420,6 +2446,7 @@ impl Scene {
         self.shapes.clear();
         self.shape_keys.clear();
         self.spans.clear();
+        self.story_mask = Default::default();
         self.edges = OnceLock::new();
         self.near = OnceLock::new();
         self
@@ -2429,6 +2456,9 @@ impl Scene {
     pub fn bare(tris: Vec<Tri>) -> Scene {
         Scene {
             joins: 0,
+            model_options_id: None,
+            options: None,
+            story_mask: Default::default(),
             tris: tris.into(),
             planes: Vec::new(),
             smooth: Vec::new(),
@@ -2901,8 +2931,10 @@ type Chosen = (Vec<(Scan, Arc<crate::cloud::lod::Indexed>)>, Vec<(usize, usize)>
 /// nodes of its index whose points are more than [`crate::cloud::lod::SPREAD`] px apart in the picture's parent, ranked across
 /// every scan by how big they are on the screen, no more than `most` points among them all. With `load`, a node not yet read is read; without, it's counted `missing`.
 fn chosen(m: &Model, cam: &Camera, look: &Look, most: usize) -> Chosen {
+    let scans = scans_of(m);
+    let look = stories::for_scans(look, &scans);
     let plain = look.is_plain();
-    let scans: Vec<(Scan, Arc<crate::cloud::lod::Indexed>, &crate::model::PointCloud)> = scans_of(m)
+    let scans: Vec<(Scan, Arc<crate::cloud::lod::Indexed>, &crate::model::PointCloud)> = scans
         .into_iter()
         .filter(|s| plain || look.shows(s.owner))
         .filter_map(|s| {
@@ -3059,6 +3091,9 @@ pub fn node_dots(look: &Look, origin: P3, want: &Want, points: &crate::cloud::lo
 impl Scene {
     /// How many triangles `look` shows: the number [`facets`](Self::facets) yields.
     pub fn shown(&self, look: &Look) -> usize {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         let plain = look.is_plain();
         self.tris.iter().filter(|t| (plain || t.seen_in(look)) && look.forms_show(t.vis, false)).count()
     }
@@ -3066,8 +3101,13 @@ impl Scene {
     /// The triangles `look` shows, in the scene's order and as a picture shades them, for a file to hold: what the card's mesh
     /// is made of, less the textures and the edges.
     pub fn facets<'a>(&'a self, look: &'a Look) -> impl Iterator<Item = Facet> + 'a {
-        let plain = look.is_plain();
-        self.tris.iter().enumerate().filter(move |(_, t)| (plain || t.seen_in(look)) && look.forms_show(t.vis, false)).map(move |(i, t)| {
+        let bound = self.look_in_stories(look);
+        let plain = bound.is_plain();
+        self.tris.iter().enumerate().filter_map(move |(i, t)| {
+            let look = bound.as_ref();
+            if !(plain || t.seen_in(look)) || !look.forms_show(t.vis, false) {
+                return None;
+            }
             let face = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
             let curve = self.smooth.get(i).and_then(Option::as_deref);
             // A curve's corners shade across their facets; one that comes out to nothing takes the triangle's own.
@@ -3075,7 +3115,7 @@ impl Scene {
                 let n = curve.map_or(face, |n| unit(n[k]));
                 if dot(n, n) > 0.5 { n } else { face }
             });
-            Facet { owner: t.owner, corners: t.p, normals, color: t.surface(look), clearness: t.alpha(look).min(100) }
+            Some(Facet { owner: t.owner, corners: t.p, normals, color: t.surface(look), clearness: t.alpha(look).min(100) })
         })
     }
 
@@ -3102,6 +3142,9 @@ impl Scene {
     /// Frame the selected solids in the existing scene. The temporary box
     /// affects the camera calculation only, never the displayed section.
     pub fn fit_selected(&self, cam: Camera, look: &Look, ids: &[Id]) -> Camera {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         // Clip the faces, not just their boxes. A diagonal wall can miss
         // the section entirely even if its box spans both sides of it.
         let projector = Camera { lens: None, ..cam }.projector();
@@ -3126,6 +3169,9 @@ impl Scene {
     /// What `look` shows of the model, fitted into `cam`'s picture from where it looks and through its lens: in perspective,
     /// with the eye as far back as lets all of it in.
     pub fn fit_from(&self, cam: Camera, look: &Look) -> Camera {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         let fitted = self.fit_parallel(Camera { lens: None, ..cam }, look);
         let Some(lens) = cam.lens else { return fitted };
         let cam = Camera { lens: Some(lens), ..fitted };
@@ -3176,6 +3222,9 @@ impl Scene {
     /// the left (`crossing` false) those wholly inside it, from the right those it touches too. As Revit's, it goes by where
     /// the model is, not what's in front: what lies behind something else is boxed as well.
     pub fn in_box(&self, cam: &Camera, a: (f64, f64), b: (f64, f64), crossing: bool, look: &Look) -> Vec<Id> {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         let (lo, hi) = (P2(a.0.min(b.0), a.1.min(b.1)), P2(a.0.max(b.0), a.1.max(b.1)));
         let inside = |q: P2| q.0 >= lo.0 && q.0 <= hi.0 && q.1 >= lo.1 && q.1 <= hi.1;
         let corners = [lo, P2(hi.0, lo.1), hi, P2(lo.0, hi.1)];
@@ -3194,16 +3243,25 @@ impl Scene {
         };
         // Each element: whether all of it is inside, and whether any of it is.
         let mut seen: BTreeMap<Id, (bool, bool)> = BTreeMap::new();
+        let projector = cam.projector();
+        let section = look.section_box();
         for t in self.every_tri().filter(|t| t.seen_in(look) && !crate::link::is_linked(t.owner)) {
-            let on = t.p.map(|p| {
-                let (x, y, _) = cam.project(p);
-                P2(x, y)
-            });
-            if on.iter().any(|q| !(q.0.is_finite() && q.1.is_finite())) {
-                continue;
+            let mut visit = |points: [P3; 3]| {
+                let on = points.map(|p| {
+                    let (x, y, _) = cam.project(p);
+                    P2(x, y)
+                });
+                if on.iter().any(|q| !(q.0.is_finite() && q.1.is_finite())) {
+                    return;
+                }
+                let e = seen.entry(t.owner).or_insert((true, false));
+                *e = (e.0 && on.iter().all(|q| inside(*q)), e.1 || (crossing && touches(&on)) || on.iter().any(|q| inside(*q)));
+            };
+            if section.is_some() {
+                document::cut(t.p, section, &projector, visit);
+            } else {
+                visit(t.p);
             }
-            let e = seen.entry(t.owner).or_insert((true, false));
-            *e = (e.0 && on.iter().all(|q| inside(*q)), e.1 || (crossing && touches(&on)) || on.iter().any(|q| inside(*q)));
         }
         // The levels, which are lines and a head over the picture rather than surfaces: by what of them is drawn, as Revit
         // boxes them, the far edges of each plane and its head.
@@ -3231,6 +3289,9 @@ impl Scene {
     /// The triangle of what `look` shows nearest the camera at pixel `at`, and how near (as `project` says): none where
     /// nothing is, or only what the section box cuts away.
     pub fn hit(&self, cam: &Camera, at: (f64, f64), look: &Look) -> Option<(f64, usize)> {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         match self.hit_near(cam, at, look) {
             Some(hit) => hit,
             None => self.hit_among(cam, at, look, 0..self.tris.len()),
@@ -3240,6 +3301,9 @@ impl Scene {
     /// [`hit`](Self::hit) among every triangle: the twin tests hold the hierarchy's to.
     #[cfg(any(test, feature = "oracles"))]
     pub fn hit_every(&self, cam: &Camera, at: (f64, f64), look: &Look) -> Option<(f64, usize)> {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         self.hit_among(cam, at, look, 0..self.tris.len())
     }
 
@@ -3279,6 +3343,9 @@ impl Scene {
     /// camera), whose it is, and its triangles: the element's triangles in that face, which two faces in one plane are two
     /// of. As a work plane is set on a surface.
     pub fn face_at(&self, cam: &Camera, at: (f64, f64), look: &Look) -> Option<Face> {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         // The first of as near ones, by element, as each scene's are.
         let owner = |scene: &Scene, i: usize| scene.tris.get(i).map(|t| t.owner);
         let mut found: Option<(f64, usize, &Scene)> = None;
@@ -3323,6 +3390,9 @@ impl Scene {
     /// [`corner_near`](Self::corner_near) among the corners of the triangles seen near the pixel, in order; `every`, seen
     /// through every triangle.
     fn corner_among(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look, every: bool) -> Option<P3> {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         let k = cam.projector();
         // What lies under a patch, and the patch, by element as a scene holds them.
         let parts = self.parts(look);
@@ -3378,6 +3448,9 @@ impl Scene {
     /// [`edge_near`](Self::edge_near) among the edges of the triangles seen near the pixel, in order; `every`, seen through
     /// every triangle.
     fn edge_among(&self, cam: &Camera, at: (f64, f64), reach: f64, look: &Look, every: bool) -> Option<([P3; 2], P3)> {
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
+
         let k = cam.projector();
         // What lies under a patch, and the patch.
         let parts = self.parts(look);
@@ -3950,6 +4023,8 @@ impl Scene {
         if cancelled() {
             return Image::empty();
         }
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
         // A section's picture is hidden line, whatever the view says.
         let style = if clip.is_some() { VisualStyle::HiddenLine } else { look.style() };
         if style == VisualStyle::Wireframe {
@@ -4755,7 +4830,14 @@ pub fn camera(m: &Model, azimuth: f64, elevation: f64, scale: f64, room: f64) ->
 /// [`camera`] for what `look` shows of the model.
 pub fn camera_in(m: &Model, azimuth: f64, elevation: f64, scale: f64, room: f64, look: &Look) -> Camera {
     let mut cam = Camera { azimuth, elevation: elevation.clamp(-89.0, 89.0), scale, target: [0.0; 3], width: 1, height: 1, lens: None };
-    let pts: Vec<P3> = solids(m).iter().filter(|s| look.shows(s.owner())).flat_map(Solid::corners).collect();
+    let pts: Vec<P3> = if look.story_band().is_some() {
+        // A stored view drawn on paper already has its scene. A sizing request
+        // before placement may only have the model.
+        let frame = if look.story_mask_ready() { look.story_frame() } else { Scene::for_look(m, look).look_in_stories(look).story_frame() };
+        frame.into_iter().flat_map(box_corners).collect()
+    } else {
+        solids(m).iter().filter(|s| look.shows(s.owner())).flat_map(Solid::corners).collect()
+    };
     if let Some((target, w, h)) = extent(&cam, &pts) {
         let side = |d: f64| (d * scale + 2.0 * room).ceil().clamp(1.0, f64::from(MAX_SIDE)) as u32;
         (cam.target, cam.width, cam.height) = (target, side(w), side(h));

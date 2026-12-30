@@ -2,7 +2,7 @@
 //! and a dialog of its own for the one picked. Length takes its units, its rounding and its places; the others take theirs.
 //! Every change is the `units` command, so it is checked, rolled back when it breaks a rule, and undone like any other.
 
-use egui::{Align, Button, ComboBox, Context, Grid, Id as UiId, Layout, RichText, TextEdit, vec2};
+use egui::{Align, Button, Context, Grid, Id as UiId, Layout, RichText, TextEdit, vec2};
 use openarchistudio_core::dims::{PositiveSign, ZeroSign};
 use openarchistudio_core::units::{
     AreaUnit, DecimalStyle, FormatOptions, MassDensityUnit, SlopeUnit, SpeedUnit, TimeUnit, Units, VolumeUnit,
@@ -213,18 +213,15 @@ fn rounding_row(ui: &mut egui::Ui, quantity: Quantity, o: &mut FormatOptions) {
         Precision::After(4),
     ];
     ui.horizontal(|ui| {
-        ui.label(t("Rounding"));
+        crate::dropdown::label(ui, 146.0, t("Rounding"));
         let mut picked = selected;
-        ComboBox::from_id_salt(("format-rounding", quantity.label())).selected_text(precision_number(selected)).width(230.0).show_ui(
-            ui,
-            |ui| {
-                for p in choices {
-                    if ui.selectable_label(p == selected, precision_number(p)).clicked() {
-                        picked = p;
-                    }
+        crate::dropdown::field(ui, ("format-rounding", quantity.label())).selected_text(precision_number(selected)).show_ui(ui, |ui| {
+            for p in choices {
+                if ui.selectable_label(p == selected, precision_number(p)).clicked() {
+                    picked = p;
                 }
-            },
-        );
+            }
+        });
         if picked != selected {
             match picked {
                 Precision::Before(digits) => {
@@ -283,8 +280,8 @@ impl BimApp {
             crate::popup::body(ui, |ui| {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label(t("Discipline"));
-                    ComboBox::from_id_salt("project-units-discipline").selected_text(t("Common")).width(220.0).show_ui(ui, |ui| {
+                    crate::dropdown::label(ui, 170.0, t("Discipline"));
+                    crate::dropdown::field(ui, "project-units-discipline").selected_text(t("Common")).show_ui(ui, |ui| {
                         let _ = ui.selectable_label(true, t("Common"));
                     });
                 });
@@ -305,7 +302,7 @@ impl BimApp {
                 ui.label(RichText::new(t("Decimal symbol/digit grouping:")).color(pal().muted));
                 let style = self.session.model.display.decimal_style;
                 let mut picked = style;
-                ComboBox::from_id_salt("project-units-decimal-symbol").selected_text(style.label()).width(220.0).show_ui(ui, |ui| {
+                crate::dropdown::field(ui, "project-units-decimal-symbol").selected_text(style.label()).show_ui(ui, |ui| {
                     for s in DecimalStyle::ALL {
                         if ui.selectable_label(picked == s, s.label()).clicked() {
                             picked = s;
@@ -357,9 +354,9 @@ impl BimApp {
                 match d.draft.as_mut() {
                     Some(Draft::Length { units, precision }) => {
                         ui.horizontal(|ui| {
-                            ui.label(t("Units"));
+                            crate::dropdown::label(ui, 146.0, t("Units"));
                             let before = *units;
-                            ComboBox::from_id_salt("format-length-units").selected_text(t(units.label())).width(230.0).show_ui(ui, |ui| {
+                            crate::dropdown::field(ui, "format-length-units").selected_text(t(units.label())).show_ui(ui, |ui| {
                                 for u in Units::ALL {
                                     if ui.selectable_label(*units == u, t(u.label())).clicked() {
                                         *units = u;
@@ -372,11 +369,10 @@ impl BimApp {
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label(t("Rounding"));
+                            crate::dropdown::label(ui, 146.0, t("Rounding"));
                             let choices = precision_choices(*units);
-                            ComboBox::from_id_salt("format-length-rounding")
+                            crate::dropdown::field(ui, "format-length-rounding")
                                 .selected_text(precision_label(*units, show_units_label, *precision))
-                                .width(230.0)
                                 .show_ui(ui, |ui| {
                                     for p in choices {
                                         if ui.selectable_label(*precision == p, precision_label(*units, show_units_label, p)).clicked() {
@@ -499,8 +495,8 @@ fn unit_combo<T: Copy + PartialEq>(
     label_of: impl Fn(T) -> &'static str,
 ) {
     ui.horizontal(|ui| {
-        ui.label(label);
-        ComboBox::from_id_salt(id).selected_text(t(label_of(*current))).width(230.0).show_ui(ui, |ui| {
+        crate::dropdown::label(ui, 146.0, label);
+        crate::dropdown::field(ui, id).selected_text(t(label_of(*current))).show_ui(ui, |ui| {
             for o in options {
                 if ui.selectable_label(*current == o, t(label_of(o))).clicked() {
                     *current = o;

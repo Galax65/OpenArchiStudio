@@ -257,7 +257,8 @@ impl ObjectDefinition {
         // A pending edit may have tightened a bound beyond another field's value.
         // Keep showing the new limits so that the user can correct that field.
         let mut parsed = HashMap::new();
-        let values = self.resolved_values(variant, local, wall, &seeds, &self.parameters_by_name(), &mut parsed).unwrap_or_default();
+        let values =
+            self.resolved_values(variant, local, wall, &seeds, &self.parameters_by_name(), (&mut parsed, None)).unwrap_or_default();
         self.states_with(&values, &mut parsed)
     }
 

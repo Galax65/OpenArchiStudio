@@ -1,12 +1,16 @@
 //! Layout properties and drawing references shared by creation and editing.
 mod drawing;
+mod filters;
+mod options;
 mod picture;
+mod samples;
+mod sketch;
 mod view;
 use crate::{
     P2,
     objects::{controls, section},
 };
-use egui::{ComboBox, Context, Id as UiId, ScrollArea};
+use egui::{Context, Id as UiId, ScrollArea};
 use openarchistudio_core::model::{Element, Id, Model, PAPER_SIZES, SheetOrientation, paper};
 use serde_json::json;
 
@@ -38,6 +42,13 @@ pub(crate) struct SelectTitleBlock {
     source: Option<openarchistudio_core::ids::Guid>,
     projection: Option<(serde_json::Value, Vec<Id>, openarchistudio_core::graphics::Sun)>,
     view_edits: std::collections::BTreeMap<Id, view::Edit>,
+    // A project may have a working 3D window without a stored 3D view.
+    working_3d: Option<std::sync::Arc<Model>>,
+    options: openarchistudio_core::model_options::Book,
+    options_editor: Option<options::Editor>,
+    filter_editor: Option<filters::Dialog>,
+    range_editor: Option<(Id, crate::viewrange::RangeForm)>,
+    ranges: std::collections::BTreeMap<Id, openarchistudio_core::view_range::ViewRange>,
     pictures: std::collections::BTreeMap<Id, picture::Picture>,
     placements: std::collections::BTreeMap<Id, drawing::Placement>,
     updates: std::collections::BTreeMap<Id, Update>,
@@ -119,8 +130,7 @@ pub(crate) fn choices(m: &Model) -> Vec<String> {
     m.objects.iter().filter(|(_, f)| f.is_title_block()).flat_map(|(n, f)| f.types.keys().map(move |t| format!("{n}: {t}"))).collect()
 }
 fn layout_combo(ui: &mut egui::Ui, m: &Model, view: Id, combo: &mut u32) {
-    ComboBox::from_id_salt(("layout-combo", view))
-        .width(ui.available_width().clamp(110., 260.))
+    crate::dropdown::field(ui, ("layout-combo", view))
         .selected_text(crate::project_layers::label(m, *combo))
         .show_ui(ui, |ui| {
             for (key, c) in m.project_layers.catalogue.choices(m.layer_combination(view)) {
@@ -229,6 +239,12 @@ impl BimApp {
             source: None,
             projection: None,
             view_edits: Default::default(),
+            working_3d: None,
+            options: m.model_options.clone(),
+            options_editor: None,
+            filter_editor: None,
+            range_editor: None,
+            ranges: Default::default(),
             pictures: Default::default(),
             placements: Default::default(),
             updates: Default::default(),
@@ -267,7 +283,19 @@ impl BimApp {
             self.status = crate::Status { text: t(msg!("The project changed. Check the drawings and try again.")).to_owned(), error: true };
             return;
         }
-        let m = self.session.model.clone();
+        let m = d.working_3d.as_ref().unwrap_or(&self.session.model).clone();
+        if let Some(editor) = d.options_editor.take() {
+            self.model_options_dialog(ctx, d, editor);
+            return;
+        }
+        if let Some(dialog) = d.filter_editor.take() {
+            self.saved_filter_dialog(ctx, d, dialog);
+            return;
+        }
+        if let Some((id, form)) = d.range_editor.take() {
+            self.saved_range_dialog(ctx, d, id, form);
+            return;
+        }
         for item in d.placements.values_mut() {
             item.poll_frame(ctx);
         }
@@ -290,7 +318,7 @@ impl BimApp {
         } else {
             t(msg!("New layout"))
         };
-        let width = if document {
+        let width = if document || d.source.is_some() {
             608.
         } else if d.drawing.is_some() && d.source.is_none() {
             496.
@@ -303,7 +331,7 @@ impl BimApp {
                 ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(1);
                 ui.visuals_mut().widgets.noninteractive.corner_radius = egui::CornerRadius::same(1);
                 if let Some(key) = d.source {
-                    d.view_panel(ui, &m, key);
+                    d.view_panel(ui, &m, key, self);
                     if let Some(err) = &d.error {
                         ui.colored_label(crate::pal().error, err);
                     }
@@ -338,17 +366,17 @@ impl BimApp {
                         d.identification(ui);
                         ui.horizontal(|ui| {
                             caption(ui, 144., t(msg!("Master Layout")));
-                            ComboBox::from_id_salt("layout-master")
-                                .width(272.)
-                                .selected_text(d.master.as_deref().unwrap_or(t("None")))
-                                .show_ui(ui, |ui| {
+                            crate::dropdown::field(ui, "layout-master").selected_text(d.master.as_deref().unwrap_or(t("None"))).show_ui(
+                                ui,
+                                |ui| {
                                     ui.selectable_value(&mut d.master, None, t("None"));
                                     for name in m.browser.masters.keys() {
                                         if ui.selectable_label(d.master.as_ref() == Some(name), name).clicked() {
                                             d.choose_master(&m, name);
                                         }
                                     }
-                                });
+                                },
+                            );
                         });
                         let folders = m.browser.folders(openarchistudio_core::browser::Tree::Sheets);
                         if !folders.is_empty() {
@@ -356,7 +384,7 @@ impl BimApp {
                                 caption(ui, 144., t(msg!("Subset")));
                                 let current =
                                     folders.iter().find(|f| Some(f.guid) == d.subset).map_or(t(msg!("Layout Book")), |f| f.name.as_str());
-                                ComboBox::from_id_salt("layout-subset").width(272.).selected_text(current).show_ui(ui, |ui| {
+                                crate::dropdown::field(ui, "layout-subset").selected_text(current).show_ui(ui, |ui| {
                                     ui.selectable_value(&mut d.subset, None, t(msg!("Layout Book")));
                                     for f in &folders {
                                         let mut names = Vec::new();
@@ -734,8 +762,7 @@ impl SelectTitleBlock {
             ui.vertical(|ui| {
                 ui.set_width(275.);
                 ui.label(t("Paper Size"));
-                ComboBox::from_id_salt("layout-format")
-                    .width(268.)
+                crate::dropdown::field(ui, "layout-format")
                     .selected_text(if self.dimensions.is_some() { t("Custom") } else { self.size.as_str() })
                     .show_ui(ui, |ui| {
                         if ui.selectable_label(self.dimensions.is_some(), t("Custom")).clicked()

@@ -4,7 +4,7 @@
 //! command's words, said inside the dialog. Nothing is calculated until Calculate, except the page the dialog opens on: a cut plan is
 //! a purchase, so it waits for the stock length the engineer types.
 
-use egui::{Align, Checkbox, ComboBox, Context, Grid, Id as UiId, Layout, RichText, Ui, vec2};
+use egui::{Align, Checkbox, Context, Grid, Id as UiId, Layout, RichText, Ui, vec2};
 use openarchistudio_core::model::Id;
 use openarchistudio_core::units::Units;
 use openarchistudio_i18n::msg;
@@ -401,9 +401,9 @@ impl BimApp {
                 });
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    let l = ui.label(t("Level:"));
+                    let l = crate::dropdown::label(ui, 96., t("Level:"));
                     let shown = if d.level.is_empty() { t("Whole project").to_string() } else { d.level.clone() };
-                    let c = ComboBox::from_id_salt("steel-level").selected_text(shown).width(160.0).show_ui(ui, |ui| {
+                    let c = crate::dropdown::sized(ui, "steel-level", 210.).selected_text(shown).show_ui(ui, |ui| {
                         if ui.selectable_label(d.level.is_empty(), t("Whole project")).clicked() {
                             d.level.clear();
                         }
@@ -418,9 +418,9 @@ impl BimApp {
                 });
                 ui.horizontal_wrapped(|ui| {
                     if d.page == Page::Materials {
-                        let l = ui.label(t("Split by:"));
+                        let l = crate::dropdown::label(ui, 96., t("Split by:"));
                         let shown = if d.by.is_empty() { t("None").to_string() } else { d.by.clone() };
-                        let c = ComboBox::from_id_salt("steel-by").selected_text(shown).width(160.0).show_ui(ui, |ui| {
+                        let c = crate::dropdown::sized(ui, "steel-by", 210.).selected_text(shown).show_ui(ui, |ui| {
                             if ui.selectable_label(d.by.is_empty(), t("None")).clicked() {
                                 d.by.clear();
                             }

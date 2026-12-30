@@ -7,6 +7,8 @@ mod gdl;
 #[cfg(feature = "archicad")]
 mod host;
 #[cfg(feature = "archicad")]
+pub(super) mod options;
+#[cfg(feature = "archicad")]
 mod search;
 #[cfg(feature = "archicad")]
 mod selection;
@@ -717,17 +719,11 @@ fn read(
             };
             // Some openings keep both dimensions equal whichever one is edited.
             // Check this once, after the controls and both drawings are settled.
-            let linked = if placed
-                && part.is_opening()
-                && !sizing
-                && selected.attempt.stopped == [false; 2]
-                && part.sizes_mm.get("A").is_some_and(|x| *x > 0. && Some(x) == part.sizes_mm.get("B"))
-                && scripts.by_role.get("VLSC").is_some_and(|source| !source.trim().is_empty())
-                && ["Width", "Height"].iter().all(|&name| !selected.held.contains(name))
-            {
+            let pair = |selected: &search::Found| {
                 let retry = || -> Result<search::Found> {
                     let mut builder = draft(&selected.held)?;
                     builder.size_trial = true;
+                    builder.bind_view_settings = selected.builder.bind_view_settings;
                     builder.require_both = true;
                     builder.shared.use_limits(selected.builder.shared.limits.clone());
                     builder.lettering.compact = selected.builder.lettering.compact;
@@ -735,10 +731,66 @@ fn read(
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held: selected.held.clone() })
                 };
-                retry().ok().and_then(|next| search::linked_axes(part, &selected, next))
+                retry().ok().and_then(|next| search::linked_axes(part, selected, next))
+            };
+            let mut linked = if placed
+                && part.is_opening()
+                && !sizing
+                && selected.attempt.stopped == [false; 2]
+                && part.sizes_mm.get("A").is_some_and(|x| *x > 0. && Some(x) == part.sizes_mm.get("B"))
+                && scripts.by_role.get("VLSC").is_some_and(|source| !source.trim().is_empty())
+                && ["Width", "Height"].iter().all(|&name| !selected.held.contains(name))
+            {
+                pair(&selected)
             } else {
                 None
             };
+            // Display settings are not candidates in the search for editable
+            // placement inputs. Try their conditional geometry once, on the
+            // selected controls, and keep the original on any loss.
+            if selected.builder.asks_view_settings
+                && surface_tiles.is_none()
+                && selected.attempt.stopped == [false; 2]
+                && !selected.attempt.dialog
+                && !exceeds_model(&selected.builder)
+                && let Ok(mut next) = draft(&selected.held)
+            {
+                let prior = &selected.builder;
+                next.bind_view_settings = true;
+                next.size_trial = prior.size_trial;
+                next.deferred_projection = prior.deferred_projection.map(|_| false);
+                next.shared.use_limits(prior.shared.limits.clone());
+                next.defer_intersections = prior.defer_intersections;
+                next.lettering.compact = prior.lettering.compact;
+                next.require_both = true;
+                let mut notes = Vec::new();
+                if let Ok(attempt) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false)
+                    && attempt.depth == selected.attempt.depth
+                    && attempt.stored == selected.attempt.stored
+                    && !attempt.dialog
+                    && !next.too_many_inputs()
+                    && next.data["view_bindings"].is_object()
+                    && search::keeps_view_controls(prior, &next)
+                    && ["forms", "symbols"]
+                        .iter()
+                        .all(|&key| next.data[key].as_array().map_or(0, Vec::len) >= prior.data[key].as_array().map_or(0, Vec::len))
+                {
+                    let actual = search::Found { builder: next, attempt, notes, held: selected.held.clone() };
+                    if search::complete_replay(&selected, &actual) {
+                        // Paired dimensions replace the final geometry. Never swap
+                        // a live drawing for an earlier, fixed copy of its guards.
+                        if linked.is_none() {
+                            selected = actual;
+                        } else if let Some(replacement) = pair(&actual) {
+                            linked = Some(replacement);
+                            selected = actual;
+                        }
+                    }
+                }
+            }
+            if selected.builder.asks_view_settings && !selected.builder.bind_view_settings {
+                issues.push("view options fixed at import for this object".into());
+            }
             let search::Found { mut builder, attempt, notes, held } = selected;
             for note in notes {
                 if !issues.contains(&note) {
@@ -862,8 +914,11 @@ fn read(
             if count == 0 && !held.is_empty() {
                 issues.push(STATIC.into());
             }
-            if count > 0 {
-                links = Some(geometry_inputs(&mut def, attempt.depth.as_str()));
+            if count > 0 || def["view_bindings"].is_object() {
+                let usage = geometry_inputs(&mut def, attempt.depth.as_str());
+                if count > 0 {
+                    links = Some(usage);
+                }
             }
             if part.is_opening() {
                 host::stand(&mut def, part, &attempt.depth, &held, size_sources)?;
@@ -1286,7 +1341,7 @@ fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
         );
         inputs.intersection(&found).map(|name| name.to_string()).collect()
     };
-    let (plan, model) = (linked(&["symbols", "plan_forms"], depth), linked(&["forms"], depth));
+    let (mut plan, mut model) = (linked(&["symbols", "plan_forms"], depth), linked(&["forms"], depth));
     // Report only controls that would be lost if we kept the drawing
     // alone. A width shared by a line and a snap is already in plan.
     let mut known: BTreeSet<_> = plan.iter().chain(&model).map(String::as_str).collect();
@@ -1297,8 +1352,22 @@ fn geometry_inputs(def: &mut Value, depth: &str) -> Value {
     if let Some(inputs) = def["parameters"].as_array_mut() {
         inputs.retain(|p| p["name"].as_str().is_none_or(|name| known.contains(name)));
     }
-    let left = def["parameters"].as_array().map_or(0, Vec::len);
-    let mut usage = json!({"plan":plan, "model":model, "unlinked":count - left});
+    let mut unlinked = count - def["parameters"].as_array().map_or(0, Vec::len);
+    if let Some(bindings) = def.get_mut("view_bindings").and_then(Value::as_object_mut) {
+        let declared = bindings.len();
+        bindings.retain(|name, _| known.contains(name.as_str()));
+        // Unused view settings were never offered for editing on an instance.
+        unlinked = unlinked.saturating_sub(declared - bindings.len());
+        plan.retain(|name| !bindings.contains_key(name));
+        model.retain(|name| !bindings.contains_key(name));
+        snaps.retain(|name| !bindings.contains_key(name));
+        if bindings.is_empty()
+            && let Some(map) = def.as_object_mut()
+        {
+            map.remove("view_bindings");
+        }
+    }
+    let mut usage = json!({"plan":plan, "model":model, "unlinked":unlinked});
     if !snaps.is_empty() {
         usage["snaps"] = json!(snaps);
     }
@@ -1762,6 +1831,8 @@ struct Builder {
     /// Coordinates and dependent values verified by the size replay.
     #[cfg(feature = "archicad")]
     driven: BTreeMap<String, Derived>,
+    asks_view_settings: bool,
+    bind_view_settings: bool,
     /// Those that name an attribute of the user's: the kind of each, and what the part's own number is.
     named: BTreeMap<String, (&'static str, String)>,
 }
@@ -1828,6 +1899,8 @@ impl Builder {
             size_choices: false,
             #[cfg(feature = "archicad")]
             driven: BTreeMap::new(),
+            asks_view_settings: false,
+            bind_view_settings: false,
             named: Default::default(),
         }
     }

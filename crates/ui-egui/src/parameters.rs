@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{
-    Align, Button, ComboBox, Context, Grid, Id as UiId, Label, Layout, PopupCloseBehavior, RichText, ScrollArea, TextEdit, Ui, WidgetInfo,
+    Align, Button, Context, Grid, Id as UiId, Label, Layout, PopupCloseBehavior, RichText, ScrollArea, TextEdit, Ui, WidgetInfo,
     WidgetType, vec2,
 };
 use openarchistudio_core::ids::Guid;
@@ -65,7 +65,7 @@ fn scope_name(s: Scope) -> &'static str {
 /// A drop-down of Instance and Type, read by assistive tools as `label`. Whether it changed.
 fn scope_combo(ui: &mut Ui, salt: impl egui::AsIdSalt, now: &mut Scope, label: &str) -> bool {
     let was = *now;
-    let combo = ComboBox::from_id_salt(salt).selected_text(t(scope_name(*now))).width(80.0).show_ui(ui, |ui| {
+    let combo = crate::dropdown::sized(ui, salt, 80.0).selected_text(t(scope_name(*now))).show_ui(ui, |ui| {
         for s in [Scope::Instance, Scope::Type] {
             ui.selectable_value(now, s, t(scope_name(s)));
         }
@@ -87,7 +87,7 @@ pub(crate) const GROUP_VALUES_TIP: &str = msg!(
 
 /// A drop-down of Aligned per group type and Vary by group instance, read by assistive tools as `label`.
 fn group_values_combo(ui: &mut Ui, salt: impl egui::AsIdSalt, vary: &mut bool, label: &str) {
-    let combo = ComboBox::from_id_salt(salt).selected_text(t(group_values_name(*vary))).width(150.0).show_ui(ui, |ui| {
+    let combo = crate::dropdown::sized(ui, salt, 150.0).selected_text(t(group_values_name(*vary))).show_ui(ui, |ui| {
         for v in [false, true] {
             ui.selectable_value(vary, v, t(group_values_name(v)));
         }
@@ -1079,7 +1079,7 @@ impl BimApp {
                     let source = r.dictionary.as_ref().map_or_else(|| t("Project").to_string(), |n| tf("Shared: {}", &[n]));
                     ui.label(source);
                     let kinds =
-                        ComboBox::from_id_salt(("parameter-kind", i)).selected_text(t(kind_name(r.kind))).width(90.0).show_ui(ui, |ui| {
+                        crate::dropdown::sized(ui, ("parameter-kind", i), 90.0).selected_text(t(kind_name(r.kind))).show_ui(ui, |ui| {
                             for (k, name) in KINDS {
                                 ui.selectable_value(&mut r.kind, k, t(name));
                             }
@@ -1218,7 +1218,7 @@ impl BimApp {
             }
             ui.separator();
             ui.label(t("Merge Checked Into:"));
-            ComboBox::from_id_salt("parameter-merge-into").selected_text(d.merge_into.clone()).width(180.0).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "parameter-merge-into", 180.0).selected_text(d.merge_into.clone()).show_ui(ui, |ui| {
                 for name in model.parameters.keys() {
                     if ui.selectable_label(d.merge_into == *name, name).clicked() {
                         d.merge_into = name.clone();
@@ -1298,7 +1298,7 @@ impl BimApp {
                             Some(None) => t("Leave Out").to_string(),
                             None => t("Choose...").to_string(),
                         };
-                        let combo = ComboBox::from_id_salt(("map", raw)).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+                        let combo = crate::dropdown::sized(ui, ("map", raw), 150.0).selected_text(shown).show_ui(ui, |ui| {
                             if ui.selectable_label(matches!(now, Some(None)), t("Leave Out")).clicked() {
                                 review.map.insert(raw.clone(), None);
                                 again = true;
@@ -1435,24 +1435,17 @@ impl BimApp {
                                             "skip" => t("Skip"),
                                             _ => t("Choose..."),
                                         };
-                                        let combo = ComboBox::from_id_salt(("resolve", &name)).selected_text(shown).width(150.0).show_ui(
-                                            ui,
-                                            |ui| {
-                                                for (value, label, tip) in [
-                                                    (
-                                                        "same",
-                                                        msg!("Same Parameter"),
-                                                        msg!("Treat the file's parameter as the project's one."),
-                                                    ),
-                                                    ("separate", msg!("Keep Both"), msg!("Add the file's parameter under a new name.")),
-                                                    ("skip", msg!("Skip"), msg!("Leave the file's parameter out.")),
-                                                ] {
-                                                    if ui.selectable_label(now == value, t(label)).on_hover_text(t(tip)).clicked() {
-                                                        new_resolve = Some(value.to_string());
-                                                    }
+                                        let combo = crate::dropdown::field(ui, ("resolve", &name)).selected_text(shown).show_ui(ui, |ui| {
+                                            for (value, label, tip) in [
+                                                ("same", msg!("Same Parameter"), msg!("Treat the file's parameter as the project's one.")),
+                                                ("separate", msg!("Keep Both"), msg!("Add the file's parameter under a new name.")),
+                                                ("skip", msg!("Skip"), msg!("Leave the file's parameter out.")),
+                                            ] {
+                                                if ui.selectable_label(now == value, t(label)).on_hover_text(t(tip)).clicked() {
+                                                    new_resolve = Some(value.to_string());
                                                 }
-                                            },
-                                        );
+                                            }
+                                        });
                                         let label = tf("Decision for {}", &[&name]);
                                         combo.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, label.clone()));
                                     }
@@ -1687,9 +1680,8 @@ impl BimApp {
                             if tied {
                                 ui.label(t(object_kind_name(r.kind)));
                             } else {
-                                let kinds = ComboBox::from_id_salt(("object-kind", i))
+                                let kinds = crate::dropdown::sized(ui, ("object-kind", i), 84.0)
                                     .selected_text(t(object_kind_name(r.kind)))
-                                    .width(84.0)
                                     .show_ui(ui, |ui| {
                                         for (k, name) in OBJECT_KINDS {
                                             ui.selectable_value(&mut r.kind, k, t(name));
@@ -1738,7 +1730,7 @@ impl BimApp {
             let [left, right] = cols else { return };
             left.horizontal(|ui| {
                 ui.label(t("Object"));
-                let combo = ComboBox::from_id_salt("object-source").selected_text(d.object.clone()).width(240.0).show_ui(ui, |ui| {
+                let combo = crate::dropdown::field(ui, "object-source").selected_text(d.object.clone()).show_ui(ui, |ui| {
                     for name in model.objects.keys() {
                         if ui.selectable_label(d.object == *name, name).clicked() {
                             d.object = name.clone();
@@ -2078,7 +2070,7 @@ fn dictionary_row(ui: &mut Ui, i: usize, r: &mut DictionaryRow) {
     if let Some(g) = q.guid {
         name.on_hover_text(g.to_string());
     }
-    let kinds = ComboBox::from_id_salt(("dictionary-kind", i)).selected_text(t(kind_name(q.kind))).width(80.0).show_ui(ui, |ui| {
+    let kinds = crate::dropdown::sized(ui, ("dictionary-kind", i), 80.0).selected_text(t(kind_name(q.kind))).show_ui(ui, |ui| {
         for (k, name) in KINDS {
             ui.selectable_value(&mut q.kind, k, t(name));
         }

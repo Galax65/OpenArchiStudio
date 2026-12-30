@@ -14,7 +14,7 @@ use super::layered_with;
 use super::mix;
 use super::mul;
 use super::outline;
-use super::solids_among_cancellable;
+use super::parts::for_view;
 use super::sub;
 use super::unit;
 use super::weighed;
@@ -51,6 +51,8 @@ pub type Cuts = Arc<Vec<(usize, Vec<P2>)>>;
 /// which it shows whole), in their layers, and the cuts already made.
 pub struct CapSource {
     pub pieces: Vec<Arc<Piece>>,
+    joins: u32,
+    options: crate::model_options::Revision,
     faces: Mutex<Vec<((usize, u64), Cuts)>>,
 }
 
@@ -149,16 +151,21 @@ fn cut(p: &Piece, axis: usize, at: f64) -> Vec<Vec<P2>> {
 impl CapSource {
     /// The solids of `m` a section box may cut.
     pub fn new(m: &Model) -> CapSource {
-        Self::new_cancellable(m, &|| false).unwrap_or(CapSource { pieces: Vec::new(), faces: Mutex::new(Vec::new()) })
+        Self::new_cancellable(m, &|| false).unwrap_or(CapSource {
+            pieces: Vec::new(),
+            joins: 0,
+            options: crate::model_options::Revision::of(m),
+            faces: Mutex::new(Vec::new()),
+        })
     }
 
     /// [`CapSource::new`], given up when `cancelled` says so.
     pub fn new_cancellable(m: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<CapSource> {
-        Self::among(m, None, 0, cancelled)
+        Self::among(&m.with_geometry_options(None), None, 0, cancelled)
     }
 
     pub fn for_look_cancellable(m: &Model, look: &Look, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<CapSource> {
-        Self::among(m, None, look.joins, cancelled)
+        Self::among(&m.with_geometry_options(look.model_options_id), None, look.joins, cancelled)
     }
 
     /// The caps of an isolated document use exactly its scene membership.
@@ -172,7 +179,7 @@ impl CapSource {
         let mut pieces = Vec::new();
         let bodies = m.elements.iter().filter(|(id, e)| matches!(e, Element::Morph(_)) && members.is_none_or(|of| of.contains(id)));
         let bodies: Vec<Solid> = bodies.flat_map(|(id, _)| crate::view3d::morph_bodies(m, *id)).collect();
-        for solid in solids_among_cancellable(m, members, joins, cancelled)?.into_iter().chain(bodies) {
+        for solid in for_view(m, members, joins, cancelled)?.into_iter().chain(bodies) {
             if cancelled() {
                 return None;
             }
@@ -202,7 +209,7 @@ impl CapSource {
                 pieces.push(Arc::new(Piece { solid, layer, lo, hi, along }));
             }
         }
-        Some(CapSource { pieces, faces: Mutex::new(Vec::new()) })
+        Some(CapSource { pieces, joins, options: crate::model_options::Revision::of(m), faces: Mutex::new(Vec::new()) })
     }
 
     /// The solids of `m` a section box may cut in the look's joins, where these are those of the model before an edit that
@@ -214,7 +221,13 @@ impl CapSource {
         reached: &std::collections::BTreeSet<Id>,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<CapSource> {
-        let again = Self::among(m, Some(reached), look.joins, cancelled)?;
+        let snapshot = m.with_geometry_options(look.model_options_id);
+        let m = snapshot.as_ref();
+        let joins = look.joins;
+        if joins != self.joins || !self.options.is_of(m) {
+            return Self::among(m, None, joins, cancelled);
+        }
+        let again = Self::among(m, Some(reached), joins, cancelled)?;
         let kept = self.pieces.iter().filter(|p| !reached.contains(&p.solid.owner())).cloned();
         let mut pieces: Vec<Arc<Piece>> = kept.chain(again.pieces).collect();
         // As `among` puts them: by element, the morphs' bodies last.
@@ -222,7 +235,7 @@ impl CapSource {
             let id = p.solid.owner();
             (matches!(m.elements.get(id), Some(Element::Morph(_))), id)
         });
-        Some(CapSource { pieces, faces: Mutex::new(Vec::new()) })
+        Some(CapSource { pieces, joins, options: crate::model_options::Revision::of(m), faces: Mutex::new(Vec::new()) })
     }
 
     /// What the face square to `axis` at `at` cuts: made once, kept while it is among the last faces asked for.
@@ -268,6 +281,10 @@ impl CapSource {
     fn resolve(&self, m: &Model, look: &Look, (n, detail): (f64, Detail), pens: u32) -> Caps {
         let mut out = Caps::default();
         let Some((lo, hi)) = look.section_box() else { return out };
+        if lo[2] >= hi[2] {
+            return out;
+        }
+
         if look.style() == VisualStyle::Wireframe {
             return out;
         }

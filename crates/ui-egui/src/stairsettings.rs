@@ -234,9 +234,9 @@ impl BimApp {
                         ui.set_width(510.);
                         ui.set_min_height(454.);
                         ui.horizontal(|ui| {
-                            ui.label(t("Type"));
+                            crate::dropdown::label(ui, 133., t("Type"));
                             let was = d.name.clone();
-                            ComboBox::from_id_salt("stair-choice").width(320.).selected_text(&d.name).show_ui(ui, |ui| {
+                            crate::dropdown::field(ui, "stair-choice").selected_text(&d.name).show_ui(ui, |ui| {
                                 for name in m.types.stair.keys() {
                                     ui.selectable_value(&mut d.name, name.clone(), name);
                                 }
@@ -424,9 +424,9 @@ impl BimApp {
                                             (msg!("Below"), &mut k.plan.below),
                                         ] {
                                             ui.horizontal(|ui| {
-                                                ui.add_sized([133., 22.], egui::Label::new(t(label)));
+                                                crate::dropdown::label(ui, 133., t(label));
                                                 let now = ways.iter().find(|(k, _)| k == v).map_or("", |(_, s)| *s);
-                                                ComboBox::from_id_salt(label).width(270.).selected_text(t(now)).show_ui(ui, |ui| {
+                                                crate::dropdown::field(ui, label).selected_text(t(now)).show_ui(ui, |ui| {
                                                     for (k, name) in &ways {
                                                         ui.selectable_value(v, *k, t(name));
                                                     }
@@ -551,8 +551,8 @@ fn rules(ui: &mut Ui, m: &Model, k: &mut StairType, rise: f64, going: f64, open:
 }
 fn material(ui: &mut Ui, m: &Model, key: &str, v: &mut String) {
     ui.horizontal(|ui| {
-        ui.label(t(key));
-        ComboBox::from_id_salt(key).width(210.).selected_text(v.as_str()).show_ui(ui, |ui| {
+        crate::dropdown::label(ui, 133., t(key));
+        crate::dropdown::field(ui, key).selected_text(v.as_str()).show_ui(ui, |ui| {
             ui.selectable_value(v, String::new(), t("Default"));
             for n in m.materials.keys() {
                 ui.selectable_value(v, n.clone(), n);

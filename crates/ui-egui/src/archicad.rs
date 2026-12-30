@@ -521,6 +521,23 @@ impl BimApp {
             ui.separator();
         }
         if tab == Tab::Annotate {
+            if let Some(view) = self.graphic_view() {
+                egui::containers::menu::SubMenuButton::new(t(msg!("Model View"))).ui(ui, |ui| {
+                    ui.set_min_width(244.);
+                    if ui.button(t(msg!("Model View Options"))).clicked() {
+                        self.edit_model_options(view.clone());
+                        ui.close();
+                    }
+                    if ui.button(t(msg!("View Settings"))).clicked() {
+                        if let Some(id) = view.as_u64() {
+                            self.edit_source_view(self.session.model.guid(id));
+                        } else {
+                            self.edit_working_3d();
+                        }
+                        ui.close();
+                    }
+                });
+            }
             egui::containers::menu::SubMenuButton::new(t(msg!("Graphic Overrides"))).ui(ui, |ui| {
                 ui.set_min_width(244.);
                 for (rules, label) in [(false, msg!("Graphic Override Combinations")), (true, msg!("Graphic Override Rules"))] {

@@ -109,6 +109,8 @@ pub(super) struct Draft {
     operation: Option<Operation>,
     params: Vec<ParamText>,
     locals: Vec<openarchistudio_core::object::Local>,
+    view_bindings: BTreeMap<String, openarchistudio_core::object::ViewBinding>,
+    plan_points: Vec<openarchistudio_core::object::PlanPoint>,
     types: Vec<(String, BTreeMap<String, String>)>,
     forms: Vec<FormText>,
     symbols: Vec<SymbolText>,
@@ -145,6 +147,8 @@ impl Draft {
             operation: ed.operation,
             params: ed.params.clone(),
             locals: ed.locals.clone(),
+            view_bindings: ed.view_bindings.clone(),
+            plan_points: ed.plan_points.clone(),
             types: ed.types.clone(),
             forms: ed.forms.clone(),
             symbols: ed.symbols.clone(),
@@ -174,6 +178,8 @@ impl Draft {
         ed.operation = self.operation;
         ed.params = self.params;
         ed.locals = self.locals;
+        ed.view_bindings = self.view_bindings;
+        ed.plan_points = self.plan_points;
         ed.types = self.types;
         ed.forms = self.forms;
         ed.symbols = self.symbols;
@@ -2780,7 +2786,7 @@ fn category_body(ed: &mut ObjectEditor, ui: &mut Ui, units: Units) {
         if ed.category.hosted() {
             let l = ui.label(t("Operation"));
             let shown = ed.operation.map_or(t("(none)"), |op| t(op.label()));
-            let c = ComboBox::from_id_salt("object-operation").selected_text(shown).width(value_w).show_ui(ui, |ui| {
+            let c = crate::dropdown::sized(ui, "object-operation", value_w).selected_text(shown).show_ui(ui, |ui| {
                 if ui.selectable_label(ed.operation.is_none(), t("(none)")).clicked() {
                     ed.operation = None;
                 }
@@ -3273,6 +3279,8 @@ impl BimApp {
             if nav.settled { openarchistudio_core::view3d::PictureScale::Full } else { openarchistudio_core::view3d::PictureScale::Half };
         // Selection Box: what the box cuts, filled as the project's 3D view fills it, once the worker has cut it.
         let look3 = openarchistudio_core::graphics::Look::of_3d(&model);
+        let look3 = scene.look_in_stories(&look3);
+
         let boxed = look3.section_box();
         let caps = boxed
             .filter(|_| self.cut_fills_3d && look3.style() != openarchistudio_core::graphics::VisualStyle::Wireframe)

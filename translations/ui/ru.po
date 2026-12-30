@@ -30822,11 +30822,328 @@ msgstr "Масштаб вида"
 msgid "View Scale (1 : n)"
 msgstr "Масштаб вида (1 : n)"
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Suppress trailing zeros"
+msgstr "Не показывать конечные нули"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Absolute display limit"
+msgstr "Абсолютный предел показа"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Filter and Cut Elements in 3D"
+msgstr "Фильтрация и отсечение элементов в 3D"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Filter and Cut Elements in 3D…"
+msgstr "Фильтрация и отсечение элементов в 3D…"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "3D Style"
+msgstr "Стиль 3D"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Stories to show in 3D"
+msgstr "Показ этажей в 3D"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Infinite"
+msgstr "Неограниченный"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Limited"
+msgstr "Ограниченный"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Element types in 3D"
+msgstr "Типы элементов в 3D-окне"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Enable section box"
+msgstr "Включить секущий параллелепипед"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Trim elements to story range"
+msgstr "Отсечь элементы по диапазону этажей"
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "The first story cannot be above the last story."
+msgstr "Первый этаж не может быть выше последнего."
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgctxt "model-view"
+msgid "Openings"
+msgstr "Отверстия"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show full doors"
+msgstr "Полный показ дверей"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show full windows"
+msgstr "Полный показ окон"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show full skylights"
+msgstr "Полный показ люков"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "With axes"
+msgstr "С осями"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Outlines and axes"
+msgstr "Контуры и оси"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Axes only"
+msgstr "Только оси"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Slabs"
+msgstr "Перекрытия"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show adjoining edges"
+msgstr "Показать рёбра"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Hide adjoining edges"
+msgstr "Скрыть рёбра"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Use hidden lines"
+msgstr "Штриховые линии"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show zone stamps"
+msgstr "Показ паспортов зон"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Skylights"
+msgstr "Световые люки"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "With symbols"
+msgstr "С символами"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Openings only"
+msgstr "Только отверстия"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Hidden lines under slabs"
+msgstr "Невидимые линии под перекрытиями"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Full detail"
+msgstr "Полностью"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Simplified"
+msgstr "Упрощённо"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Schematic"
+msgstr "Схематично"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Curtain wall options"
+msgstr "Параметры навесных стен"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Curtain wall components"
+msgstr "Компоненты навесных стен"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Frames"
+msgstr "Рамы"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Stair options"
+msgstr "Параметры лестниц"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "3D and sections/elevations"
+msgstr "В 3D и на разрезах и фасадах"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Stair symbol"
+msgstr "Символ лестницы"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Floor plan"
+msgstr "Показ на плане этажа"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Reflected ceiling plan"
+msgstr "Показ на плане потолка"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Flights"
+msgstr "Марши"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Supports"
+msgstr "Опоры"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Walking line"
+msgstr "Линия входа"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Break mark"
+msgstr "Линия разрыва"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Railing options"
+msgstr "Параметры ограждений"
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Railing symbol"
+msgstr "Символ ограждения"
+
+#: crates/ui-egui/src/archicad.rs
+msgid "Model View"
+msgstr "Модельный вид"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Decimal places"
+msgstr "Знаков после запятой"
+
 #: crates/ui-egui/src/browser.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "View Settings"
 msgstr "Параметры вида"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "2D / 3D Documents"
+msgstr "2D/3D-документы"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D only"
+msgstr "Только 3D"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Choose or create a combination."
+msgstr "Выберите или создайте комбинацию."
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Construction element options"
+msgstr "Параметры конструктивных элементов"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Core of load-bearing elements only"
+msgstr "Только ядро несущих элементов"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Core only"
+msgstr "Только ядро"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Current zoom"
+msgstr "Текущее увеличение"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Dimension standard"
+msgstr "Стандарт размеров"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Editable views"
+msgstr "Доступно для редактирования"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Enter a unique combination name."
+msgstr "Укажите уникальное имя комбинации."
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Fit in window"
+msgstr "По размеру окна"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Floor plan cut plane"
+msgstr "Плоскость сечения плана этажа"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Floor plan cut plane…"
+msgstr "Параметры плоскости сечения плана этажа…"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "From source"
+msgstr "По источнику"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Get current window settings"
+msgstr "Получить параметры текущего окна"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Hide on floor plans"
+msgstr "Скрыть на планах"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Ignore zoom and rotation when opening this view"
+msgstr "Игнорировать увеличение и поворот при открытии этого вида"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "MVO"
+msgstr "ПМВ"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Model View Options"
+msgstr "Параметры модельного вида"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "New combination…"
+msgstr "Новая…"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Original zoom"
+msgstr "Исходное увеличение"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Partial Structure Display"
+msgstr "Показ конструкций"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Project settings"
+msgstr "Настройки проекта"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Search combinations"
+msgstr "Поиск комбинаций"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Show opening only"
+msgstr "Только проём"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "The combination file is too large."
+msgstr "Файл комбинации слишком велик."
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "This combination is used by a view."
+msgstr "Эта комбинация используется видом."
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Use working window settings"
+msgstr "Использовать параметры рабочего окна"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "View zoom"
+msgstr "Увеличение"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "With contours"
+msgstr "С контурами"
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "With markers"
+msgstr "С маркерами"
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Without finishes"
+msgstr "Без отделки"
 
 #: crates/ui-egui/src/editor/visibility.rs
 #: crates/ui-rune/src/object/dialogs/visibility.rs

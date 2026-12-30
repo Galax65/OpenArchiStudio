@@ -29,6 +29,8 @@ use std::sync::Arc;
 
 #[cfg(test)]
 mod category_tests;
+mod stories;
+pub use stories::{StoryBand, StoryMask, StoryRange};
 
 /// The categories a plan, a section or a 3D view draws, and so may hide and override: those of the
 /// model, then those of the annotation. An object component is of its object's category (see [`COMPONENTS`]); `component`, which
@@ -721,10 +723,23 @@ impl Projection {
 pub struct Graphics {
     #[serde(skip_serializing_if = "Projection::is_default")]
     pub projection: Projection,
+    /// The stories a 3D view or document shows. None for the full height of the model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stories_3d: Option<StoryRange>,
     #[serde(skip_serializing_if = "Sun::is_default")]
     pub sun: Sun,
+    /// Lengths in dimension strings. None follows the project's units.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimension_format: Option<crate::dims::DimensionFormat>,
     #[serde(skip_serializing_if = "is_zero_layer")]
     pub layer_combination: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_options_id: Option<Guid>,
+    /// None inherits the source code, an empty string suppresses it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_code: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub view_name_from_source: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -749,6 +764,9 @@ pub struct Graphics {
     /// How much it draws of what it cuts.
     #[serde(skip_serializing_if = "is_fine")]
     pub detail: Detail,
+    /// Structure shown by this view, independently of manual category overrides.
+    #[serde(skip_serializing_if = "StructureDisplay::entire")]
+    pub structure: StructureDisplay,
     /// How a 3D view draws its surfaces.
     #[serde(skip_serializing_if = "is_shaded")]
     pub style: VisualStyle,
@@ -767,6 +785,80 @@ pub struct Graphics {
     /// Which north is up in a plan: project north, or true north (turned by the active location's angle to it).
     #[serde(skip_serializing_if = "Orientation::is_project")]
     pub orientation: Orientation,
+    /// Initial 2D window, independent of the model crop. Its midpoint is in the view's unturned
+    /// coordinates. Width and height are measured along the displayed axes, in mm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<[crate::geom::P2; 2]>,
+    /// Additional counterclockwise rotation of the view in degrees.
+    #[serde(skip_serializing_if = "unturned")]
+    pub rotation: f64,
+    /// Fit visible contents when the view is opened or placed. Keep the saved window for later.
+    #[serde(skip_serializing_if = "is_false")]
+    pub zoom_fit: bool,
+    /// Keep the last window on opening only. Placing or publishing still uses the saved settings.
+    #[serde(skip_serializing_if = "is_false")]
+    pub zoom_ignore: bool,
+}
+
+/// A view filter on material functions and construction elements. It never
+/// changes the skins or recomputes joints after a finish is taken away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StructureDisplay {
+    #[default]
+    EntireModel,
+    WithoutFinishes,
+    CoreOnly,
+    LoadBearingCoreOnly,
+}
+
+impl StructureDisplay {
+    fn entire(&self) -> bool {
+        *self == Self::EntireModel
+    }
+
+    fn hides(self, f: crate::model::Function) -> bool {
+        match self {
+            Self::EntireModel => false,
+            Self::WithoutFinishes => f == crate::model::Function::Finish,
+            Self::CoreOnly | Self::LoadBearingCoreOnly => f != crate::model::Function::Structure,
+        }
+    }
+
+    fn excludes(self, m: &Model, e: &Element, category: &str) -> bool {
+        if self != Self::LoadBearingCoreOnly
+            || !is_model(category)
+            || matches!(e, Element::Room(_) | Element::RoomSeparator(_) | Element::PropertyLine(_) | Element::Toposolid(_))
+        {
+            return false;
+        }
+        // Undefined is not load-bearing. An explicitly assigned project
+        // parameter takes precedence over a native structural category.
+        if let Some(value) = e.params().and_then(|p| p.get(STRUCTURAL_FUNCTION)) {
+            return value.as_str() != Some(LOAD_BEARING);
+        }
+        if m.parameters.get(STRUCTURAL_FUNCTION).is_some_and(|p| p.applies_to(m, e)) {
+            return true;
+        }
+        !matches!(
+            e,
+            Element::StructuralColumn(_)
+                | Element::Beam(_)
+                | Element::Footing(_)
+                | Element::StripFooting(_)
+                | Element::FramingSystem(_)
+                | Element::FramingMember(_)
+                | Element::Rebar(_)
+        ) && !matches!(e, Element::Floor(f) if f.structural)
+    }
+}
+
+/// The editable instance parameter used for structural classification.
+pub const STRUCTURAL_FUNCTION: &str = "Structural Function";
+pub const LOAD_BEARING: &str = "Load-bearing";
+
+fn unturned(angle: &f64) -> bool {
+    *angle == 0.
 }
 
 /// Which north a plan has up, as Revit's view Orientation: Project North (the model's y), or True North (the active
@@ -805,7 +897,14 @@ impl Graphics {
     /// Start a camera with the working view's layer selection and datum
     /// visibility. Either view can select another combination independently.
     pub fn for_camera(source: Option<&Graphics>) -> Graphics {
-        let mut g = Graphics { layer_combination: source.map_or(0, |s| s.layer_combination), ..Graphics::default() };
+        let mut g = Graphics {
+            layer_combination: source.map_or(0, |s| s.layer_combination),
+            structure: source.map_or(StructureDisplay::default(), |s| s.structure),
+            model_options_id: source.and_then(|s| s.model_options_id),
+            dimension_format: source.and_then(|s| s.dimension_format),
+            stories_3d: source.and_then(|s| s.stories_3d),
+            ..Graphics::default()
+        };
         if source.is_none_or(|s| !s.shows_in_3d("level")) {
             g.categories.entry("level".into()).or_default().hidden = true;
         }
@@ -871,6 +970,7 @@ impl Graphics {
             && self.filters.is_empty()
             && self.elements.is_empty()
             && self.options.is_empty()
+            && self.structure != StructureDisplay::LoadBearingCoreOnly
     }
 
     /// Whether a 3D view with these graphics draws category `c`: as [`Graphics::hides`] says, and one of [`OFF_IN_3D`] only
@@ -915,6 +1015,24 @@ impl Graphics {
     /// Whether it is sound in `m`: known categories, overrides in range, filters and the template
     /// there are.
     pub fn check(&self, m: &Model) -> Result<(), String> {
+        m.model_options.check_id(self.model_options_id)?;
+        if let Some(stories) = self.stories_3d {
+            stories.check(m)?;
+        }
+        if let Some(format) = self.dimension_format {
+            format.check()?;
+        }
+        if self.view_code.as_ref().is_some_and(|s| s.chars().count() > crate::model::MAX_TEXT || s.chars().any(char::is_control)) {
+            return Err("invalid view ID".into());
+        }
+        if let Some([a, b]) = self.zoom
+            && (!(b.0 - a.0 >= 1e-6 && b.1 - a.1 >= 1e-6) || [a.0, a.1, b.0, b.1].iter().any(|v| v.abs() > crate::model::MAX_COORD))
+        {
+            return Err("zoom must be an ordered pair of window corners within the coordinate limits".into());
+        }
+        if !self.rotation.is_finite() || self.rotation.abs() > 360. {
+            return Err("view rotation must be between -360 and 360 degrees".into());
+        }
         self.background_grid.check()?;
         self.sun.check()?;
         let projection = &self.projection;
@@ -1178,6 +1296,15 @@ pub struct ViewTemplate {
 impl ViewTemplate {
     /// Whether it is sound: its graphics are a view's, without the parts that are a view's own.
     pub fn check(&self, m: &Model) -> Result<(), String> {
+        if self.graphics.stories_3d.is_some() {
+            return Err("stories_3d belongs to an individual 3D view".into());
+        }
+        if !self.graphics.structure.entire() {
+            return Err("structural display belongs to an individual view".into());
+        }
+        if self.graphics.zoom.is_some() || self.graphics.rotation != 0. || self.graphics.zoom_fit || self.graphics.zoom_ignore {
+            return Err("the initial window belongs to an individual view".into());
+        }
         if self.graphics.template.is_some() || !self.graphics.elements.is_empty() {
             return Err("a template holds categories and filters; the elements and the template a view follows are its own".into());
         }
@@ -1329,6 +1456,7 @@ pub struct Look {
     pub wire: Arc<BTreeSet<Id>>,
     /// Layer combination used for automatic solid contacts. Zero shares the model's geometry.
     pub joins: u32,
+    pub model_options_id: Option<Guid>,
     /// Only exceptions to intersection group one in this view.
     pub intersection_groups: Arc<BTreeMap<Id, u32>>,
     /// The layers of each CAD drawing it hides, by the drawing's name.
@@ -1345,6 +1473,8 @@ pub struct Look {
     style: VisualStyle,
     /// The section box a 3D view is cut to, its min and max corners, while it's on.
     section: Option<([f64; 3], [f64; 3])>,
+    stories: Option<StoryBand>,
+    story_mask: Option<Arc<StoryMask>>,
     /// A 3D view's Graphic Display Options: its edges, silhouettes and ambient shadows.
     display: crate::view3d::DisplayOptions,
     /// How it looks at an object's forms and at what detail, which their Visibility Settings read (F8).
@@ -1424,6 +1554,7 @@ static LINKED: std::sync::LazyLock<Override> = std::sync::LazyLock::new(|| Overr
 pub(crate) struct LookOf {
     project_layers: crate::shared::Shared<crate::project_layers::Book>,
     daylight: Option<Daylight>,
+    headroom: bool,
     own: Graphics,
     phases: Vec<String>,
     phase_filters: BTreeMap<String, crate::phasing::PhaseFilter>,
@@ -1440,6 +1571,7 @@ impl LookOf {
     pub(crate) fn of(m: &Model, own: &Graphics) -> LookOf {
         LookOf {
             own: own.clone(),
+            headroom: m.model_options.model_parts(own.model_options_id).stair.headroom,
             project_layers: m.project_layers.clone(),
             daylight: m.daylight,
             phases: m.phases.clone(),
@@ -1459,6 +1591,7 @@ impl LookOf {
         self.objects.is_of(&m.objects)
             && self.types.is_of(&m.types)
             && self.own == *own
+            && self.headroom == m.model_options.model_parts(own.model_options_id).stair.headroom
             && self.project_layers == m.project_layers
             && self.daylight == m.daylight
             && self.halftone == m.halftone
@@ -1505,7 +1638,16 @@ impl Look {
     /// shows and hidden_layers. Per-element paints and divider styles
     /// are independent of both and need only be resolved for drawing.
     pub(crate) fn visibility(m: &Model, view: impl Key) -> Look {
-        let mut look = graphics_of(m, view).map_or_else(Look::default, |own| Look::with(m, own));
+        let mut look = graphics_of(m, view).map_or_else(
+            || {
+                let mut look = Look::default();
+                if m.model_options.model_parts(None).stair.headroom {
+                    look.parts_hidden = Some(parts_mask(None) & !(1 << StairPart::Headroom.tag()));
+                }
+                look
+            },
+            |own| Look::with(m, own),
+        );
         if !m.project_layers.symbols.is_empty()
             && let Some(level) = m.plan_level(view)
         {
@@ -1549,7 +1691,11 @@ impl Look {
             _ => Seen::ThreeD,
         };
         let forms = crate::object::visibility::FormView { seen, ..look.forms };
-        Look { section: m.section_box(view), display, forms, fade: Fade::of(m), ..look }
+        let stories = match m.elements.get(view) {
+            Some(Element::View3D(v)) => v.graphics.stories_3d.and_then(|r| r.band(m)),
+            _ => None,
+        };
+        Look { section: m.section_box(view), stories, display, forms, fade: Fade::of(m), ..look }
     }
 
     /// How it looks at an object's forms, and at what detail (F8).
@@ -1606,9 +1752,22 @@ impl Look {
         self.display
     }
 
-    /// The section box the view is cut to, its min and max corners: none unless it's a 3D view with one turned on.
+    /// The volume the view is cut to. The editable box itself stays on the view.
     pub fn section_box(&self) -> Option<([f64; 3], [f64; 3])> {
-        self.section
+        let Some(band) = self.stories.filter(|b| b.cut) else { return self.section };
+        let (mut lo, mut hi) = self.section.or_else(|| self.story_mask.as_ref()?.frame())?;
+        lo[2] = lo[2].max(band.bottom);
+        if let Some(top) = band.top {
+            hi[2] = hi[2].min(top);
+        }
+        // Keep an empty intersection empty. Returning None would turn clipping off.
+        // A box that only touches the story must not leave a coplanar face.
+        if lo[2] == hi[2]
+            && let Some((a, b)) = self.section
+        {
+            (lo[2], hi[2]) = (b[2], a[2]);
+        }
+        Some((lo, hi))
     }
 
     /// The elements this look and `other` show otherwise, each looked at in both, where that and the section box are all they
@@ -1735,16 +1894,27 @@ impl Look {
             daylight: m.daylight,
             layers: own.layers.clone(),
             joins,
+            model_options_id: own.model_options_id,
             intersection_groups,
             forms,
             parts_hidden: Some(parts_mask(Some(g))),
             fade: Fade::of(m),
             unframed: g.hides("framing"),
-            hidden_functions: WALL_LAYERS.iter().enumerate().filter(|(_, (_, key))| g.hides(key)).fold(0, |bits, (k, _)| bits | 1 << k),
+            hidden_functions: WALL_LAYERS
+                .iter()
+                .enumerate()
+                .filter(|(_, (f, key))| g.hides(key) || g.structure.hides(*f))
+                .fold(0, |bits, (k, _)| bits | 1 << k),
             unframed_floors: g.hides("floorframing"),
             unframed_roofs: g.hides("roofframing"),
             ..Look::default()
         };
+        if m.model_options.model_parts(own.model_options_id).stair.headroom
+            && !g.hides("stair")
+            && !g.categories.get(StairPart::Headroom.key()).is_some_and(|o| o.hidden)
+        {
+            look.parts_hidden = Some(parts_mask(Some(g)) & !(1 << StairPart::Headroom.tag()));
+        }
         look.parts = CURTAIN_PARTS.map(|c| g.categories.get(c).cloned().unwrap_or_default());
         look
     }
@@ -1844,7 +2014,7 @@ impl Look {
     }
 
     pub fn shows(&self, id: Id) -> bool {
-        !self.hidden.contains(&id)
+        !self.hidden.contains(&id) && self.story_mask.as_ref().is_none_or(|s| s.shows(id))
     }
 
     /// Whether the view draws part `part` of element `id` (a stair's, by its tag; 0, the whole of it).
@@ -1903,7 +2073,8 @@ impl Look {
 
     /// Whether it changes anything.
     pub fn is_plain(&self) -> bool {
-        self.hidden.is_empty()
+        self.stories.is_none()
+            && self.hidden.is_empty()
             && self.wire.is_empty()
             && self.paint.is_empty()
             && !self.linked
@@ -1994,6 +2165,10 @@ impl<'a> Each<'a> {
         }
         let linked = crate::link::is_linked(id);
         let cat = category_of(m, e);
+        if g.structure.excludes(m, e, cat) {
+            look.hidden.insert(id);
+            return;
+        }
         if !drawn(cat) {
             if linked {
                 look.plain.insert(id);

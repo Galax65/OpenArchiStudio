@@ -2,7 +2,7 @@
 //! are the call's parameters. The schema is free JSON, so what the window doesn't understand is a text field that says
 //! so: it never refuses a plugin whose parameters it can't read.
 
-use egui::{Align, ComboBox, Context, Id as UiId, Label, Layout, RichText, TextEdit, Ui};
+use egui::{Align, Context, Id as UiId, Label, Layout, RichText, TextEdit, Ui};
 use openarchistudio_core::model::Model;
 use openarchistudio_plugin::{Choice, Function};
 use serde_json::{Map, Value, json};
@@ -329,9 +329,8 @@ fn field_ui(ui: &mut Ui, field: &mut PluginField, info: &FormInfo) {
                 .as_ref()
                 .and_then(|value| options.iter().find(|c| &c.value == value))
                 .map_or_else(|| field.text.clone(), |c| c.label.clone());
-            ComboBox::from_id_salt(("plugin-form-choice", &field.name))
+            crate::dropdown::field(ui, ("plugin-form-choice", &field.name))
                 .selected_text(shown)
-                .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for choice in options {
                         if ui.selectable_label(field.choice.as_ref() == Some(&choice.value), &choice.label).clicked() {
@@ -350,9 +349,8 @@ fn field_ui(ui: &mut Ui, field: &mut PluginField, info: &FormInfo) {
                 Kind::Library(kind) => info.of_kind(kind).into_iter().map(str::to_string).collect(),
                 _ => Vec::new(),
             };
-            ComboBox::from_id_salt(("plugin-form-list", &field.name))
+            crate::dropdown::field(ui, ("plugin-form-list", &field.name))
                 .selected_text(field.text.clone())
-                .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for name in &names {
                         ui.selectable_value(&mut field.text, name.clone(), name).labelled_by(named);

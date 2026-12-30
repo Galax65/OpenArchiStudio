@@ -460,7 +460,7 @@ impl Electrical {
             "",
             vec![
                 vec![label("Name:"), Cell::field(at(2, 0, 0), t("Wire type name"), "", 260.0)],
-                vec![label("Material:"), Cell::Pick { pick: MATERIAL_LIST, width: 140.0 }],
+                vec![label("Material:"), Cell::Pick { pick: MATERIAL_LIST, width: 260.0 }],
                 vec![label("Temperature:"), Cell::field(at(2, 0, 1), t("Wire temperature"), "°C", 90.0)],
                 vec![label("Insulation:"), Cell::field(at(2, 0, 2), t("Wire insulation"), "", 260.0)],
                 vec![label("Note:"), Cell::field(at(2, 0, 3), t("Wire note"), "", 520.0)],

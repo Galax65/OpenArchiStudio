@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{ComboBox, Grid, Label, Layout, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Grid, Label, Layout, RichText, ScrollArea, TextEdit, Ui};
 use openarchistudio_core::units::Units;
 use openarchistudio_plugin::{Align, Column, PanelAnswer, PanelTable, Unit, Widget};
 use serde_json::{Map, Value, json};
@@ -430,9 +430,8 @@ fn draw_widget(ui: &mut Ui, widget: &Widget, state: &mut PluginPanelState, info:
             let PanelValue::Select(now) = value else { return };
             let shown = options.iter().find(|c| &c.value == now).map_or_else(|| now.to_string(), |c| c.label.clone());
             let named = caption(ui, label, Unit::None, info);
-            egui::ComboBox::from_id_salt(("plugin-select", id))
+            crate::dropdown::field(ui, ("plugin-select", id))
                 .selected_text(shown)
-                .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for choice in options {
                         let text = choice.label.clone();
@@ -447,9 +446,8 @@ fn draw_widget(ui: &mut Ui, widget: &Widget, state: &mut PluginPanelState, info:
             let value = state.values.entry(id.clone()).or_insert_with(|| PanelValue::Text(first));
             let PanelValue::Text(now) = value else { return };
             let named = caption(ui, label, Unit::None, info);
-            ComboBox::from_id_salt(("plugin-level", id))
+            crate::dropdown::field(ui, ("plugin-level", id))
                 .selected_text(now.clone())
-                .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for level in &info.levels {
                         ui.selectable_value(now, level.clone(), level).labelled_by(named);
@@ -464,9 +462,8 @@ fn draw_widget(ui: &mut Ui, widget: &Widget, state: &mut PluginPanelState, info:
             let value = state.values.entry(id.clone()).or_insert_with(|| PanelValue::Text(first));
             let PanelValue::Text(now) = value else { return };
             let named = caption(ui, label, Unit::None, info);
-            ComboBox::from_id_salt(("plugin-library", id))
+            crate::dropdown::field(ui, ("plugin-library", id))
                 .selected_text(now.clone())
-                .width(ui.available_width())
                 .show_ui(ui, |ui| {
                     for name in names {
                         ui.selectable_value(now, name.to_string(), name).labelled_by(named);

@@ -89,6 +89,10 @@ pub mod constraints;
 
 pub mod cutting;
 mod fold;
+mod prepared;
+pub use prepared::PreparedLocals;
+
+type Expressions<'a, 'b> = (&'b mut HashMap<&'a str, Result<Node, String>>, Option<&'b PreparedLocals>);
 
 pub mod forms;
 
@@ -2200,6 +2204,17 @@ pub struct PlanSnap {
     pub source_id: Option<u32>,
 }
 
+/// A display value supplied by a view. Its computed parameter keeps the
+/// numeric fallback for projects without a matching library setting.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewBinding {
+    pub plan: bool,
+    pub library: String,
+    pub field: String,
+    pub kind: String,
+}
+
 /// A library object shared by its placements. Variants store overrides of the
 /// input defaults. Reference planes and lines constrain the shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2210,6 +2225,8 @@ pub struct ObjectDefinition {
     pub library_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_source: Option<LibrarySource>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub view_bindings: BTreeMap<String, ViewBinding>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(alias = "names")]
     pub localized_names: BTreeMap<String, String>,
@@ -2349,6 +2366,7 @@ impl Default for ObjectDefinition {
         ObjectDefinition {
             library_id: String::new(),
             library_source: None,
+            view_bindings: BTreeMap::new(),
             localized_names: BTreeMap::new(),
             adaptive: None,
             category: Category::default(),
@@ -2818,6 +2836,9 @@ impl ObjectDefinition {
     /// parameter must be walked here, so a rename never leaves one behind: a new such part adds its arm. The library
     /// entry (its GUID) and the components' values are the model's to follow (`Library::renamed`).
     pub fn rename_parameter(&mut self, old: &str, new: &str) {
+        if let Some(binding) = self.view_bindings.remove(old) {
+            self.view_bindings.insert(new.to_owned(), binding);
+        }
         // Adaptive: every formula of its points and forms (what "=" ties to a parameter), and its forms made of a material
         // parameter.
         let material = self.material_parameter(old);
@@ -3093,7 +3114,7 @@ impl ObjectDefinition {
         wall: f64,
         seeds: &BTreeMap<String, Val>,
     ) -> Result<BTreeMap<String, Val>, String> {
-        self.values_indexed(type_name, instance, wall, seeds, &self.parameters_by_name(), &mut HashMap::new())
+        self.values_indexed(type_name, instance, wall, seeds, &self.parameters_by_name(), (&mut HashMap::new(), None))
     }
 
     /// Keep the first match even for an object still being checked for duplicate names.
@@ -3112,9 +3133,9 @@ impl ObjectDefinition {
         wall: f64,
         seeds: &BTreeMap<String, Val>,
         parameters: &HashMap<&str, &Parameter>,
-        read: &mut HashMap<&'a str, Result<Node, String>>,
+        (read, prepared): Expressions<'a, '_>,
     ) -> Result<BTreeMap<String, Val>, String> {
-        let done = self.resolved_values(type_name, instance, wall, seeds, parameters, read)?;
+        let done = self.resolved_values(type_name, instance, wall, seeds, parameters, (read, prepared))?;
         // Check the final placement, including inherited inputs whose limits
         // changed indirectly. An edit may change a limit and its value together.
         for p in &self.parameters {
@@ -3143,7 +3164,7 @@ impl ObjectDefinition {
         wall: f64,
         seeds: &BTreeMap<String, Val>,
         parameters: &HashMap<&str, &Parameter>,
-        read: &mut HashMap<&'a str, Result<Node, String>>,
+        (read, prepared): Expressions<'a, '_>,
     ) -> Result<BTreeMap<String, Val>, String> {
         let set = self.types.get(type_name).ok_or_else(|| {
             let names: Vec<&str> = self.types.keys().map(String::as_str).collect();
@@ -3159,7 +3180,7 @@ impl ObjectDefinition {
             self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
         }
         let folds = fold::Budget::new();
-        self.work_out_locals(&mut done, &folds, read)?;
+        self.work_out_locals(&mut done, &folds, read, prepared)?;
         // A reporting parameter a dimension measures is what it measures, and the formulas that read it are worked out again
         // over it; no label reads one (`check_dimensions`), so the dimensions come out the same.
         let reported = self.reported(&done);
@@ -3169,7 +3190,7 @@ impl ObjectDefinition {
             for p in &self.parameters {
                 self.resolve(&p.name, parameters, set, instance, &mut done, &mut Vec::new())?;
             }
-            self.work_out_locals(&mut done, &folds, read)?;
+            self.work_out_locals(&mut done, &folds, read, prepared)?;
         }
         if !done.contains_key(OPENING_AREA) {
             let area = self.host_void_area(&done).or_else(|| {
@@ -3195,8 +3216,9 @@ impl ObjectDefinition {
         done: &mut BTreeMap<String, Val>,
         folds: &fold::Budget,
         read: &mut HashMap<&'a str, Result<Node, String>>,
+        prepared: Option<&PreparedLocals>,
     ) -> Result<(), String> {
-        for local in &self.locals {
+        for (index, local) in self.locals.iter().enumerate() {
             if let Expr::Formula(f) = &local.formula
                 && fold::called(f)
             {
@@ -3208,7 +3230,7 @@ impl ObjectDefinition {
                 continue;
             }
             let value = match local.kind {
-                LocalKind::Number => number(&local.formula, done, read).and_then(|height| {
+                LocalKind::Number => numeric(&local.formula, done, read, prepared.map(|p| (p, index))).and_then(|height| {
                     let Some(m) = &local.measure else { return Ok(Val::Number(height)) };
                     let Some(Val::Text(text)) = done.get(&m.input) else { return Err("missing measured text".into()) };
                     let t = crate::text::TextType {
@@ -3325,6 +3347,26 @@ impl ObjectDefinition {
         }
         if let Some(source) = &self.library_source {
             source.check()?;
+        }
+        if self.view_bindings.len() > MAX_PARAMETERS {
+            return Err("view binding limit".into());
+        }
+        for (name, binding) in &self.view_bindings {
+            if binding.library.is_empty()
+                || binding.library.encode_utf16().count() > 512
+                || binding.field.is_empty()
+                || binding.field.len() > 96
+                || !matches!(binding.kind.as_str(), "integer" | "number" | "yesno" | "angle" | "length")
+                || !self.parameters.iter().any(|p| {
+                    p.name == *name
+                        && p.kind == Kind::Number
+                        && !p.instance
+                        && p.input.is_none()
+                        && p.formula.as_deref().is_some_and(|s| s.parse::<f64>().is_ok_and(f64::is_finite))
+                })
+            {
+                return Err(format!("invalid view binding for {name}"));
+            }
         }
         for (what, n, most) in [
             ("parameters", self.parameters.len(), MAX_PARAMETERS),
@@ -3811,7 +3853,7 @@ impl ObjectDefinition {
         let mut first = (0, 0);
         for (index, t) in self.types.keys().enumerate() {
             let pieces = self
-                .values_indexed(t, &BTreeMap::new(), DEFAULT_WALL, &BTreeMap::new(), &parameters, &mut read)
+                .values_indexed(t, &BTreeMap::new(), DEFAULT_WALL, &BTreeMap::new(), &parameters, (&mut read, None))
                 .and_then(|v| {
                     let marks = self.marks_metered(&v, None, &mut meter)?.len();
                     self.snap_points(&v)?;
@@ -4882,16 +4924,28 @@ pub fn worth(e: &Expr, values: &BTreeMap<String, Val>) -> Result<f64, String> {
 }
 
 pub fn number<'a>(e: &'a Expr, values: &BTreeMap<String, Val>, read: &mut HashMap<&'a str, Result<Node, String>>) -> Result<f64, String> {
+    numeric(e, values, read, None)
+}
+
+fn numeric<'a>(
+    e: &'a Expr,
+    values: &BTreeMap<String, Val>,
+    read: &mut HashMap<&'a str, Result<Node, String>>,
+    prepared: Option<(&PreparedLocals, usize)>,
+) -> Result<f64, String> {
     let x = match e {
         Expr::Number(x) => *x,
-        Expr::Formula(f) => match read.entry(f.as_str()).or_insert_with(|| parse(f)) {
-            Ok(node) => worked(f, node, &mut |n: &str| match values.get(n) {
+        Expr::Formula(f) => {
+            let node = match prepared.and_then(|(p, index)| p.node(index, f)) {
+                Some(node) => node,
+                None => read.entry(f.as_str()).or_insert_with(|| parse(f)).as_ref().map_err(Clone::clone)?,
+            };
+            worked(f, node, &mut |n: &str| match values.get(n) {
                 Some(Val::Number(x)) => Ok(*x),
                 Some(Val::Text(_)) => Err(format!("`{n}` is words (a material, text, a URL), not a number")),
                 None => Err(format!("`{n}` isn't one of its parameters")),
-            })?,
-            Err(e) => return Err(e.clone()),
-        },
+            })?
+        }
     };
     if x.is_finite() && x.abs() <= MAX_COORD { Ok(x) } else { Err(format!("{x} is not a usable number")) }
 }

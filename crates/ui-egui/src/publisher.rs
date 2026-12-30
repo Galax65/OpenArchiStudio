@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{Align, ComboBox, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Align, Context, Layout, RichText, ScrollArea, TextEdit, Ui};
 use openarchistudio_core::export::{self, Family, Format, ModelTokens, Options, Registry, Status as Ready, naming};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::Model;
@@ -819,7 +819,7 @@ impl BimApp {
                                     .collect();
                                 let Some(e) = folder.entries.get_mut(ei) else { continue };
                                 let held = |set: &str, format: &str| others.iter().any(|(s, f)| s == set && f == format);
-                                ComboBox::from_id_salt(("publisher-set", ei)).width(190.0).selected_text(e.print_set.clone()).show_ui(
+                                crate::dropdown::sized(ui, ("publisher-set", ei), 190.).selected_text(e.print_set.clone()).show_ui(
                                     ui,
                                     |ui| {
                                         for name in model.print_sets.keys() {
@@ -837,7 +837,7 @@ impl BimApp {
                                 );
                                 let format = registry.find(&e.format).ok().cloned();
                                 let shown = format.as_ref().map_or_else(|| e.format.clone(), |f| format_name(f.as_ref()));
-                                ComboBox::from_id_salt(("publisher-format", ei)).width(150.0).selected_text(shown).show_ui(ui, |ui| {
+                                crate::dropdown::sized(ui, ("publisher-format", ei), 150.).selected_text(shown).show_ui(ui, |ui| {
                                     for (family, list) in &families {
                                         ui.label(RichText::new(t(family_name(*family))).color(pal().muted));
                                         for f in list {

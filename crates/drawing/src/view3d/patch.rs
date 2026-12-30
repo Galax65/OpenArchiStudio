@@ -102,7 +102,7 @@ impl Scene {
             return Patched::Same;
         }
         let (was, now) = (look(before), look(after));
-        if !base.fits_joins(&now) {
+        if !base.fits(after, &now) {
             return Patched::Whole;
         }
         let Some(otherwise) = was.differing(&now) else { return Patched::Whole };
@@ -148,7 +148,10 @@ impl Scene {
         } else {
             last.as_ref()
         };
-        let mut made = match self.made_since(previous, after, cancelled) {
+        let old_model = previous.with_geometry_options(was.model_options_id);
+        let new_model = after.with_geometry_options(now.model_options_id);
+        let after = new_model.as_ref();
+        let mut made = match self.made_since(old_model.as_ref(), after, cancelled) {
             MadeAgain::Some(made) => made,
             MadeAgain::Whole => return Patched::Whole,
             MadeAgain::Cancelled => return Patched::Cancelled,
@@ -238,6 +241,10 @@ impl Scene {
         };
         Patched::Some(Box::new(Scene {
             joins: base.joins,
+            model_options_id: base.model_options_id,
+            options: base.options.clone(),
+            story_mask: Default::default(),
+
             tris: out.tris,
             planes: out.planes,
             smooth: out.smooth,

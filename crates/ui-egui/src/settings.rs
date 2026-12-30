@@ -16,7 +16,7 @@ use openarchistudio_i18n::msg;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use egui::{Align, Color32, ComboBox, Context, Id as UiId, Layout, RichText, ScrollArea, ThemePreference, Ui, vec2};
+use egui::{Align, Color32, Context, Id as UiId, Layout, RichText, ScrollArea, ThemePreference, Ui, vec2};
 use serde_json::{Value, json};
 
 use openarchistudio_assistant::{Provider, Usage, credentials::Records, model_ok};
@@ -779,7 +779,7 @@ impl BimApp {
             ui.radio_value(&mut self.compact, true, t("Compact")).on_hover_text(t(tip));
         });
         heading(ui, "Language");
-        ComboBox::from_id_salt("settings-language").selected_text(self.lang.label()).width(200.0).show_ui(ui, |ui| {
+        crate::dropdown::field(ui, "settings-language").selected_text(self.lang.label()).show_ui(ui, |ui| {
             for l in Lang::ALL {
                 if ui.selectable_label(self.lang == l, l.label()).clicked() {
                     self.set_lang(ctx, l);
@@ -844,8 +844,8 @@ impl BimApp {
             crate::pacing::Limit::Hz(hz) => crate::lang::tf("{} frames a second", &[&hz.to_string()]),
         };
         ui.horizontal(|ui| {
-            let l = ui.label(t("Frame rate limit"));
-            ComboBox::from_id_salt("settings-frame-limit")
+            let l = crate::dropdown::label(ui, 210.0, t("Frame rate limit"));
+            crate::dropdown::field(ui, "settings-frame-limit")
                 .selected_text(name(self.frame_limit))
                 .show_ui(ui, |ui| {
                     for limit in crate::pacing::Limit::ALL {
@@ -868,8 +868,8 @@ impl BimApp {
             crate::software::Drawing::Processor => t("Processor"),
         };
         ui.horizontal(|ui| {
-            let l = ui.label(t("Drawing"));
-            ComboBox::from_id_salt("settings-drawing")
+            let l = crate::dropdown::label(ui, 210.0, t("Drawing"));
+            crate::dropdown::field(ui, "settings-drawing")
                 .selected_text(drawing_name(self.draw_on))
                 .show_ui(ui, |ui| {
                     for d in crate::software::Drawing::ALL {
@@ -897,8 +897,8 @@ impl BimApp {
                 ui.add(egui::DragValue::new(&mut undo).range(10..=1000));
             });
             ui.horizontal(|ui| {
-                ui.label(t("3D view resolution"));
-                ComboBox::from_id_salt("settings-3d")
+                crate::dropdown::label(ui, 210.0, t("3D view resolution"));
+                crate::dropdown::field(ui, "settings-3d")
                     .selected_text(t("Full"))
                     .show_index(ui, &mut quality, 2, |i| if i == 0 { t("Full") } else { t("Half") }.to_string());
             });
@@ -913,7 +913,7 @@ impl BimApp {
         heading(ui, msg!("3D view"));
         let names: Vec<String> = crate::orbit::OrbitModifier::ALL.iter().map(|m| m.name().to_string()).collect();
         ui.horizontal(|ui| {
-            let label = ui.label(t("Orbit with the primary button and"));
+            let label = crate::dropdown::label(ui, 250.0, t("Orbit with the primary button and"));
             if let Some(name) = crate::properties::combo(ui, (0, "settings-orbit-modifier"), label.id, self.orbit_modifier.name(), &names)
                 && let Some(m) = crate::orbit::OrbitModifier::ALL.into_iter().find(|m| m.name() == name)
             {
@@ -1017,8 +1017,8 @@ fn graphics_later(ui: &mut Ui) {
     });
     ui.checkbox(&mut hover, t("Highlight what's under the cursor"));
     ui.horizontal(|ui| {
-        ui.label(t("Background of the 3D view"));
-        ComboBox::from_id_salt("settings-ground")
+        crate::dropdown::label(ui, 250.0, t("Background of the 3D view"));
+        crate::dropdown::field(ui, "settings-ground")
             .selected_text(t("Plain"))
             .show_index(ui, &mut ground, 2, |i| if i == 0 { t("Plain") } else { t("Sky") }.to_string());
     });

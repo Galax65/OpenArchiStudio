@@ -198,3 +198,58 @@ fn a_roof_below_is_seen_from_the_plan_over_it() {
     assert!(!lines.is_empty(), "the roof in the underlay");
     assert!(lines.iter().all(|c| c.0 > render::INK.0), "lightened: {lines:?}");
 }
+
+#[test]
+fn distant_view_range_tracks_inserted_stories_and_replaces_named_bases() {
+    let mut s = Session::new();
+    let cellar = id(&run(&mut s, "level", json!({"elevation":-3700})));
+    run(&mut s, "modify", json!({"id":L2,"view_range":{"depth":15,"depth_from":{"level":cellar}}}));
+    run(
+        &mut s,
+        "modify",
+        json!({"id":L2,"view_range":{
+            "top":25,"top_from":{"stories":2},
+            "bottom":-45,"bottom_from":"project_zero","depth_from":{"stories":-2},"absolute_limit":-13
+        }}),
+    );
+    let r = s.model.plan_range(L2);
+    assert_eq!((r.top, r.bottom, r.depth, r.absolute_limit), (f64::INFINITY, -45., -3685., Some(-13.)));
+    run(&mut s, "level", json!({"elevation":-1800}));
+    run(&mut s, "level", json!({"elevation":6400}));
+    run(&mut s, "level", json!({"elevation":9100}));
+    let r = s.model.plan_range(L2);
+    assert_eq!((r.top, r.bottom, r.depth), (9125., -45., -1785.));
+    run(&mut s, "modify", json!({"id":L2,"view_range":{"depth_from":{"level":cellar}}}));
+    assert_eq!(s.model.plan_range(L2).depth, -3685.);
+    for n in [0, 1, -1, 2, -32768] {
+        fails(&mut s, "modify", json!({"id":L2,"view_range":{"depth_from":{"stories":n}}}));
+    }
+    run(&mut s, "undo", json!({}));
+    assert_eq!(s.model.plan_range(L2), r);
+    let reopened = openarchistudio_core::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert_eq!(reopened.plan_range(L2), r);
+}
+
+#[test]
+fn absolute_display_limit_changes_only_opted_in_plan_projections() {
+    let mut s = Session::new();
+    let wall = id(&run(&mut s, "wall", json!({"points":[[0,0],[4200,0]],"height":1300})));
+    let other = id(&run(&mut s, "wall", json!({"points":[[0,2000],[4200,2000]],"height":1300})));
+    run(&mut s, "layers", json!({"ids":[wall],"symbol":{"absolute_limit":true}}));
+    run(&mut s, "modify", json!({"id":L2,"view_range":{"absolute_limit":0}}));
+    let d = plan(&s, L2);
+    assert!(!lines_of(&d, wall).is_empty());
+    assert!(lines_of(&d, other).is_empty());
+    run(&mut s, "modify", json!({"id":L2,"view_range":{"absolute_limit":null}}));
+    assert!(lines_of(&plan(&s, L2), wall).is_empty());
+    run(&mut s, "undo", json!({}));
+    assert_eq!(s.model.plan_range(L2).absolute_limit, Some(0.));
+    let m = openarchistudio_core::model::Model::from_json(&s.model.to_json().unwrap()).unwrap();
+    assert!(!lines_of(&render::plan(&m, L2, 800, 600), wall).is_empty());
+    run(&mut s, "modify", json!({"id":L2,"view_range":{"absolute_limit":1800,"bottom_from":"below","depth_from":"below"}}));
+    let d = plan(&s, L2);
+    assert!(lines_of(&d, wall).is_empty());
+    assert!(!lines_of(&d, other).is_empty());
+    run(&mut s, "layers", json!({"ids":[wall],"symbol":{"absolute_limit":false}}));
+    assert!(!lines_of(&plan(&s, L2), wall).is_empty());
+}

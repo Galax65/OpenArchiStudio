@@ -754,7 +754,7 @@ impl<'a> Project<'a> {
             coat,
             || self.progress.check(),
         )?;
-        self.library = library_objects::LibraryObjects::new(placed, coat);
+        self.library = library_objects::LibraryObjects::new(placed, coat, &self.session.model.model_options);
         self.objects()?;
         if pending.has_surfaces() {
             pending.install(self.session.model_mut(), &self.objects);
@@ -836,7 +836,8 @@ impl<'a> Project<'a> {
         let pairs = self.wall_joins()?;
         self.solid_joins(&pairs)?;
         self.settle_layers();
-        layers::working_view(self.session.model_mut(), working_layers, settings, layers::model_window_edges(db))
+        let structure = layers::model_window_options(db).and_then(|v| views::structure_option(db, v).ok().flatten());
+        layers::working_view(self.session.model_mut(), working_layers, settings, layers::model_window_edges(db), structure)
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {

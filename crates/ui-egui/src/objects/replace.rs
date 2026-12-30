@@ -111,26 +111,31 @@ impl Panel {
         let objects = &self.snapshot.objects;
         let mut changed = false;
         ui.horizontal(|ui| {
-            ComboBox::from_label(t("Object")).width(230.).selected_text(alias(&objects[&self.object], &self.object)).show_ui(ui, |ui| {
-                ui.add(TextEdit::singleline(&mut self.search).hint_text(t("Search")));
-                let query = self.search.trim().to_lowercase();
-                for (key, f) in objects.iter() {
-                    if f.category != self.category || f.adaptive.is_some() || f.is_paper() || !f.matches_name(key, &query) {
-                        continue;
+            let object = crate::dropdown::sized(ui, t("Object"), 230.).selected_text(alias(&objects[&self.object], &self.object)).show_ui(
+                ui,
+                |ui| {
+                    ui.add(TextEdit::singleline(&mut self.search).hint_text(t("Search")));
+                    let query = self.search.trim().to_lowercase();
+                    for (key, f) in objects.iter() {
+                        if f.category != self.category || f.adaptive.is_some() || f.is_paper() || !f.matches_name(key, &query) {
+                            continue;
+                        }
+                        let Some(first) = f.types.keys().next() else { continue };
+                        if ui.selectable_label(key == &self.object, alias(f, key)).on_hover_text(key).clicked() && key != &self.object {
+                            self.object.clone_from(key);
+                            self.variant.clone_from(first);
+                            changed = true;
+                        }
                     }
-                    let Some(first) = f.types.keys().next() else { continue };
-                    if ui.selectable_label(key == &self.object, alias(f, key)).on_hover_text(key).clicked() && key != &self.object {
-                        self.object.clone_from(key);
-                        self.variant.clone_from(first);
-                        changed = true;
-                    }
-                }
-            });
-            ComboBox::from_label(t("Variant")).width(176.).selected_text(&self.variant).show_ui(ui, |ui| {
+                },
+            );
+            object.response.labelled_by(ui.label(t("Object")).id);
+            let variant = crate::dropdown::sized(ui, t("Variant"), 176.).selected_text(&self.variant).show_ui(ui, |ui| {
                 for name in objects[&self.object].types.keys() {
                     changed |= ui.selectable_value(&mut self.variant, name.clone(), name).changed();
                 }
             });
+            variant.response.labelled_by(ui.label(t("Variant")).id);
         });
         if changed {
             self.review = None;

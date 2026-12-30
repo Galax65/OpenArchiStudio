@@ -231,6 +231,16 @@ pub(super) fn selection_groups(s: &mut Session, p: &Value) -> R {
     }
 }
 
+// Assign the first setting directly to the working 3D window. A read
+// without an assignment must not create a view or consume an id.
+fn assignment_target(s: &mut Session, v: &Value, p: &Value) -> Option<Id> {
+    if v.as_str() == Some("{3D}") {
+        s.model.default_3d().or_else(|| p.get("set").map(|_| s.model_mut().insert(Element::View3D(View3D::default_view()))))
+    } else {
+        v.as_u64()
+    }
+}
+
 pub(super) fn renovation_filters(s: &mut Session, p: &Value) -> R {
     let c = "renovation_filters";
     only(c, p, &["catalogue", "renamed", "target", "set", "ids"])?;
@@ -265,7 +275,7 @@ pub(super) fn renovation_filters(s: &mut Session, p: &Value) -> R {
     let target = p
         .get("target")
         .map(|v| {
-            v.as_u64()
+            assignment_target(s, v, p)
                 .filter(|&id| {
                     graphics::graphics_of(&s.model, id).is_some() || matches!(s.model.elements.get(id), Some(Element::Viewport(_)))
                 })
@@ -306,7 +316,7 @@ pub(super) fn graphic_overrides(s: &mut Session, p: &Value) -> R {
     let target = p
         .get("target")
         .map(|v| {
-            v.as_u64()
+            assignment_target(s, v, p)
                 .filter(|&id| {
                     graphics::graphics_of(&s.model, id).is_some() || matches!(s.model.elements.get(id), Some(Element::Viewport(_)))
                 })
@@ -346,6 +356,26 @@ pub(super) fn graphic_overrides(s: &mut Session, p: &Value) -> R {
     }
 }
 
+pub(super) fn model_options(s: &mut Session, p: &Value) -> R {
+    let c = "model_options";
+    only(c, p, &["catalogue"])?;
+    if let Some(value) = p.get("catalogue") {
+        let book: crate::model_options::Book = serde_json::from_value(value.clone()).map_err(|e| bad(c, e))?;
+        book.validate().map_err(|e| bad(c, e))?;
+        if book != s.model.model_options {
+            for (_, e) in s.model.elements.iter() {
+                if let Some(g) = graphics::graphics_of_element(e) {
+                    book.check_id(g.model_options_id).map_err(|_| bad(c, "a view still uses this combination"))?;
+                }
+            }
+            let model = s.model_mut();
+            model.model_options = book;
+            model.derived = Default::default();
+        }
+    }
+    Ok(json!(s.model.model_options))
+}
+
 pub(super) fn pen_sets(s: &mut Session, p: &Value) -> R {
     let c = "pen_sets";
     only(c, p, &["catalogue", "view", "drawing", "layout", "set", "ids", "number", "save_as", "rename", "remove", "entry"])?;
@@ -353,7 +383,7 @@ pub(super) fn pen_sets(s: &mut Session, p: &Value) -> R {
     let view = p
         .get("view")
         .map(|v| {
-            v.as_u64()
+            assignment_target(s, v, p)
                 .filter(|i| s.model.sheet(*i).is_some() || graphics::graphics_of(&s.model, *i).is_some())
                 .ok_or_else(|| bad(c, "expected a view or layout"))
         })
@@ -516,11 +546,17 @@ pub(super) fn project_layers(s: &mut Session, p: &Value) -> R {
             let shell = matches!(e, Element::Shell(_));
             let wall = matches!(e, Element::Wall(_));
             let home = s.model.plan_home(id, view);
+            if v.get("absolute_limit").is_some() && !e.has_projection_limit() {
+                return Err(bad(c, "absolute_limit applies to a wall, column, beam, roof, shell or morph"));
+            }
             if !object
                 && !v.is_null()
                 && (home.is_none()
                     || v.as_object().is_none_or(|f| {
-                        f.is_empty() || f.keys().any(|k| k != "stories" && !(shell && k == "display") && !(wall && k == "fill_pen"))
+                        f.is_empty()
+                            || f.keys().any(|k| {
+                                k != "stories" && k != "absolute_limit" && !(shell && k == "display") && !(wall && k == "fill_pen")
+                            })
                     }))
             {
                 return Err(bad(c, "set stories on an element with a home story, display on a shell, or fill_pen on a wall"));
@@ -622,6 +658,15 @@ pub(super) fn view_graphics(s: &mut Session, p: &Value) -> R {
     };
     let mut g = was.clone();
     edit_graphics(c, m, p, &mut g, false)?;
+    if g.stories_3d.is_some() && view.is_some_and(|v| !matches!(m.elements.get(v), Some(Element::View3D(_)))) {
+        return Err(bad(c, "stories_3d applies to 3D views only"));
+    }
+    if g.rotation != 0. && view.is_none_or(|v| m.plan_level(v).is_none()) {
+        return Err(bad(c, "rotation applies to plans"));
+    }
+    if (g.zoom.is_some() || g.zoom_fit || g.zoom_ignore) && view.is_none_or(|v| matches!(m.elements.get(v), Some(Element::View3D(_)))) {
+        return Err(bad(c, "zoom and rotation apply to 2D views"));
+    }
     if g != was
         && let Some(v) = view
     {
@@ -1380,7 +1425,7 @@ pub(super) fn view_template(s: &mut Session, p: &Value) -> R {
         v if absent(v) => {}
         Some(v @ Value::Object(_)) => {
             let mut now = serde_json::to_value(t.view_range.unwrap_or_default()).unwrap_or_default();
-            merge(&mut now, v);
+            merge_range(&mut now, v);
             t.view_range = Some(serde_json::from_value(now).map_err(|e| bad(c, format!("`view_range`: {e}")))?);
         }
         Some(v) => {

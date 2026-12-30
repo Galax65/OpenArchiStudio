@@ -89,7 +89,7 @@ pub fn read_from(m: &Model, e: &crate::model::Element, name: &str) -> Option<&'s
 pub fn values_on(m: &Model, a: &crate::model::Annotation, f: &ObjectDefinition) -> Result<BTreeMap<String, Val>, String> {
     let own: BTreeMap<String, serde_json::Value> =
         a.params.iter().filter(|(k, _)| f.parameters.iter().any(|p| p.name == **k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-    let mut values = f.values(&a.type_name, &own)?;
+    let mut values = m.paper_values(f, &a.type_name, &own)?;
     let Some(sheet) = m.sheet(a.view) else { return Ok(values) };
     let said = crate::titleblock::values(m, a.view, &crate::sheet::scale_text(m, a.view));
     for (name, key) in BUILT_IN {

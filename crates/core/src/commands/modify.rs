@@ -394,6 +394,7 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
             }
             match obj.get_mut(key) {
                 // Into a field that is an object (a plan's view range), the new one merges.
+                Some(old) if key == "view_range" => merge_range(old, &val),
                 Some(old) if old.is_object() && val.is_object() => merge(old, &val),
                 _ => {
                     let mut new = Value::Null;
@@ -740,6 +741,19 @@ pub(super) fn merge(into: &mut Value, patch: &Value) {
             }
         }
     }
+}
+
+/// A base is one choice. Switching from a level GUID to a relative
+/// count (or back) must replace the tagged value, not combine its keys.
+pub(super) fn merge_range(into: &mut Value, patch: &Value) {
+    if let Some(fields) = into.as_object_mut() {
+        for key in ["top_from", "bottom_from", "depth_from"] {
+            if patch.get(key).is_some() {
+                fields.remove(key);
+            }
+        }
+    }
+    merge(into, patch);
 }
 
 /// Where `mo` takes the heads of the tags among `ids`.

@@ -80,6 +80,10 @@ fn name_of(p: Piece) -> String {
     }
 }
 
+fn picker(label: &str, pick: usize) -> Vec<Cell> {
+    vec![Cell::text(label, 200.0), Cell::Pick { pick, width: 240.0 }]
+}
+
 /// A column's name: A, B... Z, AA.
 fn letter(i: usize) -> String {
     let c = |k: usize| char::from(b'A' + (k % 26) as u8);
@@ -380,8 +384,8 @@ impl Pattern {
         let (add_action, remove_action) = if columns { ("add_column", "remove_column") } else { ("add_row", "remove_row") };
         rows.push(vec![Cell::button(add_action, 0, add, texts.len() < MOST), Cell::button(remove_action, 0, remove, texts.len() > 1)]);
         let (fit_at, justify_at) = if columns { (COLUMN_FIT, COLUMN_JUSTIFY) } else { (ROW_FIT, ROW_JUSTIFY) };
-        rows.push(vec![Cell::text(fit, 160.0), Cell::Pick { pick: fit_at, width: 220.0 }]);
-        rows.push(vec![Cell::text(justify, 160.0), Cell::Pick { pick: justify_at, width: 220.0 }]);
+        rows.push(picker(fit, fit_at));
+        rows.push(picker(justify, justify_at));
         Section::new(title, rows)
     }
 
@@ -465,14 +469,13 @@ impl Discipline for Pattern {
     fn sections(&self) -> Vec<Section> {
         let mut out = vec![self.way(true), self.way(false)];
         let borders = ["Border Left", "Border Right", "Border Bottom", "Border Top"];
-        let mut rows: Vec<Vec<Cell>> =
-            borders.iter().enumerate().map(|(i, b)| vec![Cell::text(t(b), 160.0), Cell::Pick { pick: BORDER + i, width: 240.0 }]).collect();
-        rows.push(vec![Cell::text(t("Corner Mullion"), 160.0), Cell::Pick { pick: CORNER, width: 240.0 }]);
+        let mut rows: Vec<Vec<Cell>> = borders.iter().enumerate().map(|(i, b)| picker(t(b), BORDER + i)).collect();
+        rows.push(picker(t("Corner Mullion"), CORNER));
         out.push(Section::new(t("Borders"), rows));
         out.push(Section::new(
             "",
             vec![
-                vec![Cell::text(t("Of One Size, Runs Through"), 200.0), Cell::Pick { pick: CONTINUOUS, width: 220.0 }],
+                picker(t("Of One Size, Runs Through"), CONTINUOUS),
                 vec![Cell::Check {
                     action: "anchor",
                     arg: 0,
@@ -494,11 +497,11 @@ impl Discipline for Pattern {
             picked.push(vec![Cell::text(t("Click a panel or a mullion to set its type: tick the pieces above."), 520.0)]);
         }
         if self.selected.iter().any(|p| matches!(p, Piece::Cell(..))) {
-            picked.push(vec![Cell::text(t("Panel Type"), 160.0), Cell::Pick { pick: PANEL, width: 240.0 }]);
+            picked.push(picker(t("Panel Type"), PANEL));
         }
         if !self.edges().is_empty() {
-            picked.push(vec![Cell::text(t("Mullion Type"), 160.0), Cell::Pick { pick: MULLION, width: 240.0 }]);
-            picked.push(vec![Cell::text(t("Join"), 160.0), Cell::Pick { pick: JOIN, width: 240.0 }]);
+            picked.push(picker(t("Mullion Type"), MULLION));
+            picked.push(picker(t("Join"), JOIN));
         }
         out.push(Section::new(t("What is ticked"), picked));
         out

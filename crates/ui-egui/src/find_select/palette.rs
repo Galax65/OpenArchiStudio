@@ -75,7 +75,7 @@ fn op_choice(ui: &mut Ui, i: usize, r: &mut Criterion, numeric: bool) {
     use Operator::*;
     let options =
         [Equal, NotEqual, Contains, NotContains, StartsWith, EndsWith, Less, LessOrEqual, Greater, GreaterOrEqual, IsEmpty, IsNotEmpty];
-    ComboBox::from_id_salt(("comparison", i)).width(95.).truncate().selected_text(op_name(r.op)).show_ui(ui, |ui| {
+    crate::dropdown::sized(ui, ("comparison", i), 95.).selected_text(op_name(r.op)).show_ui(ui, |ui| {
         for op in options {
             if (r.field == "Category" && !matches!(op, Equal | NotEqual)) || (op.numeric() && !numeric) {
                 continue;
@@ -218,7 +218,7 @@ impl Palette {
         ui.horizontal(|ui| {
             ui.add_sized([156., 22.], egui::Label::new(t("Criteria set name")).halign(Align::Min).truncate());
             let mut selected = None;
-            ComboBox::from_id_salt("criteria-set").width(PANEL - 192.).truncate().selected_text(self.set_name()).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "criteria-set", PANEL - 192.).selected_text(self.set_name()).show_ui(ui, |ui| {
                 ui.strong(t("Built-in criteria sets"));
                 for (name, c) in sets::builtins() {
                     if ui.selectable_label(name == self.name, t(&name)).clicked() {

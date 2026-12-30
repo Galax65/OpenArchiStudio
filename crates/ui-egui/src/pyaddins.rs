@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use egui::{Align, ComboBox, Context, Frame, Id as UiId, Layout, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, vec2};
+use egui::{Align, Context, Frame, Id as UiId, Layout, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, vec2};
 use openarchistudio_core::bridge;
 use openarchistudio_core::engine::Mark;
 use openarchistudio_i18n::msg;
@@ -783,9 +783,8 @@ impl BimApp {
                     match choices {
                         Some(choices) => {
                             let shown = choices.iter().find(|(v, _)| v == s).map_or_else(|| s.clone(), |(_, l)| l.clone());
-                            ComboBox::from_id_salt(id)
+                            crate::dropdown::sized(ui, id, width - 8.0)
                                 .selected_text(shown)
-                                .width(width - 8.0)
                                 .show_ui(ui, |ui| {
                                     for (v, l) in &choices {
                                         ui.selectable_value(s, v.clone(), l);
@@ -894,9 +893,8 @@ impl BimApp {
             None if mine.is_empty() => t("None").to_string(),
             None => t("New button").to_string(),
         };
-        ComboBox::from_id_salt(("pyaddin-button", name))
+        crate::dropdown::sized(ui, ("pyaddin-button", name), width)
             .selected_text(shown)
-            .width(width)
             .show_ui(ui, |ui| {
                 if !mine.is_empty() && ui.selectable_label(chosen.is_none(), t("New button")).clicked() {
                     self.pyaddins.selected_button = None;

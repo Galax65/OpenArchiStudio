@@ -3,7 +3,7 @@
 //! Add, Remove, Finish and Cancel, Exclude and Restore All Excluded, and what the window asks when a change would break a
 //! group: Revit's Ungroup, Create New Type or Cancel. The core makes and keeps them (`openarchistudio_core::groups`).
 
-use egui::{ComboBox, Context, Id as UiId, Ui, WidgetInfo, WidgetType};
+use egui::{Context, Id as UiId, Ui, WidgetInfo, WidgetType};
 use openarchistudio_core::geom::P2;
 use openarchistudio_core::groups::{self as core_groups, Kind, Placement, RepeatingDetail, Scope};
 use openarchistudio_core::model::{Element, Id, Model};
@@ -456,7 +456,7 @@ impl BimApp {
         let now = self.placing_group().unwrap_or_default();
         let l = ui.label(t("Group:"));
         let mut chosen = now.clone();
-        let c = ComboBox::from_id_salt("detail-group-type").selected_text(&now).width(160.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, "detail-group-type", 160.).selected_text(&now).show_ui(ui, |ui| {
             for n in m.detail_groups.keys() {
                 ui.selectable_value(&mut chosen, n.clone(), n);
             }
@@ -472,7 +472,7 @@ impl BimApp {
         let now = self.placing_model_group().unwrap_or_default();
         let l = ui.label(t("Group:"));
         let mut chosen = now.clone();
-        let c = ComboBox::from_id_salt("model-group-type").selected_text(&now).width(160.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, "model-group-type", 160.).selected_text(&now).show_ui(ui, |ui| {
             for n in m.model_groups.keys() {
                 ui.selectable_value(&mut chosen, n.clone(), n);
             }

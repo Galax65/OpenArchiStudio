@@ -2,6 +2,7 @@
 //! of the library, renovation status and the classification tree. Each value
 //! owns a set of member GUIDs. Rows and predicates refer to the same set.
 use super::{Data, Project, Result, native_guid};
+use openarchistudio_core::graphics::{LOAD_BEARING, STRUCTURAL_FUNCTION};
 use openarchistudio_core::model::ProjectParameter;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,8 +11,8 @@ pub(super) fn value(row: Data<'_>) -> Option<(&'static str, &'static str)> {
     match v {
         0x5a559bcd91f83b42aeec8f32e44d5ea2 => Some(("Building Position", "Exterior")),
         0x6573c1d60fbc2d4db1b106ffd602f746 => Some(("Building Position", "Interior")),
-        0xa00ed94db963474f80105f2d12ecb162 => Some(("Structural Function", "Load-bearing")),
-        0x63cd359dfc15be4684e4f9a2cd373aa5 => Some(("Structural Function", "Non-load-bearing")),
+        0xa00ed94db963474f80105f2d12ecb162 => Some((STRUCTURAL_FUNCTION, LOAD_BEARING)),
+        0x63cd359dfc15be4684e4f9a2cd373aa5 => Some((STRUCTURAL_FUNCTION, "Non-load-bearing")),
         _ => None,
     }
 }

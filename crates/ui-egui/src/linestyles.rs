@@ -207,7 +207,7 @@ fn styles_tab(ui: &mut Ui, d: &mut LineStylesDialog, below: f32) {
                     s.pattern.and_then(|p| names.iter().find(|(i, _)| *i == p)).map_or_else(|| t(SOLID).to_string(), |(_, n)| n.clone());
                 let label = tf("{}: Pattern", &[&who]);
                 let ink = ui.visuals().text_color();
-                let c = ComboBox::from_id_salt(("line-style-pattern", i)).selected_text(shown).width(140.0).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, ("line-style-pattern", i), 140.0).selected_text(shown).show_ui(ui, |ui| {
                     if sample_row(ui, Some((&[], ink)), s.pattern.is_none(), t(SOLID)) {
                         s.pattern = None;
                     }

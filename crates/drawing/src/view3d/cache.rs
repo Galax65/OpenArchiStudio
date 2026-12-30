@@ -418,10 +418,14 @@ impl Scene {
         let Some(project) = Project::of(m).filter(|_| crate::memory::free().is_some_and(|n| n > (2u64 << 30))) else {
             return Self::for_look_cancellable(m, look, cancel).map(Arc::new);
         };
-        let kind = format!("scene-{}", look.joins);
+        let kind = match look.model_options_id {
+            Some(key) => format!("scene-{}-{key}", look.joins),
+            None => format!("scene-{}", look.joins),
+        };
         if let Some(bytes) = project.read(&kind, MAX_SCENE)
-            && let Some(scene) = decode(m, look.joins, &bytes, cancel)
+            && let Some(mut scene) = decode(m.with_geometry_options(look.model_options_id).as_ref(), look.joins, &bytes, cancel)
         {
+            scene.model_options_id = look.model_options_id;
             profile("scene hit");
             return Some(Arc::new(scene));
         }

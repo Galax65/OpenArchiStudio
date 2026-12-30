@@ -422,6 +422,7 @@ fn choose_construction(tb: &mut Table, key: &mut &'static str) {
         egui::ComboBox::from_id_salt("stair-construction")
             .selected_text(t(now))
             .width(ui.available_width())
+            .truncate()
             .show_ui(ui, |ui| {
                 for (k, l, about) in CONSTRUCTIONS {
                     ui.horizontal(|ui| {

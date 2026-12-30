@@ -528,9 +528,8 @@ fn settings(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, a
                 let ink = row.color.map_or(Color32::BLACK, rgb);
                 pattern_tile(ui, vec2(52.0, 22.0), model, &[((row.pattern, row.fill.as_ref()), ink)]);
                 let shown = row.fill.clone().unwrap_or_else(|| t(pattern_name(row.pattern)).to_string());
-                let c = ComboBox::from_id_salt(("material-pattern", row.key)).selected_text(shown).width(170.0).height(320.0).show_ui(
-                    ui,
-                    |ui| {
+                let c =
+                    crate::dropdown::sized(ui, ("material-pattern", row.key), 170.0).selected_text(shown).height(320.0).show_ui(ui, |ui| {
                         ui.set_min_width(230.0);
                         for (p, name) in PATTERNS {
                             let on = row.fill.is_none() && p == row.pattern;
@@ -547,8 +546,7 @@ fn settings(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, a
                                 asked.run = Some(json!({"name": d.picked, row.key: n}));
                             }
                         }
-                    },
-                );
+                    });
                 c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t(row.name)));
                 colour_button(ui, d, asked, (row.color_key, t(row.color_name)), row.color.unwrap_or([0, 0, 0]), released);
                 ui.end_row();
@@ -566,7 +564,7 @@ fn texture(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, as
         let l = row_label(ui, t("Texture"), LABEL);
         let now = m.texture.as_ref().map(|x| x.kind);
         let shown = now.map_or(t("None"), |k| t(texture_name(k)));
-        let c = ComboBox::from_id_salt("material-texture").selected_text(shown).width(150.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, "material-texture", 150.0).selected_text(shown).show_ui(ui, |ui| {
             if ui.selectable_label(now.is_none(), t("None")).clicked() {
                 asked.run = Some(json!({"name": d.picked, "texture": null}));
             }

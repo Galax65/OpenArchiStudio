@@ -7,9 +7,7 @@
 //! double click of one, and Properties' Edit opens it too; OK gives the label its parts, and Cancel takes a new one away. The
 //! whole visit is one step of the document's Undo.
 
-use egui::{
-    Align, Button, Checkbox, ComboBox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, TextEdit, Ui, WidgetInfo, WidgetType, vec2,
-};
+use egui::{Align, Button, Checkbox, Context, Grid, Id as UiId, Layout, RichText, ScrollArea, TextEdit, Ui, WidgetInfo, WidgetType, vec2};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_core::model::{Model, Scope};
 use openarchistudio_core::object::{Category, LabelPart};
@@ -370,7 +368,7 @@ fn source_picker(ui: &mut Ui, d: &mut EditLabel, dictionaries: &[(String, String
         Source::File(p) => named(p).unwrap_or_else(|| t("Dictionary File").to_string()),
     };
     let before = d.source.clone();
-    let c = ComboBox::from_id_salt("edit-label-source").selected_text(now).width(wide - 8.0).show_ui(ui, |ui| {
+    let c = crate::dropdown::field(ui, "edit-label-source").selected_text(now).show_ui(ui, |ui| {
         ui.selectable_value(&mut d.source, Source::Object, t("Object Parameters"));
         ui.selectable_value(&mut d.source, Source::Project, t("Project Parameters"));
         for (name, path) in dictionaries {
@@ -416,7 +414,7 @@ fn new_parameter(ui: &mut Ui, d: &mut EditLabel) {
             let r = ui.add_sized(vec2(wide, 22.0), TextEdit::singleline(name));
             r.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, t("New Parameter Name")));
             ui.label(t("Type of Parameter"));
-            let c = ComboBox::from_id_salt("edit-label-new-kind").selected_text(t(kind_name(*kind))).width(wide).show_ui(ui, |ui| {
+            let c = crate::dropdown::field(ui, "edit-label-new-kind").selected_text(t(kind_name(*kind))).show_ui(ui, |ui| {
                 for k in KINDS.iter().filter(|k| **k != Holds::ObjectVariant) {
                     ui.selectable_value(kind, *k, t(kind_name(*k)));
                 }

@@ -130,6 +130,10 @@ msgstr ""
 msgid "2. Make its parameters in the project."
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "2D / 3D Documents"
+msgstr ""
+
 #: crates/ui-egui/src/find_select/sets.rs
 msgid "2D elements"
 msgstr ""
@@ -142,6 +146,7 @@ msgstr ""
 msgid "3. Classify: by hand, or with your AI agent."
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/templates.rs
 msgid "3D"
 msgstr ""
@@ -178,6 +183,10 @@ msgstr ""
 msgid "3D Projection"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D Style"
+msgstr ""
+
 #: crates/ui-egui/src/browser.rs
 #: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/lib.rs
@@ -200,6 +209,10 @@ msgstr ""
 msgid "3D Views"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "3D and sections/elevations"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "3D cutting box"
 msgstr ""
@@ -210,6 +223,10 @@ msgstr ""
 
 #: crates/ui-egui/src/mesh.rs
 msgid "3D models (OBJ, glTF)"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "3D only"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
@@ -896,6 +913,12 @@ msgstr ""
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/manage_links.rs
 msgid "Absolute"
+msgstr ""
+
+#: crates/ui-egui/src/project_layers.rs
+#: crates/ui-egui/src/viewrange.rs
+#: crates/ui-rune/src/discipline/viewrange.rs
+msgid "Absolute display limit"
 msgstr ""
 
 #: crates/ui-egui/src/settings.rs
@@ -1750,6 +1773,7 @@ msgid "All targets"
 msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
 msgid "All types"
 msgstr ""
 
@@ -2768,6 +2792,10 @@ msgstr ""
 msgid "Available width"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Axes only"
+msgstr ""
+
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-rune/src/ui/object/sketch.rs
 msgid "Axis Line"
@@ -2920,6 +2948,7 @@ msgstr ""
 
 #: crates/parametric/src/graphics.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Balusters"
 msgstr ""
 
@@ -3340,6 +3369,10 @@ msgstr ""
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Break Drawing Link"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Break mark"
 msgstr ""
 
 #: crates/ui-egui/src/notes/format.rs
@@ -3801,6 +3834,9 @@ msgstr ""
 #: crates/ui-egui/src/renovation.rs
 #: crates/ui-egui/src/roof_edges.rs
 #: crates/ui-egui/src/scale.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-egui/src/site/map.rs
@@ -4536,6 +4572,10 @@ msgstr ""
 
 #: crates/ui-egui/src/solid_operations/palette.rs
 msgid "Choose operation"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Choose or create a combination."
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -6350,6 +6390,10 @@ msgstr ""
 msgid "Construction"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Construction element options"
+msgstr ""
+
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Contains"
 msgstr ""
@@ -6685,6 +6729,14 @@ msgstr ""
 msgid "Core Face: Interior"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Core of load-bearing elements only"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Core only"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 msgid "Corner"
 msgstr ""
@@ -6862,6 +6914,7 @@ msgstr ""
 #: crates/ui-egui/src/printsets.rs
 #: crates/ui-egui/src/publisher.rs
 #: crates/ui-egui/src/pyaddins.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/templates.rs
 #: crates/ui-egui/src/typeprops.rs
@@ -7226,6 +7279,10 @@ msgstr ""
 msgid "Current view only"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Current zoom"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/curtain.rs
 msgid "Curtain Grid"
@@ -7266,6 +7323,14 @@ msgstr ""
 msgid "Curtain Walls"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Curtain wall components"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Curtain wall options"
+msgstr ""
+
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/orbit/morphs.rs
 msgid "Curve edge"
@@ -7285,6 +7350,8 @@ msgstr ""
 #: crates/ui-egui/src/footer.rs
 #: crates/ui-egui/src/materials.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Custom"
@@ -7607,6 +7674,10 @@ msgstr ""
 msgid "Decimal Places"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Decimal places"
+msgstr ""
+
 #: crates/ui-egui/src/project_units.rs
 msgid "Decimal symbol/digit grouping:"
 msgstr ""
@@ -7625,6 +7696,8 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/visibility.rs
 #: crates/ui-egui/src/graphic_overrides.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/stairsettings.rs
 #: crates/ui-rune/src/object/dialogs/visibility.rs
 msgid "Default"
@@ -7747,6 +7820,7 @@ msgstr ""
 #: crates/ui-egui/src/presets.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/renovation.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/templates.rs
@@ -8051,6 +8125,7 @@ msgstr ""
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/phasing.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/templates.rs
 msgid "Design Options"
 msgstr ""
@@ -8261,6 +8336,10 @@ msgstr ""
 
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Dimension marker pen"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Dimension standard"
 msgstr ""
 
 #: crates/ui-egui/src/canvas.rs
@@ -9556,6 +9635,11 @@ msgstr ""
 msgid "Editable elements"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Editable views"
+msgstr ""
+
 #: crates/ui-egui/src/settings.rs
 msgid "Editing"
 msgstr ""
@@ -9681,6 +9765,10 @@ msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Element type"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Element types in 3D"
 msgstr ""
 
 #: crates/ui-egui/src/chain.rs
@@ -9831,6 +9919,10 @@ msgstr ""
 msgid "Enable automatic updates"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Enable section box"
+msgstr ""
+
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Enabled"
 msgstr ""
@@ -9966,6 +10058,10 @@ msgstr ""
 
 #: crates/ui-egui/src/scale.rs
 msgid "Enter a size above 0."
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Enter a unique combination name."
 msgstr ""
 
 #: crates/ui-rune/src/messages.rs
@@ -10682,6 +10778,14 @@ msgstr ""
 msgid "Filter Selection"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Filter and Cut Elements in 3D"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Filter and Cut Elements in 3D…"
+msgstr ""
+
 #: crates/ui-egui/src/objects/import.rs
 msgid "Filter by PLN/PLA…"
 msgstr ""
@@ -10954,6 +11058,7 @@ msgstr ""
 #: crates/parametric/src/graphics.rs
 #: crates/ui-egui/src/attributes.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-egui/src/stairtype.rs
 msgid "Finishes"
 msgstr ""
@@ -10996,6 +11101,10 @@ msgstr ""
 
 #: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Fit frame to drawing"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Fit in window"
 msgstr ""
 
 #: crates/ui-egui/src/background.rs
@@ -11086,6 +11195,10 @@ msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Flight: the next stretch you draw slopes, at the Options Bar's slope"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Flights"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -11227,8 +11340,20 @@ msgstr ""
 msgid "Floor or stair"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Floor plan"
+msgstr ""
+
 #: crates/ui-egui/src/objects.rs
 msgid "Floor plan and section"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Floor plan cut plane"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Floor plan cut plane…"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
@@ -11528,6 +11653,10 @@ msgstr ""
 msgid "Framed, but no layer is marked Framed: tick Framed on a Structure layer, or set Framing to None"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Frames"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/parametric/src/graphics.rs
 #: crates/ui-egui/src/properties.rs
@@ -11659,6 +11788,10 @@ msgstr ""
 msgid "From a Project Parameter"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "From source"
+msgstr ""
+
 #: crates/ui-egui/src/coordinates.rs
 msgid "From the Project Base Point"
 msgstr ""
@@ -11712,6 +11845,10 @@ msgstr ""
 
 #: crates/ui-egui/src/dock.rs
 msgid "Full Screen {}"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Full detail"
 msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
@@ -11827,6 +11964,10 @@ msgstr ""
 
 #: crates/ui-egui/src/solid_operations/palette.rs
 msgid "Get Target Elements"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Get current window settings"
 msgstr ""
 
 #: crates/ui-rune/src/app/assistant.rs
@@ -12357,6 +12498,7 @@ msgid "Heading Object"
 msgstr ""
 
 #: crates/parametric/src/graphics.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Headroom"
 msgstr ""
 
@@ -12468,6 +12610,10 @@ msgstr ""
 msgid "Hidden edges"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Hidden lines under slabs"
+msgstr ""
+
 #: crates/ui-egui/src/renovation.rs
 msgid "Hide"
 msgstr ""
@@ -12506,6 +12652,10 @@ msgstr ""
 msgid "Hide Unselected"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Hide adjoining edges"
+msgstr ""
+
 #: crates/ui-egui/src/project_layers.rs
 msgid "Hide all"
 msgstr ""
@@ -12525,6 +12675,10 @@ msgstr ""
 
 #: crates/ui-egui/src/renovation.rs
 msgid "Hide objects"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Hide on floor plans"
 msgstr ""
 
 #: crates/ui-egui/src/renovation.rs
@@ -12874,6 +13028,7 @@ msgstr ""
 #: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/editor/selection.rs
 #: crates/ui-egui/src/inquiry.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-rune/src/object/dialogs/selection.rs
 msgid "ID"
 msgstr ""
@@ -12973,6 +13128,10 @@ msgstr ""
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-rune/src/ui/guard.rs
 msgid "If you don't, the changes since it was last saved are lost."
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Ignore zoom and rotation when opening this view"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -13323,6 +13482,10 @@ msgstr ""
 
 #: crates/model/src/codes.rs
 msgid "Indoor temperatures and humidity for heating and cooling."
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Infinite"
 msgstr ""
 
 #: crates/ui-egui/src/solid_operations.rs
@@ -14161,6 +14324,7 @@ msgid "Landing: the next stretch you draw is a landing, as long as you draw it"
 msgstr ""
 
 #: crates/parametric/src/graphics.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Landings"
 msgstr ""
 
@@ -14676,6 +14840,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Limit Offset"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Limited"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -15325,6 +15493,10 @@ msgstr ""
 msgid "MDF"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "MVO"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Macros"
 msgstr ""
@@ -15823,6 +15995,7 @@ msgid "Maximize"
 msgstr ""
 
 #: crates/ui-egui/src/electrical.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
 #: crates/ui-rune/src/discipline/electrical.rs
 msgid "Maximum"
 msgstr ""
@@ -16035,6 +16208,7 @@ msgid "Minimize {}"
 msgstr ""
 
 #: crates/ui-egui/src/electrical.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
 #: crates/ui-rune/src/discipline/electrical.rs
 msgid "Minimum"
 msgstr ""
@@ -16220,6 +16394,18 @@ msgstr ""
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Model Text"
+msgstr ""
+
+#: crates/ui-egui/src/archicad.rs
+msgid "Model View"
+msgstr ""
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Model View Options"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -16845,6 +17031,7 @@ msgstr ""
 #: crates/ui-egui/src/pyaddins.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/wall_section.rs
@@ -17122,6 +17309,10 @@ msgstr ""
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/project_layers.rs
 msgid "New combination"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "New combination…"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block.rs
@@ -17586,6 +17777,7 @@ msgstr ""
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/reinforce.rs
 #: crates/ui-egui/src/sectiontypes.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
@@ -17976,6 +18168,7 @@ msgstr ""
 msgid "Number:"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-egui/src/stairsettings.rs
 #: crates/ui-egui/src/standards.rs
 msgid "Numbering"
@@ -18045,6 +18238,9 @@ msgstr ""
 #: crates/ui-egui/src/reinforce.rs
 #: crates/ui-egui/src/renovation.rs
 #: crates/ui-egui/src/scale.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-egui/src/site/shell.rs
 #: crates/ui-egui/src/stairdisplay.rs
@@ -18226,6 +18422,7 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/nested.rs
 #: crates/ui-egui/src/parameters.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-rune/src/views.rs
 msgid "Objects"
 msgstr ""
@@ -18258,6 +18455,7 @@ msgstr ""
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/objects/author.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-rune/src/discipline/snapset.rs
 #: crates/ui-rune/src/ui/topbar.rs
 msgid "Off"
@@ -18407,6 +18605,7 @@ msgstr ""
 msgid "OmniClass Title"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-rune/src/ui/topbar.rs
 msgid "On"
 msgstr ""
@@ -18758,6 +18957,10 @@ msgstr ""
 msgid "Openings Area"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Openings only"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/extras.rs
 msgid "Opens"
@@ -18891,6 +19094,10 @@ msgstr ""
 msgid "Original settings"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Original zoom"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Orthogonal Guides"
 msgstr ""
@@ -19005,7 +19212,12 @@ msgstr ""
 msgid "Outline Offset: a number in {}"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Outlines and axes"
+msgstr ""
+
 #: crates/ui-egui/src/project_layers.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Outlines only"
 msgstr ""
 
@@ -19247,6 +19459,7 @@ msgstr ""
 
 #: crates/parametric/src/graphics.rs
 #: crates/ui-egui/src/presets.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-rune/src/app/plugins.rs
 #: crates/ui-rune/src/discipline/curtain.rs
 msgid "Panels"
@@ -19417,6 +19630,10 @@ msgstr ""
 
 #: crates/ui-egui/src/draw.rs
 msgid "Partial Ellipse: click the ends of its axis, then how far it bulges"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Partial Structure Display"
 msgstr ""
 
 #: crates/model/src/codes.rs
@@ -20656,6 +20873,7 @@ msgstr ""
 
 #: crates/ui-egui/src/objects/author.rs
 #: crates/ui-egui/src/objects/import.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/templates.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Plan"
@@ -20954,6 +21172,7 @@ msgstr ""
 
 #: crates/parametric/src/graphics.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Posts"
 msgstr ""
 
@@ -21356,6 +21575,8 @@ msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/shape.rs
+#: crates/ui-egui/src/viewrange.rs
+#: crates/ui-rune/src/discipline/viewrange.rs
 msgid "Project Zero"
 msgstr ""
 
@@ -21381,6 +21602,10 @@ msgstr ""
 
 #: crates/ui-egui/src/presets.rs
 msgid "Project scale:"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Project settings"
 msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs
@@ -21695,6 +21920,14 @@ msgstr ""
 msgid "Railing height: {}"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Railing options"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Railing symbol"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Railing: click a stair or a ramp for one down each side, or click a path and press Enter"
 msgstr ""
@@ -21706,6 +21939,7 @@ msgstr ""
 
 #: crates/parametric/src/graphics.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Rails"
 msgstr ""
 
@@ -22144,6 +22378,10 @@ msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "Refined draws solid plum guides and a pill badge; Classic the dashed magenta and its squares"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Reflected ceiling plan"
 msgstr ""
 
 #: crates/ui-egui/src/assistant.rs
@@ -23138,6 +23376,7 @@ msgstr ""
 
 #: crates/model/src/schedule.rs
 #: crates/parametric/src/graphics.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Risers"
 msgstr ""
 
@@ -23442,6 +23681,7 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
+#: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Rotation"
@@ -23990,6 +24230,10 @@ msgstr ""
 msgid "Schedules/Quantities (all)"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Schematic"
+msgstr ""
+
 #: crates/ui-egui/src/browser_org.rs
 msgid "Scheme"
 msgstr ""
@@ -24056,6 +24300,7 @@ msgstr ""
 #: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/objects/replace.rs
 #: crates/ui-egui/src/parameters.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
 #: crates/ui-rune/src/discipline/mapsystem.rs
 msgid "Search"
 msgstr ""
@@ -24074,6 +24319,10 @@ msgstr ""
 
 #: crates/ui-egui/src/materials.rs
 msgid "Search by code or name"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Search combinations"
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
@@ -24183,6 +24432,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/section_box.rs
+#: crates/ui-egui/src/select_title_block/filters.rs
 #: crates/ui-rune/src/ui/topbar.rs
 msgid "Section Box"
 msgstr ""
@@ -25137,6 +25387,10 @@ msgstr ""
 msgid "Show X and Y in tracker"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show adjoining edges"
+msgstr ""
+
 #: crates/ui-egui/src/project_layers.rs
 msgid "Show all"
 msgstr ""
@@ -25177,6 +25431,18 @@ msgstr ""
 msgid "Show fills and patterns"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show full doors"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show full skylights"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show full windows"
+msgstr ""
+
 #: crates/ui-egui/src/background_grid.rs
 #: crates/ui-egui/src/footer.rs
 msgid "Show grids"
@@ -25215,6 +25481,10 @@ msgstr ""
 msgid "Show one object view at a time"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show opening only"
+msgstr ""
+
 #: crates/ui-egui/src/solid_operations/palette.rs
 msgid "Show operators"
 msgstr ""
@@ -25246,6 +25516,10 @@ msgstr ""
 
 #: crates/ui-egui/src/project_units.rs
 msgid "Show units in values"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Show zone stamps"
 msgstr ""
 
 #: crates/ui-egui/src/project_units.rs
@@ -25392,6 +25666,10 @@ msgstr ""
 
 #: crates/ui-egui/src/fillpatterns.rs
 msgid "Simple Lines"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Simplified"
 msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
@@ -25566,6 +25844,10 @@ msgstr ""
 msgid "Sky"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Skylights"
+msgstr ""
+
 #: crates/ui-egui/src/stairtype.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Slab Thickness"
@@ -25581,6 +25863,10 @@ msgstr ""
 
 #: crates/ui-egui/src/info_box.rs
 msgid "Slab top elevation"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Slabs"
 msgstr ""
 
 #: crates/model/src/shells/tool.rs
@@ -26184,6 +26470,14 @@ msgstr ""
 msgid "Stair finishes"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Stair options"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Stair symbol"
+msgstr ""
+
 #: crates/ui-rune/src/discipline/stairtype.rs
 msgid "Stair type list {}"
 msgstr ""
@@ -26541,6 +26835,10 @@ msgstr ""
 msgid "Stories"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Stories to show in 3D"
+msgstr ""
+
 #: crates/model/src/codes.rs
 msgid "Storm Drainage"
 msgstr ""
@@ -26804,6 +27102,10 @@ msgstr ""
 msgid "Support landings"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Supports"
+msgstr ""
+
 #: crates/ui-egui/src/project_units.rs
 msgid "Suppress 0 feet"
 msgstr ""
@@ -26814,6 +27116,10 @@ msgstr ""
 
 #: crates/ui-egui/src/project_units.rs
 msgid "Suppress trailing 0's"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Suppress trailing zeros"
 msgstr ""
 
 #: crates/model/src/schedule.rs
@@ -27862,6 +28168,10 @@ msgstr ""
 msgid "The colours of the view house in the corner of the 3D views."
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "The combination file is too large."
+msgstr ""
+
 #: crates/ui-rune/src/app/framing.rs
 msgid "The contour was cancelled."
 msgstr ""
@@ -27991,6 +28301,10 @@ msgstr ""
 
 #: crates/ui-egui/src/cowork.rs
 msgid "The first guest hosts the session; the others move there"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "The first story cannot be above the last story."
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -29009,6 +29323,10 @@ msgstr ""
 msgid "This code doesn't allow winders. Use a landing at the turn instead."
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "This combination is used by a view."
+msgstr ""
+
 #: crates/ui-egui/src/swap.rs
 #: crates/ui-rune/src/ui/swap.rs
 msgid "This computer is out of memory and is using its disk instead ({} swapped): OpenArchiStudio and other programs will be slow until memory is freed. Close other programs or views you don't need."
@@ -29731,6 +30049,10 @@ msgstr ""
 
 #: crates/ui-egui/src/leveltypes.rs
 msgid "Triangle"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/filters.rs
+msgid "Trim elements to story range"
 msgstr ""
 
 #: crates/ui-egui/src/section/tools.rs
@@ -30566,6 +30888,10 @@ msgstr ""
 msgid "Use drawn detail shapes in this view; Pick Lines and Fillet are not supported yet."
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Use hidden lines"
+msgstr ""
+
 #: crates/ui-egui/src/solid_operations.rs
 msgid "Use own attributes"
 msgstr ""
@@ -30592,6 +30918,10 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/exists.rs
 msgid "Use the version in this object"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/options.rs
+msgid "Use working window settings"
 msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
@@ -30833,7 +31163,9 @@ msgstr ""
 msgid "View Scale (1 : n)"
 msgstr ""
 
+#: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/browser.rs
+#: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "View Settings"
@@ -30870,6 +31202,10 @@ msgstr ""
 #: crates/ui-egui/src/background_grid.rs
 #: crates/ui-egui/src/stairdisplay.rs
 msgid "View template {}"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "View zoom"
 msgstr ""
 
 #: crates/ui-egui/src/editor/view_graphics.rs
@@ -31173,6 +31509,10 @@ msgstr ""
 
 #: crates/parametric/src/graphics.rs
 msgid "Walk Line and Arrow"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "Walking line"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -31740,12 +32080,32 @@ msgstr ""
 msgid "Wires"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "With axes"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "With contours"
+msgstr ""
+
 #: crates/ui-egui/src/attributes.rs
 msgid "With hatches"
 msgstr ""
 
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "With markers"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgid "With symbols"
+msgstr ""
+
 #: crates/ui-egui/src/attributes.rs
 msgid "With textures"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/view.rs
+msgid "Without finishes"
 msgstr ""
 
 #: crates/ui-egui/src/cowork.rs
@@ -32044,6 +32404,7 @@ msgid "Zone on the national datum"
 msgstr ""
 
 #: crates/model/src/project_layers.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Zones"
 msgstr ""
 
@@ -35070,6 +35431,7 @@ msgid "Air Terminals"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-rune/src/props/names.rs
 msgctxt "category-plural"
 msgid "Beams"
@@ -35118,6 +35480,7 @@ msgid "Circuits"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-rune/src/props/names.rs
 msgctxt "category-plural"
 msgid "Columns"
@@ -35166,6 +35529,8 @@ msgid "Dimensions"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-rune/src/props/names.rs
 msgctxt "category-plural"
 msgid "Doors"
@@ -35578,6 +35943,8 @@ msgid "Walls"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs
+#: crates/ui-egui/src/select_title_block/options.rs
+#: crates/ui-egui/src/select_title_block/sketch.rs
 #: crates/ui-rune/src/props/names.rs
 msgctxt "category-plural"
 msgid "Windows"
@@ -35602,6 +35969,11 @@ msgstr ""
 #: crates/ui-egui/src/archicad.rs
 msgctxt "menu"
 msgid "Edit"
+msgstr ""
+
+#: crates/ui-egui/src/select_title_block/sketch.rs
+msgctxt "model-view"
+msgid "Openings"
 msgstr ""
 
 #: crates/drawing/src/triad.rs

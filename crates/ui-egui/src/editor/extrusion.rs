@@ -304,7 +304,7 @@ impl BimApp {
                 };
                 let now = f.original.cuts();
                 let tip = msg!("What the void cuts: the solid forms listed before it, and the wall the door or window stands in");
-                let c = ComboBox::from_id_salt(("form-cuts", i)).selected_text(name(now)).width(column(ui).max(40.0)).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, ("form-cuts", i), column(ui).max(40.0)).selected_text(name(now)).show_ui(ui, |ui| {
                     for c in [Cuts::Both, Cuts::Host, Cuts::Forms] {
                         if ui.selectable_label(now == c, name(c)).clicked() {
                             f.original.cuts = (c != Cuts::Both).then_some(c);

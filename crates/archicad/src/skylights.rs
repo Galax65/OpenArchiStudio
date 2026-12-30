@@ -155,7 +155,11 @@ impl Project<'_> {
         } else {
             Representation::ProjectedOverhead
         };
-        self.session.model_mut().project_layers.symbols.insert(native_guid(id), PlanSymbol { display, ..Default::default() });
+        self.session
+            .model_mut()
+            .project_layers
+            .symbols
+            .insert(native_guid(id), PlanSymbol { display, skylight: true, ..Default::default() });
         self.objects.place_named(source, key, &def, values, ("component", id, item));
         self.report.partial(id, detail);
         Ok(())

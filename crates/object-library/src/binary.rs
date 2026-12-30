@@ -280,6 +280,87 @@ pub(super) fn placed(table: &[u8], part: &mut Part, scripts: &mut source::Script
     Ok(())
 }
 
+/// Decode view-option tables with exactly the same PARD reader as placements.
+/// The table order, parameter spelling and array dimensions belong to the
+/// editor. Scalar lengths already use millimetres. Array cells use GDL units.
+pub fn view_parameters<T>(
+    table: &[u8],
+    mut make: impl FnMut(&str, &'static str, bool, [u32; 2], Vec<serde_json::Value>) -> T,
+) -> Result<Vec<T>> {
+    use serde_json::Value;
+    let count = int(table, 0)? as usize;
+    if count > source::MAX_SOURCE_FIELDS {
+        return Err("view parameter limit".into());
+    }
+    let mut scripts = source::Scripts::default();
+    placed(table, &mut Part::default(), &mut scripts)?;
+    let mut fields = Vec::new();
+    for row in table[16..16 + count * 72].as_chunks::<72>().0 {
+        let tag = short(row, 0)?;
+        let kind = match tag {
+            0 | 7 => "integer",
+            2 => "length",
+            3 => "angle",
+            4 | 6 => "number",
+            5 | 13 => "yesno",
+            8 => "line_style",
+            9 => "material",
+            10 => "fill_pattern",
+            11 => "pen",
+            12 => "text",
+            HEADING => continue,
+            16 => "building_material",
+            17 => "profile",
+            _ => return Err("unsupported view parameter kind".into()),
+        };
+        let raw = row[24..56].split(|&x| x == 0).next().unwrap_or_default();
+        let name = std::str::from_utf8(raw).map_err(|_| "invalid view parameter name")?;
+        let key = name.to_lowercase();
+        let shape = match row[2] {
+            0 => [0, 0],
+            1 if int(row, 4)? != 0 => [int(row, 4)?, int(row, 8)?],
+            _ => return Err("invalid view parameter dimensions".into()),
+        };
+        let [rows, columns] = shape;
+        let cells =
+            rows.max(1).checked_mul(columns.max(1)).filter(|&n| n as usize <= source::MAX_ARRAY_CELLS).ok_or("view parameter size")?;
+        let mut values = Vec::with_capacity(cells as usize);
+        for i in 0..cells {
+            let item = if rows == 0 {
+                key.clone()
+            } else if let Some(row) = i.checked_div(columns) {
+                format!("{key}[{}][{}]", row + 1, i % columns + 1)
+            } else {
+                format!("{key}[{}]", i + 1)
+            };
+            let value = if tag == 12 {
+                Value::String(scripts.constants.get(&format!("string:{item}")).ok_or("missing view parameter text")?.clone())
+            } else if rows == 0
+                && let Some(&(_, x)) = scripts.fields.get(&item)
+            {
+                match tag {
+                    5 | 13 => Value::Bool(x != 0.),
+                    0 | 7 => Value::from(x as i32),
+                    _ => Value::from(x),
+                }
+            } else {
+                let value = scripts.constants.get(&item).ok_or("missing view parameter value")?;
+                if matches!(tag, 2..=4 | 6) {
+                    let x = value.parse::<f64>().map_err(|_| "view parameter number")?;
+                    let x = if tag == 2 { x * 1000. } else { x };
+                    Value::Number(serde_json::Number::from_f64(x).ok_or("non-finite view parameter")?)
+                } else {
+                    let x = value.parse::<i32>().map_err(|_| "view parameter integer")?;
+                    if matches!(tag, 5 | 13) { Value::Bool(x != 0) } else { Value::from(x) }
+                }
+            };
+            values.push(value);
+        }
+        fields.push(make(name, kind, row[3] & 0x80 != 0, shape, values));
+    }
+    Ok(fields)
+}
+
 /// A row of the parameter list that holds no value and heads those after it.
 const HEADING: u16 = 15;
 
@@ -429,6 +510,50 @@ fn values(bytes: &[u8], end: usize, scripts: &mut source::Scripts) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_globals_keep_types_dimensions_visibility_and_native_units() {
+        let start = 16 + 72 * 6;
+        let mut table = vec![0; start];
+        table[0] = 6;
+        let records = table[16..].as_chunks_mut::<72>().0;
+        for (row, (tag, name)) in
+            records.iter_mut().zip([(2, "Width"), (13, "Show"), (12, "Comment"), (2, "Offsets"), (11, "BorderPen"), (15, "Style")])
+        {
+            row[0] = tag;
+            row[24..24 + name.len()].copy_from_slice(name.as_bytes());
+        }
+        records[0][16..24].copy_from_slice(&0.625f64.to_le_bytes());
+        records[1][16] = 1;
+        records[1][3] = 0x80;
+        records[2][56..60].copy_from_slice(&(start as u32).to_le_bytes());
+        records[2][60] = 8;
+        records[3][2] = 1;
+        records[3][4] = 2;
+        records[3][8] = 2;
+        records[3][56..60].copy_from_slice(&(start as u32 + 8).to_le_bytes());
+        records[3][60] = 40;
+        records[3][64] = 8;
+        records[4][16..20].copy_from_slice(&(-1i32).to_le_bytes());
+        table.extend([b'B', 0, 0, 0, 0, 0, 0, 0]);
+        for x in [0.125f64, -0.5, 1., 1.5, 9.] {
+            table.extend(x.to_le_bytes());
+        }
+        let fields =
+            view_parameters(&table, |name, kind, hidden, shape, values| serde_json::json!([name, kind, hidden, shape, values])).unwrap();
+        assert_eq!(
+            fields,
+            [
+                serde_json::json!(["Width", "length", false, [0, 0], [625.]]),
+                serde_json::json!(["Show", "yesno", true, [0, 0], [true]]),
+                serde_json::json!(["Comment", "text", false, [0, 0], ["B"]]),
+                serde_json::json!(["Offsets", "length", false, [2, 2], [125., -500., 1000., 1500.]]),
+                serde_json::json!(["BorderPen", "pen", false, [0, 0], [-1]]),
+            ]
+        );
+        table.pop();
+        assert!(view_parameters(&table, |_, _, _, _, _| ()).is_err());
+    }
 
     /// A table of one length, `A`, as a version writes it: the header, the count and records of 72 bytes.
     fn table(version: u16, start: usize) -> Vec<u8> {

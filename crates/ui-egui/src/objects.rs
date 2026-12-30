@@ -692,7 +692,7 @@ impl BimApp {
                             tip.on_hover_text(label);
 
                             let old = d.variant.clone();
-                            ComboBox::from_id_salt("object-type").width(176.).selected_text(&d.variant).show_ui(ui, |ui| {
+                            crate::dropdown::field(ui, "object-type").selected_text(&d.variant).show_ui(ui, |ui| {
                                 for ty in f.types.keys() {
                                     ui.selectable_value(&mut d.variant, ty.clone(), ty);
                                 }
@@ -1137,9 +1137,9 @@ fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
     ];
     fn choice<T: Copy + PartialEq>(ui: &mut Ui, label: &str, value: &mut T, choices: &[(T, &str)]) {
         ui.horizontal(|ui| {
-            ui.label(t(label));
+            crate::dropdown::label(ui, 212., t(label));
             let selected = choices.iter().find(|(k, _)| k == value).map(|(_, n)| t(n)).unwrap_or_default();
-            egui::ComboBox::from_id_salt(label).selected_text(selected).show_ui(ui, |ui| {
+            crate::dropdown::field(ui, label).selected_text(selected).show_ui(ui, |ui| {
                 for &(k, name) in choices {
                     ui.selectable_value(value, k, t(name));
                 }
@@ -1167,11 +1167,15 @@ fn plan_settings(ui: &mut Ui, m: &Model, d: &mut Dialog) {
     ui.horizontal(|ui| {
         let style = &mut d.symbol.line_style;
         let mut active = style.is_some();
-        if ui.add_enabled(!m.line_styles.is_empty(), egui::Checkbox::new(&mut active, t(msg!("Override symbol lines")))).changed() {
+        let toggle = ui.allocate_ui(vec2(212., ui.spacing().interact_size.y), |ui| {
+            ui.set_width(212.);
+            ui.add_enabled(!m.line_styles.is_empty(), egui::Checkbox::new(&mut active, t(msg!("Override symbol lines"))))
+        });
+        if toggle.inner.changed() {
             *style = if active { m.line_styles.keys().next().cloned() } else { None };
         }
         if let Some(key) = style {
-            egui::ComboBox::from_id_salt("symbol_style").selected_text(key.as_str()).show_ui(ui, |ui| {
+            crate::dropdown::field(ui, "symbol_style").selected_text(key.as_str()).show_ui(ui, |ui| {
                 for name in m.line_styles.keys() {
                     ui.selectable_value(key, name.clone(), name.as_str());
                 }
@@ -1194,7 +1198,7 @@ fn object_names(ui: &mut Ui, d: &mut Dialog, f: &ObjectDefinition) {
     });
     let lang = &mut d.name_lang;
     ui.horizontal(|ui| {
-        ComboBox::from_id_salt("name-language").width(139.).selected_text(lang.label()).show_ui(ui, |ui| {
+        crate::dropdown::sized(ui, "name-language", 139.).selected_text(lang.label()).show_ui(ui, |ui| {
             for l in crate::lang::Lang::ALL {
                 ui.selectable_value(lang, l, l.label());
             }
@@ -1864,7 +1868,7 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
         d.input_page = d.input_page.filter(|id| seen.contains(id));
         if !pages.is_empty() {
             let label = pages.iter().find(|c| Some(c.page) == d.input_page).map_or_else(|| t("All").to_string(), |c| c.page_name());
-            ComboBox::from_id_salt("object-input-pages").selected_text(label).show_ui(ui, |ui| {
+            crate::dropdown::field(ui, "object-input-pages").selected_text(label).show_ui(ui, |ui| {
                 ui.selectable_value(&mut d.input_page, None, t("All"));
                 for page in pages {
                     ui.selectable_value(&mut d.input_page, Some(page.page), page.page_name());
@@ -2031,25 +2035,21 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                 }
                 if let Some(input) = p.input.as_ref().filter(|input| !input.choices.is_empty()) {
                     let label = |choice: &Value| crate::properties::choice_word(input, choice);
-                    ComboBox::from_id_salt("choice").width(98.).selected_text(label(&v)).show_ui(ui, |ui| {
+                    crate::dropdown::field(ui, "choice").selected_text(label(&v)).show_ui(ui, |ui| {
                         for option in input.choices.iter().filter(|v| range.allows(v)) {
                             ui.selectable_value(&mut v, option.clone(), label(option));
                         }
                     });
                     return;
                 }
+                let field_width = ui.available_width();
                 match p.kind {
                     Kind::LineStyle | Kind::FillPattern => {
-                        crate::attributes::named_parameter(ui, m, p.kind, 214., &mut v);
+                        crate::attributes::named_parameter(ui, m, p.kind, field_width, &mut v);
                     }
                     Kind::Material => {
                         let mut text = v.as_str().unwrap_or_default().to_owned();
-                        crate::attributes::material_parameter(
-                            ui,
-                            m,
-                            if matches!(d.page, TRIM_IN | TRIM_OUT) { 128. } else { 214. },
-                            &mut text,
-                        );
+                        crate::attributes::material_parameter(ui, m, field_width, &mut text);
                         if v.as_str() != Some(text.as_str()) {
                             v = json!(text);
                         }

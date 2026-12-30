@@ -241,7 +241,10 @@ fn projected_marks(
     let found: Vec<_> = dims
         .into_par_iter()
         .filter_map(|(id, d)| {
-            let live = resolved(m, d, boxes);
+            let mut live = resolved(m, d, boxes);
+            // The same witnesses may appear on several saved views of
+            // this document. Use this frame's format for spacing and ink.
+            live.view = g;
             if live.chain.as_ref().is_some_and(|c| c.detached || length(&live) <= 1e-5) {
                 return None;
             }
@@ -298,7 +301,8 @@ fn number_type(m: &Model, d: &Dimension3D) -> crate::dims::DimensionType {
 
 fn number(m: &Model, d: &Dimension3D, t: &crate::dims::DimensionType) -> String {
     let readout = d.chain.as_ref().and_then(|c| c.retained_measure).unwrap_or_else(|| length(d));
-    let mut text = t.length(m.units, m.decimals, readout);
+    let format = m.dimension_format(d.view);
+    let mut text = format.length(t, readout);
     if let Some(c) = &d.chain {
         if text.len() > 3 && text.bytes().all(|v| v.is_ascii_digit()) {
             for i in (1..=(text.len() - 1) / 3).rev() {
@@ -568,6 +572,34 @@ pub fn pick_all(marks: &[Mark], at: (f64, f64), reach: f64) -> Vec<Id> {
 #[cfg(test)]
 mod chain {
     use super::chain_reading;
+
+    #[test]
+    fn view_dimension_format_in_3d_keeps_explicit_type_units() {
+        use super::{Dimension3D, Element, Model, number};
+        use crate::model::View3D;
+        use crate::units::Units;
+        use serde_json::json;
+        let mut m = Model::new("Studio");
+        let view = m.insert(Element::View3D(View3D::default_view()));
+        let mut drawing: Dimension3D = serde_json::from_value(json!({
+            "view":m.guid(view),"refs":[{"at":[0,0,0]},{"at":[850,0,0]}],"at":[0,200,0]
+        }))
+        .unwrap();
+        let other = m.insert(Element::View3D(View3D::default_view()));
+        let Some(Element::View3D(v)) = m.elements.get_mut(view) else { panic!("missing camera") };
+        v.graphics.dimension_format = Some(crate::dims::DimensionFormat { units: Units::Metres, decimals: Some(3), trim_zeros: true });
+        let mut t = crate::dims::DimensionType::default();
+        assert_eq!(number(&m, &drawing, &t), "0.85");
+        let feet = crate::dims::DimensionFormat { units: Units::Feet, decimals: Some(3), trim_zeros: true };
+        assert_eq!(feet.length(&t, 3048.), "10'");
+        assert_eq!(feet.length(&t, 0.), "0'");
+        assert_eq!(feet.length(&t, -152.4), "-0.5'");
+        t.units = Some(Units::Centimetres);
+        t.decimals = Some(1);
+        assert_eq!(number(&m, &drawing, &t), "85.0");
+        drawing.view = m.guid(other);
+        assert_eq!(number(&m, &drawing, &Default::default()), m.units.length_to(850., m.decimals));
+    }
 
     #[test]
     fn projected_spot_and_section_chain_follow_the_slab_after_reopen_and_moving_the_cut() {

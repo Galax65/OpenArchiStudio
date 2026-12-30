@@ -53,7 +53,7 @@ fn frame(ui: &mut Ui, value: &mut Frame) {
     }
 }
 fn choice(ui: &mut Ui, key: &str, value: &mut String, options: &[&str]) {
-    ComboBox::from_id_salt(key).selected_text(value.as_str()).show_ui(ui, |ui| {
+    crate::dropdown::field(ui, key).selected_text(value.as_str()).show_ui(ui, |ui| {
         for option in options {
             ui.selectable_value(value, (*option).into(), *option);
         }

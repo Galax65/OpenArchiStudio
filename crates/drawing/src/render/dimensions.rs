@@ -4,19 +4,19 @@
 //! paper, so a dimension reads the same at any scale.
 
 use super::*;
-use crate::dims::DimString;
 use crate::dims::DimensionType;
 use crate::dims::Read;
+use crate::dims::{DimString, DimensionFormat};
 use crate::model::DimKind;
 
 /// A dimension, of its kind.
-pub(super) fn dimension(d: &mut Drawing, m: &Model, dim: &Dimension) {
+pub(super) fn dimension(d: &mut Drawing, m: &Model, dim: &Dimension, format: DimensionFormat) {
     // Align's lock is shown by a front end, never drawn.
     if dim.alignment {
         return;
     }
     let t = m.dimension_type(dim);
-    let ink = Ink { mm: f64::from(d.k) / d.view.scale * sheet::DENSITY, color: Rgb(t.color[0], t.color[1], t.color[2]), t };
+    let ink = Ink { format, mm: f64::from(d.k) / d.view.scale * sheet::DENSITY, color: Rgb(t.color[0], t.color[1], t.color[2]), t };
     match dim.kind {
         DimKind::Aligned | DimKind::Linear => aligned(d, m, dim, &ink),
         DimKind::Angular => angular(d, m, dim, &ink),
@@ -29,6 +29,7 @@ pub(super) fn dimension(d: &mut Drawing, m: &Model, dim: &Dimension) {
 /// What a dimension draws with: its type, its colour, and how many model mm a mm of paper is in this view.
 struct Ink {
     t: DimensionType,
+    format: DimensionFormat,
     color: Rgb,
     mm: f64,
 }
@@ -38,7 +39,7 @@ impl Ink {
         let style = text?.lettering.as_ref()?;
         let mut t = self.t.clone();
         style.apply(&mut t);
-        Some(Self { t, color: self.color, mm: self.mm })
+        Some(Self { t, format: self.format, color: self.color, mm: self.mm })
     }
 
     fn line(&self, d: &mut Drawing, pts: &[P2]) {
@@ -144,7 +145,7 @@ fn aligned(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
     if cross.is_empty() {
         return;
     }
-    let labels = m.dimension_labels(dim);
+    let labels = m.dimension_labels_with(dim, ink.format);
     string(d, ink, dim.at, n, &cross, &labels, |i| (m.dimension_extra(dim, i), dim.texts.iter().find(|t| t.segment == i)));
 }
 
@@ -155,7 +156,12 @@ pub fn dimension_preview(m: &Model, t: &DimensionType, set: u32) -> Drawing {
     let mut d = Drawing::new(view);
     d.weights = m.line_weights().at(50.);
     let [r, g, b] = t.color;
-    let ink = Ink { t: t.clone(), color: Rgb(r, g, b), mm: 50. };
+    let ink = Ink {
+        t: t.clone(),
+        format: DimensionFormat { units: m.units, decimals: m.decimals, trim_zeros: false },
+        color: Rgb(r, g, b),
+        mm: 50.,
+    };
     let y = if t.string == DimString::Baseline { -125. } else { 0. };
     let positions: &[f64] = if t.string == DimString::Continuous { &[-1400., -200., -125., 1400.] } else { &[-1400., -200., 1400.] };
     let points: Vec<_> = positions.iter().map(|&x| (x, (P2(x, -420.), P2(x, -420.)))).collect();
@@ -303,7 +309,7 @@ fn angular(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
         ink.tick(d, o + u * r, u, &[u.perp() * toward]);
     }
     let mid = ray(from + sweep / 2.0);
-    if let Some(label) = m.dimension_labels(dim).first() {
+    if let Some(label) = m.dimension_labels_with(dim, ink.format).first() {
         // Read along the arc's middle, outside it.
         let along = if mid.perp().0 < 0.0 { mid.perp() * -1.0 } else { mid.perp() };
         let up = if mid.dot(along.perp()) >= 0.0 { along.perp() } else { along.perp() * -1.0 };
@@ -331,7 +337,7 @@ fn radial(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink, across: bool) 
             ink.line(d, &[c - k, c + k]);
         }
     }
-    if let Some(label) = m.dimension_labels(dim).first() {
+    if let Some(label) = m.dimension_labels_with(dim, ink.format).first() {
         let along = if u.0 < -1e-9 { u * -1.0 } else { u };
         let up = along.perp();
         // Past its end, along it.
@@ -361,7 +367,7 @@ fn arc_length(d: &mut Drawing, m: &Model, dim: &Dimension, ink: &Ink) {
         ink.tick(d, o + u * r, u, &[u.perp() * toward]);
     }
     let mid = ray(from + sweep / 2.0);
-    if let Some(label) = m.dimension_labels(dim).first() {
+    if let Some(label) = m.dimension_labels_with(dim, ink.format).first() {
         let along = if mid.perp().0 < 0.0 { mid.perp() * -1.0 } else { mid.perp() };
         let up = if mid.dot(along.perp()) >= 0.0 { along.perp() } else { along.perp() * -1.0 };
         ink.label(d, &m.dimension_extra(dim, 0), label, o + mid * r, along, up);

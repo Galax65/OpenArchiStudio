@@ -43,6 +43,7 @@ mod display;
 mod dock;
 mod draw;
 mod drawing_manager;
+mod dropdown;
 mod editor;
 mod electrical;
 mod export;
@@ -5194,6 +5195,7 @@ impl BimApp {
         {
             self.paper.activate_page(id);
         }
+        self.canvas.reopen(&self.session.model, self.sheet, sheet);
         self.sheet = sheet;
         if !self.floats(sheet) {
             self.front = sheet;
@@ -8694,7 +8696,12 @@ impl BimApp {
 
             for sheet in self.views.clone().into_iter().filter(|s| !alone || matches!(s, Sheet::Object(..))) {
                 // A ceiling plan's tab says so: its level's plan has the level's name too.
-                let name = if matches!(sheet, Sheet::Ceiling(_)) { self.view_title(sheet) } else { self.view_name(sheet) };
+                let label = if matches!(sheet, Sheet::Ceiling(_)) { self.view_title(sheet) } else { self.view_name(sheet) };
+                let name = match sheet {
+                    Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) => self.session.model.view_caption(id, &label),
+                    Sheet::View3D => self.active_3d().map(|id| self.session.model.view_caption(id, &label)).unwrap_or(label),
+                    _ => label,
+                };
                 // An object document's tabs: the object's icon, the document named over it; they neither float nor tile, and the
                 // last of a document closes it.
                 let object = match sheet {
@@ -8750,6 +8757,28 @@ impl BimApp {
                     self.dragging = Some(dock::Drag::View(sheet));
                 }
                 r.context_menu(|ui| {
+                    let settings = match sheet {
+                        Sheet::Plan(id) | Sheet::Ceiling(id) | Sheet::Section(id) => Some(id),
+                        Sheet::View3D => self.active_3d(),
+                        _ => None,
+                    };
+                    if sheet == Sheet::View3D
+                        || settings.is_some_and(|id| openarchistudio_core::graphics::graphics_of(&self.session.model, id).is_some())
+                    {
+                        if ui.button(t(msg!("View Settings"))).clicked() {
+                            if let Some(id) = settings {
+                                self.edit_source_view(self.session.model.guid(id));
+                            } else {
+                                self.edit_working_3d();
+                            }
+                            ui.close();
+                        }
+                        if ui.button(t(msg!("Model View Options"))).clicked() {
+                            self.edit_model_options(settings.map_or_else(|| json!("{3D}"), |id| json!(id)));
+                            ui.close();
+                        }
+                        ui.separator();
+                    }
                     if ui.add_enabled(many && object.is_none(), egui::Button::new(t("Float"))).clicked() {
                         let at = self.view_rect.left_top() + vec2(60.0, 60.0);
                         self.float_view(sheet, at);

@@ -425,7 +425,7 @@ mod tests {
             } else {
                 assert!(report.partial.is_empty());
             }
-            let mut library = LibraryObjects::new(parts, |_| None);
+            let mut library = LibraryObjects::new(parts, |_| None, &Default::default());
             let mut selected = ObjectDefinitions::default();
             let bounds = (!fits).then_some([10., 50., 0., 30.]);
             let stand = Stand { at: [0.; 2], angle: 0., mirrored: false, size, bounds };

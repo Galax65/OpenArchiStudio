@@ -15,12 +15,12 @@ use super::bounds;
 use super::corner_normals;
 use super::layered;
 use super::made_again_of;
+use super::parts::in_view;
 use super::pattern_frames;
 use super::plane_number;
 use super::prepare_triangles;
 use super::rules_of;
 use super::skins_for;
-use super::solids_in;
 use super::tris::Tris;
 use super::whole_model;
 use crate::component_geometry::ComponentInstance;
@@ -45,7 +45,7 @@ impl Scene {
         look: &crate::graphics::Look,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Option<Scene> {
-        if self.fits_joins(look) {
+        if self.fits(after, look) {
             self.update_cancellable(before, after, cancelled)
         } else {
             Scene::for_look_cancellable(after, look, cancelled)
@@ -54,11 +54,18 @@ impl Scene {
 
     /// [`Scene::update`], none when `cancelled`.
     pub fn update_cancellable(&self, before: &Model, after: &Model, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Scene> {
+        let previous = before.with_geometry_options(self.model_options_id);
+        let current = after.with_geometry_options(self.model_options_id);
+        let (before, after) = (previous.as_ref(), current.as_ref());
         match self.made_since(before, after, cancelled) {
             // Merge into the underlying geometry, but keep the current
             // patch's samplers. A material may have changed in the same slot.
             Made::Some(made) => self.under.as_ref().map_or(self, |u| &u.scene).spliced(after, made, self.skins.clone(), cancelled),
-            Made::Whole => Scene::new_among_cancellable(after, None, self.joins, cancelled),
+            Made::Whole => {
+                let mut scene = Scene::new_among_cancellable(after, None, self.joins, cancelled)?;
+                scene.model_options_id = self.model_options_id;
+                Some(scene)
+            }
             Made::Cancelled => None,
         }
     }
@@ -165,6 +172,10 @@ impl Scene {
         let mappings = super::mapping::Maps::for_scene(after, &out.spans, &out.tris, &skins, cancelled)?;
         Some(Scene {
             joins: self.joins,
+            model_options_id: self.model_options_id,
+            options: Some(crate::model_options::Revision::of(after)),
+            story_mask: Default::default(),
+
             tris: out.tris,
             planes: out.planes,
             smooth: out.smooth,
@@ -235,7 +246,7 @@ struct Parts {
 fn element_tris(m: &Model, elements: &[(Id, &Element)], index: &crate::walls::Index) -> HashMap<Id, Vec<Tri>> {
     let made = |chunk: &[(Id, &Element)]| {
         let mut tris = Vec::new();
-        for solid in solids_in(m, chunk, Some(index)).into_iter().flat_map(|s| layered(m, s)) {
+        for solid in in_view(m, chunk, Some(index)).into_iter().flat_map(|s| layered(m, s)) {
             solid.tris(&mut tris);
         }
         tris

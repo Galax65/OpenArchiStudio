@@ -25,10 +25,13 @@ pub(super) fn plan(d: &mut Drawing, m: &Model, s: &Morph, range: &PlanRange, loo
     let id = d.owner.unwrap_or_default();
     let (bottom, top) = s.span(m)?;
     let symbol = m.plan_symbol(id);
-    let explicit = symbol.is_some_and(|symbol| symbol.stories != Stories::Relevant);
+    let absolute = range.absolute_limit.filter(|_| symbol.is_some_and(|s| s.absolute_limit));
+    let range = range.for_projection(m, id);
+    let explicit = absolute.is_none() && symbol.is_some_and(|symbol| symbol.stories != Stories::Relevant);
     let display = symbol.map_or(Representation::default(), |symbol| symbol.display);
     let over = matches!(display, Representation::ProjectedOverhead | Representation::Overhead);
-    let reached = bottom < range.cut && top > range.depth || over && bottom >= range.cut && bottom <= range.top;
+    let reached = bottom < range.cut && top > range.depth && range.depth <= range.cut
+        || over && bottom >= range.cut && bottom <= range.top && top >= range.depth;
     if !explicit && !reached {
         return None;
     }
@@ -53,7 +56,9 @@ pub(super) fn plan(d: &mut Drawing, m: &Model, s: &Morph, range: &PlanRange, loo
     match display {
         Representation::Outlines => s.outlines(m).iter().for_each(|ring| d.line(ring, BY_CATEGORY, INK, true)),
         Representation::Overhead => {
-            s.seen(m, f64::NEG_INFINITY, f64::INFINITY).into_iter().for_each(|(a, b)| d.dashed(&[a, b], BY_CATEGORY, INK, false));
+            s.seen(m, absolute.unwrap_or(f64::NEG_INFINITY), f64::INFINITY)
+                .into_iter()
+                .for_each(|(a, b)| d.dashed(&[a, b], BY_CATEGORY, INK, false));
         }
         Representation::ProjectedOverhead if top > range.cut => {
             s.seen(m, range.cut, f64::INFINITY).into_iter().for_each(|(a, b)| d.dashed(&[a, b], BY_CATEGORY, INK, false));

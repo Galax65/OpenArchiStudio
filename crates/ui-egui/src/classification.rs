@@ -356,7 +356,7 @@ impl BimApp {
         ui.horizontal(|ui| {
             ui.label(t("Classification system"));
             let shown = d.system_def().map_or(d.system.clone(), |s| s.name.to_string());
-            ComboBox::from_id_salt("classification-system").selected_text(shown).width(220.0).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "classification-system", 220.0).selected_text(shown).show_ui(ui, |ui| {
                 for s in cls::SYSTEMS {
                     if ui.selectable_label(d.system == s.id, s.name).clicked() {
                         d.system = s.id.to_string();
@@ -382,11 +382,14 @@ impl BimApp {
                     let name = sys.table_name(tdef);
                     ui.label(format!("{name} — {}", tdef.name)).on_hover_text(t(tdef.why));
                     let mut scope = d.scopes.get(tdef.key).copied().unwrap_or(tdef.scope);
-                    ComboBox::from_id_salt(("classification-scope", tdef.key)).selected_text(t(scope_word(scope))).show_ui(ui, |ui| {
-                        for s in [Scope::Type, Scope::Instance] {
-                            ui.selectable_value(&mut scope, s, t(scope_word(s)));
-                        }
-                    });
+                    crate::dropdown::sized(ui, ("classification-scope", tdef.key), 116.0).selected_text(t(scope_word(scope))).show_ui(
+                        ui,
+                        |ui| {
+                            for s in [Scope::Type, Scope::Instance] {
+                                ui.selectable_value(&mut scope, s, t(scope_word(s)));
+                            }
+                        },
+                    );
                     if scope != tdef.scope {
                         d.scopes.insert(tdef.key.to_string(), scope);
                     } else {
@@ -418,8 +421,8 @@ impl BimApp {
             let loaded: Vec<String> = model.classification.tables.keys().cloned().collect();
             for (label, slot) in [(msg!("Type Category from"), &mut d.cobie_type), (msg!("Space Category from"), &mut d.cobie_space)] {
                 ui.horizontal(|ui| {
-                    ui.label(t(label));
-                    ComboBox::from_id_salt(("cobie-table", label))
+                    crate::dropdown::label(ui, 210.0, t(label));
+                    crate::dropdown::field(ui, ("cobie-table", label))
                         .selected_text(if slot.is_empty() { t("none").to_string() } else { slot.clone() })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(slot, String::new(), t("none"));

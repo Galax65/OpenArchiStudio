@@ -951,7 +951,7 @@ fn a_scan_whose_index_is_gone_shows_its_top_until_the_index_is_found() {
 #[test]
 fn a_3d_view_near_a_scan_reads_its_index_and_a_snap_finds_its_points() {
     let _serial = openarchistudio_core::cloud::lod::SERIAL.lock();
-    let (s, _, r) = indexed("near");
+    let (mut s, _, r) = indexed("near");
     let id = r["id"].as_u64().unwrap();
     let scene = Scene::new(&s.model);
     let far = scene.fit(AZIMUTH, ELEVATION, 320, 240);
@@ -976,6 +976,10 @@ fn a_3d_view_near_a_scan_reads_its_index_and_a_snap_finds_its_points() {
     assert!(cloud.nearest(at, 3.0, z).is_none());
     let p = cloud.nearest_of_all(at, 3.0, z).unwrap();
     assert!((f64::from(p[0]) - (1230.0 - o[0])).abs() < 1.0 && (f64::from(p[1]) - (2340.0 - o[1])).abs() < 1.0, "{p:?}");
+    // The stream asks for nodes without a scene. The floor is entirely below the next story.
+    let upper = s.model.guid(s.model.levels()[1].0);
+    run(&mut s, "graphics", json!({"view":"{3D}","stories_3d":{"first":upper,"last":upper}}));
+    assert!(openarchistudio_core::view3d::scan_wanted(&s.model, &near, &Look::of_3d(&s.model), 10_000_000).is_empty());
 }
 
 #[test]

@@ -3646,6 +3646,10 @@ macro_rules! visit_refs {
             }
             Element::View3D(v) => {
                 if let Some(g) = & $($m)? v.scope_box { f(g) }
+                if let Some(r) = & $($m)? v.graphics.stories_3d {
+                    f(& $($m)? r.first);
+                    f(& $($m)? r.last);
+                }
                 if let Some(wp) = & $($m)? v.work_plane {
                     if let Some(g) = & $($m)? wp.level {
                         f(g)
@@ -6321,6 +6325,8 @@ pub struct Model {
     /// How the Project Browser is organized: by parameters or in folders ([`crate::browser`]).
     #[serde(default, skip_serializing_if = "crate::browser::Organization::is_default")]
     pub browser: crate::browser::Organization,
+    #[serde(default, skip_serializing_if = "crate::model_options::Book::is_default")]
+    pub model_options: crate::model_options::Book,
     /// The browser organization schemes, by name: library entries.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub browser_schemes: BTreeMap<String, crate::browser::Scheme>,
@@ -7003,6 +7009,7 @@ impl Model {
             print_sets: BTreeMap::new(),
             publish_sets: BTreeMap::new(),
             browser: Default::default(),
+            model_options: Default::default(),
             browser_schemes: BTreeMap::new(),
             voltages: crate::electrical::voltages(),
             distribution_systems: crate::electrical::distribution_systems(),
@@ -7587,8 +7594,15 @@ impl Model {
     /// `params` too, but no form reads them ([`crate::object::ObjectDefinition::values`] reads its own parameters by name), so copies
     /// differing only in them, as an IFC's copies of one shape do, are built once.
     pub(crate) fn uncut_shape_key(&self, c: &Component) -> crate::component_geometry::Key {
-        let params = self.objects.get(&c.object).map(|object| Self::object_overrides(object, &c.params));
-        let key = serde_json::to_string(&(&params, &c.adaptive)).unwrap_or_default();
+        let object = self.objects.get(&c.object);
+        let params = object.map(|f| Self::object_overrides(f, &c.params));
+        let base = (params, &c.adaptive);
+        let key = if let Some(f) = object.filter(|f| !f.view_bindings.is_empty()) {
+            serde_json::to_string(&(base, self.model_options.view_seeds(f)))
+        } else {
+            serde_json::to_string(&base)
+        }
+        .unwrap_or_default();
         (c.object.clone(), c.type_name.clone(), c.mirrored, key)
     }
 
@@ -8741,7 +8755,7 @@ impl Model {
     /// where it cuts. What a plan draws and snaps to; commands that ask what a plan cuts keep its own range.
     pub fn shown_range(&self, key: impl Key) -> PlanRange {
         match self.plan_box(key) {
-            Some((lo, hi)) => PlanRange { top: hi[2], cut: hi[2], bottom: lo[2], depth: lo[2] },
+            Some((lo, hi)) => PlanRange { top: hi[2], cut: hi[2], bottom: lo[2], depth: lo[2], absolute_limit: None },
             None => self.plan_range(key),
         }
     }
@@ -9013,7 +9027,7 @@ impl Model {
             return Err(format!("object `{name}` isn't a {} object", e.category()));
         }
         let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
-        let values = self.derived.opening_values(&self.objects, o, wall)?;
+        let values = self.derived.opening_values(&self.objects, &self.model_options, o, wall)?;
         let number = |key: &str| match values.get(key) {
             Some(crate::object::Val::Number(x)) => Some(*x),
             _ => None,
@@ -9121,7 +9135,7 @@ impl Model {
             return self.types.door.get(&o.type_name).or_else(|| self.types.window.get(&o.type_name)).map_or(0.0, |t| t.height);
         }
         let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
-        match self.derived.opening_values(&self.objects, o, wall).ok() {
+        match self.derived.opening_values(&self.objects, &self.model_options, o, wall).ok() {
             Some(v) => match v.get(crate::object::HEIGHT) {
                 Some(crate::object::Val::Number(h)) => *h,
                 _ => 0.0,
@@ -9250,7 +9264,7 @@ impl Model {
         let (pieces, marks) = if let Some(name) = &o.object {
             let f = self.objects.get(name)?;
             let depth = self.opening_depth_at(self.wall(o.host)?, o.offset);
-            let values = self.derived.opening_values(&self.objects, o, depth).ok()?;
+            let values = self.derived.opening_values(&self.objects, &self.model_options, o, depth).ok()?;
             let marks = match view {
                 OpeningView::All => self.insert_symbols(o, depth, || f.marks_tagged(&values)).map(Arc::unwrap_or_clone),
                 OpeningView::Marks(d) | OpeningView::Plan { detail: d, .. } => f.marks_in(&values, d),
@@ -9312,8 +9326,9 @@ impl Model {
         }
         let Some(w) = self.wall(o.host) else { return Vec::new() };
         let depth = self.opening_depth_at(w, o.offset);
-        let Ok(voids) = self.insert_voids(o, depth, || self.derived.opening_values(&self.objects, o, depth).and_then(|v| f.host_voids(&v)))
-        else {
+        let Ok(voids) = self.insert_voids(o, depth, || {
+            self.derived.opening_values(&self.objects, &self.model_options, o, depth).and_then(|v| f.host_voids(&v))
+        }) else {
             return Vec::new();
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
@@ -10971,6 +10986,9 @@ impl Model {
     /// through.
     pub fn less_shafts(&self, face: &[[f64; 3]], rise: f64) -> (Vec<Vec<P2>>, Vec<Id>) {
         let ring: Vec<P2> = face.iter().map(|p| P2(p[0], p[1])).collect();
+        if self.derived.hide_shafts {
+            return (vec![ring], Vec::new());
+        }
         let Some(plane) = walls::Plane::of(face) else { return (vec![ring], Vec::new()) };
         let area = |rings: &[Vec<P2>]| rings.iter().map(|r| geom::area(r).abs()).sum::<f64>();
         let reach = ring.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[x0, y0, x1, y1], q| {
@@ -11196,6 +11214,24 @@ impl Model {
             Some(Element::PlanView(v)) => Some(&v.name),
             Some(Element::DetailView(v)) => Some(&v.name),
             _ => None,
+        }
+    }
+
+    /// Display names may follow the source, without changing the unique name used to address a view.
+    pub fn view_caption(&self, id: Id, fallback: &str) -> String {
+        let Some(g) = crate::graphics::graphics_of(self, id) else { return fallback.to_owned() };
+        let name = if g.view_name_from_source {
+            self.plan_view(id).and_then(|v| self.level(v.level)).map_or(fallback, |l| l.name.as_str())
+        } else {
+            fallback
+        };
+        let inherited = || {
+            let key = self.guid(id);
+            self.browser.sources.iter().find(|s| s.id == key).map(|s| s.code.as_str())
+        };
+        match g.view_code.as_deref().or_else(inherited) {
+            Some(code) if !code.is_empty() && !name.starts_with(&format!("{code} ")) => format!("{code}  {name}"),
+            _ => name.to_owned(),
         }
     }
 
@@ -11982,9 +12018,15 @@ impl Model {
     /// diameter after its type's symbol, an arc's length. Its prefix and suffix round each; its replacement stands for
     /// each; with equality, a string of more than one segment shows its type's equality text.
     pub fn dimension_labels(&self, d: &Dimension) -> Vec<String> {
+        self.dimension_labels_with(d, self.dimension_format(d.view.unwrap_or(d.level)))
+    }
+
+    /// The displayed view supplies the number format. Measure on the
+    /// dimension's own plane even when several views share annotations.
+    pub fn dimension_labels_with(&self, d: &Dimension, format: crate::dims::DimensionFormat) -> Vec<String> {
         let t = self.dimension_type(d);
         let values = self.dimension_values(d);
-        let length = |x: f64| t.length(self.units, self.decimals, x);
+        let length = |x: f64| format.length(&t, x);
         let shown: Vec<String> = match d.kind {
             DimKind::Aligned | DimKind::Linear => {
                 let sums = values.iter().scan(0.0, |sum, v| {
@@ -12301,7 +12343,7 @@ impl Model {
             let text = crate::headings::heading_text(Some(template), owner, String::new());
             instance.insert(name.clone(), value(name, &text));
         }
-        let mut values = object.values(type_name, &instance)?;
+        let mut values = self.paper_values(object, type_name, &instance)?;
         for (name, value) in owner {
             values.insert((*name).to_string(), crate::object::Val::Text(value.clone()));
         }
@@ -13068,6 +13110,7 @@ impl Model {
         }
         crate::solid_operations::check_graph(self)?;
         self.pen_sets.validate()?;
+        self.model_options.validate()?;
         self.source_inputs.check()?;
         if let Some(g) = self.pinned.iter().find(|g| self.elements.id(**g).is_none()) {
             return Err(format!("`pinned` names an element that is gone ({g})"));
@@ -14230,6 +14273,9 @@ impl Model {
         crate::curtain::check_element(self, id, e, panel_cells)?;
         if let Some(u) = crate::underlay::of_element(e) {
             crate::underlay::check(self, id, u)?;
+        }
+        if !matches!(e, Element::View3D(_)) && graphics::graphics_of_element(e).is_some_and(|g| g.stories_3d.is_some()) {
+            return Err(format!("{who}: stories_3d applies to 3D views only"));
         }
         if Self::annotation_ceiling(e)
             && !self.annotation_plan(e).is_some_and(|v| matches!(self.elements.get(v), Some(Element::Level(_) | Element::PlanView(_))))
@@ -16446,6 +16492,7 @@ impl Model {
             solid_operations,
             source_inputs,
             pen_sets,
+            model_options,
             demand_factors,
             coordinates,
             classification,
@@ -16522,6 +16569,7 @@ impl Model {
             && *project_layers == o.project_layers
             && *solid_operations == o.solid_operations
             && (Arc::ptr_eq(source_inputs, &o.source_inputs) || *source_inputs == o.source_inputs)
+            && *model_options == o.model_options
             && *pen_sets == o.pen_sets
             && *demand_factors == o.demand_factors
             && *coordinates == o.coordinates

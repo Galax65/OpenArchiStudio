@@ -40,19 +40,16 @@ pub(super) fn combo(ui: &mut Ui, m: &Model, id: Id, chosen: &mut Option<u32>, dr
         String::new()
     };
     let selected = if drawing && chosen.is_none() { &inherited } else { name(c, chosen.unwrap_or_default()) };
-    egui::ComboBox::from_id_salt(("graphic-override", id)).width(ui.available_width().clamp(125., 304.)).selected_text(selected).show_ui(
-        ui,
-        |ui| {
-            if drawing {
-                ui.selectable_value(chosen, None, &inherited);
-                ui.separator();
-            }
-            ui.selectable_value(chosen, if drawing { Some(0) } else { None }, name(c, 0));
-            for k in ordered(c) {
-                ui.selectable_value(chosen, Some(k), name(c, k));
-            }
-        },
-    );
+    crate::dropdown::field(ui, ("graphic-override", id)).selected_text(selected).show_ui(ui, |ui| {
+        if drawing {
+            ui.selectable_value(chosen, None, &inherited);
+            ui.separator();
+        }
+        ui.selectable_value(chosen, if drawing { Some(0) } else { None }, name(c, 0));
+        for k in ordered(c) {
+            ui.selectable_value(chosen, Some(k), name(c, k));
+        }
+    });
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -583,7 +580,7 @@ impl Editor {
                     f.categories.push("wall".into());
                 }
                 let cat = f.categories[0].clone();
-                egui::ComboBox::from_id_salt("props-category").width(208.).selected_text(category(&cat, false)).show_ui(ui, |ui| {
+                crate::dropdown::sized(ui, "props-category", 208.).selected_text(category(&cat, false)).show_ui(ui, |ui| {
                     for key in schedule::categories() {
                         if ui.selectable_label(key == cat, category(key, false)).clicked() && key != cat {
                             f.categories = vec![key.to_string()];
@@ -628,14 +625,13 @@ fn criteria(ui: &mut Ui, m: &Model, r: &mut Rule, selection: &[Id]) {
                             Test::Element(_) => "ID",
                         };
                         ui.add_sized([129., 22.], egui::Label::new(t(label)).truncate());
-                        egui::ComboBox::from_id_salt("op")
-                            .width(97.)
+                        crate::dropdown::sized(ui, "op", 97.)
                             .selected_text(t(if c.exclude { msg!("Is not") } else { msg!("Is") }))
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut c.exclude, false, t(msg!("Is")));
                                 ui.selectable_value(&mut c.exclude, true, t(msg!("Is not")));
                             });
-                        let select = egui::ComboBox::from_id_salt("term").width((ui.available_width() - 38.).max(95.));
+                        let select = crate::dropdown::sized(ui, "term", (ui.available_width() - 38.).max(95.));
                         match &mut c.test {
                             Test::Category(v) => {
                                 select.selected_text(category(v, false)).show_ui(ui, |ui| {
@@ -777,7 +773,7 @@ fn ink(ui: &mut Ui, m: &Model, palette: u32, ink: &mut Ink, bg: bool) {
         Ink::Color(_) => "Color",
         Ink::Category => msg!("Zone category"),
     };
-    egui::ComboBox::from_id_salt("ink").width(86.).selected_text(t(text)).show_ui(ui, |ui| {
+    crate::dropdown::sized(ui, "ink", 86.).selected_text(t(text)).show_ui(ui, |ui| {
         if ui.selectable_label(matches!(ink, Ink::Pen(_)), t("Pen")).clicked() && !matches!(ink, Ink::Pen(_)) {
             *ink = Ink::Pen(1);
         }
@@ -807,18 +803,15 @@ fn style(ui: &mut Ui, m: &Model, r: &mut Rule, palette: u32) {
     ui.horizontal(|ui| {
         toggle(ui, msg!("Line Type"), &mut r.line, String::new);
         if let Some(n) = &mut r.line {
-            egui::ComboBox::from_id_salt("line").width(206.).selected_text(if n.is_empty() { t("Solid") } else { n.as_str() }).show_ui(
-                ui,
-                |ui| {
-                    ui.selectable_value(n, String::new(), t("Solid"));
-                    for (k, v) in &m.line_styles {
-                        if crate::linestyles::style_row(ui, m, Some(v), k == n, k) {
-                            *n = k.clone();
-                            ui.close();
-                        }
+            crate::dropdown::sized(ui, "line", 151.).selected_text(if n.is_empty() { t("Solid") } else { n.as_str() }).show_ui(ui, |ui| {
+                ui.selectable_value(n, String::new(), t("Solid"));
+                for (k, v) in &m.line_styles {
+                    if crate::linestyles::style_row(ui, m, Some(v), k == n, k) {
+                        *n = k.clone();
+                        ui.close();
                     }
-                },
-            );
+                }
+            });
         }
     });
     let pens = |ui: &mut Ui, label: &str, v: &mut Option<Ink>, s: Option<&mut Scope>, bg: bool| {
@@ -841,7 +834,7 @@ fn style(ui: &mut Ui, m: &Model, r: &mut Rule, palette: u32) {
         });
         if let Some(n) = &mut r.pattern {
             crate::fillpatterns::swatch(ui, m.fill_patterns.get(n), 23., Color32::BLACK, Some(Color32::WHITE));
-            egui::ComboBox::from_id_salt("pattern").width(151.).selected_text(n.as_str()).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "pattern", 151.).selected_text(n.as_str()).show_ui(ui, |ui| {
                 for (name, p) in &m.fill_patterns {
                     ui.horizontal(|ui| {
                         crate::fillpatterns::swatch(ui, Some(p), 33., Color32::BLACK, Some(Color32::WHITE));
@@ -871,7 +864,7 @@ fn style(ui: &mut Ui, m: &Model, r: &mut Rule, palette: u32) {
             if let Some(mat) = m.materials.get(n) {
                 swatch(ui, rgb(m, palette, Ink::Color(mat.color)));
             }
-            egui::ComboBox::from_id_salt("surface").width(161.).selected_text(n.as_str()).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, "surface", 151.).selected_text(n.as_str()).show_ui(ui, |ui| {
                 for (k, mat) in &m.materials {
                     ui.horizontal(|ui| {
                         swatch(ui, rgb(m, palette, Ink::Color(mat.color)));

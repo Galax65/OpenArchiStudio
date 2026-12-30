@@ -123,9 +123,7 @@ impl BimApp {
             ui.spacing_mut().item_spacing.y = 1.;
             ui.spacing_mut().interact_size.y = 22.;
             ui.small(t(msg!("Show on stories")));
-            egui::ComboBox::from_id_salt("show-on-stories")
-                .width(187.)
-                .truncate()
+            crate::dropdown::sized(ui, "show-on-stories", 187.)
                 .selected_text(&label)
                 .show_ui(ui, |ui| {
                     for (story, name) in choices {
@@ -146,6 +144,19 @@ impl BimApp {
             }
             self.run("layers", args);
             self.keep_visible_selection();
+        }
+        if self.selection.iter().all(|&id| m.elements.get(id).is_some_and(Element::has_projection_limit)) {
+            let projects = |id| m.plan_symbol(id).is_some_and(|s| s.absolute_limit);
+            let mut set = self.selection.iter().copied().all(projects);
+            let mixed = !set && self.selection.iter().copied().any(projects);
+            if ui.add(egui::Checkbox::new(&mut set, t(msg!("Absolute display limit"))).indeterminate(mixed)).changed() {
+                let mut args = json!({"ids":self.selection,"symbol":{"absolute_limit":set}});
+                if let Some(view) = self.layer_view() {
+                    args["view"] = view;
+                }
+                self.run("layers", args);
+                self.keep_visible_selection();
+            }
         }
         use openarchistudio_core::project_layers::Representation as R;
         if self.selection.iter().all(|&id| matches!(m.elements.get(id), Some(Element::Shell(_)))) {
@@ -184,7 +195,7 @@ impl BimApp {
             ui.spacing_mut().item_spacing.y = 1.;
             ui.spacing_mut().interact_size.y = 22.;
             let name = ui.small(t(msg!("Floor plan display"))).id;
-            let shown = egui::ComboBox::from_id_salt("plan-display").width(187.).selected_text(label).show_ui(ui, |ui| {
+            let shown = crate::dropdown::sized(ui, "plan-display", 187.).selected_text(label).show_ui(ui, |ui| {
                 for (i, (_, key, name)) in choices.iter().enumerate() {
                     if ui.selectable_label(now == Some(i), t(name)).clicked() && now != Some(i) {
                         next = Some(*key);

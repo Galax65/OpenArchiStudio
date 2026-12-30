@@ -226,6 +226,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x078cd82d1a67eb4a94f13b18279b5d63 => "layer-combination",
         0xc00e9f19182f2e49801d10870b49baae => "window-state",
         0x6b1d08b99ba07547a0f5dede27838248 => "window-frame",
+        0x21e5a0f63b44da4eb20a7160cbe09115 => "plan-database",
         0x623bfe0d0da5434fb05cc99ed9f5aeed => "schedule-db",
         0x0a5253b81fb0b440ad9c8e855cb09a72 => "saved-view",
         0xb5c95d947a054447be31aeafc88d4820 => "view-folder",
@@ -250,9 +251,13 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x9831cf0cf3d79a449df6c703ff87d6d4 => "view-layers",
         0x418c96f7b25df944b784653c640be6d8 => "view-pens",
         0x43c95c931b9cdb41a0514505c08d6093 => "view-dimensions",
+        0x73463e2f7c275c4aa7e2f42614ab0971 => "dimension-standard",
         0x3893424df0b47e4d8c329e1af7490ad8 => "view-model",
+        0xa94ef1ef9bc45a4fb46b5a2e8edbc6ea => "model-globals",
         0xd929163d0460a243ac6f13fc633bd933 => "view-renovation",
         0x311ba97124ef0f459572f9c92b33ed01 => "view-overrides",
+        0x6ee35329038e3f4d9680a35cd2f9f847 => "view-plan-cut",
+        0x9c55c7b6230fac47891ef83b3a8c9a91 => "view-structure",
         0x78cdb80670bb4a44a6034d8a2a61f781 => "view-scale",
         0xc61e38d752f7b449a2f31e1a7aaa2b15 => "view-zoom",
         0xe30734bafd8ab74e9f53f197ff35c20e => "linked-drawing",
@@ -610,6 +615,110 @@ fn dimension_sources_keep_the_projection_for_a_missing_vertex_only_with_both_lin
 }
 
 #[test]
+fn library_globals_belong_to_their_working_window_and_reject_incomplete_tables() {
+    let mut db = Records::default();
+    let key = |n| Id::from_be_bytes([n; 16]);
+    let mut add = |n, kind, mut bytes: Vec<u8>, links: &[u8]| {
+        bytes.extend(links.iter().flat_map(|&id| key(id).to_be_bytes()));
+        db.groups.entry(kind).or_default().push(key(n));
+        db.objects.insert(key(n), (kind, bytes));
+    };
+    add(21, "plan-database", Vec::new(), &[]);
+    add(22, "story", Vec::new(), &[]);
+    add(23, "view-source", Vec::new(), &[22]);
+    let mut projection = vec![0; 91];
+    projection[39] = 9;
+    add(24, "view-projection", projection, &[]);
+    for (i, plan) in [(31, true), (41, false)] {
+        let mut state = vec![0; 67];
+        state[39] = 3;
+        if plan {
+            state[51..67].copy_from_slice(&key(21).to_be_bytes());
+        } else {
+            state[47..49].fill(0xff);
+        }
+        let mut frame = vec![0; 46];
+        frame[39] = 1;
+        frame[44] = if plan { 1 } else { 9 };
+        add(i, "window-state", state, &[i + 1, i + 2]);
+        add(i + 1, "window-frame", frame, &[i]);
+        let origin = if plan { vec![i, i + 3, 23] } else { vec![i, i + 3] };
+        add(i + 2, "view-source", Vec::new(), &origin);
+        add(i + 3, "view-options", Vec::new(), &[i + 4, 24]);
+        add(i + 4, "view-model", Vec::new(), &[i + 5]);
+        let mut data = vec![0; if plan { 163 } else { 162 }];
+        data[47] = 3;
+        if plan {
+            data[39..41].copy_from_slice(&0x0410u16.to_le_bytes());
+            data[45] = 130;
+            data[51] = 1;
+            data[53] = 1;
+            data[57] = b'P';
+        } else {
+            data[39..41].copy_from_slice(&0x0111u16.to_le_bytes());
+            data[45] = 131;
+            data[52] = 1;
+            data[54] = 1;
+            data[58] = b'M';
+        }
+        data.extend(1u32.to_le_bytes());
+        data.extend(0x0001_0003u32.to_le_bytes());
+        data.extend(1u32.to_le_bytes());
+        data.extend([b'G', 0]);
+        data.extend(key(59).to_be_bytes());
+        data.extend([0; 16]);
+        data.extend(0x0001_0001u32.to_le_bytes());
+        data.extend(16u32.to_le_bytes());
+        let mut table = [0; 16];
+        table[4] = i;
+        data.extend(table);
+        data.extend(0x0001_0001u32.to_le_bytes());
+        data.extend(0u32.to_le_bytes());
+        add(i + 5, "model-globals", data, &[]);
+    }
+    add(51, "saved-view", Vec::new(), &[52]);
+    add(52, "view-source", Vec::new(), &[51, 53]);
+    add(53, "view-options", Vec::new(), &[54]);
+    add(54, "view-model", Vec::new(), &[55]);
+    let mut snapshot = vec![0; 165];
+    snapshot[39..41].copy_from_slice(&0x0410u16.to_le_bytes());
+    snapshot[45] = 130;
+    snapshot[47] = 3;
+    snapshot[51] = 1;
+    add(55, "model-globals", snapshot.clone(), &[]);
+    snapshot[57 + 14] = 1;
+    add(56, "model-globals", snapshot, &[]);
+    add(57, "view-model", Vec::new(), &[56]);
+    add(58, "view-options", Vec::new(), &[57]);
+    let progress = Progress::new();
+    let (book, globals) = super::library::model_globals(&db, &progress, |_, why| panic!("{why}")).unwrap();
+    assert_eq!(book.plan, Some(super::native_guid(key(36))));
+    assert_eq!(book.model, Some(super::native_guid(key(46))));
+    assert_eq!(book.sets.len(), 3);
+    assert_eq!(book.sets[&book.plan.unwrap()].name, "P");
+    assert_eq!(book.sets[&book.model.unwrap()].name, "M");
+    assert!(super::library::combination_id(&db, db.get(key(58))).is_none());
+    let saved = super::library::combination_id(&db, db.get(key(53))).unwrap();
+    assert!(book.sets[&super::native_guid(saved)].name.is_empty());
+    assert_eq!(globals.iter().filter(|g| g.plan || g.model).count(), 2);
+    for g in globals.iter().filter(|g| g.plan || g.model) {
+        assert!(g.library.revision.is_empty());
+        assert_ne!(g.plan, g.model);
+        let expected = if g.plan { 31 } else { 41 };
+        assert_eq!((g.id, g.table[4]), (key(expected + 5), expected));
+    }
+    db.objects.get_mut(&key(46)).unwrap().1.pop();
+    let mut errors = Vec::new();
+    let (book, globals) = super::library::model_globals(&db, &progress, |id, _| errors.push(id)).unwrap();
+    assert!(book.model.is_none());
+    assert_eq!(errors, [key(46)]);
+    assert_eq!(globals.iter().filter(|g| g.plan).count(), 1);
+    assert!(!globals.iter().any(|g| g.model));
+    db.objects.get_mut(&key(32)).unwrap().1[44] = 9;
+    assert!(!super::library::model_globals(&db, &progress, |_, _| {}).unwrap().1.iter().any(|g| g.plan || g.model));
+}
+
+#[test]
 fn working_layer_switches_follow_the_complete_model_window_and_reject_ambiguous_states() {
     let mut db = Records::default();
     let key = |n| Id::from_be_bytes([n; 16]);
@@ -680,7 +789,7 @@ fn working_layer_switches_follow_the_complete_model_window_and_reject_ambiguous_
         let (_, current) = project.project_layers().unwrap();
         let m = project.session.model_mut();
         let edges = super::layers::model_window_edges(db);
-        super::layers::working_view(m, current, &[], edges).unwrap();
+        super::layers::working_view(m, current, &[], edges, None).unwrap();
         assert!(
             matches!(m.elements.get(m.default_3d().unwrap()), Some(openarchistudio_core::model::Element::View3D(view)) if view.display.edges == edges.unwrap_or(true))
         );
@@ -1094,7 +1203,7 @@ fn opening_dimensions_retain_exact_input_range_endpoints() {
     let at = |height| BTreeMap::from([("Width".to_owned(), json!(width)), ("Rise".to_owned(), json!(height))]);
     let placed = BTreeMap::from([(1, at(rise)), (3, at(600.)), (4, at(rise + 0.001))]);
     let found = BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]);
-    let mut objects = LibraryObjects::new(found, |_| None);
+    let mut objects = LibraryObjects::new(found, |_| None, &Default::default());
     let names = HashMap::new();
     let attributes = Attributes { surfaces: &names, lines: &names, fills: &names };
     let mut take = |id| objects.take_opening(id, [super::round(width), 2100., 0.], 240., false, &attributes);

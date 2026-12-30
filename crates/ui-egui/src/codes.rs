@@ -516,7 +516,7 @@ fn rule_field(ui: &mut Ui, units: Units, key: &str, unit: &str, label: &str, v: 
         }
         Value::String(s) if !choices(key).is_empty() => {
             let now = choices(key).iter().find(|(k, _)| k == s).map_or(s.as_str(), |(_, l)| l);
-            let c = ComboBox::from_id_salt(("building-code-rule", key)).selected_text(t(now)).width(170.0).show_ui(ui, |ui| {
+            let c = crate::dropdown::sized(ui, ("building-code-rule", key), 170.0).selected_text(t(now)).show_ui(ui, |ui| {
                 for (k, l) in choices(key) {
                     ui.selectable_value(s, (*k).to_string(), t(l));
                 }
@@ -1489,9 +1489,9 @@ fn overview_tab(ui: &mut Ui, m: &Model, d: &mut CodesDialog, actions: &mut Actio
                     }
                 }
             } else {
-                ComboBox::from_id_salt(("site", key)).selected_text(if text.is_empty() { "—".to_string() } else { text.clone() }).show_ui(
-                    ui,
-                    |ui| {
+                crate::dropdown::sized(ui, ("site", key), 120.0)
+                    .selected_text(if text.is_empty() { "—".to_string() } else { text.clone() })
+                    .show_ui(ui, |ui| {
                         if ui.selectable_label(text.is_empty(), "—").clicked() {
                             d.site.remove(key);
                         }
@@ -1500,8 +1500,7 @@ fn overview_tab(ui: &mut Ui, m: &Model, d: &mut CodesDialog, actions: &mut Actio
                                 d.site.insert(key.to_string(), json!(a));
                             }
                         }
-                    },
-                );
+                    });
             }
             site_source(ui, d, key);
             ui.end_row();

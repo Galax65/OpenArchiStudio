@@ -321,6 +321,7 @@ fn type_rows(tb: &mut Table, d: &mut SpotTypeDialog, fonts: &[String]) {
         ComboBox::from_id_salt("spot-type-font")
             .selected_text(font.as_str())
             .width(ui.available_width())
+            .truncate()
             .height(320.0)
             .show_ui(ui, |ui| {
                 ui.add(TextEdit::singleline(find).hint_text(t("Search fonts")).desired_width(180.0));

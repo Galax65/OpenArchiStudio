@@ -210,6 +210,8 @@ impl Scene {
         if !(at.0 >= 0. && at.1 >= 0. && at.0 < f64::from(cam.width) && at.1 < f64::from(cam.height)) {
             return Vec::new();
         }
+        let look = self.look_in_stories(look);
+        let look = look.as_ref();
         let mut ray = Ray::new(cam, None, look, at);
         for (scene, span) in self.runs() {
             if ray.may_hit(&span.bounds) {

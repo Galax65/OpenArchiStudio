@@ -308,7 +308,7 @@ pub(super) fn translate(
         }
         ctx.dialog = dialog;
         for (index, (role, list)) in [("3DSC", "forms"), ("2DSC", "symbols")].into_iter().enumerate() {
-            if !b.is_empty(list) {
+            if !b.is_empty(list) || dialog && ctx.model_option_used[index] {
                 continue;
             }
             b.shared.structural = role != "2DSC";
@@ -606,6 +606,7 @@ struct Context<'a> {
     seen: BTreeMap<(String, String), roles::Seen>,
     dialog: bool,
     view_options_missing: bool,
+    model_option_used: [bool; 2],
     uses_preview: bool,
     straight_wall: bool,
     /// The part belongs in an element, not in a room of its own.
@@ -672,6 +673,7 @@ impl<'a> Context<'a> {
             wall: Vec::new(),
             dialog: false,
             view_options_missing: false,
+            model_option_used: [false; 2],
             uses_preview: false,
             bodies: BTreeMap::new(),
             drawings: BTreeMap::new(),
@@ -1517,14 +1519,54 @@ impl Context<'_> {
         Ok((index, scripts))
     }
 
-    /// What the library's own part of view options says `option` is, for the views nobody has set it in.
-    fn view_option(&self, part: &str, option: &str) -> Option<Binding> {
-        let (_, scripts) = self.part(part, None).ok()?;
-        let key = option.to_ascii_lowercase();
-        if let Some(&(kind, x)) = scripts.fields.get(&key) {
-            return Some(Binding::Number(if kind == "length" { x / 1000. } else { x }.to_string()));
+    fn global_query(code: &str) -> Result<Option<[&str; 3]>> {
+        let Some((name, args)) = code.trim().strip_suffix(')').and_then(|code| code.split_once('(')) else { return Ok(None) };
+        if !name.trim().eq_ignore_ascii_case("libraryglobal") {
+            return Ok(None);
         }
-        scripts.constants.get(&format!("string:{key}")).map(|text| Binding::Text(text.clone()))
+        Ok(arguments(args)?.try_into().ok())
+    }
+
+    /// The script still has to resolve the library object and its parameter.
+    /// Each working view overrides matching scalar values in its own role
+    /// only, including calls made from the master and nested macros.
+    fn view_option(&self, role: &str, part: &str, option: &str) -> Option<(Binding, bool)> {
+        let (index, scripts) = self.part(part, None).ok()?;
+        let key = option.to_ascii_lowercase();
+        let data = if !self.dialog && matches!(role, "3DSC" | "2DSC") {
+            self.catalog.entries.get(index).and_then(|e| e.part.as_ref()).and_then(|p| {
+                self.catalog.model_options.get(role)?.get(&p.guid).filter(|v| v.revision.is_empty() || v.revision == p.revision)
+            })
+        } else {
+            None
+        };
+        if let Some(&(kind, default)) = scripts.fields.get(&key) {
+            let field = data.and_then(|v| v.fields.get(&key)).filter(|&&(ty, _)| ty == kind);
+            let x = field.map_or(default, |&(_, value)| value);
+            return Some((Binding::Number(if kind == "length" { x / 1000. } else { x }.to_string()), field.is_some()));
+        }
+        let default = scripts.constants.get(&format!("string:{key}"))?;
+        let text = data.and_then(|v| v.text.get(&key));
+        Some((Binding::Text(text.unwrap_or(default).clone()), text.is_some()))
+    }
+
+    /// One immutable source of view-dependent numbers per role, library
+    /// identity and field. A placement must never own a display setting.
+    fn display_parameter(&self, b: &mut Builder, role: &str, part: &str, option: &str) -> Result<Binding> {
+        let (index, scripts) = self.part(part, None)?;
+        let identity = self.catalog.entries.get(index).and_then(|e| e.part.as_ref()).ok_or("missing view library identity")?;
+        let key = option.to_ascii_lowercase();
+        let &(kind, fallback) = scripts.fields.get(&key).ok_or("missing numeric view field")?;
+        let setting = json!({"plan":role == "2DSC", "library":identity.guid, "field":key, "kind":kind});
+        let bindings = b.data.get("view_bindings").and_then(Value::as_object);
+        if let Some((name, _)) = bindings.and_then(|rows| rows.iter().find(|(_, value)| **value == setting)) {
+            return Ok(Binding::Number(name.clone()));
+        }
+        let name = format!("ViewSetting_{}", bindings.map_or(0, |rows| rows.len()) + 1);
+        let fallback = if kind == "length" { fallback / 1000. } else { fallback };
+        b.push("parameters", json!({"name":name, "kind":"number", "formula":fallback.to_string()}))?;
+        b.data["view_bindings"][&name] = setting;
+        Ok(Binding::Number(name))
     }
 
     fn call(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
@@ -2495,6 +2537,9 @@ impl Context<'_> {
             && ((scope.role == "VLSC" && matches!(op.as_str(), "lock" | "unlock" | "hideparameter"))
                 || (scope.role == "UISC" && op.starts_with("ui_")))
         {
+            if scope.role == "UISC" && !scope.in_master && self.stack.len() == 1 {
+                access.note_control(b, &op, rest);
+            }
             if (access.delegated && (scope.in_master || self.stack.len() != 2)) || access.read(b, &op, rest).is_err() {
                 access.partial = true;
             }
@@ -2698,15 +2743,22 @@ impl Context<'_> {
                 }
                 return Binding::Number("0".into()).set(&mut b.vars, key);
             }
-            if trimmed.split_once('(').is_some_and(|(op, _)| op.trim().eq_ignore_ascii_case("libraryglobal"))
-                && let Some(inner) = trimmed.strip_suffix(')').and_then(|v| v.split_once('(').map(|p| p.1))
-                && let [part, option, output] = arguments(inner)?.as_slice()
-            {
+            if let Some([part, option, output]) = Self::global_query(trimmed)? {
                 let names = [part, option].map(|name| expr::rhs(b, name).and_then(|name| string(&name)).ok());
                 if let [Some(part), Some(option)] = names
-                    && let Some(value) = self.view_option(&part, &option)
+                    && let Some((value, from_model)) = self.view_option(scope.role, &part, &option)
                 {
-                    self.warn("view options read as their library has them");
+                    if from_model {
+                        self.model_option_used[usize::from(scope.role == "2DSC")] = true;
+                    } else {
+                        self.warn("view options read as their library has them");
+                    }
+                    let value = if from_model && matches!(value, Binding::Number(_)) {
+                        b.asks_view_settings = true;
+                        if b.bind_view_settings { self.display_parameter(b, scope.role, &part, &option)? } else { value }
+                    } else {
+                        value
+                    };
                     let output = expr::key(b, output)?;
                     value.set(&mut b.vars, output)?;
                     return Binding::Number("1".into()).set(&mut b.vars, key);
@@ -3470,6 +3522,107 @@ fn taken<T>(b: &mut Builder, source: &str, buffer: &mut queue::Buffer, read: imp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_globals_use_the_matching_view_in_the_master_and_keep_settings_independent() {
+        let mut defaults = source::Scripts::default();
+        defaults.scalar("span", "length", 250.).unwrap();
+        defaults.scalar("visible", "yesno", 0.).unwrap();
+        defaults.constants.insert("string:caption".into(), "default".into());
+        let loaded = Loaded::default();
+        loaded.macros.borrow_mut().insert(("display".into(), String::new(), String::new()), (0, std::rc::Rc::new(defaults)));
+        let object = Part { guid: "display".into(), revision: "edition".into(), ..Part::default() };
+        let mut catalog = Catalog { entries: vec![Entry { part: Some(object), ..Entry::default() }], ..Catalog::default() };
+        for (role, width, revision) in [("3DSC", 0.75f64, "edition"), ("2DSC", 0.5, "")] {
+            let start: usize = 16 + 72 * 3;
+            let mut table = vec![0; start];
+            table[0] = 3;
+            for (record, (tag, name)) in table[16..].chunks_exact_mut(72).zip([(2, "span"), (13, "visible"), (12, "caption")]) {
+                record[0] = tag;
+                record[24..24 + name.len()].copy_from_slice(name.as_bytes());
+            }
+            table[32..40].copy_from_slice(&width.to_le_bytes());
+            table[104] = 1;
+            table[216..220].copy_from_slice(&(start as u32).to_le_bytes());
+            table[220] = 4;
+            table.extend([b'X', 0, 0, 0]);
+            let options = crate::placed::ModelOptions::read(revision, &table).unwrap();
+            catalog.model_options.entry(role).or_default().insert("display".into(), options);
+        }
+        let mut source = source::Scripts::default();
+        source.by_role.insert(
+            "1DSC".into(),
+            "if glob_preview_mode = 1 then\nwidth_used = 8\nelse\n\
+            ok = libraryglobal('Display', 'Span', width_used)\nendif"
+                .into(),
+        );
+        let mut issues = Vec::new();
+        let caller = Entry { path: "Panel.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        for (role, width) in [("3DSC", 0.75), ("2DSC", 0.5)] {
+            let mut b = Builder::new();
+            ctx.run(&mut b, &caller, &source, role, Frame::default()).unwrap();
+            assert_eq!(number(&expr::rhs(&b, "width_used").unwrap()), Ok(width));
+            assert!(matches!(ctx.view_option(role, "Display", "visible"), Some((Binding::Number(v), true)) if v == "1"));
+            assert!(matches!(ctx.view_option(role, "Display", "caption"), Some((Binding::Text(v), true)) if v == "X"));
+        }
+        for role in ["UISC", "VLSC"] {
+            assert!(matches!(ctx.view_option(role, "Display", "span"), Some((Binding::Number(v), false)) if v == "0.25"));
+        }
+        ctx.dialog = true;
+        assert!(matches!(ctx.view_option("3DSC", "Display", "caption"), Some((Binding::Text(v), false)) if v == "default"));
+        catalog.entries[0].part.as_mut().unwrap().revision = "other".into();
+        let ctx = Context::new(&catalog, &loaded, &mut issues);
+        assert!(matches!(ctx.view_option("3DSC", "Display", "visible"), Some((Binding::Number(v), false)) if v == "0"));
+    }
+
+    #[test]
+    fn library_globals_become_distinct_plan_and_model_guards_only_when_read() {
+        let mut defaults = source::Scripts::default();
+        defaults.scalar("draw", "yesno", 1.).unwrap();
+        defaults.scalar("extra", "yesno", 0.).unwrap();
+        let loaded = Loaded::default();
+        loaded.macros.borrow_mut().insert(("display".into(), String::new(), String::new()), (0, std::rc::Rc::new(defaults)));
+        let object = Part { guid: "screen".into(), ..Part::default() };
+        let mut catalog = Catalog { entries: vec![Entry { part: Some(object), ..Entry::default() }], ..Catalog::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert(
+            "1DSC".into(),
+            "ok = libraryglobal('Display', 'Draw', show_it)\n\
+            ok = libraryglobal('Display', 'Extra', unused)"
+                .into(),
+        );
+        for (role, body) in [("3DSC", "block 1,1,1"), ("2DSC", "line2 0,0,1,1")] {
+            let options = crate::placed::ModelOptions {
+                revision: String::new(),
+                fields: BTreeMap::from([("draw".into(), ("yesno", 0.)), ("extra".into(), ("yesno", 1.))]),
+                text: BTreeMap::new(),
+            };
+            catalog.model_options.entry(role).or_default().insert("screen".into(), options);
+            scripts.by_role.insert(role.into(), format!("if show_it then\n{body}\nendif"));
+        }
+        let mut issues = Vec::new();
+        let caller = Entry { path: "Panel.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        let mut b = Builder::new();
+        b.data["name"] = json!("Panel");
+        b.bind_view_settings = true;
+        for role in ["3DSC", "2DSC"] {
+            ctx.run(&mut b, &caller, &scripts, role, Frame::default()).unwrap();
+        }
+        let mut definition = b.finish().unwrap();
+        let usage = geometry_inputs(&mut definition, "0");
+        assert_eq!(usage["plan"], json!([]));
+        assert_eq!(usage["model"], json!([]));
+        assert_eq!(usage["unlinked"], 0);
+        let bindings = definition["view_bindings"].as_object().unwrap();
+        assert_eq!(bindings.len(), 2);
+        for (name, value) in bindings {
+            assert_eq!(value["field"], "draw");
+            let list = if value["plan"] == true { "symbols" } else { "forms" };
+            assert!(definition[list][0]["visible"].as_str().unwrap().contains(name), "{definition}");
+        }
+    }
 
     #[test]
     fn placement_worker_slots_keep_buffer_operands_apart_from_script_names_on_every_path() {

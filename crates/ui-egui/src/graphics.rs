@@ -675,6 +675,7 @@ impl BimApp {
                     egui::ComboBox::from_id_salt("view-orientation")
                         .selected_text(name(now))
                         .width(ui.available_width())
+                        .truncate()
                         .show_ui(ui, |ui| {
                             for o in [Orientation::ProjectNorth, Orientation::TrueNorth] {
                                 ui.selectable_value(&mut now, o, name(o));
@@ -1439,7 +1440,7 @@ fn design_options(ui: &mut Ui, d: &mut VgDialog, model: &Model, shown: &Graphics
             let text = chosen.cloned().unwrap_or_else(|| primary.clone());
             let mut pick = None;
             ui.add_enabled_ui(enabled, |ui| {
-                let c = ComboBox::from_id_salt(("vg-option", set)).selected_text(text).width(220.0).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, ("vg-option", set), 220.).selected_text(text).show_ui(ui, |ui| {
                     if ui.selectable_label(chosen.is_none(), &primary).clicked() {
                         pick = Some(None);
                     }
@@ -1564,7 +1565,7 @@ fn line_rows(ui: &mut Ui, section: &str, s: &mut Style, weight: Pen) {
     }
     if let Some(k) = &mut s.dash {
         let name = format!("{}: {}", t(section), t("Line dash"));
-        let c = ComboBox::from_id_salt(("vg-dash", section)).selected_text(t(dash_name(*k))).width(110.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, ("vg-dash", section), 110.).selected_text(t(dash_name(*k))).show_ui(ui, |ui| {
             let ink = ui.visuals().text_color();
             for each in [Dash::Solid, Dash::Dashed, Dash::Dotted] {
                 // As the drawing dashes it: on and off, in mm of paper for the sample.
@@ -1607,7 +1608,7 @@ fn pattern_rows(ui: &mut Ui, section: &str, s: &mut Style, model: &Model) {
             ui.horizontal(|ui| {
                 let name = format!("{}: {}", t(section), t(pattern_label));
                 let shown = layer.pattern.as_deref().unwrap_or(t("<None>"));
-                let c = ComboBox::from_id_salt(&name).selected_text(shown).width(170.0).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, &name, 170.).selected_text(shown).show_ui(ui, |ui| {
                     ui.selectable_value(&mut layer.pattern, None, t("<None>"));
                     for name in model.fill_patterns.keys() {
                         ui.selectable_value(&mut layer.pattern, Some(name.clone()), name);

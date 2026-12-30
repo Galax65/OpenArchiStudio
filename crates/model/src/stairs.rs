@@ -1698,7 +1698,10 @@ pub fn layout(m: &Model, e: &Element) -> Option<Layout> {
 /// Each step of a stair that is stood on going up, in plan, with its height: every tread of its runs, its winders and its
 /// landings. (Its foot and the floor it climbs onto are floors.)
 pub fn treads(m: &Model, st: &Stair) -> Vec<(Vec<P2>, f64)> {
-    let l = stair(m, st);
+    tread_surfaces(stair(m, st)).into_iter().map(|(_, ring, z)| (ring, z)).collect()
+}
+
+pub(crate) fn tread_surfaces(l: Layout) -> Vec<(PartKind, Vec<P2>, f64)> {
     let mut out = Vec::new();
     for run in &l.runs {
         let half = run.width / 2.0;
@@ -1712,10 +1715,10 @@ pub fn treads(m: &Model, st: &Stair) -> Vec<(Vec<P2>, f64)> {
                 run.start + run.u * b + n * half,
                 run.start + run.u * a + n * half,
             ];
-            out.push((ring, run.z.0 + f64::from(k) * each));
+            out.push((PartKind::Runs, ring, run.z.0 + f64::from(k) * each));
         }
     }
-    out.extend(l.pads.into_iter().map(|p| (p.ring, p.z)));
+    out.extend(l.pads.into_iter().map(|p| (if p.tread { PartKind::Runs } else { PartKind::Landings }, p.ring, p.z)));
     out
 }
 

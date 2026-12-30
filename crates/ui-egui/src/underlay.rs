@@ -381,7 +381,7 @@ impl BimApp {
                         Some(u) => model.view_name(u.view).unwrap_or_default().to_string(),
                         None => t("<None>").to_string(),
                     };
-                    egui::ComboBox::from_id_salt("underlay-source").selected_text(now).width(240.0).show_ui(ui, |ui| {
+                    crate::dropdown::sized(ui, "underlay-source", 240.).selected_text(now).show_ui(ui, |ui| {
                         for id in core::candidates(&model, view) {
                             let name = model.view_name(id).unwrap_or_default();
                             let kind = match core::kind(&model, id) {

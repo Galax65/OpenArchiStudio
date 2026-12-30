@@ -1,6 +1,7 @@
 //! Conditions on ordinary parameter fields. Gather them during the same bounded parameter
 //! script pass as VALUES, then attach them once geometry and its input budget are known.
 use super::*;
+mod controls;
 mod panels;
 use panels::{Layout, Rect, Row};
 
@@ -99,6 +100,7 @@ pub(in crate::convert) struct Access {
     rules: Vec<Rule>,
     fields: Vec<Field>,
     selections: Vec<Selection>,
+    controls: Option<controls::Controls>,
     page: Page,
     layout: Layout,
     unknown_page: bool,
@@ -109,6 +111,21 @@ pub(in crate::convert) struct Access {
     replaced: Option<BTreeSet<String>>,
     direct: Option<BTreeSet<String>>,
     pub(super) partial: bool,
+}
+
+fn ambiguous_captions(fields: &[Field]) -> BTreeSet<(u32, &String, &String)> {
+    let mut captions = BTreeMap::new();
+    let mut ambiguous = BTreeSet::new();
+    for field in fields {
+        if field.caption.is_empty() {
+            continue;
+        }
+        let key = (field.page.id, &field.group, &field.caption);
+        if captions.insert(key, &field.name).is_some_and(|name| name != &field.name) {
+            ambiguous.insert(key);
+        }
+    }
+    ambiguous
 }
 
 fn name(b: &Builder, raw: &str, variable: bool) -> Result<String> {
@@ -180,7 +197,7 @@ impl Context<'_> {
         let complete = self.read_pages(b, entry, scripts, vars);
         let access = self.access.get_or_insert_default();
         access.partial |= access.layout.arrange(&mut access.fields);
-        if complete && !delegated && !access.selections.is_empty() {
+        if complete && !delegated && access.controls.is_none() && !access.selections.is_empty() {
             self.read_selections(b, entry, scripts, vars, lists);
         }
     }
@@ -227,6 +244,7 @@ impl Context<'_> {
             if !complete || access.current != Some(id) {
                 access.fields.truncate(start);
                 access.selections.truncate(first);
+                access.controls = None;
                 access.partial = true;
             }
         }
@@ -396,9 +414,24 @@ impl Access {
     }
 
     pub(super) fn incomplete_dialog(&mut self) {
+        self.controls = None;
         self.partial = true;
         if self.delegated {
             self.fields.clear();
+        }
+    }
+
+    pub(super) fn start_library(&mut self) {
+        self.controls = Some(controls::Controls::default());
+    }
+
+    pub(super) fn note_control(&mut self, b: &mut Builder, op: &str, raw: &str) {
+        if let Some(controls) = &mut self.controls
+            && !self.unknown_page
+            && b.guard.is_none()
+            && self.requested.is_none_or(|id| self.page.id.max(1) == id)
+        {
+            controls.note(b, op, raw);
         }
     }
 
@@ -537,6 +570,7 @@ impl Access {
                 let quoted = caption(field).is_some_and(|s| s.eq_ignore_ascii_case(&name));
                 let literal = !self.unknown_page && b.guard.is_none() && quoted;
                 if literal
+                    && self.controls.is_none()
                     && op == "ui_infield{3}"
                     && args.get(5) == Some(&"8")
                     && let Some(selection) = Selection::read(b, &name, page.id, &args)
@@ -582,6 +616,54 @@ impl Access {
         !self.partial && [false, true].into_iter().all(|hide| self.condition(b, key, hide).is_ok_and(|test| test == "0"))
     }
 
+    /// Resolve labels with this combination's settled library values.
+    /// A repeated control may have different captions on different pages.
+    /// Keep a parameter title when no unique caption can be proved.
+    pub(in crate::convert) fn panel(
+        &self,
+        b: &Builder,
+        library: &mut openarchistudio_oas::model_options::Library,
+        source: &source::Scripts,
+        lists: &BTreeMap<String, lists::List>,
+    ) {
+        library.title.clone_from(&self.layout.dialog);
+        let ambiguous = ambiguous_captions(&self.fields);
+        let mut controls = BTreeMap::new();
+        for c in self.fields.iter().filter(|c| !c.name.is_empty() && c.guard.is_none()) {
+            let caption = if c.direct && ambiguous.contains(&(c.page.id, &c.group, &c.caption)) { "" } else { c.caption.as_str() };
+            let group = if c.group.is_empty() && c.page.title != library.title { c.page.title.as_str() } else { c.group.as_str() };
+            let info = (caption, group);
+            let current = controls.entry(c.name.as_str()).or_insert(Some(info));
+            if *current != Some(info) {
+                *current = None
+            }
+        }
+        for f in &mut library.fields {
+            let key = f.name.to_lowercase();
+            if !source.names.contains(&key) || source.fields.get(&key).is_some_and(|&(kind, _)| kind != f.kind) {
+                continue;
+            }
+            if let Some(title) = source.titles.get(&key) {
+                f.label.clone_from(&title.text);
+                f.group.clone_from(&title.heading);
+                f.hidden |= title.hidden;
+            }
+            if let Some(Some((caption, group))) = controls.get(key.as_str()) {
+                if !caption.is_empty() {
+                    f.label = source::line(caption);
+                }
+                if !group.is_empty() {
+                    f.group = source::line(group);
+                }
+            }
+            if let Some(controls) = &self.controls {
+                controls.apply(f, &key, lists.get(&key));
+            }
+            f.hidden |= self.condition(b, &key, true).is_ok_and(|s| s == "1");
+            f.locked |= !self.condition(b, &key, false).is_ok_and(|s| s == "0");
+        }
+    }
+
     pub(super) fn condition(&self, b: &Builder, key: &str, hide: bool) -> Result<String> {
         let mut state = "0".to_owned();
         if self.direct.as_ref().is_some_and(|names| !names.contains(key)) {
@@ -619,17 +701,7 @@ impl Access {
         // A drawing of the controls can distinguish two fields with the same
         // text by their positions or icons. The editor reflows them into one
         // column. Leave ambiguous captions to the parameter's own title.
-        let mut captions = BTreeMap::new();
-        let mut ambiguous = BTreeSet::new();
-        for field in &self.fields {
-            if field.caption.is_empty() {
-                continue;
-            }
-            let key = (field.page.id, &field.group, &field.caption);
-            if captions.insert(key, &field.name).is_some_and(|name| name != &field.name) {
-                ambiguous.insert(key);
-            }
-        }
+        let ambiguous = ambiguous_captions(&self.fields);
         let mut fields = Inputs {
             // The wall thickness already became a local when the opening was hosted.
             available: b.data["parameters"]

@@ -57,6 +57,7 @@ const MAX_KEPT: usize = 400_000;
 // including type edits whose effects do not touch an element directly.
 #[derive(Default)]
 pub(crate) struct Operators {
+    options: Option<crate::model_options::Revision>,
     operations: Option<crate::solid_operations::Identity>,
     state: (u64, u64),
     layers: Option<crate::shared::Identity<crate::project_layers::Book>>,
@@ -72,6 +73,7 @@ pub(crate) struct Operators {
 impl Operators {
     fn current(&self, m: &Model) -> bool {
         self.state == m.cut_state()
+            && self.options.as_ref().is_some_and(|o| o.is_of(m))
             && self.layers.as_ref().is_some_and(|l| l.is_of(&m.project_layers))
             && self.operations.as_ref().is_some_and(|key| key.is_of(&m.solid_operations))
             && self.materials.as_ref().is_some_and(|key| key.is_of(&m.materials))
@@ -84,6 +86,7 @@ impl Operators {
         if !self.current(m) {
             *self = Self {
                 state: m.cut_state(),
+                options: Some(crate::model_options::Revision::of(m)),
                 layers: Some(m.project_layers.identity()),
                 operations: Some(m.solid_operations.identity()),
                 materials: Some(m.materials.identity()),

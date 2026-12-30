@@ -2154,7 +2154,7 @@ impl SystemRows {
         tb.row(t("Framing Rule"), |ui, l| {
             let names: Vec<String> = m.types.framing.keys().cloned().collect();
             let shown = if self.framing_type.is_empty() { t("None").to_string() } else { self.framing_type.clone() };
-            let c = ComboBox::from_id_salt("framing-system-type-framing-type").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+            let c = crate::dropdown::sized(ui, "framing-system-type-framing-type", 180.0).selected_text(shown).show_ui(ui, |ui| {
                 for name in &names {
                     ui.selectable_value(&mut self.framing_type, name.clone(), name);
                 }
@@ -2192,7 +2192,7 @@ fn sections_editor(ui: &mut Ui, sections: &mut Vec<SectionRow>, materials: &[Str
         }
         ui.end_row();
         for (i, row) in sections.iter_mut().enumerate() {
-            ComboBox::from_id_salt(("framing-section-role", i)).selected_text(&row.role).width(100.0).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, ("framing-section-role", i), 100.0).selected_text(&row.role).show_ui(ui, |ui| {
                 for role in openarchistudio_core::framing::Role::ALL {
                     ui.selectable_value(&mut row.role, role.name().to_string(), role.name());
                 }
@@ -2200,13 +2200,12 @@ fn sections_editor(ui: &mut Ui, sections: &mut Vec<SectionRow>, materials: &[Str
             for value in [&mut row.width, &mut row.depth, &mut row.plies] {
                 ui.add(TextEdit::singleline(value).desired_width(55.0));
             }
-            ComboBox::from_id_salt(("framing-section-axis", i)).selected_text(&row.plies_axis).width(80.0).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, ("framing-section-axis", i), 80.0).selected_text(&row.plies_axis).show_ui(ui, |ui| {
                 ui.selectable_value(&mut row.plies_axis, "width".to_string(), t("Width"));
                 ui.selectable_value(&mut row.plies_axis, "depth".to_string(), t("Depth"));
             });
-            ComboBox::from_id_salt(("framing-section-material", i))
+            crate::dropdown::sized(ui, ("framing-section-material", i), 100.0)
                 .selected_text(if row.material.is_empty() { t("None") } else { row.material.as_str() })
-                .width(100.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut row.material, String::new(), t("None"));
                     for name in materials {
@@ -3703,22 +3702,17 @@ impl BimApp {
             Some((f, t)) => (display(f), Some(t.clone())),
             None => (object, current.clone()),
         };
+        r.clone().on_hover_text(if let Some(ty) = &below { format!("{object} · {ty}") } else { object.clone() });
         if compact {
             let label = if picked_pair.is_some() { &object } else { below.as_ref().unwrap_or(&object) };
             let r_text = Rect::from_min_max(egui::pos2(x, rect.top()), rect.max - vec2(18., 0.));
             crate::attributes::caption(ui, r_text, label, pal().text);
-            r.clone().on_hover_text(if let Some(ty) = &below { format!("{object} · {ty}") } else { object.clone() });
         } else {
             let first = if below.is_some() { rect.top() + 16.0 } else { rect.center().y };
-            p.text(egui::pos2(x, first), Align2::LEFT_CENTER, object, FontId::proportional(13.0), pal().text);
+            let labels = ui.painter_at(Rect::from_min_max(rect.min, rect.max - vec2(20., 0.)));
+            labels.text(egui::pos2(x, first), Align2::LEFT_CENTER, object, FontId::proportional(13.0), pal().text);
             if let Some(t) = &below {
-                ui.painter_at(Rect::from_min_max(rect.min, rect.max - vec2(20., 0.))).text(
-                    egui::pos2(x, rect.top() + 34.0),
-                    Align2::LEFT_CENTER,
-                    t,
-                    FontId::proportional(12.5),
-                    pal().muted,
-                );
+                labels.text(egui::pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, t, FontId::proportional(12.5), pal().muted);
             }
         }
         if enabled {
@@ -5442,14 +5436,13 @@ impl BimApp {
         grid(ui, ("sheet-title-block", id), |ui| {
             let label = ui.label(t("Title Block"));
             let shown = chosen.clone().unwrap_or_else(|| none.clone());
-            let r =
-                ComboBox::from_id_salt(("sheet-title-block-pick", id)).selected_text(shown).width(ui.available_width()).show_ui(ui, |ui| {
-                    for c in crate::select_title_block::choices(model) {
-                        ui.selectable_value(&mut chosen, Some(c.clone()), c);
-                    }
-                    // No border, title box or folding marks, for one drawn on the sheet itself.
-                    ui.selectable_value(&mut chosen, None, none.clone());
-                });
+            let r = crate::dropdown::field(ui, ("sheet-title-block-pick", id)).selected_text(shown).show_ui(ui, |ui| {
+                for c in crate::select_title_block::choices(model) {
+                    ui.selectable_value(&mut chosen, Some(c.clone()), c);
+                }
+                // No border, title box or folding marks, for one drawn on the sheet itself.
+                ui.selectable_value(&mut chosen, None, none.clone());
+            });
             r.response.labelled_by(label.id);
             ui.end_row();
         });
@@ -5996,7 +5989,7 @@ fn layer_editor(
         ui.end_row();
         let last = layers.len().saturating_sub(1);
         for (k, (f, mat, typed, var, holds, original)) in layers.iter_mut().enumerate() {
-            let c = ComboBox::from_id_salt(("layer-function", k)).selected_text(t(function_name(*f))).width(110.0).show_ui(ui, |ui| {
+            let c = crate::dropdown::sized(ui, ("layer-function", k), 110.0).selected_text(t(function_name(*f))).show_ui(ui, |ui| {
                 for (g, n) in FUNCTIONS {
                     if ui.selectable_label(*f == g, t(n)).clicked() {
                         *f = g;
@@ -6006,7 +5999,7 @@ fn layer_editor(
             c.response.labelled_by(function.id);
             let none = t("(none)");
             let shown = if mat.is_empty() { none } else { mat.as_str() };
-            let c = ComboBox::from_id_salt(("layer-material", k)).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+            let c = crate::dropdown::sized(ui, ("layer-material", k), 150.0).selected_text(shown).show_ui(ui, |ui| {
                 if ui.selectable_label(mat.is_empty(), none).clicked() {
                     mat.clear();
                 }
@@ -6425,9 +6418,9 @@ impl BimApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let label = ui.label(t("Angle steps"));
+                    let label = crate::dropdown::label(ui, 124., t("Angle steps"));
                     let now = if s.angle >= 1.0 { format!("{}°", s.angle) } else { t("Off").to_string() };
-                    let c = ComboBox::from_id_salt("snap-angle").selected_text(now).width(110.0).show_ui(ui, |ui| {
+                    let c = crate::dropdown::field(ui, "snap-angle").selected_text(now).show_ui(ui, |ui| {
                         for step in ANGLE_STEPS {
                             let name = if step >= 1.0 { format!("{step}°") } else { t("Off").to_string() };
                             ui.selectable_value(&mut s.angle, step, name);
@@ -6449,8 +6442,8 @@ impl BimApp {
                     ui.add(egui::Slider::new(&mut s.alignment_tolerance, 2.0..=32.0).suffix(" px"));
                 });
                 ui.horizontal(|ui| {
-                    let label = ui.label(t("Guide style"));
-                    ComboBox::from_id_salt("guide-style").selected_text(t(self.guide_style.name())).width(110.0).show_ui(ui, |ui| {
+                    let label = crate::dropdown::label(ui, 124., t("Guide style"));
+                    crate::dropdown::field(ui, "guide-style").selected_text(t(self.guide_style.name())).show_ui(ui, |ui| {
                         for style in GuideStyle::ALL {
                             ui.selectable_value(&mut self.guide_style, style, t(style.name()));
                         }
@@ -6501,7 +6494,7 @@ impl BimApp {
                 let kind = kind_of(&f.field);
                 // Each row's caption names its field, its comparison and its value.
                 let caption = ui.label(t(if i == 0 { msg!("Filter by:") } else { msg!("And:") }));
-                let c = ComboBox::from_id_salt(("filter-field", i)).selected_text(t(&f.field)).width(170.0).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, ("filter-field", i), 170.0).selected_text(t(&f.field)).show_ui(ui, |ui| {
                     for n in names {
                         if ui.selectable_label(*n == f.field, t(n)).clicked() && *n != f.field {
                             (f.field, f.op, f.value) = (n.clone(), Op::HasValue, Value::Null);
@@ -6511,7 +6504,7 @@ impl BimApp {
                 });
                 c.response.labelled_by(caption.id);
                 let now = OPS.iter().find(|(op, _)| *op == f.op).map_or(msg!("equals"), |(_, n)| n);
-                let c = ComboBox::from_id_salt(("filter-op", i)).selected_text(t(now)).width(190.0).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, ("filter-op", i), 190.0).selected_text(t(now)).show_ui(ui, |ui| {
                     for (op, label) in ops(kind) {
                         if ui.selectable_label(op == f.op, t(label)).clicked() && op != f.op {
                             f.op = op;
@@ -6586,7 +6579,7 @@ impl BimApp {
                     }
                     (_, schedule::Kind::YesNo) => {
                         let now = if f.value.as_bool().unwrap_or(true) { "Yes" } else { "No" };
-                        let c = ComboBox::from_id_salt(("filter-yes", i)).selected_text(t(now)).width(120.0).show_ui(ui, |ui| {
+                        let c = crate::dropdown::sized(ui, ("filter-yes", i), 170.0).selected_text(t(now)).show_ui(ui, |ui| {
                             for (b, label) in [(true, "Yes"), (false, "No")] {
                                 if ui.selectable_label(f.value.as_bool() == Some(b), t(label)).clicked() {
                                     f.value = json!(b);
@@ -6965,15 +6958,16 @@ impl BimApp {
                             ui.label(RichText::new(t("Calculated Value")).strong());
                             Grid::new("calculated").num_columns(2).spacing(vec2(12.0, 6.0)).min_col_width(130.0).show(ui, |ui| {
                                 let l = ui.label(t("Name"));
-                                ui.add(TextEdit::singleline(name).desired_width(240.0)).labelled_by(l.id);
+                                let value_width = ui.add(TextEdit::singleline(name).desired_width(240.0)).labelled_by(l.id).rect.width();
                                 ui.end_row();
                                 let l = ui.label(t("Type"));
                                 let now = RESULTS.iter().find(|(k, _)| k == kind).map_or("Number", |(_, n)| n);
-                                let c = ComboBox::from_id_salt("calculated-kind").selected_text(t(now)).width(160.0).show_ui(ui, |ui| {
-                                    for (k, label) in RESULTS {
-                                        ui.selectable_value(kind, k, t(label));
-                                    }
-                                });
+                                let c =
+                                    crate::dropdown::sized(ui, "calculated-kind", value_width).selected_text(t(now)).show_ui(ui, |ui| {
+                                        for (k, label) in RESULTS {
+                                            ui.selectable_value(kind, k, t(label));
+                                        }
+                                    });
                                 c.response.labelled_by(l.id);
                                 ui.end_row();
                                 let l = ui.label(t("Formula"));
@@ -7012,18 +7006,17 @@ impl BimApp {
                             let mut gone = None;
                             for (i, s) in sort.iter_mut().enumerate() {
                                 let caption = ui.label(t(if i == 0 { msg!("Sort by:") } else { msg!("Then by:") }));
-                                let c =
-                                    ComboBox::from_id_salt(("sort-field", i)).selected_text(t(&s.field)).width(170.0).show_ui(ui, |ui| {
-                                        for n in &names {
-                                            if ui.selectable_label(*n == s.field, t(n)).clicked() && *n != s.field {
-                                                s.field = n.clone();
-                                                edited = true;
-                                            }
+                                let c = crate::dropdown::sized(ui, ("sort-field", i), 170.0).selected_text(t(&s.field)).show_ui(ui, |ui| {
+                                    for n in &names {
+                                        if ui.selectable_label(*n == s.field, t(n)).clicked() && *n != s.field {
+                                            s.field = n.clone();
+                                            edited = true;
                                         }
-                                    });
+                                    }
+                                });
                                 c.response.labelled_by(caption.id);
                                 let now = if s.descending { msg!("Descending") } else { msg!("Ascending") };
-                                let c = ComboBox::from_id_salt(("sort-way", i)).selected_text(t(now)).width(120.0).show_ui(ui, |ui| {
+                                let c = crate::dropdown::sized(ui, ("sort-way", i), 120.0).selected_text(t(now)).show_ui(ui, |ui| {
                                     for (down, label) in [(false, "Ascending"), (true, "Descending")] {
                                         if ui.selectable_label(s.descending == down, t(label)).clicked() && s.descending != down {
                                             s.descending = down;

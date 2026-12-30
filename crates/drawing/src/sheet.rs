@@ -83,6 +83,11 @@ fn framing_in(m: &Model, work: &Work, view: impl Key, scale: f64) -> Option<View
     let k = DENSITY / scale;
     let view = m.guid(view);
     let angle = render::view_angle(m, view);
+    if let Some([a, b]) = render::saved_bounds(m, view) {
+        let P2(cx, cy) = (a + b) * 0.5;
+        let P2(w, h) = (b - a) * k;
+        return Some(View { angle, scale: k, cx, cy, width: w.round().max(1.) as u32, height: h.round().max(1.) as u32 });
+    }
     let mut heads = Vec::new();
     let pts: Vec<P2> = match m.elements.get(view)? {
         // A plan turned to true north takes the paper it turned takes: its points as they lie on the sheet.
@@ -1027,11 +1032,13 @@ fn view_into(
         }
         Some(Element::View3D(v)) => {
             let look = Look::of(m, id);
-            let cam = view3d::camera_of(m, v, view.scale, ROOM * DENSITY, &look);
-            if scene.as_ref().is_some_and(|s| !s.fits_joins(&look)) {
+            if scene.as_ref().is_some_and(|s| !s.fits(m, &look)) {
                 *scene = None;
             }
-            let mut img = scene.get_or_insert_with(|| view3d::Scene::for_look(m, &look)).render_in(&cam, &[], &look);
+            let scene = scene.get_or_insert_with(|| view3d::Scene::for_look(m, &look));
+            let look = scene.look_in_stories(&look);
+            let cam = view3d::camera_of(m, v, view.scale, ROOM * DENSITY, &look);
+            let mut img = scene.render_in(&cam, &[], &look);
             // What its section box cuts, filled.
             if look.section_box().is_some() {
                 let source = view3d::CapSource::for_look_cancellable(m, &look, &|| false)?;
@@ -1062,7 +1069,7 @@ fn view_into(
         inner.apply_set(m, pen, false);
         inner.apply_graphics(m, m.guid(key));
     }
-    let inner = if placement.is_some_and(|(_, v)| v.crop.is_some()) {
+    let inner = if placement.is_some_and(|(_, v)| v.crop.is_some()) || render::saved_bounds(m, id).is_some() {
         inner.cropped((0., 0.), (view.width as f32, view.height as f32)).0
     } else {
         inner

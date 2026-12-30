@@ -45,7 +45,7 @@ struct Note {
 #[derive(Default)]
 pub(super) struct Layout {
     pages: BTreeMap<u32, (usize, Page)>,
-    dialog: String,
+    pub(super) dialog: String,
     notes: Vec<Note>,
     lists: BTreeMap<(u32, u32), (Rect, Option<String>)>,
 }

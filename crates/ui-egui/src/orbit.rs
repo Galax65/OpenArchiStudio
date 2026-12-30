@@ -222,7 +222,7 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
     if let Some(h) = heavy.flatten().filter(Heavy::too_big) {
         return Some(SceneDone { heavy, model: job.model, view: job.view, scene: Err(h.words()), fitted: None, mesh: None });
     }
-    let scene = match (job.scene.filter(|s| s.fits_joins(&look)), job.from) {
+    let scene = match (job.scene.filter(|s| s.fits(&job.model, &look)), job.from) {
         (Some(scene), _) => scene,
         (None, Some((model, scene))) => Arc::new(scene.update_for_look_cancellable(&model, &job.model, &look, &|| cancel.cancelled())?),
         (None, None) => Scene::project_cancellable(&job.model, &look, &|| cancel.cancelled())?,
@@ -231,6 +231,8 @@ fn build_scene(job: SceneJob, cancel: &crate::view_worker::Cancel) -> Option<Sce
     if cancel.cancelled() {
         return None;
     }
+    // Resolve the story range on the worker, even for an already framed CPU view.
+    let look = scene.look_in_stories(&look);
     // fit_from already computes the parallel fit before applying the lens.
     let fit = || {
         job.fit.then(|| {
@@ -290,6 +292,7 @@ type Capped = (Arc<Model>, (P3, P3), Arc<CapPicker>);
 /// The caps of a section box: of which model, cut from the solids found before where they are still the model's, and the box.
 struct CapJob {
     model: Arc<Model>,
+    scene: Option<Arc<Scene>>,
     /// The 3D view whose box it is (none: the default `{3D}`).
     view: Option<Id>,
     source: Option<Arc<CapSource>>,
@@ -329,6 +332,8 @@ struct CapDone {
 /// The caps of a job's box, as its 3D view fills them: its solids found, unless the job has them, and each face cut.
 fn build_caps(job: CapJob, cancel: &crate::view_worker::Cancel) -> Option<CapDone> {
     let look = Look::of_3d_view(&job.model, job.view).with_section_box(Some(job.cut));
+    let look = job.scene.as_ref().map_or(std::borrow::Cow::Borrowed(&look), |s| s.look_in_stories(&look));
+
     let source = match job.source {
         Some(source) if job.again.is_empty() => source,
         Some(source) => Arc::new(source.updated_cancellable(&job.model, &look, &job.again, &|| cancel.cancelled())?),
@@ -1337,7 +1342,19 @@ impl Orbit {
 
     /// What the 3D view it shows looks like, in `model`.
     pub(crate) fn look(&self, model: &Model) -> Look {
-        Look::of_3d_view(model, self.view)
+        let look = Look::of_3d_view(model, self.view);
+        self.in_stories(model, look)
+    }
+
+    fn in_stories(&self, model: &Model, look: Look) -> Look {
+        if look.story_band().is_some()
+            && let Some((owner, scene)) = &self.scene
+            && std::ptr::eq(owner.as_ref(), model)
+            && let std::borrow::Cow::Owned(bound) = scene.look_in_stories(&look)
+        {
+            return bound;
+        }
+        look
     }
 
     fn appearance(&mut self, model: &Arc<Model>) -> Look {
@@ -1346,11 +1363,11 @@ impl Orbit {
             && m.ptr_eq(&key)
             && *view == self.view
         {
-            return look.clone();
+            return self.in_stories(model, look.clone());
         }
-        let look = self.look(model);
+        let look = Look::of_3d_view(model, self.view);
         self.appearance = Some((key, self.view, look.clone()));
-        look
+        self.in_stories(model, look)
     }
 
     pub(crate) fn suspend(&mut self) {
@@ -1425,7 +1442,8 @@ impl Orbit {
                 Some((Arc::clone(&from.source), again?))
             });
             let (source, again) = found.map_or((None, BTreeSet::new()), |(source, again)| (Some(source), again));
-            let job = CapJob { model: Arc::clone(model), view: self.view, source, again, cut };
+            let scene = self.scene.as_ref().map(|(_, scene)| Arc::clone(scene));
+            let job = CapJob { model: Arc::clone(model), scene, view: self.view, source, again, cut };
             self.caps_requested = Some((Arc::clone(model), cut));
             if cfg!(test) {
                 let done = build_caps(job, &crate::view_worker::Cancel::default())?;
@@ -2768,7 +2786,7 @@ impl BimApp {
         // The section box, while it's on; in Modify a drag from one of its grips moves that face along its axis, and the view
         // shows the cut as it goes. The command runs when the drag ends.
         let appearance = o.appearance(&model);
-        let boxed = appearance.section_box();
+        let boxed = appearance.manual_section_box();
         if let Some(b) = boxed.filter(|_| modify) {
             self.canvas.note_grips(box_grips(b).into_iter().map(|p| on_screen(&cam, rect, ppp, p)));
         }
@@ -3032,8 +3050,9 @@ impl BimApp {
                 mesh
             }
         };
-        let section_box = reboxed.or(boxed);
-        let look3 = appearance.clone().with_section_box(section_box);
+        let look3 = appearance.clone().with_section_box(reboxed.or(boxed));
+        let section_box = look3.section_box();
+        let dragged_cut = reboxed.and(section_box);
         let cut_now = section_box.filter(|_| self.cut_fills_3d && look3.style() != VisualStyle::Wireframe);
         let caps = cut_now.and_then(|cut| o.caps_for(ui.ctx(), &model, cut));
         // The processor's temporary half-resolution picture leaves the caps hollow while a grip moves.
@@ -3134,7 +3153,7 @@ impl BimApp {
                 Arc::ptr_eq(&s.0, &model)
                     && s.1 == cam
                     && !s.4
-                    && s.5 == reboxed
+                    && s.5 == dragged_cut
                     && s.7 == scale
                     && (!scale.is_full() || s.6.as_ref().map(Arc::as_ptr) == caps.as_deref().map(|p| Arc::as_ptr(p.caps())))
             })
@@ -3334,7 +3353,17 @@ impl BimApp {
             crate::workplane::marks(m, &cam, ppp, planed, new_sketch.map(Frame::from), patch.is_some(), patch_lit, o.extent());
         // The picture, on the card or the processor, and what picks in it.
         let p = ui.painter_at(rect);
-        let shot = Shown { model: &model, scene, cam, tints: &tints, marks: &plane_marks, dragged: reboxed, cut: boxed, caps, scale };
+        let shot = Shown {
+            model: &model,
+            scene,
+            cam,
+            tints: &tints,
+            marks: &plane_marks,
+            dragged: dragged_cut,
+            cut: appearance.section_box(),
+            caps,
+            scale,
+        };
         if let Some(status) = o.paint(ui.ctx(), &p, &mut self.card, mesh.as_ref(), shot) {
             self.status = status;
         }

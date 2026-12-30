@@ -933,6 +933,137 @@ fn a_ceiling_at_the_top_of_the_view_range_hides_a_beam_lying_on_it() {
 }
 
 #[test]
+fn model_options_draw_stair_and_railing_parts_without_changing_physical_solids() {
+    use openarchistudio_core::graphics::StairPart;
+    use openarchistudio_core::ids::Guid;
+    use openarchistudio_core::model_options::{Combination, PartDetail, Parts};
+    use view3d::Solid;
+    let mut s = house();
+    s.script(
+        r#"stair {"start":[1200,900],"angle":90,"landings":[{"at":7,"turn":-90}]}
+        railing {"path":[[200,7200],[4600,7200]]}"#,
+    )
+    .unwrap();
+    let m = s.model_mut();
+    let (stair, rail) = (100010, 100011);
+    let drawing = |m: &Model| plan(m, 100000, 800, 600);
+    let count = |d: &Drawing, id| d.owners.iter().filter(|o| **o == Some(id)).count();
+    let original = drawing(m);
+    let n = count(&original, stair);
+    assert!(n > 0 && count(&original, rail) > 0);
+    let geometry = |m: &Model| {
+        view3d::solids(m).into_iter().filter(|s| [stair, rail].contains(&s.owner())).flat_map(|s| s.triangles()).collect::<Vec<_>>()
+    };
+    let physical = geometry(m);
+    let (full, scheme) = (Guid::from_u128(71), Guid::from_u128(73));
+    let mut parts = Parts::default();
+    parts.stair.path = false;
+    parts.stair.risers = false;
+    parts.stair.headroom = true;
+    parts.stair.schematic = true;
+    parts.railing.detail = PartDetail::Schematic;
+    parts.railing.rails = false;
+    parts.railing.posts = false;
+    parts.railing.balusters = false;
+    parts.railing.panels = false;
+    m.model_options.sets.insert(full, Combination { name: "Full".into(), ..Default::default() });
+    m.model_options.sets.insert(scheme, Combination { name: "Study".into(), parts, ..Default::default() });
+    m.model_options.plan = Some(scheme);
+    m.model_options.model = Some(full);
+    let reduced = drawing(m);
+    assert!(count(&reduced, stair) < n);
+    assert_eq!(count(&reduced, rail), 0);
+    let headroom = StairPart::Headroom.tag();
+    assert!(!Look::of_3d(m).shows_part(stair, headroom));
+    let saved = m.with_model_options(Some(scheme));
+    assert!(Look::of_3d(&saved).shows_part(stair, headroom));
+    let viewed = view3d::parts::for_view(&saved, None, 0, &|| false).unwrap();
+    assert!(viewed.iter().any(|s| s.owner() == stair && matches!(s,Solid::Mesh{cut:false,tris,..} if !tris.is_empty())));
+    assert!(viewed.iter().any(|s| s.owner() == rail && matches!(s,Solid::Mesh{cut:false,tris,..} if tris.len()==2)));
+    assert_eq!(geometry(&saved), physical);
+    drop(saved);
+    m.model_options.model = Some(scheme);
+    assert!(Look::of_3d(m).shows_part(stair, headroom));
+    m.model_options.sets.get_mut(&scheme).unwrap().parts.stair.headroom = false;
+    assert!(!Look::of_3d(m).shows_part(stair, headroom));
+    assert_eq!(count(&drawing(&m.with_model_options(Some(full))), stair), n);
+    assert_eq!(geometry(m), physical);
+}
+
+#[test]
+fn model_options_same_id_refreshes_the_scene_gpu_patch_and_saved_view_caps() {
+    use openarchistudio_core::ids::Guid;
+    use openarchistudio_core::model_options::{Combination, PartDetail};
+    use serde_json::json;
+    use std::sync::Arc;
+    use view3d::{CapSource, Patched, Scene};
+
+    let mut s = Session::new();
+    let curtain = json!({"columns":{"segments":[1200]},"rows":{"segments":[800]}});
+    s.execute("type", &json!({"category":"wall","name":"Panel","curtain":curtain})).unwrap();
+    s.execute("wall", &json!({"points":[[0,0],[3600,0]],"type":"Panel"})).unwrap();
+    let m = s.model_mut();
+    let id = Guid::from_u128(93);
+    m.model_options.sets.insert(id, Combination { name: "Presentation".into(), ..Default::default() });
+    let for_view = |model: &Model| {
+        let mut look = Look::of_3d(model);
+        look.model_options_id = Some(id);
+        look
+    };
+    let before = Arc::new(m.clone());
+    let look = for_view(m);
+    let scene = Arc::new(Scene::for_look(m, &look));
+    let source = CapSource::for_look_cancellable(m, &look, &|| false).unwrap();
+    assert!(scene.fits(m, &look) && !scene.tris.is_empty() && !source.pieces.is_empty());
+    let parts = &mut m.model_options.sets.get_mut(&id).unwrap().parts.curtain;
+    parts.frames = PartDetail::Hidden;
+    parts.panels = PartDetail::Hidden;
+    let look = for_view(m);
+    assert!(!scene.fits(m, &look));
+    assert!(matches!(scene.patched(&before, m, &for_view, &|| false), Patched::Whole));
+    let refreshed = scene.update_for_look_cancellable(&before, m, &look, &|| false).unwrap();
+    assert!(refreshed.fits(m, &look) && refreshed.tris.is_empty());
+    assert!(CapSource::for_look_cancellable(m, &look, &|| false).unwrap().pieces.is_empty());
+    let again = source.updated_cancellable(m, &look, &Default::default(), &|| false).unwrap();
+    assert!(again.pieces.is_empty());
+    assert!(!CapSource::new(m).pieces.is_empty(), "working window retains its full-detail curtain");
+    assert!(!again.updated_cancellable(&before, &look, &Default::default(), &|| false).unwrap().pieces.is_empty());
+    assert!(scene.fits(&before, &look));
+    assert!(!refreshed.fits(&before, &look));
+}
+
+#[test]
+fn model_options_curtain_members_follow_the_view_in_plan_and_in_the_scene() {
+    use openarchistudio_core::ids::Guid;
+    use openarchistudio_core::model_options::{Combination, PartDetail};
+    use serde_json::json;
+    let mut s = Session::new();
+    let curtain = json!({"columns":{"segments":[1200]},"rows":{"segments":[800]}});
+    s.execute("type", &json!({"category":"wall","name":"Screen","curtain":curtain})).unwrap();
+    let id = s.execute("wall", &json!({"points":[[0,0],[7200,0]],"type":"Screen"})).unwrap()["ids"][0].as_u64().unwrap();
+    let m = s.model_mut();
+    let plan_visible = |m: &Model| plan(m, 100000, 700, 400).owners.contains(&Some(id));
+    let model_count = |m: &Model| view3d::parts::for_view(m, None, 0, &|| false).unwrap().iter().filter(|s| s.owner() == id).count();
+    let full = model_count(m);
+    assert!(full > 0 && plan_visible(m));
+    let key = Guid::from_u128(81);
+    let mut hidden = Combination { name: "Hidden".into(), ..Default::default() };
+    hidden.parts.curtain.frames = PartDetail::Hidden;
+    hidden.parts.curtain.panels = PartDetail::Hidden;
+    m.model_options.sets.insert(key, hidden);
+    m.model_options.model = Some(key);
+    assert_eq!(model_count(m), 0);
+    assert!(plan_visible(m));
+    m.model_options.plan = Some(key);
+    assert!(!plan_visible(m));
+    m.model_options.sets.get_mut(&key).unwrap().parts.curtain.panels = PartDetail::Simplified;
+    let panels = model_count(m);
+    assert!(panels > 0 && panels < full && plan_visible(m));
+    m.model_options.model = None;
+    assert_eq!(model_count(m), full);
+}
+
+#[test]
 fn plans_draw_stairs_that_turn_ramps_and_railings() {
     let mut s = house();
     // A stair (11) turning right at a landing and its railings (12, 13); a ramp (14) turning back

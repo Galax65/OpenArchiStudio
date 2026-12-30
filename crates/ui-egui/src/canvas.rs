@@ -646,10 +646,33 @@ struct AlignmentCache {
     service: openarchistudio_core::alignment::AlignmentGuideService,
 }
 
+/// Compare only settings that affect the initial window. Model edits and
+/// ordinary wheel navigation must not continually restore the saved window.
+#[derive(Clone, Copy, PartialEq)]
+struct InitialWindow {
+    zoom: Option<[P2; 2]>,
+    fit: bool,
+    ignore: bool,
+    angle: f64,
+}
+
+impl InitialWindow {
+    fn of(m: &Model, key: Id) -> Self {
+        let g = openarchistudio_core::graphics::graphics_of(m, key);
+        Self {
+            zoom: g.and_then(|g| g.zoom),
+            fit: g.is_some_and(|g| g.zoom_fit),
+            ignore: g.is_some_and(|g| g.zoom_ignore),
+            angle: if m.plan_level(key).is_some() { render::view_angle(m, key) } else { 0. },
+        }
+    }
+}
+
 pub struct Canvas {
     pub(crate) targets: RefCell<snap::Cursor>,
     pub(crate) drawing: PlanCache,
     cams: BTreeMap<Id, Camera>,
+    windows: BTreeMap<Id, InitialWindow>,
     zooms: BTreeMap<Id, (Vec<Camera>, Vec<Camera>)>,
     navigating: bool,
     /// How far each view is turned on screen, degrees counter-clockwise: a plan oriented to true north
@@ -764,6 +787,7 @@ impl Default for Canvas {
             drawing: PlanCache::default(),
             targets: RefCell::default(),
             cams: BTreeMap::new(),
+            windows: BTreeMap::new(),
             zooms: BTreeMap::new(),
             navigating: false,
             turns: BTreeMap::new(),
@@ -964,6 +988,7 @@ impl Canvas {
         Canvas {
             drawing: self.drawing.clone(),
             cams: self.cams.clone(),
+            windows: self.windows.clone(),
             turns: self.turns.clone(),
             rect: self.rect,
             room: self.room,
@@ -1128,6 +1153,57 @@ impl Canvas {
         if let Some(v) = self.view(level) {
             let mid = self.rect.size() / 2.0;
             self.hold(level, v.mm(mid.into()), mid, v.scale * factor);
+        }
+    }
+
+    /// Opening a named view is distinct from painting its tab again. Only
+    /// compatible local coordinates can be carried from the previous window.
+    pub(crate) fn reopen(&mut self, m: &Model, from: Sheet, to: Sheet) {
+        let key = match to {
+            Sheet::Plan(k) | Sheet::Ceiling(k) | Sheet::Section(k) => k,
+            _ => return,
+        };
+        let next = InitialWindow::of(m, key);
+        if next.ignore {
+            let previous = match (from, to) {
+                (Sheet::Plan(k) | Sheet::Ceiling(k), Sheet::Plan(_) | Sheet::Ceiling(_)) => self.view(k),
+                (Sheet::Section(k), Sheet::Section(_)) => self.view(k),
+                _ => None,
+            };
+            if let Some(v) = previous.or_else(|| self.view(key)) {
+                self.set_view(key, v.cx, v.cy, v.scale);
+                self.turn(key, v.angle);
+                self.windows.insert(key, next);
+            }
+        } else if next.zoom.is_some() || next.fit {
+            // Defer measuring the new window until its actual rect is known.
+            // A subsequent explicit camera (e.g. Co-Work) still takes precedence.
+            self.cams.remove(&key);
+            self.windows.remove(&key);
+        }
+    }
+
+    pub(crate) fn sync_window(&mut self, m: &Model, key: Id, rect: Rect) {
+        let next = InitialWindow::of(m, key);
+        let old = self.windows.get(&key).copied();
+        if old == Some(next) {
+            return;
+        }
+        self.windows.insert(key, next);
+        self.turn(key, next.angle);
+        if (old.is_none() || next.ignore) && self.has_view(key) {
+            return;
+        }
+        if old.is_some_and(|v| v.zoom == next.zoom && v.fit == next.fit && v.ignore == next.ignore) {
+            return;
+        }
+        let [w, h] = self.fit_size(rect);
+        if let Some(v) = render::saved_window(m, key, w, h) {
+            self.set_view(key, v.cx, v.cy, v.scale.clamp(SCALE.0, SCALE.1));
+        } else if next.fit || old.is_some_and(|v| v.zoom.is_some()) {
+            // Use the ordinary cancellable fit worker. Removing an explicit
+            // window through Undo must also release the previous camera.
+            self.cams.remove(&key);
         }
     }
 
@@ -2978,8 +3054,7 @@ impl BimApp {
         let up = matches!(self.sheet, Sheet::Ceiling(_));
         // Only where the view stands: drawing the whole plan to read its view cost a tower's storey a drawing more.
         let fit = |w, h| render::plan_fit(&model, key, w, h, up);
-        // Oriented to true north, the plan turns on screen.
-        self.canvas.turn(key, render::view_angle(&model, key));
+        self.canvas.sync_window(&model, key, rect);
         let threaded = !cfg!(test) && model.elements.len() >= 1_000;
         if !self.passive && self.orbit.requested.as_ref().is_some_and(|m| !Arc::ptr_eq(m, &self.session.model)) {
             self.orbit.suspend();

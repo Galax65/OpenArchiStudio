@@ -34,7 +34,7 @@ fn rgb([r, g, b]: [u8; 3]) -> Color32 {
 pub(super) fn combo(ui: &mut Ui, m: &Model, id: Id, chosen: &mut u32, drawing: bool) {
     let inherited = if drawing { t(msg!("Source view")) } else { t("Automatic") };
     let label = m.pen_sets.sets.get(chosen).map_or(inherited, |s| &s.name);
-    egui::ComboBox::from_id_salt(("pen-choice", id)).width(ui.available_width().clamp(125., 304.)).selected_text(label).show_ui(ui, |ui| {
+    crate::dropdown::field(ui, ("pen-choice", id)).selected_text(label).show_ui(ui, |ui| {
         ui.selectable_value(chosen, 0, inherited);
         for (k, set) in m.pen_sets.ordered() {
             ui.selectable_value(chosen, k, &set.name);

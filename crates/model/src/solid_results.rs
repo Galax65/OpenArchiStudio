@@ -101,6 +101,7 @@ struct Results {
 
 struct Inputs {
     state: State,
+    options: crate::model_options::Revision,
     operations: crate::solid_operations::Identity,
     materials: crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
     types: crate::shared::Identity<crate::model::Types>,
@@ -110,6 +111,7 @@ struct Inputs {
 impl Inputs {
     fn applies(&self, m: &Model) -> bool {
         self.state == m.cut_state()
+            && self.options.is_of(m)
             && self.operations.is_of(&m.solid_operations)
             && self.types.is_of(&m.types)
             && self.objects.is_of(&m.objects)
@@ -307,6 +309,7 @@ fn result(m: &Model, id: Id, depth: usize) -> Result<Arc<Body>, String> {
             *cache = Results {
                 stamp: Some(Inputs {
                     state: m.cut_state(),
+                    options: crate::model_options::Revision::of(m),
                     operations: m.solid_operations.identity(),
                     materials: m.materials.identity(),
                     types: m.types.identity(),

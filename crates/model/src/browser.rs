@@ -293,6 +293,8 @@ pub struct SourceView {
     pub layers: String,
     pub pens: String,
     pub model_options: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_options_id: Option<Guid>,
     pub overrides: String,
     pub dimensions: String,
     pub renovation: String,

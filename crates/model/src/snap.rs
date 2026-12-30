@@ -373,7 +373,7 @@ impl<'a> Scene<'a> {
         // leaves out an element all of whose points and lines do: within the window, the two are the same.
         #[cfg(any(test, feature = "oracles"))]
         if crate::oracles::held() {
-            let every = Scene::of_among(m, &at, p, window, look, skip, avoid, stair_corners, &mut Nearby::default(), m.elements.iter());
+            let every = Scene::of_among(m, &at, p, window, look, skip, avoid, stair_corners, &mut cached.empty(), m.elements.iter());
             assert!(
                 s.within(p, window) == every.within(p, window),
                 "what a snap at {p:?} finds among the lookup's candidates isn't what it finds among every element"
@@ -504,7 +504,9 @@ impl<'a> Scene<'a> {
             near_components.truncate(MAX_COMPONENTS);
             for (_, id) in near_components {
                 let Some(Element::Component(c)) = m.elements.get(id) else { continue };
-                cached.symbol(m, id, c, &mut components).lend(&mut s, id, near);
+                if let Some(symbol) = cached.symbol(m, id, c, &mut components) {
+                    symbol.lend(&mut s, id, near);
+                }
             }
         }
         for (&id, e) in elements.iter().copied().filter(|(id, _)| look.shows(**id) && skip != Some(**id) && !avoid.contains(*id)) {

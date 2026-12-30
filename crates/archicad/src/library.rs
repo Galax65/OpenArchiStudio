@@ -4,6 +4,167 @@ use super::*;
 use openarchistudio_core::engine::ObjectReader;
 use std::path::PathBuf;
 
+use openarchistudio_core::model_options;
+
+/// A model view options combination stores parameter tables for individual
+/// library globals. Read only the bounded table directory, never search the
+/// payload for a parameter name or take settings from a different view.
+struct GlobalTable<'a> {
+    name: String,
+    guid: String,
+    other: Option<String>,
+    bytes: &'a [u8],
+}
+
+/// The newer header adds a discriminator before the name and relocates
+/// flags following it. The library table itself keeps the same layout.
+fn global_directory(v: Data<'_>) -> Result<Option<(usize, usize)>> {
+    let (name, fixed, hidden) = match (v.short(39)?, v.short(45)?, v.short(47)?) {
+        (0x0410, 130, 3) => (53, 161, 14),
+        (0x0111, 131, 3) => (54, 160, 11),
+        _ => return Err("unsupported model options version".into()),
+    };
+    require(v.short(name - 2)? == 1, "model options header")?;
+    let units = v.int(name)?;
+    require(units <= 512, "model options name")?;
+    let at = fixed + units * 2;
+    // The internal layout combination is not a user-selectable set.
+    if v.byte(name + 4 + 2 * units + hidden)? == 1 && v.int(at)? == 0 {
+        return Ok(None);
+    }
+    Ok(Some((name, at)))
+}
+
+fn global_tables(v: Data<'_>, count_at: usize) -> Result<Vec<GlobalTable<'_>>> {
+    let count = v.int(count_at)?;
+    require(count <= 512, "model options table count")?;
+    let mut pos = count_at + 4;
+    let mut tables = Vec::new();
+    let mut seen = HashSet::new();
+    for _ in 0..count {
+        require(v.int(pos)? == 0x0001_0003, "model options entry version")?;
+        let name = v.text(pos + 4)?;
+        require(!name.trim().is_empty() && v.int(pos + 4)? <= 512, "model options part name")?;
+        let key = pos + 8 + 2 * v.int(pos + 4)?;
+        let main = guid(v, key).ok_or("model options part identity")?;
+        require(seen.insert(main.clone()), "duplicate model options part")?;
+        let other = guid(v, key + 16);
+        require(v.int(key + 32)? == 0x0001_0001, "model options table version")?;
+        let len = v.int(key + 36)?;
+        let bytes = v.bytes(key + 40, len)?;
+        pos = key + 40 + len;
+        require(v.int(pos)? == 0x0001_0001 && v.int(pos + 4)? == 0, "model options entry trailer")?;
+        pos += 8;
+        tables.push(GlobalTable { name, guid: main, other, bytes });
+    }
+    // A non-null second id can point to another member of this very
+    // combination. It is not proof of the revision of the first one.
+    require(tables.iter().all(|t| t.other.as_ref().is_none_or(|id| seen.contains(id))), "unknown model options part link")?;
+    Ok(tables)
+}
+
+pub(super) fn combination_id(db: &Records, options: Data<'_>) -> Option<Id> {
+    let owner = db.one(options, "view-model").ok()?;
+    let id = db.link(owner, "model-globals").ok()?;
+    global_directory(db.get(id)).ok()??;
+    Some(id)
+}
+
+pub(super) fn model_globals<'a>(
+    db: &'a Records,
+    progress: &Progress,
+    mut partial: impl FnMut(Id, &str),
+) -> Result<(model_options::Book, Vec<model_options::ProjectLibrary<'a>>)> {
+    use model_options::{Book, Combination, Library};
+    let mut globals = Vec::new();
+    let mut book = Book::default();
+    let mut targets = HashMap::<Id, Vec<&'static str>>::new();
+    for (role, options) in [("3DSC", layers::model_window_options(db)), ("2DSC", layers::plan_window_options(db))] {
+        let Some(options) = options else { continue };
+        let Ok(owner) = db.link(options, "view-model") else { continue };
+        match db.many(db.get(owner), "model-globals").as_slice() {
+            [] => {}
+            [id] => targets.entry(*id).or_default().push(role),
+            _ => partial(owner, "ambiguous model options combination"),
+        }
+    }
+    for &view in db.ids("saved-view") {
+        progress.check()?;
+        if let Ok(source) = db.one(db.get(view), "view-source")
+            && let Ok(options) = db.one(source, "view-options")
+            && let Some(id) = combination_id(db, options)
+        {
+            targets.entry(id).or_default();
+        }
+    }
+    for &id in db.ids("model-globals") {
+        progress.check()?;
+        let v = db.get(id);
+        let name_and_offset = match global_directory(v) {
+            Ok(Some(pair)) => pair,
+            Ok(None) => continue,
+            Err(why) => {
+                partial(id, &why);
+                continue;
+            }
+        };
+        let Ok(name) = v.text(name_and_offset.0) else {
+            partial(id, "invalid model options name");
+            continue;
+        };
+        // Keep unnamed snapshots only when a view still uses them.
+        if name.trim().is_empty() && !targets.contains_key(&id) {
+            continue;
+        }
+        if book.sets.len() >= 4096 {
+            partial(id, "model options combination limit");
+            break;
+        }
+        let tables = match global_tables(v, name_and_offset.1) {
+            Ok(tables) => tables,
+            Err(why) => {
+                partial(id, &why);
+                continue;
+            }
+        };
+        let roles = targets.get(&id).map_or(&[][..], Vec::as_slice);
+        for GlobalTable { name, guid, bytes, .. } in tables {
+            progress.check()?;
+            #[cfg(feature = "archicad")]
+            let fields = match openarchistudio_objects::view_parameters(bytes, |key, kind, hidden, [rows, columns], values| {
+                model_options::Field { name: key.into(), kind: kind.into(), hidden, rows, columns, values, ..Default::default() }
+            }) {
+                Ok(fields) => fields,
+                Err(why) => {
+                    partial(id, &why);
+                    continue;
+                }
+            };
+            #[cfg(not(feature = "archicad"))]
+            let fields = {
+                partial(id, "library option values require the object reader");
+                Vec::new()
+            };
+            globals.push(model_options::ProjectLibrary {
+                id,
+                table: bytes,
+                plan: roles.contains(&"2DSC"),
+                model: roles.contains(&"3DSC"),
+                library: Library { name, guid, fields, ..Library::default() },
+            });
+        }
+        let key = native_guid(id);
+        book.sets.insert(key, Combination { name, ..Combination::default() });
+        if roles.contains(&"3DSC") {
+            book.model = Some(key);
+        }
+        if roles.contains(&"2DSC") {
+            book.plan = Some(key);
+        }
+    }
+    Ok((book, globals))
+}
+
 // AC27 part records contain the main ID at byte 51. The GUID fields
 // have the same mixed-endian layout as the external GSM header.
 fn guid(data: Data<'_>, at: usize) -> Option<String> {

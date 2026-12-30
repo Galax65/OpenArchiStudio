@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::{
-    Align, Button, ComboBox, Context, CornerRadius, DragValue, Frame as UiFrame, Grid, Id as UiId, Layout, Margin, RichText, ScrollArea,
-    Sense, Stroke, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    Align, Button, Context, CornerRadius, DragValue, Frame as UiFrame, Grid, Id as UiId, Layout, Margin, RichText, ScrollArea, Sense,
+    Stroke, TextEdit, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use openarchistudio_core::coordinates::{Coordinates, Frame, Frames, Location, MAX_LOCATIONS, Move, NONE, Point};
 use openarchistudio_core::crs::{self, Info};
@@ -557,7 +557,7 @@ fn summary(ui: &mut Ui, d: &mut CoordinatesDialog) {
                     let label = ui.label(RichText::new(t("Active location")).color(pal().muted));
                     let names: Vec<String> = d.rows.iter().map(|r| r.name.clone()).collect();
                     let shown = names.get(d.active).cloned().unwrap_or_default();
-                    let c = ComboBox::from_id_salt("coordinates-active").selected_text(RichText::new(shown).strong()).width(200.0).show_ui(
+                    let c = crate::dropdown::sized(ui, "coordinates-active", 200.).selected_text(RichText::new(shown).strong()).show_ui(
                         ui,
                         |ui| {
                             for (i, n) in names.iter().enumerate() {
@@ -1175,7 +1175,7 @@ fn convert_tab(ui: &mut Ui, d: &mut CoordinatesDialog) {
     let combo = |ui: &mut Ui, salt: &str, label: &str, value: &mut Frame| {
         let l = ui.label(t(label));
         let shown = FRAMES.iter().find(|(f, _)| f == value).map_or("", |(_, n)| t(n));
-        let c = ComboBox::from_id_salt(salt).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, salt, 220.).selected_text(shown).show_ui(ui, |ui| {
             for (f, n) in FRAMES {
                 ui.selectable_value(value, f, t(n));
             }

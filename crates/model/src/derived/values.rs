@@ -5,7 +5,8 @@
 use super::{BTreeMap, Derived, HashMap};
 use crate::graphics::Detail;
 use crate::model::{Component, Model, Opening};
-use crate::object::{ObjectDefinition, Piece, Tagged, Val};
+use crate::model_options::Book;
+use crate::object::{ObjectDefinition, Piece, PreparedLocals, Tagged, Val};
 use crate::shared::{Identity, Shared};
 use crate::view3d::P3;
 use std::hash::Hash;
@@ -32,7 +33,9 @@ impl<K, V> Default for Kept<K, V> {
 #[derive(Default)]
 pub(super) struct Values {
     objects: Option<Identity<Objects>>,
+    bound: Option<(Identity<Objects>, bool)>,
     inputs: Kept<String, Arc<Inputs>>,
+    prepared: Kept<String, Option<Arc<PreparedLocals>>>,
     // Unlike components the same door variant may have several wall depths.
     // Keep successful evaluation only, before handing, offsets or placement.
     inserts: Kept<(u64, String), Arc<Vec<Piece>>>,
@@ -44,7 +47,114 @@ pub(super) struct Values {
     boxes: Kept<String, Option<[P3; 2]>>,
 }
 
+impl Book {
+    /// Resolve only the scalar display settings this definition reads. A
+    /// missing or ambiguous identity retains the object's own fallback.
+    /// Current library values for a translated definition, including a candidate
+    /// that has not yet been accepted into the project's object dictionary.
+    pub fn view_seeds(&self, object: &ObjectDefinition) -> BTreeMap<String, Val> {
+        let mut seeds = BTreeMap::new();
+        for (name, binding) in &object.view_bindings {
+            let selected = if binding.plan { self.plan } else { self.model };
+            let Some(set) = selected.and_then(|id| self.sets.get(&id)) else { continue };
+            let mut matching = set.libraries.iter().filter(|l| l.guid.eq_ignore_ascii_case(&binding.library));
+            let Some(library) = matching.next() else { continue };
+            if matching.next().is_some() {
+                continue;
+            }
+            let mut fields = library.fields.iter().filter(|f| f.name.eq_ignore_ascii_case(&binding.field));
+            let Some(field) = fields.next() else { continue };
+            if fields.next().is_some() || field.rows != 0 || field.columns != 0 || field.kind != binding.kind {
+                continue;
+            }
+            let [value] = field.values.as_slice() else { continue };
+            // The converted formula uses source scalar units. A project
+            // length stored in mm supplies metres to that formula.
+            let number = match field.kind.as_str() {
+                "yesno" => value.as_bool().map(f64::from),
+                "length" => value.as_f64().map(|mm| mm / 1000.),
+                "number" | "angle" | "integer" => value.as_f64(),
+                _ => None,
+            };
+            if let Some(value) = number.filter(|x| x.is_finite()) {
+                seeds.insert(name.clone(), Val::Number(value));
+            }
+        }
+        seeds
+    }
+}
+
 impl Model {
+    /// Apply a saved view to a drawing snapshot. Without an explicit set
+    /// each script reads its own working window. Never change placements.
+    pub fn with_model_options(&self, explicit: Option<crate::ids::Guid>) -> std::borrow::Cow<'_, Self> {
+        self.render_options(explicit, self.model_options.model)
+    }
+
+    /// Resolve just the geometry used by a scene, cut face or section.
+    /// The look already controls appearance. A view with the same physical
+    /// parts and no dependent library objects can reuse the working indexes.
+    pub fn with_geometry_options(&self, explicit: Option<crate::ids::Guid>) -> std::borrow::Cow<'_, Self> {
+        self.with_model_options(self.geometry_options_id(explicit))
+    }
+
+    pub(crate) fn geometry_options_id(&self, explicit: Option<crate::ids::Guid>) -> Option<crate::ids::Guid> {
+        let options = &self.model_options;
+        let key = explicit?;
+        if options.plan == explicit && options.model == explicit {
+            return None;
+        }
+        let distinct = options.model_parts(explicit) != options.model_parts(None)
+            || options.hides_shafts(explicit) != options.hides_shafts(options.model)
+            || self.has_view_bindings();
+        distinct.then_some(key)
+    }
+
+    fn has_view_bindings(&self) -> bool {
+        if self.objects.is_empty() {
+            return false;
+        }
+        let any = || self.objects.values().any(|o| !o.view_bindings.is_empty());
+        let Ok(mut cache) = self.derived.values.lock() else { return any() };
+        if let Some((objects, bound)) = &cache.bound
+            && objects.is_of(&self.objects)
+        {
+            return *bound;
+        }
+        let bound = any();
+        cache.bound = Some((self.objects.identity(), bound));
+        bound
+    }
+
+    pub fn with_plan_options(&self, explicit: Option<crate::ids::Guid>) -> std::borrow::Cow<'_, Self> {
+        self.render_options(explicit, self.model_options.plan)
+    }
+
+    fn render_options(&self, explicit: Option<crate::ids::Guid>, working: Option<crate::ids::Guid>) -> std::borrow::Cow<'_, Self> {
+        let id = explicit.filter(|key| self.model_options.sets.contains_key(key));
+        let hidden = self.model_options.hides_shafts(id.or(working));
+        if self.derived.hide_shafts == hidden
+            && id.is_none_or(|k| self.model_options.model == Some(k) && self.model_options.plan == Some(k))
+        {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut view = self.clone();
+        if let Some(key) = id {
+            view.model_options.model = Some(key);
+            view.model_options.plan = Some(key);
+        }
+        // Only these two caches use exact per-definition view seeds in
+        // every affected key. Host cuts, spatial lookups and drawings must
+        // start afresh even when the element revisions stayed the same.
+        view.derived = Derived {
+            hide_shafts: hidden,
+            values: Arc::clone(&self.derived.values),
+            shapes: Arc::clone(&self.derived.shapes),
+            ..Derived::default()
+        };
+        std::borrow::Cow::Owned(view)
+    }
+
     /// Only resolved variant inputs, never a document or executable state.
     pub fn resolved_inputs(&self) -> BTreeMap<String, Arc<BTreeMap<String, Val>>> {
         self.derived
@@ -104,7 +214,7 @@ impl Model {
     /// Resolved inputs shared by equal variants. Each placement still owns
     /// its transform, adaptive frames, paint and solid operations.
     pub fn component_values(&self, c: &Component) -> Result<Arc<BTreeMap<String, Val>>, String> {
-        self.derived.variant_values(&self.objects, &c.object, &c.type_name, &c.params, crate::object::DEFAULT_WALL)
+        self.derived.variant_values(&self.objects, &self.model_options, &c.object, &c.type_name, &c.params, crate::object::DEFAULT_WALL)
     }
 
     /// The marks `make` works out of component `c`'s symbols at `detail`: what they are of is what its values are of, so they are
@@ -127,7 +237,8 @@ impl Model {
     pub fn component_box(&self, object: &str, type_name: &str, params: &BTreeMap<String, serde_json::Value>) -> Option<[P3; 2]> {
         let definition = self.objects.get(object)?;
         let make = || {
-            let values = self.derived.variant_values(&self.objects, object, type_name, params, crate::object::DEFAULT_WALL)?;
+            let values =
+                self.derived.variant_values(&self.objects, &self.model_options, object, type_name, params, crate::object::DEFAULT_WALL)?;
             Ok(definition.conservative_bounds(&values))
         };
         let Some(variant) = self.variant(object, type_name, params) else { return make().ok().flatten() };
@@ -136,31 +247,53 @@ impl Model {
 
     /// A component's object, type and those of its own values its object has, as text: what its values are of.
     fn variant(&self, object: &str, type_name: &str, params: &BTreeMap<String, serde_json::Value>) -> Option<String> {
-        let overrides = Model::object_overrides(self.objects.get(object)?, params);
-        serde_json::to_string(&(object, type_name, overrides)).ok()
+        let definition = self.objects.get(object)?;
+        let overrides = Model::object_overrides(definition, params);
+        let seeds = self.model_options.view_seeds(definition);
+        let base = (object, type_name, overrides);
+        if seeds.is_empty() { serde_json::to_string(&base) } else { serde_json::to_string(&(base, seeds)) }.ok()
     }
 }
 
 impl Derived {
-    pub(crate) fn opening_values(&self, objects: &Shared<Objects>, o: &Opening, wall: f64) -> Result<Arc<Inputs>, String> {
+    pub(crate) fn opening_values(&self, objects: &Shared<Objects>, book: &Book, o: &Opening, wall: f64) -> Result<Arc<Inputs>, String> {
         let name = o.object.as_ref().ok_or("missing opening object")?;
-        self.variant_values(objects, name, &o.type_name, &o.params, wall)
+        self.variant_values(objects, book, name, &o.type_name, &o.params, wall)
     }
 
     fn variant_values(
         &self,
         objects: &Shared<Objects>,
+        book: &Book,
         name: &str,
         variant: &str,
         params: &BTreeMap<String, serde_json::Value>,
         wall: f64,
     ) -> Result<Arc<Inputs>, String> {
         let object = objects.get(name).ok_or_else(|| format!("object `{name}` doesn't exist"))?;
-        let make = || object.values_in(variant, params, wall).map(Arc::new);
+        let seeds = book.view_seeds(object);
+        let make = || {
+            // Different edits and wall depths can share syntax, never a
+            // result. The enclosing object identity invalidates both.
+            if object.locals.len() >= 64
+                && let Some(syntax) = self.kept(
+                    objects,
+                    |v| &mut v.prepared,
+                    name.to_owned(),
+                    |key, entry| key.capacity() + entry.as_ref().map_or(0, |p| p.bytes()),
+                    || Ok(object.prepare_locals(BUDGET / 2).map(Arc::new)),
+                )?
+            {
+                return object.values_seeded_prepared(variant, params, wall, &seeds, &syntax).map(Arc::new);
+            }
+            object.values_seeded(variant, params, wall, &seeds).map(Arc::new)
+        };
         // Only declared parameters reach resolve(). Include their exact
         // sorted overrides and compare keys, not just their hashes.
         let overrides = Model::object_overrides(object, params);
-        let Ok(key) = serde_json::to_string(&(name, variant, wall.to_bits(), overrides)) else { return make() };
+        let base = (name, variant, wall.to_bits(), overrides);
+        let key = if seeds.is_empty() { serde_json::to_string(&base) } else { serde_json::to_string(&(base, &seeds)) };
+        let Ok(key) = key else { return make() };
         self.kept(objects, |v| &mut v.inputs, key, input_weight, make)
     }
 
@@ -214,4 +347,181 @@ fn input_weight(key: &String, made: &Arc<Inputs>) -> usize {
                 128 + k.capacity() + text
             })
             .sum::<usize>()
+}
+
+#[test]
+fn library_globals_change_a_saved_view_without_changing_the_placement_or_its_cached_neighbours() {
+    use crate::ids::Guid;
+    use crate::model_options::{Combination, Field, Library};
+    use serde_json::json;
+    let mut m = Model::new("Displays");
+    let component: Component = serde_json::from_value(json!({
+        "object":"Box", "variant":"Base", "level":m.guid(100000), "at":[0,0]
+    }))
+    .unwrap();
+    let part: ObjectDefinition = serde_json::from_value(json!({
+        "types":{"Base":{}},
+        "parameters":[
+            {"name":"InPlan","kind":"number","formula":"1"},
+            {"name":"InModel","kind":"number","formula":"1"}
+        ],
+        "view_bindings":{
+            "InPlan":{"library":"screen","field":"seen","plan":true,"kind":"yesno"},
+            "InModel":{"library":"screen","field":"seen","plan":false,"kind":"yesno"}
+        },
+        "symbols":[{"line":[[0,0],[100,0]],"visible":"InPlan"}],
+        "forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"from":0,"to":100,"visible":"InModel"}]
+    }))
+    .unwrap();
+    part.check(&|_| true).unwrap();
+    let original = serde_json::to_value(&part).unwrap();
+    m.objects.insert("Box".into(), serde_json::from_value(original.clone()).unwrap());
+    let mut plain = component.clone();
+    plain.object = "Plain".to_string();
+    let mut independent = part;
+    independent.view_bindings.clear();
+    m.objects.insert(plain.object.clone(), independent);
+    let visible = Guid::from_u128(1);
+    let hidden = Guid::from_u128(2);
+    for (id, value) in [(visible, true), (hidden, false)] {
+        let field = Field {
+            name: "Seen".into(),
+            kind: "yesno".into(),
+            hidden: false,
+            rows: 0,
+            columns: 0,
+            values: vec![json!(value)],
+            ..Field::default()
+        };
+        let library = Library { name: "Screen".into(), guid: "screen".into(), fields: vec![field], ..Library::default() };
+        m.model_options.sets.insert(id, Combination { name: value.to_string(), libraries: vec![library], ..Combination::default() });
+    }
+    m.model_options.plan = Some(visible);
+    m.model_options.model = Some(hidden);
+    let view = |model: &Model| (model.component_marks(&component).len(), model.component_local_pieces(&component).len());
+    assert_eq!(view(&m.with_model_options(None)), (1, 0));
+    let mut unbound = m.clone();
+    let dynamic = unbound.objects.remove("Box").unwrap();
+    assert!(matches!(unbound.with_geometry_options(Some(visible)), std::borrow::Cow::Borrowed(_)));
+    assert_eq!(unbound.with_model_options(Some(visible)).model_options.model, Some(visible));
+    unbound.objects.insert("Box".into(), dynamic);
+    assert_eq!(view(&unbound.with_geometry_options(Some(visible))), (1, 1));
+    let _ = unbound.objects.remove("Box");
+    assert!(matches!(unbound.with_geometry_options(Some(visible)), std::borrow::Cow::Borrowed(_)));
+    unbound.model_options.sets.get_mut(&visible).unwrap().parts.stair.schematic = true;
+    assert!(unbound.with_geometry_options(Some(visible)).model_options.model_parts(None).stair.schematic);
+    unbound.model_options.sets.get_mut(&visible).unwrap().parts.stair.schematic = false;
+    unbound.model_options.sets.get_mut(&visible).unwrap().construction.openings = crate::model_options::Showing::Hidden;
+    assert!(unbound.with_geometry_options(Some(visible)).derived.hide_shafts);
+    let key = m.shape_key(&component);
+    let inputs = m.component_values(&plain).unwrap();
+    let plain_key = m.shape_key(&plain);
+    let body = crate::component_geometry::Built::body(&plain, &m, &plain_key).unwrap();
+    for (id, expected) in [(visible, (1, 1)), (hidden, (0, 0)), (visible, (1, 1))] {
+        let saved = m.with_model_options(Some(id));
+        assert_eq!(view(&saved), expected);
+        assert!(Arc::ptr_eq(&inputs, &saved.component_values(&plain).unwrap()));
+        assert_eq!(plain_key, saved.shape_key(&plain));
+        let next = crate::component_geometry::Built::body(&plain, &saved, &plain_key).unwrap();
+        assert!(Arc::ptr_eq(&body, &next));
+        assert_eq!(view(&m), (1, 0));
+    }
+    // A settings edit and undo may share the object's cache, even when
+    // both snapshots point at the same combination id.
+    let mut changed = m.clone();
+    changed.model_options.sets.get_mut(&hidden).unwrap().libraries[0].fields[0].values[0] = json!(true);
+    assert_eq!(view(&changed), (1, 1));
+    assert_ne!(key, changed.shape_key(&component));
+    assert_eq!(view(&m), (1, 0));
+    assert_eq!(original, serde_json::to_value(&m.objects["Box"]).unwrap());
+    assert!(component.params.is_empty());
+}
+
+#[test]
+fn library_globals_in_a_cutting_operator_refresh_the_same_target_between_views() {
+    use crate::ids::Guid;
+    use crate::model::Element;
+    use crate::model_options::{Combination, Field, Library};
+    use serde_json::json;
+
+    let mut m = Model::new("Studio");
+    let level = m.guid(100000);
+    let insert: Component = serde_json::from_value(json!({"object":"Cutter","variant":"Base","level":level,"at":[0,0]})).unwrap();
+    let cutter = serde_json::from_value(json!({
+        "types":{"Base":{}},
+        "parameters":[{"name":"Active","kind":"number","formula":"1"}],
+        "view_bindings":{"Active":{"library":"tools","field":"active","plan":false,"kind":"yesno"}},
+        "forms":[{"profile":[[0,0],[100,0],[100,100],[0,100]],"from":0,"to":100,"visible":"Active"}]
+    }))
+    .unwrap();
+    let block = serde_json::from_value(json!({
+        "types":{"Base":{}},
+        "forms":[{"profile":[[25,10],[125,10],[125,90],[25,90]],"from":10,"to":90}]
+    }))
+    .unwrap();
+    m.objects.insert("Cutter".into(), cutter);
+    m.objects.insert("Block".into(), block);
+    let id = m.insert(Element::Component(insert.clone()));
+    let mut target = insert;
+    target.object = "Block".into();
+    target.solid_cuts = vec![m.guid(id)];
+    let (active, inactive) = (Guid::from_u128(17), Guid::from_u128(23));
+    for (key, value) in [(active, true), (inactive, false)] {
+        let field = Field { name: "active".into(), kind: "yesno".into(), values: vec![json!(value)], ..Field::default() };
+        let library = Library { guid: "tools".into(), fields: vec![field], ..Library::default() };
+        m.model_options.sets.insert(key, Combination { libraries: vec![library], ..Combination::default() });
+    }
+    m.model_options.model = Some(inactive);
+    let check = |model: &Model, x: f64| {
+        let body = crate::component_geometry::Built::body(&target, model, &model.shape_key(&target)).unwrap();
+        let extent = body.iter().flat_map(|p| p.tris.iter().flatten()).map(|pt| pt[0]).fold(f64::INFINITY, f64::min);
+        assert!((extent - x).abs() < 1e-6, "left edge at {extent} instead of {x}");
+    };
+    check(&m, 25.);
+    check(&m.with_model_options(Some(active)), 100.);
+    check(&m, 25.);
+    let before = m.clone();
+    m.model_options.sets.get_mut(&inactive).unwrap().libraries[0].fields[0].values[0] = json!(true);
+    check(&m, 100.);
+    check(&before, 25.);
+}
+
+#[test]
+fn prepared_locals_follow_the_definition_across_project_changes() {
+    use serde_json::json;
+    let objects = |plus: u32| {
+        let locals: Vec<_> = (0..64)
+            .map(|i| {
+                json!({
+                    "name": format!("Size{i}"),
+                    "formula": format!("Width + {plus} + {i}")
+                })
+            })
+            .collect();
+        let f: ObjectDefinition = serde_json::from_value(json!({
+            "types":{"Base":{}},
+            "parameters":[{"name":"Width","value":200,"instance":true}],
+            "locals": locals
+        }))
+        .unwrap();
+        Shared::new(BTreeMap::from([("Unit".into(), f)]))
+    };
+    let derived = Derived::default();
+    let value = |library: &Shared<Objects>, width: u32| {
+        let changes = BTreeMap::from([("Width".into(), json!(width))]);
+        let result = derived.variant_values(library, &Book::default(), "Unit", "Base", &changes, 200.).unwrap();
+        let syntax = derived.values.lock().unwrap().prepared.entries["Unit"].clone().unwrap();
+        (result["Size0"].clone(), syntax)
+    };
+    let a = objects(10);
+    let b = objects(20);
+    let (first, original) = value(&a, 200);
+    let (second, changed) = value(&a, 250);
+    assert_eq!(first, Val::Number(210.));
+    assert_eq!(second, Val::Number(260.));
+    assert!(Arc::ptr_eq(&original, &changed));
+    let (next, new) = value(&b, 250);
+    assert_eq!(next, Val::Number(270.));
+    assert!(!Arc::ptr_eq(&original, &new));
+    assert_eq!(value(&a, 250).0, second);
 }

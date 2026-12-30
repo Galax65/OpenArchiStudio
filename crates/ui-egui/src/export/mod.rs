@@ -500,7 +500,7 @@ impl BimApp {
                     Destination::File => t("File").to_string(),
                     Destination::Printer(p) => p.clone(),
                 };
-                ComboBox::from_id_salt("export-destination").width(240.0).selected_text(shown).show_ui(ui, |ui| {
+                crate::dropdown::sized(ui, "export-destination", 240.).selected_text(shown).show_ui(ui, |ui| {
                     ui.selectable_value(&mut d.destination, Destination::File, t("File"));
                     match &d.printers.found {
                         None => {
@@ -527,7 +527,7 @@ impl BimApp {
             ui.end_row();
             ui.label(t("Format"));
             ui.add_enabled_ui(!printing, |ui| {
-                ComboBox::from_id_salt("export-format").width(240.0).selected_text(format_name(format)).show_ui(ui, |ui| {
+                crate::dropdown::sized(ui, "export-format", 240.).selected_text(format_name(format)).show_ui(ui, |ui| {
                     let mut families: BTreeMap<Family, Vec<&Arc<dyn Format>>> = BTreeMap::new();
                     for f in registry.all() {
                         families.entry(f.family()).or_default().push(f);
@@ -909,7 +909,7 @@ fn paint_lines(ui: &Ui, left: f32, width: f32, lines: &[f32]) {
 pub(crate) fn pdf_settings(ui: &mut Ui, s: &mut openarchistudio_core::pdf::Settings) {
     egui::Grid::new("export-pdf").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         ui.label(t("Archive"));
-        ComboBox::from_id_salt("export-archive")
+        crate::dropdown::sized(ui, "export-archive", 220.)
             .selected_text(archive_name(s.archive))
             .show_ui(ui, |ui| {
                 for a in Archive::ALL {
@@ -921,7 +921,7 @@ pub(crate) fn pdf_settings(ui: &mut Ui, s: &mut openarchistudio_core::pdf::Setti
         ui.end_row();
         ui.label(t("Version"));
         ui.add_enabled_ui(s.archive == Archive::None, |ui| {
-            ComboBox::from_id_salt("export-pdf-version")
+            crate::dropdown::sized(ui, "export-pdf-version", 220.)
                 .selected_text(s.version.label())
                 .show_ui(ui, |ui| {
                     for v in Version::ALL {

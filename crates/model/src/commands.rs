@@ -371,7 +371,7 @@ pub(crate) fn element_fields_of(m: &Model, id: Id, rooms: &crate::rooms::Rooms, 
                 extra.insert("scale_with_view".into(), json!(f.scale_with_view));
                 extra.insert("text_upright".into(), json!(f.text_upright));
                 extra.insert("text_rotates".into(), json!(f.text_rotates));
-                if let Ok(values) = f.values(&a.type_name, &a.params) {
+                if let Ok(values) = m.annotation_values(a, f) {
                     if let Ok(Some([lo, hi])) = crate::object::annotation::bounds(f, &values) {
                         let size = P2(hi.0 - lo.0, hi.1 - lo.1);
                         extra.insert("size".into(), json!([size.0, size.1]));

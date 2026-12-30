@@ -17,25 +17,44 @@ fn working_layer(v: Data<'_>, index: usize, target: u32, current: &mut Combinati
     require(flags & !17 == 0, "unsupported working layer flags")
 }
 
-/// Switching to the 3D window restores that window's last settings.
-/// It has no drawing database. Check both the database discriminator
-/// and the window frame: plans can carry the very same camera.
-/// A custom window need not link back to a Navigator projection.
-fn model_window_options(db: &Records) -> Option<Data<'_>> {
-    let mut windows = db.ids("window-state").iter().copied().filter(|&id| db.get(id).short(47) == Ok(0xffff));
+/// Each workspace window has its own display settings. Check the
+/// database, the frame and the reciprocal links before using them.
+fn window_source(db: &Records, kind: usize, frame_kind: usize) -> Option<Data<'_>> {
+    let mut windows = db.ids("window-state").iter().copied().filter(|&id| db.get(id).short(47) == Ok(kind));
     let id = windows.next()?;
     let state = db.get(id);
-    if windows.next().is_some() || !matches!(state.short(39).ok()?, 2 | 3) || state.id(51).ok()? != 0 {
+    let database = state.id(51).ok()?;
+    if windows.next().is_some()
+        || !matches!(state.short(39).ok()?, 2 | 3)
+        || !(kind == 0xffff && database == 0 || kind == 0 && db.is(database, "plan-database"))
+    {
         return None;
     }
     let frame = db.one(state, "window-frame").ok()?;
-    if frame.short(39).ok()? != 1 || frame.short(44).ok()? != 9 || db.link(frame, "window-state").ok()? != id {
+    if frame.short(39).ok()? != 1 || frame.short(44).ok()? != frame_kind || db.link(frame, "window-state").ok()? != id {
         return None;
     }
     let source = db.one(state, "view-source").ok()?;
     if db.link(source, "window-state").ok()? != id || !db.many(source, "saved-view").is_empty() {
         return None;
     }
+    Some(source)
+}
+
+pub(super) fn plan_window(db: &Records) -> Option<(Id, Data<'_>)> {
+    let source = window_source(db, 0, 1)?;
+    let origin = db.one(source, "view-source").ok()?;
+    Some((db.link(origin, "story").ok()?, db.one(source, "view-options").ok()?))
+}
+
+pub(super) fn plan_window_options(db: &Records) -> Option<Data<'_>> {
+    plan_window(db).map(|(_, options)| options)
+}
+
+/// A plan can carry the same camera. A custom 3D window need not
+/// link back to a Navigator projection.
+pub(super) fn model_window_options(db: &Records) -> Option<Data<'_>> {
+    let source = window_source(db, 0xffff, 9)?;
     match db.many(source, "view-source").as_slice() {
         [] => {}
         [origin] => {
@@ -65,12 +84,18 @@ fn model_window_layers(db: &Records) -> Option<Id> {
 /// The unfiltered combination stays available for inspection. Give the
 /// working view its own switches even if a named combination happens to
 /// match. Append this view last to preserve the ids of imported items.
-pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[Id], edges: Option<bool>) -> Result<()> {
+pub(super) fn working_view(
+    m: &mut Model,
+    mut current: Combination,
+    settings: &[Id],
+    edges: Option<bool>,
+    structure: Option<openarchistudio_core::graphics::StructureDisplay>,
+) -> Result<()> {
     let unchanged = current.hidden.is_empty()
         && current.wireframe.is_empty()
         && current.locked.is_empty()
         && current.intersection_groups == m.project_layers.catalogue.combinations[&0].intersection_groups;
-    if unchanged && edges != Some(false) {
+    if unchanged && edges != Some(false) && structure.unwrap_or_default() == openarchistudio_core::graphics::StructureDisplay::EntireModel {
         return Ok(());
     }
     let existing = m.default_3d();
@@ -90,6 +115,9 @@ pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[
     if let Some(id) = existing {
         if let Some(Element::View3D(view)) = m.elements.get_mut(id) {
             view.graphics.layer_combination = key;
+            if let Some(mode) = structure {
+                view.graphics.structure = mode;
+            }
             if let Some(edges) = edges {
                 view.display.edges = edges;
             }
@@ -97,6 +125,7 @@ pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[
     } else {
         let mut view = View3D::default_view();
         view.graphics = openarchistudio_core::graphics::Graphics::for_camera(None);
+        view.graphics.structure = structure.unwrap_or_default();
         view.graphics.layer_combination = key;
         if let Some(edges) = edges {
             view.display.edges = edges;
@@ -137,7 +166,7 @@ fn working_layer_switches_seed_only_the_model_view_and_keep_the_all_layers_choic
     let all = c.combinations[&0].clone();
     assert!(working_layer(Data(&[0; 8]), 3, 12, &mut combo).is_err());
     let source = 0x40321a5ba7334c2b83d713889cb275f1;
-    working_view(&mut m, combo, &[source], None).unwrap();
+    working_view(&mut m, combo, &[source], None, None).unwrap();
     let view = m.default_3d().unwrap();
     assert_eq!(m.guid(view), native_guid(source));
     let state = m.layer_state(view).unwrap();

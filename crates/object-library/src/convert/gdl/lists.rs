@@ -309,6 +309,8 @@ pub(in crate::convert) enum Mode {
     Bounds,
     /// Also collect UI controls for the selected drawing.
     Dialog,
+    /// Read a library display panel against its combination's own values.
+    Library,
 }
 
 /// The values the inputs of a part may take, as its parameter script tells them with the inputs `b` has.
@@ -383,7 +385,10 @@ pub(in crate::convert) fn told(
     };
     // The lists have already been settled. Each page and each selector
     // can rerun the entire dialog, so only visit them on the final pass.
-    if matches!(mode, Mode::Dialog) && (ui || delegated) {
+    if matches!(mode, Mode::Dialog | Mode::Library) && (ui || delegated) {
+        if matches!(mode, Mode::Library) && !delegated {
+            context.access.get_or_insert_default().start_library();
+        }
         context.read_dialog(b, entry, scripts, &vars, delegated, &lists);
     }
     (lists, context.access.unwrap_or_default())

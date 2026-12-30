@@ -704,6 +704,7 @@ pub(crate) struct ObjectEditor {
     original: Option<String>,
     library_id: String,
     library_source: Option<openarchistudio_core::object::LibrarySource>,
+    view_bindings: BTreeMap<String, openarchistudio_core::object::ViewBinding>,
     localized_names: BTreeMap<String, String>,
     name: String,
     category: Category,
@@ -945,6 +946,7 @@ impl ObjectEditor {
             original: Some(name.to_string()),
             library_id: f.library_id.clone(),
             library_source: f.library_source.clone(),
+            view_bindings: f.view_bindings.clone(),
             localized_names: f.localized_names.clone(),
             name: name.to_string(),
             category: f.category,
@@ -1073,9 +1075,9 @@ impl ObjectEditor {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let label = ui.label(t("Angle steps"));
+                    let label = crate::dropdown::label(ui, 124., t("Angle steps"));
                     let now = if s.angle >= 1.0 { format!("{}°", s.angle) } else { t("Off").to_string() };
-                    let c = egui::ComboBox::from_id_salt("object-snap-angle").selected_text(now).width(110.0).show_ui(ui, |ui| {
+                    let c = crate::dropdown::field(ui, "object-snap-angle").selected_text(now).show_ui(ui, |ui| {
                         for step in [0.0, 5.0, 15.0, 30.0, 45.0, 90.0] {
                             let name = if step >= 1.0 { format!("{step}°") } else { t("Off").to_string() };
                             ui.selectable_value(&mut s.angle, step, name);
@@ -1260,6 +1262,7 @@ impl ObjectEditor {
         let mut object = ObjectDefinition {
             library_id: self.library_id.clone(),
             library_source: self.library_source.clone(),
+            view_bindings: self.view_bindings.clone(),
             localized_names: self.localized_names.clone(),
             category: self.category,
             // A kind the category it now is has no row for goes with the change of category.
@@ -1307,6 +1310,7 @@ impl ObjectEditor {
             ObjectDefinition::options_from_fields(map);
             map.insert("options".into(), object.options_json());
             // Said even when it has none, so a text type taken away goes from the object too.
+            map.insert("view_bindings".into(), json!(object.view_bindings));
             map.insert("text_types".into(), json!(object.text_types));
             map.insert("line_styles".into(), json!(object.line_styles));
             map.insert("line_patterns".into(), json!(object.line_patterns));
@@ -1543,7 +1547,7 @@ fn field(ui: &mut Ui, label: String, text: &mut String, width: f32) {
 /// A drop-down `w` wide, named `label`, setting `value` to one of `options` (each shown by its English word, translated).
 fn choice<T: PartialEq + Copy>(ui: &mut Ui, label: String, value: &mut T, options: &[(T, &str)], w: f32) {
     let shown = options.iter().find(|(o, _)| o == value).map_or("", |(_, l)| t(l));
-    let c = ComboBox::from_id_salt(&label).selected_text(shown).width(w).show_ui(ui, |ui| {
+    let c = crate::dropdown::sized(ui, &label, w).selected_text(shown).show_ui(ui, |ui| {
         for (o, l) in options {
             ui.selectable_value(value, *o, t(l));
         }
@@ -1552,10 +1556,10 @@ fn choice<T: PartialEq + Copy>(ui: &mut Ui, label: String, value: &mut T, option
 }
 
 /// A drop-down of `options` for `current`, named `label`: what was picked, if it was.
-fn pick(ui: &mut Ui, label: String, current: &str, options: &[String]) -> Option<String> {
+fn pick(ui: &mut Ui, label: String, current: &str, options: &[String], width: f32) -> Option<String> {
     let mut picked = None;
     let shown = if current.is_empty() { t("(none)") } else { current };
-    let c = ComboBox::from_id_salt(&label).selected_text(shown).width(150.0).show_ui(ui, |ui| {
+    let c = crate::dropdown::sized(ui, &label, width).selected_text(shown).show_ui(ui, |ui| {
         for o in options {
             if ui.selectable_label(o == current, if o.is_empty() { t("(none)") } else { o }).clicked() {
                 picked = Some(o.clone());

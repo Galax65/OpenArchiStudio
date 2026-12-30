@@ -72,6 +72,7 @@ pub mod loads;
 pub mod massing;
 pub mod materials;
 pub mod model;
+pub mod model_options;
 pub mod morphs;
 pub mod nbr5410;
 pub mod network;

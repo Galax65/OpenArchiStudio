@@ -950,9 +950,16 @@ fn embedded_result(
     let table = parameter_table(&[(2, "A", 1.25), (2, "B", 0.7), (2, "ZZYZX", 0.45)]);
     let tables = BTreeMap::from([(key.clone(), BTreeMap::from([(42, (table, Value::Null))]))]);
     let mut partial = Vec::new();
-    let (_, mut objects) =
-        openarchistudio_objects::library_assets(paths, &Default::default(), &tables, project, &mut |id, _| partial.push(id), &|| false)
-            .unwrap();
+    let (_, mut objects) = openarchistudio_objects::library_assets(
+        paths,
+        &Default::default(),
+        &tables,
+        &mut [],
+        project,
+        &mut |id, _| partial.push(id),
+        &|| false,
+    )
+    .unwrap();
     (objects.remove(&key).unwrap_or_default(), partial)
 }
 
@@ -979,6 +986,126 @@ fn embedded_gsm_uses_only_the_requested_identity_and_its_placed_values_offline()
     assert_eq!(instances[&42]["Depth"], 700.);
     assert!(embedded_result(&[], &project, 3).0.is_empty());
     assert!(embedded_result(&[], &project[..1], 2).0.is_empty());
+}
+
+#[test]
+fn embedded_gsm_keeps_the_two_library_globals_out_of_the_instance_and_the_variant() {
+    use std::collections::BTreeMap;
+    let dims = parameter_table(&[(2, "A", 1.25), (2, "B", 0.6), (2, "ZZYZX", 0.8)]);
+    let own = [vec![0; 49], dims.clone()].concat();
+    let part = library_part(&[
+        (b"DRAP", &own),
+        (b"CSD3", b"block a,b,zzyzx\nok = libraryglobal('Display','Draw',show_it)\nif show_it then\nblock a,b,0.1\nendif"),
+        (b"CSD2", b"rect2 0,0,a,b\nok = libraryglobal('Display','Draw',show_it)\nif show_it then\nline2 0,0,a,b\nendif"),
+    ]);
+    let defaults = [vec![0; 49], parameter_table(&[(13, "Draw", 1.)])].concat();
+    let mut display = library_part(&[(b"DRAP", &defaults)]);
+    display[72] = 3;
+    display[88] = 4;
+    display[104] = 0;
+    let project = [(1, "Cabinet.gsm".into(), part.as_slice()), (2, "Display.gsm".into(), display.as_slice())];
+    let id = |n: u32| format!("{n:08x}-0000-0000-0000-000000000000");
+    let key = (id(1), id(2));
+    let tables = BTreeMap::from([(key.clone(), BTreeMap::from([(42, (dims, Value::Null))]))]);
+    let hidden = parameter_table(&[(13, "Draw", 0.)]);
+    let shown = parameter_table(&[(13, "Draw", 1.)]);
+    use openarchistudio_core::model_options::{Library, ProjectLibrary};
+    let library = Library { guid: id(3), revision: id(4), ..Default::default() };
+    let mut options = [
+        ProjectLibrary { id: 3, model: true, table: &hidden, library: library.clone(), ..Default::default() },
+        ProjectLibrary { id: 4, plan: true, table: &shown, library, ..Default::default() },
+    ];
+    let mut partial = Vec::new();
+    let (_, objects) = openarchistudio_objects::library_assets(
+        &[],
+        &Default::default(),
+        &tables,
+        &mut options,
+        &project,
+        &mut |id, _| partial.push(id),
+        &|| false,
+    )
+    .unwrap();
+    assert!(partial.is_empty());
+    let (row, instances) = &objects[&key][0];
+    let def = &row["definition"];
+    let mut session = Session::new();
+    session.execute("object_load", &json!({"objects":[def]})).unwrap();
+    let object = &session.model.objects[def["name"].as_str().unwrap()];
+    object.check(&|_| true).unwrap();
+    assert_eq!(object.view_bindings.len(), 2, "{row}");
+    for plan in [false, true] {
+        let (key, binding) = object.view_bindings.iter().find(|(_, b)| b.plan == plan).unwrap();
+        assert_eq!(binding.library, id(3));
+        assert_eq!(binding.field, "draw");
+        assert!(!instances[&42].contains_key(key));
+        assert!(def["types"]["Standard"].get(key).is_none());
+        let forms = if plan { "symbols" } else { "forms" };
+        assert!(def[forms].as_array().unwrap().iter().any(|f| f["visible"].as_str().is_some_and(|s| s.contains(key.as_str()))));
+    }
+}
+
+#[test]
+fn embedded_gsm_labels_library_globals_by_guid_for_each_saved_combination_without_placements() {
+    use openarchistudio_core::model_options::{Field, Library, ProjectLibrary};
+    let options = |visible: f64| parameter_table(&[(7, "Detail", 1.), (13, "Shown", visible), (7, "Cache", 5.)]);
+    let (a, b) = (options(0.), options(1.));
+    let defaults = [vec![0; 49], b.clone()].concat();
+    let mut panel = library_part(&[
+        (b"DRAP", &defaults),
+        (b"CSD1", b"heading = 'Grille settings'\ndim names[2]\nnames[1]='Wire'\nnames[2]='Solid'"),
+        (b"CSLV", b"values{2} 'Detail' 1,names[1],3,names[2]\nhideparameter 'Cache'\nif not Shown then lock 'Detail'"),
+        (
+            b"CSIU",
+            b"ui_dialog heading,230,90\nui_groupbox 'Face',0,0,220,80\nui_outfield 'Pattern',10,20,90,18\nui_infield 'Detail',110,20,90,18",
+        ),
+    ]);
+    panel[104] = 0;
+    let project = [(7, "Renamed.gsm".to_owned(), panel.as_slice())];
+    let mut panels = Vec::new();
+    for (n, table, revision) in [(1, &a, 2), (2, &b, 2), (3, &b, 5)] {
+        let fields = openarchistudio_objects::view_parameters(table, |key, kind, hidden, [rows, columns], values| Field {
+            name: key.into(),
+            kind: kind.into(),
+            hidden,
+            rows,
+            columns,
+            values,
+            ..Default::default()
+        })
+        .unwrap();
+        let library = Library {
+            name: "Overlay".into(),
+            guid: "00000001-0000-0000-0000-000000000000".into(),
+            revision: format!("{revision:08x}-0000-0000-0000-000000000000"),
+            fields,
+            ..Default::default()
+        };
+        panels.push(ProjectLibrary { id: n, table, library, ..Default::default() });
+    }
+    let (_, objects) = openarchistudio_objects::library_assets(
+        &[],
+        &Default::default(),
+        &Default::default(),
+        &mut panels,
+        &project,
+        &mut |_, _| {},
+        &|| false,
+    )
+    .unwrap();
+    assert!(objects.is_empty());
+    assert!(panels[2].library.title.is_empty());
+    for (i, panel) in panels[..2].iter().enumerate() {
+        let lib = &panel.library;
+        assert_eq!(lib.title, "Grille settings");
+        let detail = &lib.fields[0];
+        assert_eq!(detail.name, "Detail");
+        assert_eq!(detail.label, "Pattern");
+        assert_eq!(detail.group, "Face");
+        assert_eq!(detail.locked, i == 0);
+        assert!(lib.fields[2].hidden);
+        assert_eq!(json!(detail.choices), json!([{"value":1,"label":"Wire"},{"value":3,"label":"Solid"}]));
+    }
 }
 
 #[test]
@@ -1038,7 +1165,15 @@ fn a_placed_part_keeps_the_values_its_project_gave_it() {
     };
     let names = std::collections::BTreeSet::new();
     let read = |revision| {
-        openarchistudio_objects::library_assets(std::slice::from_ref(&path), &names, &tables(revision), &[], &mut |_, _| {}, &|| false)
+        openarchistudio_objects::library_assets(
+            std::slice::from_ref(&path),
+            &names,
+            &tables(revision),
+            &mut [],
+            &[],
+            &mut |_, _| {},
+            &|| false,
+        )
     };
     let (_, parts) = read(2).unwrap();
     // What chooses another body makes another object. The size and the finish are values of the same one, whichever way the
@@ -1056,7 +1191,7 @@ fn a_placed_part_keeps_the_values_its_project_gave_it() {
     assert_eq!(three.1.keys().collect::<Vec<_>>(), [&13]);
     // Another revision of the part is another part.
     assert!(read(4).unwrap().1.is_empty());
-    assert!(openarchistudio_objects::library_assets(&[path], &names, &tables(2), &[], &mut |_, _| {}, &|| true).is_err());
+    assert!(openarchistudio_objects::library_assets(&[path], &names, &tables(2), &mut [], &[], &mut |_, _| {}, &|| true).is_err());
 }
 
 fn library_container(files: &[(&str, &[u8])]) -> Vec<u8> {

@@ -646,6 +646,8 @@ impl Mesh {
         if cancelled() {
             return Ok(None);
         }
+        let look = scene.look_in_stories(look);
+        let look = look.as_ref();
         let wireframe = look.style() == VisualStyle::Wireframe;
         // Only the shapes the surfaces are drawn from are of use.
         let instancing = instancing && !wireframe;

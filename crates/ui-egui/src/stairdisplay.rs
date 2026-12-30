@@ -109,9 +109,8 @@ impl BimApp {
                             let said = ways.iter().find(|(w, _)| *w == now).map_or("", |(_, s)| *s);
                             let said = if by_type { t("By Type").to_string() } else { t(said).to_string() };
                             ui.add_enabled_ui(!by_type, |ui| {
-                                egui::ComboBox::from_id_salt(("stair-display", key))
+                                crate::dropdown::sized(ui, ("stair-display", key), WAY_WIDTH)
                                     .selected_text(said)
-                                    .width(WAY_WIDTH)
                                     .show_ui(ui, |ui| {
                                         for (w, name) in &ways {
                                             if ui.selectable_label(now == *w, t(name)).clicked()

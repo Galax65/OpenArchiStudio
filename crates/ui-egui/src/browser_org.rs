@@ -182,10 +182,10 @@ fn scheme_editor(ui: &mut egui::Ui, d: &mut OrgDialog, k: usize, tree: Tree, fie
         None => t(default_name(tree)).to_string(),
     };
     ui.horizontal(|ui| {
-        ui.label(t("Scheme"));
+        crate::dropdown::label(ui, 96., t("Scheme"));
         let shown = label(d, d.in_force[k]);
         let mut pick = d.in_force[k];
-        egui::ComboBox::from_id_salt(("browser-scheme", tree.key())).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+        crate::dropdown::sized(ui, ("browser-scheme", tree.key()), 180.).selected_text(shown).show_ui(ui, |ui| {
             ui.selectable_value(&mut pick, None, t(default_name(tree)));
             for (i, s) in d.schemes.iter().enumerate().filter(|(_, s)| s.scheme.tree == tree && !s.gone) {
                 ui.selectable_value(&mut pick, Some(i), s.name.as_str());
@@ -229,15 +229,15 @@ fn scheme_editor(ui: &mut egui::Ui, d: &mut OrgDialog, k: usize, tree: Tree, fie
         tree.fields().iter().cloned().chain(fields.iter().filter(|_| tree == Tree::Sheets).map(|f| Field::Field(f.clone()))).collect();
     for (i, g) in s.scheme.by.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(if i == 0 { t("Group by") } else { t("Then by") });
-            egui::ComboBox::from_id_salt(("browser-group", tree.key(), i))
-                .selected_text(t(&g.by.label()).to_string())
-                .width(180.0)
-                .show_ui(ui, |ui| {
+            crate::dropdown::label(ui, 96., if i == 0 { t("Group by") } else { t("Then by") });
+            crate::dropdown::sized(ui, ("browser-group", tree.key(), i), 180.).selected_text(t(&g.by.label()).to_string()).show_ui(
+                ui,
+                |ui| {
                     for f in &options {
                         ui.selectable_value(&mut g.by, f.clone(), t(&f.label()));
                     }
-                });
+                },
+            );
             let l = ui.label(t("First characters"));
             ui.add(egui::DragValue::new(&mut g.chars).range(0..=MAX_CHARS))
                 .labelled_by(l.id)

@@ -19,6 +19,53 @@ use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// Lengths in dimension strings of one view, including its appearances
+/// on sheets. Explicit units and precision on a dimension type take
+/// precedence. Model coordinates and editable values remain in mm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DimensionFormat {
+    pub units: Units,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimals: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trim_zeros: bool,
+}
+
+impl DimensionFormat {
+    /// Round before suppressing fractional zeros. A type's explicit
+    /// precision is part of its lettering and stays as specified.
+    pub fn length(self, style: &DimensionType, mm: f64) -> String {
+        let mut text = style.length(self.units, self.decimals, mm);
+        if self.trim_zeros && style.units.is_none() && style.decimals.is_none() && text.contains('.') {
+            let digits = text.strip_suffix('\'').unwrap_or(&text);
+            let end = digits.len();
+            let keep = digits.trim_end_matches('0').trim_end_matches('.').len();
+            text.replace_range(keep..end, "");
+        }
+        text
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if let Some(n) = self.decimals
+            && !self.units.decimals().is_some_and(|range| range.contains(&n))
+        {
+            return Err(format!("invalid dimension precision {n} for {:?}", self.units));
+        }
+        Ok(())
+    }
+}
+
+impl Model {
+    pub fn dimension_format(&self, view: impl Key) -> DimensionFormat {
+        crate::graphics::graphics_of(self, view).and_then(|g| g.dimension_format).unwrap_or(DimensionFormat {
+            units: self.units,
+            decimals: self.decimals,
+            trim_zeros: false,
+        })
+    }
+}
+
 /// The type aligned, linear, angular and arc length dimensions start in.
 pub const DIAGONAL: &str = "Diagonal - 2.5mm Arial";
 

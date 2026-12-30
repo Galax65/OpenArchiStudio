@@ -2,7 +2,8 @@
 //! A placement takes the translation only when it covers the ground the project remembers for it.
 use super::*;
 use openarchistudio_core::geom::P2;
-use openarchistudio_core::object::{Kind, Mark, ObjectDefinition};
+use openarchistudio_core::model_options::Book;
+use openarchistudio_core::object::{DEFAULT_WALL, Kind, Mark, ObjectDefinition, Val};
 
 /// How far an edge of a translation may stand from the project's, in millimetres.
 const SLACK: f64 = 2.;
@@ -11,6 +12,9 @@ const SLACK: f64 = 2.;
 struct Part {
     definition: Value,
     object: ObjectDefinition,
+    /// Working views are fixed during import. The project keeps the live
+    /// bindings, never these resolved values in the variant or placement.
+    seeds: BTreeMap<String, Val>,
     /// Its inputs that name an attribute of the project: a surface, a line type or a fill.
     named: Vec<(String, Kind)>,
     /// What its plan and its body cover in their own axes, by the values they are worked out from.
@@ -123,7 +127,7 @@ impl Part {
         let object: ObjectDefinition = serde_json::from_value(fields).map_err(|e| e.to_string())?;
         object.check(&|_| true)?;
         let named = object.parameters.iter().filter(|p| p.kind.entry().is_some()).map(|p| (p.name.clone(), p.kind)).collect();
-        Ok(Self { definition, object, named, covers: HashMap::new() })
+        Ok(Self { definition, object, seeds: BTreeMap::new(), named, covers: HashMap::new() })
     }
 
     /// What its plan and its body cover with `values`.
@@ -133,7 +137,7 @@ impl Part {
             return known.clone();
         }
         let object = &self.object;
-        let found = object.values("Standard", values).and_then(|values| {
+        let found = object.values_seeded("Standard", values, DEFAULT_WALL, &self.seeds).and_then(|values| {
             let marks = object.marks(&values)?;
             let body = object.pieces(&values)?;
             let drawn = marks.iter().flat_map(|mark| match mark {
@@ -180,14 +184,15 @@ pub(super) fn accepts_tiles(definition: &Value, coated: bool) -> bool {
 
 impl LibraryObjects {
     /// The whole translations. `coat` says which surface a placement has all over, if any.
-    pub fn new(found: openarchistudio_core::engine::PlacedParts, coat: impl Fn(Id) -> Option<usize>) -> Self {
+    pub fn new(found: openarchistudio_core::engine::PlacedParts, coat: impl Fn(Id) -> Option<usize>, options: &Book) -> Self {
         let mut all = Self::default();
         for (row, placed) in found.into_values().flatten() {
             if row["whole"] != true || row["definition"].is_null() {
                 continue;
             }
             let coated = placed.keys().any(|&id| coat(id).is_some());
-            if let Ok(part) = Part::new(row["definition"].clone(), coated) {
+            if let Ok(mut part) = Part::new(row["definition"].clone(), coated) {
+                part.seeds = options.view_seeds(&part.object);
                 let index = all.parts.len();
                 all.parts.push(part);
                 all.placed.extend(placed.into_iter().map(|(id, values)| (id, (index, values))));
@@ -215,7 +220,7 @@ impl LibraryObjects {
             }
             taken.values.insert(MEASURED.into(), json!(measured));
         }
-        let values = part.object.values_in("Standard", &taken.values, thickness).ok()?;
+        let values = part.object.values_seeded("Standard", &taken.values, thickness, &part.seeds).ok()?;
         (part.object.pieces(&values).is_ok() && part.object.marks(&values).is_ok()).then_some(taken)
     }
 
@@ -288,7 +293,8 @@ mod tests {
             "fill_patterns":{"Solid fill":{"target":"drafting"}},
             "symbols":[{"line":[[0,0],[100,0]],"style":"Input_edge"},{"fill":{"rings":[ring],"pattern":"Input_hatch","ground":0}}]}});
         let placed = BTreeMap::from([(1, BTreeMap::from([("Input_edge".to_owned(), json!(3)), ("Input_hatch".to_owned(), json!(5))]))]);
-        let mut objects = LibraryObjects::new(BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]), |_| Some(5));
+        let mut objects =
+            LibraryObjects::new(BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]), |_| Some(5), &Book::default());
         let [surfaces, lines, fills] =
             [(5, "Oak"), (3, "Dashed"), (5, "Brick")].map(|(index, name)| HashMap::from([(index, name.to_owned())]));
         let attributes = Attributes { surfaces: &surfaces, lines: &lines, fills: &fills };
@@ -320,7 +326,7 @@ mod tests {
         for values in placed.values_mut() {
             values.remove("Input_top");
         }
-        let mut objects = LibraryObjects::new(rows, |id| (id == 2).then_some(9));
+        let mut objects = LibraryObjects::new(rows, |id| (id == 2).then_some(9), &Book::default());
         let surfaces = HashMap::from([(9, "Steel".to_string())]);
         let stand = Stand { at: [0.; 2], angle: 0., mirrored: false, size: [1200., 500., 740.], bounds: None };
         let first = objects.take(1, &stand, None, &finishes(&surfaces)).unwrap();
@@ -337,7 +343,7 @@ mod tests {
         let size = [1200.0000000004, 500., 740.];
         let stand = |bounds| Stand { at: [100., 200.], angle: 180., mirrored: true, size, bounds: Some(bounds) };
         // Reflected about its own x axis and turned half round, it runs back from its origin.
-        let mut objects = LibraryObjects::new(found(true), |_| None);
+        let mut objects = LibraryObjects::new(found(true), |_| None, &Book::default());
         let taken = objects.take(1, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).unwrap();
         assert_eq!(taken.values["Input_top"], "Oak");
         // Its scripts never ask how high it is, and a schedule does.
@@ -354,11 +360,13 @@ mod tests {
         // A translation whose actual footprint disagrees cannot stand here.
         assert!(objects.take(2, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).is_none());
         // What the project says nothing of is taken as it is.
-        let mut objects = LibraryObjects::new(found(true), |_| None);
+        let mut objects = LibraryObjects::new(found(true), |_| None, &Book::default());
         assert!(objects.take(2, &Stand { bounds: None, ..stand([0.; 4]) }, None, &finishes(&surfaces)).is_some());
         // Half a script is no translation.
         assert!(
-            LibraryObjects::new(found(false), |_| None).take(1, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).is_none()
+            LibraryObjects::new(found(false), |_| None, &Book::default())
+                .take(1, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces))
+                .is_none()
         );
     }
 
@@ -371,7 +379,7 @@ mod tests {
         let take = |row: Value, measured: bool| {
             let placed = BTreeMap::from([(1, BTreeMap::from([("Width".to_owned(), json!(1200.0000001))]))]);
             let found = BTreeMap::from([(("guid".into(), "revision".into()), vec![(row, placed)])]);
-            let mut objects = LibraryObjects::new(found, |_| None);
+            let mut objects = LibraryObjects::new(found, |_| None, &Book::default());
             let taken = objects.take_opening(1, [1200., 2100., 850.], 300., measured, &finishes(&HashMap::new()));
             taken.map(|taken| (taken.values, objects.parts[0].definition["parameters"].as_array().unwrap().len()))
         };
@@ -392,6 +400,63 @@ mod tests {
     }
 
     #[test]
+    fn library_globals_control_placement_acceptance_and_survive_project_and_object_roundtrips() {
+        use openarchistudio_core::ids::Guid;
+        use openarchistudio_core::model::Element;
+        use openarchistudio_core::model_options::{Combination, Field, Library};
+
+        let mut session = Session::new();
+        let [on, off] = [41, 42].map(|n| Guid::seeded(10, n));
+        for (key, active) in [(on, true), (off, false)] {
+            let switch = Field { name: "Display".into(), kind: "yesno".into(), values: vec![json!(active)], ..Default::default() };
+            let library = Library { name: "Furniture".into(), guid: "furniture".into(), fields: vec![switch], ..Default::default() };
+            session
+                .model_mut()
+                .model_options
+                .sets
+                .insert(key, Combination { name: active.to_string(), libraries: vec![library], ..Default::default() });
+        }
+        session.model_mut().model_options.model = Some(on);
+        session.model_mut().model_options.plan = Some(off);
+        let id = Guid::seeded(10, 43).as_u128();
+        let source = Guid::seeded(10, 44).to_string();
+        let row = json!({"whole":true,"definition":{"name":"Screen","category":"generic",
+            "parameters":[{"name":"ShowPanel","kind":"number","formula":"0"}],
+            "view_bindings":{"ShowPanel":{"library":"furniture","field":"display","kind":"yesno","plan":false}},
+            "forms":[{"profile":[[0,0],[420,0],[420,40],[0,40]],"from":0,"to":860,"visible":"ShowPanel"}]}});
+        let found = BTreeMap::from([((source.clone(), "revision".into()), vec![(row, BTreeMap::from([(id, BTreeMap::new())]))])]);
+        let mut library = LibraryObjects::new(found, |_| None, &session.model.model_options);
+        let stand = Stand { at: [100., 200.], angle: 0., mirrored: false, size: [420., 40., 860.], bounds: Some([100., 520., 200., 240.]) };
+        let placed = library.take(id, &stand, None, &finishes(&HashMap::new())).unwrap();
+        assert!(!placed.values.contains_key("ShowPanel"));
+        let mut definitions = ObjectDefinitions::default();
+        let item = json!({"at":stand.at, "level":session.model.guid(100000)});
+        definitions.place(Some(source), (placed.definition, library.definition(placed.definition)), placed.values, ("component", id, item));
+        let mut report = Compatibility::default();
+        definitions.install(&mut session, &Progress::new(), &mut report).unwrap();
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        session.model_mut().resolve();
+        sync_attributes(session.model_mut());
+        let (reopened, _) = Model::read(&session.model.to_json().unwrap()).unwrap();
+        assert_eq!(reopened.model_options, session.model.model_options);
+        let count = |model: &Model| {
+            let Some(Element::Component(c)) = model.elements.get(native_guid(id)) else { panic!("missing screen") };
+            assert!(!c.params.contains_key("ShowPanel"));
+            model.component_local_pieces(c).len()
+        };
+        assert_eq!(count(&reopened), 1);
+        assert_eq!(count(&reopened.with_model_options(Some(off))), 0);
+        assert_eq!(count(&reopened.with_model_options(Some(on))), 1);
+        let definition = &reopened.objects["Screen"];
+        let mut data = serde_json::to_value(definition).unwrap();
+        data["name"] = json!("Screen");
+        let oas = openarchistudio_oas::encode(data).unwrap();
+        let mut other = Session::new();
+        other.execute("object", &json!({"definition":oas})).unwrap();
+        assert_eq!(other.model.objects["Screen"].view_bindings, definition.view_bindings);
+    }
+
+    #[test]
     fn translated_windows_share_one_variant_and_edit_their_own_size_and_divisions() {
         use openarchistudio_core::ids::Guid;
 
@@ -408,7 +473,7 @@ mod tests {
             (second, BTreeMap::from([("Divisions".to_owned(), json!(3))])),
         ]);
         let found = BTreeMap::from([((source.clone(), "revision".into()), vec![(row, placed)])]);
-        let mut library = LibraryObjects::new(found, |_| None);
+        let mut library = LibraryObjects::new(found, |_| None, &Book::default());
         let mut objects = ObjectDefinitions::default();
         let mut session = Session::new();
         let wall = session.execute("wall", &json!({"points":[[0,0],[6000,0]],"height":3000})).unwrap()["ids"][0].clone();
@@ -447,7 +512,7 @@ mod tests {
     #[test]
     fn one_surface_all_over_covers_the_bodies_without_any() {
         let surfaces = HashMap::from([(7, "Oak".to_owned()), (9, "Steel".to_owned())]);
-        let mut objects = LibraryObjects::new(found(true), |id| (id == 1).then_some(9));
+        let mut objects = LibraryObjects::new(found(true), |id| (id == 1).then_some(9), &Book::default());
         let free = Stand { at: [0.; 2], angle: 0., mirrored: false, size: [0.; 3], bounds: None };
         let coated = objects.take(1, &free, Some(9), &finishes(&surfaces)).unwrap();
         let own = objects.take(2, &free, None, &finishes(&surfaces)).unwrap();

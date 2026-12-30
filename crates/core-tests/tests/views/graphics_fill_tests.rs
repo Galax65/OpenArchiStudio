@@ -249,6 +249,76 @@ fn no_fill_plan_cut_and_projection_are_independent() {
 }
 
 #[test]
+fn model_view_combinations_keep_hidden_openings_in_the_model_and_restore_their_symbols() {
+    use openarchistudio_core::ids::Guid;
+    let mut s = Session::new();
+    s.script(include_str!("../../../../ci/object-window.txt")).unwrap();
+    let door = run(&mut s, "door", json!({"at":[2000,0]}))["id"].as_u64().unwrap();
+    let window = 100006;
+    coloured_floor(&mut s);
+    let before = plan(&s, 100000);
+    let code = Guid::new();
+    let set = json!({"name":"Apertures","construction":{"doors":{"showing":"opening","outline":false},"windows":{"showing":"hidden"}}});
+    let book = json!({"sets":{(code.to_string()):set}});
+    run(&mut s, "model_options", json!({"catalogue":book}));
+    assert_eq!(lines(&before, door), lines(&plan(&s, 100000), door));
+    run(&mut s, "graphics", json!({"view":100000,"model_options":code,"view_code":"West"}));
+    let after = plan(&s, 100000);
+    assert!(owned(&after, window).is_empty());
+    assert!(s.model.elements.get(window).is_some());
+    assert_ne!(lines(&before, door), lines(&after, door));
+    assert!(after.pick_all(after.view.px(P2(4000., 100.)), 1.).contains(&100002), "the hidden cut closes the wall");
+    // Inside a cut the host is intentionally selectable. Check the visible floor, not the picking stack.
+    assert_eq!(pixel(&after, P2(2000., 70.)), FLOOR_COLOR, "the door leaves an opening");
+    assert_ne!(pixel(&after, P2(4000., 70.)), FLOOR_COLOR, "the hidden window leaves a continuous wall");
+    assert!(s.execute("model_options", &json!({"catalogue":{}})).is_err());
+    assert!(s.execute("graphics", &json!({"view":100000,"model_options":Guid::new()})).is_err());
+    let saved = s.model.to_json().unwrap();
+    let reopened = Model::from_json(&saved).unwrap();
+    reopened.check().unwrap();
+    let graphics = openarchistudio_core::graphics::graphics_of(&reopened, 100000).unwrap();
+    assert_eq!(graphics.model_options_id, Some(code));
+    assert_eq!(graphics.view_code.as_deref(), Some("West"));
+    assert_eq!(reopened.model_options, s.model.model_options);
+    run(&mut s, "undo", json!({}));
+    let restored = plan(&s, 100000);
+    for id in [door, window] {
+        assert_eq!(lines(&before, id), lines(&restored, id));
+    }
+}
+
+#[test]
+fn model_view_combinations_show_shaft_symbols_or_the_opening_alone_and_keep_model_cuts_intact() {
+    use openarchistudio_core::ids::Guid;
+    let mut s = Session::new();
+    let floor = run(&mut s, "floor", json!({"level":100001,"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]]}))["id"].as_u64().unwrap();
+    let shaft = run(&mut s, "shaft", json!({"boundary":[[3000,3000],[4000,3000],[4000,5000],[3000,5000]]}))["id"].as_u64().unwrap();
+    let before = lines(&plan(&s, 100000), shaft);
+    assert!(!before.is_empty());
+    let saved = Guid::new();
+    let other = Guid::new();
+    let catalogue = json!({"sets":{
+        (saved.to_string()): {"name":"Contour","construction":{"openings":"opening"}},
+        (other.to_string()): {"name":"Cover","construction":{"openings":"hidden"}}
+    }});
+    run(&mut s, "model_options", json!({"catalogue":catalogue}));
+    run(&mut s, "graphics", json!({"view":100000,"model_options":saved}));
+    let outline = lines(&plan(&s, 100000), shaft);
+    assert!(!outline.is_empty() && outline.len() < before.len());
+    let cut = lines(&plan(&s, 100001), floor);
+    for v in [100000, 100001] {
+        run(&mut s, "graphics", json!({"view":v,"model_options":other}));
+    }
+    assert!(owned(&plan(&s, 100000), shaft).is_empty());
+    assert_ne!(cut, lines(&plan(&s, 100001), floor));
+    let face = [[0., 0., 2900.], [8000., 0., 2900.], [8000., 6000., 2900.], [0., 6000., 2900.]];
+    let m = s.model.as_ref();
+    assert!(m.less_shafts(&face, 100.).1.contains(&shaft));
+    assert!(m.with_model_options(Some(other)).less_shafts(&face, 100.).1.is_empty());
+    assert!(m.less_shafts(&face, 100.).1.contains(&shaft));
+}
+
+#[test]
 fn no_fill_opening_keeps_floor_jambs_and_leaf_without_bridging_gaps() {
     use openarchistudio_core::render::Prim;
     let mut s = Session::new();

@@ -69,6 +69,9 @@ pub(super) fn face(part: &Part, depth: &str) -> String {
 /// other inputs and require the very same visibility and edit rules for the two
 /// dimensions. Their common lower bound is the larger of the two minima.
 pub(super) fn paired(original: &Value, mut next: Value, limits: [String; 2]) -> Option<Value> {
+    if original["view_bindings"] != next["view_bindings"] {
+        return None;
+    }
     let fields = original["parameters"].as_array()?;
     for field in next["parameters"].as_array()? {
         let kept = fields.iter().find(|p| p["name"] == field["name"])?;
@@ -125,6 +128,14 @@ fn opening_master_paired_axes_keep_both_minima_and_respect_access() {
     assert_eq!(joined["parameters"][0]["input"]["min_expr"], "max((x)*1000,(y)*1000)");
     assert_eq!(joined["parameters"][1]["formula"], "Width");
     assert!(paired(&def, def.clone(), ["x".into(), "other".into()]).is_none());
+    let fixed = def.clone();
+    def["view_bindings"] = json!({"Show":{"library":"screen","field":"grille","kind":"yesno","plan":false}});
+    def["parameters"].as_array_mut().unwrap().push(json!({"name":"Show","kind":"number","formula":"1"}));
+    def["forms"] = json!([{"visible":"Show"}]);
+    assert!(paired(&def, fixed, limits()).is_none());
+    let live = paired(&def, def.clone(), limits()).unwrap();
+    assert_eq!(live["view_bindings"], def["view_bindings"]);
+    assert_eq!(live["forms"][0]["visible"], "Show");
     def["parameters"][1]["input"]["locked"] = json!("1");
     assert!(paired(&def, def.clone(), limits()).is_none());
 }

@@ -369,6 +369,8 @@ impl Project<'_> {
         let mut placed = openarchistudio_core::engine::PlacedParts::new();
         let mut tables = openarchistudio_core::engine::PlacedTables::new();
         let db = self.db;
+        let (mut options, mut globals) = library::model_globals(db, self.progress, |id, issue| self.report.partial(id, issue))?;
+        let need_panels = !globals.is_empty();
         let mut wanted = |id: Id, part: Id, wall: Value| {
             if let Some(key) = library::revision(db, db.get(id), db.get(part))
                 && let Some(table) = Params::table(db, part)
@@ -394,7 +396,7 @@ impl Project<'_> {
                 }
             }
         }
-        if !requests.is_empty() || !tables.is_empty() {
+        if !requests.is_empty() || !tables.is_empty() || need_panels {
             let mut local = BTreeMap::new();
             let mut pictures = LibraryPictures::default();
             let mut embedded_complete = true;
@@ -410,7 +412,9 @@ impl Project<'_> {
                             if !ext.eq_ignore_ascii_case("bmp") && requests.contains_key(&name.to_lowercase()) {
                                 local.entry(name.to_lowercase()).or_insert(payload);
                             }
-                        } else if !tables.is_empty() && leaf.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gsm")) {
+                        } else if (!tables.is_empty() || need_panels)
+                            && leaf.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("gsm"))
+                        {
                             // Include unplaced macros: an exact revision can refer to them by GUID.
                             parts.push((id, leaf, payload));
                         }
@@ -423,10 +427,11 @@ impl Project<'_> {
                 }
             }
             let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
-            let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !tables.is_empty()) {
+            let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !tables.is_empty() || need_panels)
+            {
                 let (libraries, complete) = library_sources(source);
                 let (mut artwork, converted) =
-                    read(&libraries, &missing, &tables, &parts, &mut |id, issue| self.report.partial(id, issue), &|| {
+                    read(&libraries, &missing, &tables, &mut globals, &parts, &mut |id, issue| self.report.partial(id, issue), &|| {
                         self.progress.cancelled()
                     })?;
                 placed = converted;
@@ -476,6 +481,11 @@ impl Project<'_> {
                 }
             }
         }
+        for panel in globals {
+            let set = options.sets.get_mut(&native_guid(panel.id)).ok_or("missing model options set")?;
+            set.libraries.push(panel.library);
+        }
+        self.session.model_mut().model_options = options;
         Ok((surfaces, placed, tiles))
     }
 }

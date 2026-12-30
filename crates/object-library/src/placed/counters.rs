@@ -80,6 +80,7 @@ fn settings(def: &Value, axes: &[&str], controls: &Inputs) -> Option<Value> {
                     | "plan_forms"
                     | "locals"
                     | "parameters"
+                    | "view_bindings"
                     | "name"
                     | "types"
                     | "library_id"
@@ -89,8 +90,12 @@ fn settings(def: &Value, axes: &[&str], controls: &Inputs) -> Option<Value> {
     {
         return None;
     }
-    if fields.iter().any(|p| axes.iter().any(|&axis| p["name"] == axis) || !p["formula"].is_null() || p["input"].get("valid_if").is_some())
-    {
+    // A view binding is shared, never a placement value. Compare its
+    // identity and fallback in the grouping key below.
+    let bound = |p: &Value| p["name"].as_str().is_some_and(|key| def["view_bindings"].get(key).is_some());
+    if fields.iter().any(|p| {
+        axes.iter().any(|&axis| p["name"] == axis) || (!p["formula"].is_null() && !bound(p)) || p["input"].get("valid_if").is_some()
+    }) {
         return None;
     }
     let mut keys = controls.clone();
@@ -285,7 +290,12 @@ fn build(made: &[Placed], controls: &[Controls], axes: &[&str], rows: &[usize]) 
         append(dst, src, &gate, "symbols", MAX_SYMBOLS, &names)?;
 
         for (&id, fields) in placed {
-            if src["parameters"].as_array()?.iter().any(|p| p["name"].as_str().is_none_or(|k| !fields.contains_key(k))) {
+            if src["parameters"]
+                .as_array()?
+                .iter()
+                .filter(|p| p["formula"].is_null())
+                .any(|p| p["name"].as_str().is_none_or(|k| !fields.contains_key(k)))
+            {
                 return None;
             }
             let mut all = fields.clone();
@@ -423,6 +433,26 @@ mod tests {
             }),
         )]);
         ((row, p), Controls { axes, ..Default::default() })
+    }
+
+    #[test]
+    fn placement_counters_preserve_identical_library_globals_and_separate_different_ones() {
+        for same in [false, true] {
+            let (mut made, controls): (Vec<_>, Vec<_>) = [rack(100, 2), rack(101, 4)].into_iter().unzip();
+            for (i, (row, _)) in made.iter_mut().enumerate() {
+                let def = &mut row["definition"];
+                def["parameters"].as_array_mut().unwrap().push(json!({"name":"Show","kind":"number","formula":"1"}));
+                def["view_bindings"] = json!({"Show":{"library":"rack","kind":"yesno","field":"grille","plan":!same && i == 1}});
+                def["forms"][0]["visible"] = json!("Show");
+            }
+            combine(&mut made, &controls);
+            assert_eq!(made.len(), if same { 1 } else { 2 });
+            let (row, placed) = &made[0];
+            let def = &row["definition"];
+            assert_eq!(def["view_bindings"]["Show"]["field"], "grille");
+            assert!(def["forms"].as_array().unwrap().iter().all(|f| f["visible"].as_str().unwrap().contains("Show")));
+            assert!(placed.values().all(|p| !p.contains_key("Show")));
+        }
     }
 
     #[test]

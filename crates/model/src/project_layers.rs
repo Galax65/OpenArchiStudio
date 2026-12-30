@@ -182,6 +182,12 @@ pub enum Representation {
 #[serde(default, deny_unknown_fields)]
 pub struct PlanSymbol {
     pub stories: Stories,
+    /// Project this element down to the plan's absolute display limit, if set.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub absolute_limit: bool,
+    /// The hosted roof window uses the skylight controls of a view.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skylight: bool,
     /// Only for global plan markers without a model level (e.g. a grid).
     /// A wall or opening always follows the current level of its owner.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -269,6 +275,21 @@ pub fn automatic(e: &Element) -> u32 {
         "topography" | "toposolid" | "site" | "terrain" => 10,
         "room" | "space" => 11,
         _ => 0,
+    }
+}
+
+impl Element {
+    pub fn has_projection_limit(&self) -> bool {
+        matches!(
+            self,
+            Element::Wall(_)
+                | Element::Column(_)
+                | Element::StructuralColumn(_)
+                | Element::Beam(_)
+                | Element::Shell(_)
+                | Element::Morph(_)
+                | Element::Roof(_)
+        )
     }
 }
 

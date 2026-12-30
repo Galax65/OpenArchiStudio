@@ -216,6 +216,8 @@ pub(super) fn render_view(s: &mut Session, p: &Value) -> R {
         // As the view asked for says: what it hides, its filters and template, its section box.
         let look = Look::of_3d_view(m, three);
         let scene = view3d::Scene::for_look(m, &look);
+        let look = scene.look_in_stories(&look);
+
         // Through the view's lens, if it's in perspective, and from as high as the eye is put.
         let held = three.and_then(|v| match m.elements.get(v) {
             Some(Element::View3D(v3)) => Some(v3.clone()),
@@ -266,7 +268,9 @@ pub(super) fn render_view(s: &mut Session, p: &Value) -> R {
         _ => None,
     });
     if let Some((id, name, kind)) = cut {
-        let (png, notes) = render::section_png_noted(m, id, render::section_fit(m, id, w3, h3)).map_err(|e| bad(c, e))?;
+        let (png, notes) =
+            render::section_png_noted(m, id, render::saved_window(m, id, w3, h3).unwrap_or_else(|| render::section_fit(m, id, w3, h3)))
+                .map_err(|e| bad(c, e))?;
         return png_reply(c, p, png, with_notes(json!({"width": w3, "height": h3, "view": name, "kind": kind}), &notes));
     }
     // A rebar detail, by name or id: drawn as a sheet draws it, at its scale.
@@ -733,6 +737,9 @@ pub(super) fn edited_sun(c: &str, p: &Value, mut sun: graphics::Sun) -> Result<g
 /// categories' and its filters' alone.
 pub(super) fn edit_graphics(c: &str, m: &Model, p: &Value, g: &mut Graphics, of_template: bool) -> Result<(), String> {
     let given = |k: &str| !absent(p.get(k));
+    if of_template && ["zoom", "zoom_fit", "zoom_ignore", "rotation"].iter().any(|k| p.get(k).is_some()) {
+        return Err(bad(c, "the initial window belongs to an individual view"));
+    }
     let views_own = ["hide_elements", "show_elements", "elements", "layers", "orientation"];
     if of_template && let Some(k) = views_own.iter().find(|k| given(k)).or(p.get("template").map(|_| &"template")) {
         return Err(bad(c, format!("`{k}` is a view's own; a template holds categories, filters, a phase and design options")));
@@ -768,12 +775,55 @@ pub(super) fn edit_graphics(c: &str, m: &Model, p: &Value, g: &mut Graphics, of_
     if flag(c, p, "reset")? {
         *g = Graphics::default();
     }
+    if of_template && (p.get("model_options").is_some() || p.get("view_code").is_some() || p.get("view_name_from_source").is_some()) {
+        return Err(bad(c, "model view options and view ID belong to a view"));
+    }
+    if let Some(value) = p.get("model_options") {
+        g.model_options_id = serde_json::from_value(value.clone()).map_err(|_| bad(c, "expected a combination GUID or null"))?;
+        m.model_options.check_id(g.model_options_id).map_err(|e| bad(c, e))?;
+    }
+    if p.get("view_name_from_source").is_some() {
+        g.view_name_from_source = flag(c, p, "view_name_from_source")?;
+    }
+    if let Some(value) = p.get("stories_3d") {
+        if of_template {
+            return Err(bad(c, "stories_3d belongs to an individual 3D view"));
+        }
+        g.stories_3d = serde_json::from_value(value.clone()).map_err(|e| bad(c, format!("stories_3d: {e}")))?;
+    }
+    if let Some(value) = p.get("dimension_format") {
+        if of_template {
+            return Err(bad(c, "dimension format belongs to an individual view"));
+        }
+        g.dimension_format = serde_json::from_value(value.clone()).map_err(|e| bad(c, format!("dimension_format: {e}")))?;
+    }
+    if let Some(value) = p.get("view_code") {
+        g.view_code = serde_json::from_value(value.clone()).map_err(|_| bad(c, "expected a view ID or null"))?;
+    }
+    if let Some(v) = p.get("zoom") {
+        g.zoom = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("zoom: {e}")))?;
+    }
+    if let Some(a) = angle_param(c, p, "rotation")? {
+        g.rotation = a;
+    }
+    if let Some(fit) = optional_flag(c, p, "zoom_fit")? {
+        g.zoom_fit = fit;
+    }
+    if let Some(ignore) = optional_flag(c, p, "zoom_ignore")? {
+        g.zoom_ignore = ignore;
+    }
     match p.get("orientation") {
         v if absent(v) => {}
         Some(Value::String(o)) if o == "project_north" || o == "project" => g.orientation = graphics::Orientation::ProjectNorth,
         Some(Value::String(o)) if o == "true_north" || o == "true" => g.orientation = graphics::Orientation::TrueNorth,
         Some(v) => return Err(bad(c, format!("`orientation` is project_north or true_north, not {v}"))),
         None => {}
+    }
+    if let Some(value) = p.get("structure") {
+        if of_template {
+            return Err(bad(c, "structural display belongs to an individual view"));
+        }
+        g.structure = serde_json::from_value(value.clone()).map_err(|e| bad(c, format!("structure: {e}")))?;
     }
     if let Some(patch) = p.get("projection") {
         if patch.is_null() {
@@ -945,9 +995,13 @@ pub(super) fn edit_graphics(c: &str, m: &Model, p: &Value, g: &mut Graphics, of_
 pub(super) fn graphics_reply(g: &Graphics) -> Value {
     let hidden: Vec<&String> = g.categories.iter().filter(|(_, o)| o.hidden).map(|(k, _)| k).collect();
     json!({
+        "model_options": g.model_options_id, "view_code": g.view_code, "view_name_from_source":g.view_name_from_source,
+        "stories_3d":g.stories_3d,
+        "dimension_format": g.dimension_format,
         "hidden": hidden, "categories": g.categories, "filters": g.filters, "layers": g.layers,
         "phase": g.phase, "phase_filter": g.phase_filter, "options": g.options,
-        "scale": g.scale, "detail": g.detail, "visual_style": g.style,
+        "scale": g.scale, "detail": g.detail, "visual_style": g.style, "structure":g.structure,
+        "zoom":g.zoom, "rotation":g.rotation, "zoom_fit":g.zoom_fit, "zoom_ignore":g.zoom_ignore,
         "background_grid": g.background_grid, "orientation": g.orientation, "projection":g.projection, "sun":g.sun,
     })
 }

@@ -501,6 +501,7 @@ pub(super) fn delete_parameter(
         return Err(bad(c, format!("object \"{object}\" has no parameter `{name}` to delete")));
     };
     f.parameters.remove(at);
+    f.view_bindings.remove(name);
     f.types.values_mut().for_each(|t| {
         t.remove(name);
     });
@@ -801,6 +802,7 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
         let mut object: Map<String, Value> = [
             "library_id",
             "library_source",
+            "view_bindings",
             "localized_names",
             "category",
             "kind",
@@ -947,6 +949,7 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
     let keys = [
         "library_id",
         "library_source",
+        "view_bindings",
         "localized_names",
         "category",
         "kind",
@@ -1080,6 +1083,9 @@ pub(super) fn edit_definition_owned(s: &mut Session, mut p: Value) -> R {
         let source: crate::object::LibrarySource = serde_json::from_value(value.clone()).map_err(|e| field("library_source", e))?;
         source.check().map_err(|e| bad(c, e))?;
         f.library_source = Some(source);
+    }
+    if let Some(value) = p.get("view_bindings") {
+        f.view_bindings = serde_json::from_value(value.clone()).map_err(|e| field("view_bindings", e))?;
     }
     if let Some(names) = p.get("localized_names").filter(|v| !v.is_null()) {
         let names: BTreeMap<String, String> = serde_json::from_value(names.clone()).map_err(|e| field("localized_names", e))?;

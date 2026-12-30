@@ -33,6 +33,7 @@ fn range_json(r: &ViewRange) -> Value {
             o.entry(key).or_insert(json!("associated"));
         }
         o.entry("top").or_insert(Value::Null);
+        o.entry("absolute_limit").or_insert(Value::Null);
     }
     v
 }
@@ -50,19 +51,14 @@ fn bases(m: &Model, p: Plane, level: Guid) -> Vec<Base> {
             .into_iter()
             .take(MOST_LEVELS)
             .map(|(id, _)| Base::Level(m.guid(id)))
-            .chain(std::iter::once(Base::Unlimited))
+            .chain([Base::Unlimited, Base::ProjectZero])
+            .chain((1..=m.levels().len().clamp(2, MOST_LEVELS) as i16).map(|n| match (p, n) {
+                (Plane::Top, 1) => Base::Above,
+                (_, 1) => Base::Below,
+                (Plane::Top, n) => Base::Stories(n),
+                (_, n) => Base::Stories(-n),
+            }))
             .collect(),
-    }
-}
-
-/// `b` in a plan of `level` as a level by name: its own, the one above or below it (none there, Unlimited).
-fn specific(m: &Model, level: Guid, b: Base) -> Base {
-    let named = |g: Option<Guid>| g.map_or(Base::Unlimited, Base::Level);
-    match b {
-        Base::Associated => Base::Level(level),
-        Base::Above => named(m.level_above(level)),
-        Base::Below => named(m.level_below(level)),
-        other => other,
     }
 }
 
@@ -70,6 +66,8 @@ fn specific(m: &Model, level: Guid, b: Base) -> Base {
 fn base_name(m: &Model, b: Base) -> String {
     match b {
         Base::Associated => t("Associated Level").to_string(),
+        Base::ProjectZero => t("Project Zero").to_string(),
+        Base::Stories(n) => format!("{} × {}", t(if n > 0 { "Level Above" } else { "Level Below" }), n.unsigned_abs()),
         Base::Above => t("Level Above").to_string(),
         Base::Below => t("Level Below").to_string(),
         Base::Unlimited => t("Unlimited").to_string(),
@@ -130,8 +128,11 @@ impl ViewRangeDialog {
         let mut texts = Vec::new();
         for p in Plane::ALL {
             let (base, offset) = range.plane(p);
-            let list = bases(m, p, level);
-            let now = specific(m, level, base);
+            let mut list = bases(m, p, level);
+            let now = if base == Base::Associated { Base::Level(level) } else { base };
+            if !list.contains(&now) {
+                list.push(now);
+            }
             let place = list.iter().position(|b| *b == now).unwrap_or(0);
             d.at.push(place);
             d.held.push((base, place));
@@ -139,6 +140,7 @@ impl ViewRangeDialog {
             d.bases.push(list);
             texts.push(m.field(offset));
         }
+        texts.push(range.absolute_limit.map(|z| m.field(z)).unwrap_or_default());
         d.offsets = edits(texts);
         Ok(d)
     }
@@ -163,6 +165,15 @@ impl ViewRangeDialog {
             // A plan's own level by name is its associated level, as files have always held it.
             let base = if base == Base::Level(self.level) { Base::Associated } else { base };
             r = r.with(p, base, offset);
+        }
+        let limit = self.offsets.get(Plane::ALL.len()).map(typed).unwrap_or_default();
+        if !limit.trim().is_empty() {
+            r.absolute_limit = Some(
+                self.units
+                    .parse(&limit)
+                    .filter(|x| x.is_finite())
+                    .ok_or_else(|| tf("{}: the offset is a length", &[t("Absolute display limit")]))?,
+            );
         }
         Ok(r)
     }
@@ -210,6 +221,14 @@ impl Discipline for ViewRangeDialog {
             })
             .collect();
         let mut out = vec![Section::new("", rows)];
+        out.push(Section::new(
+            "",
+            vec![vec![
+                Cell::text(t("Absolute display limit"), 240.),
+                Cell::text(t("Project Zero"), 130.),
+                Cell::field(Plane::ALL.len(), t("Absolute display limit"), self.units.name(), 110.),
+            ]],
+        ));
         out.push(Section::new(
             "",
             vec![vec![Cell::text(

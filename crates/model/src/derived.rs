@@ -714,6 +714,8 @@ impl Lookup {
 #[derive(Default)]
 pub struct Derived {
     pub drawings: crate::sheet::Cache,
+    /// Set only on a temporary rendering model, never on project geometry.
+    pub(crate) hide_shafts: bool,
     /// The lookup, with the elements' token and version it is of.
     now: Mutex<Option<(u64, u64, Arc<Lookup>)>>,
     /// The lookup of the model this was copied from, with the token and version of the elements it is of.
@@ -784,6 +786,7 @@ struct KeptShapes {
     cut: HashMap<crate::component_geometry::Key, Arc<Vec<crate::object::Piece>>>,
     cut_state: (u64, u64),
     cut_layers: Option<crate::shared::Identity<crate::project_layers::Book>>,
+    cut_options: Option<crate::model_options::Revision>,
 }
 
 impl KeptShapes {
@@ -1286,6 +1289,7 @@ impl Derived {
         let state = model.cut_state();
         if let Ok(kept) = self.shapes.lock()
             && kept.cut_state == state
+            && kept.cut_options.as_ref().is_some_and(|o| o.is_of(model))
             && kept.cut_layers.as_ref().is_some_and(|l| l.is_of(&model.project_layers))
             && kept.are_of(model)
             && let Some(pieces) = kept.cut.get(key)
@@ -1297,8 +1301,12 @@ impl Derived {
             if !kept.are_of(model) {
                 *kept = KeptShapes::of(model);
             }
-            // The model's intersection groups can change the operator without an element edit.
-            if kept.cut_state != state || kept.cut_layers.as_ref().is_none_or(|l| !l.is_of(&model.project_layers)) {
+            // Intersection groups and view-dependent operators can change without an element edit.
+            if kept.cut_state != state
+                || kept.cut_layers.as_ref().is_none_or(|l| !l.is_of(&model.project_layers))
+                || kept.cut_options.as_ref().is_none_or(|o| !o.is_of(model))
+            {
+                kept.cut_options = Some(crate::model_options::Revision::of(model));
                 kept.cut_layers = Some(model.project_layers.identity());
                 kept.cut.clear();
                 kept.cut_state = state;
@@ -1375,6 +1383,7 @@ impl Clone for Derived {
     /// were cloned from the elements this lookup is of, as they were then.
     fn clone(&self) -> Derived {
         Derived {
+            hide_shafts: self.hide_shafts,
             drawings: Default::default(),
             now: Mutex::new(None),
             parent: self.current(),

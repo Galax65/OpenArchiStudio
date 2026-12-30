@@ -142,7 +142,7 @@ pub(crate) fn rows(ui: &mut Ui, o: &mut OptionsText, category: Category, units: 
         } else {
             follow.clone()
         };
-        egui::ComboBox::from_id_salt((salt, "text-rotation")).selected_text(&picked).width(w).show_ui(ui, |ui| {
+        crate::dropdown::sized(ui, (salt, "text-rotation"), w).selected_text(&picked).show_ui(ui, |ui| {
             for name in [&follow, &rotates, &upright] {
                 ui.selectable_value(&mut picked, (*name).clone(), name.as_str());
             }

@@ -55,12 +55,17 @@ pub type PlacedPart = (Value, std::collections::BTreeMap<u128, std::collections:
 
 pub type PlacedParts = std::collections::BTreeMap<PartRevision, Vec<PlacedPart>>;
 
+/// The reader adds labels and choices to all combinations. Only the
+/// two working windows supply script defaults to placements.
+pub type ModelGlobals<'a> = [openarchistudio_oas::model_options::ProjectLibrary<'a>];
+
 /// A project's embedded parts are records (id, leaf name, payload), never paths
 /// to open. Report unreadable records by id without discarding valid siblings.
 pub type LibraryReader = fn(
     &[std::path::PathBuf],
     &std::collections::BTreeSet<String>,
     &PlacedTables,
+    &mut ModelGlobals<'_>,
     &[(u128, String, &[u8])],
     &mut dyn FnMut(u128, &str),
     &dyn Fn() -> bool,

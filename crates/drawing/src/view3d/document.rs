@@ -327,7 +327,12 @@ pub(crate) fn plan_shadows(m: &Model, members: &BTreeSet<Id>, d: &mut Drawing, l
 
 pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, look: &Look) -> Option<Drawing> {
     let members = doc.members.as_ref().map(|keys| keys.iter().filter_map(|&g| m.elements.id(g)).collect::<BTreeSet<_>>());
+    let snapshot = m.with_geometry_options(look.model_options_id);
+    let m = snapshot.as_ref();
     let scene = Scene::new_among_cancellable(m, members.as_ref(), look.joins, &|| false)?;
+    let look = scene.look_in_stories(look);
+    let look = look.as_ref();
+
     let size = P2(f64::from(view.width), f64::from(view.height));
     let mut cam = Camera {
         width: view.width,

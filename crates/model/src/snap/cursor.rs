@@ -40,14 +40,35 @@ impl Cursor {
         // A sweep across the entire building must not retain every
         // evaluated object. Discard old shapes between picks.
         self.nearby.trim();
-        pick(m, view, p, reach, from, square, o, under, avoid, &self.look, &mut self.nearby)
+        self.nearby.focus = focus(p, reach, from, square);
+        let found = pick(m, view, p, reach, from, square, o, under, avoid, &self.look, &mut self.nearby);
+        #[cfg(any(test, feature = "oracles"))]
+        if crate::oracles::held() {
+            // The uncached query lends every stroke. Check the actual hit,
+            // including the guide, tie order and chosen owner.
+            assert_eq!(found, super::snap_without(m, view, p, reach, from, square, o, under, avoid));
+        }
+        found
     }
+}
+
+/// Only straight segments and points come from a component's cached
+/// projection. Every eligible segment (including those used to find
+/// crossings or perpendiculars) meets this box. The broad phase and its
+/// cap on components stay centred at the raw pointer. Here we must use
+/// the point the solver will actually test after an orthogonal step.
+fn focus(p: P2, reach: Reach, from: &[P2], square: bool) -> Option<[P2; 2]> {
+    let at = if square && let Some(&last) = from.last() { orthogonal_step(last, p).0 } else { p };
+    let radius = reach.point.max(reach.line) + TOL;
+    let pad = P2(radius, radius);
+    (at.is_finite() && radius.is_finite() && radius >= 0.).then_some([at - pad, at + pad])
 }
 
 type BoxAndOrigin = (Option<[[f64; 3]; 2]>, Option<P2>);
 
 #[derive(Default)]
 pub(super) struct Nearby {
+    focus: Option<[P2; 2]>,
     pub(super) boxes: HashMap<Id, BoxAndOrigin>,
     pub(super) holes: HashMap<Id, Option<walls::Hole>>,
     walls: HashMap<Id, Vec<P2>>,
@@ -56,6 +77,11 @@ pub(super) struct Nearby {
 }
 
 impl Nearby {
+    #[cfg(any(test, feature = "oracles"))]
+    pub(super) fn empty(&self) -> Self {
+        Self { focus: self.focus, ..Self::default() }
+    }
+
     fn trim(&mut self) {
         if self.boxes.len() + self.holes.len() + self.walls.len() > 4096 || self.objects.len() > MAX_COMPONENTS * 4 || self.points > 131_072
         {
@@ -71,8 +97,8 @@ impl Nearby {
         })
     }
 
-    pub(super) fn symbol(&mut self, m: &Model, id: Id, c: &Component, components: &mut Components) -> &Symbol {
-        self.objects.entry(id).or_insert_with(|| {
+    pub(super) fn symbol(&mut self, m: &Model, id: Id, c: &Component, components: &mut Components) -> Option<&Symbol> {
+        let symbol = self.objects.entry(id).or_insert_with(|| {
             let rings = components.plan_rings(c);
             let nodes = object_nodes(c, rings.iter().flatten().copied());
             let mut snaps = Vec::new();
@@ -96,8 +122,18 @@ impl Nearby {
                         Stroke::Point(..) => 2,
                     })
                     .sum::<usize>();
-            Symbol { nodes, rings, snaps, strokes }
-        })
+            let mut symbol = Symbol { nodes, rings, snaps, strokes, bounds: None };
+            if self.focus.is_some() {
+                symbol.bounds = symbol.extent();
+            }
+            symbol
+        });
+        if let (Some([a, b]), Some([lo, hi])) = (self.focus, symbol.bounds)
+            && (a.0 > hi.0 || a.1 > hi.1 || b.0 < lo.0 || b.1 < lo.1)
+        {
+            return None;
+        }
+        Some(symbol)
     }
 }
 
@@ -112,9 +148,29 @@ pub(super) struct Symbol {
     rings: Vec<Vec<P2>>,
     snaps: Vec<P2>,
     strokes: Vec<Stroke>,
+    bounds: Option<[P2; 2]>,
 }
 
 impl Symbol {
+    /// Include symbol-only marks, grip points and moved symbols. Their
+    /// extents need not be contained in the object's 3D envelope.
+    fn extent(&self) -> Option<[P2; 2]> {
+        let marks = self.strokes.iter().flat_map(|stroke| match stroke {
+            Stroke::Line(pts) | Stroke::Ring(pts) => pts.as_slice(),
+            Stroke::Point(p, _) => std::slice::from_ref(p),
+        });
+        let mut lo = P2(f64::INFINITY, f64::INFINITY);
+        let mut hi = P2(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in self.nodes.iter().flatten().chain(self.rings.iter().flatten()).chain(&self.snaps).chain(marks) {
+            if !p.is_finite() {
+                return None;
+            }
+            lo = P2(lo.0.min(p.0), lo.1.min(p.1));
+            hi = P2(hi.0.max(p.0), hi.1.max(p.1));
+        }
+        (lo.0 <= hi.0).then_some([lo, hi])
+    }
+
     pub(super) fn lend(&self, s: &mut Scene, id: Id, near: impl Fn(&[P2]) -> bool) {
         if let Some(nodes) = self.nodes {
             for (i, p) in nodes.into_iter().enumerate() {
@@ -147,5 +203,70 @@ impl Symbol {
                 Stroke::Ring(ring) => s.ring(ring, Some(id)),
             }
         }
+    }
+}
+
+#[test]
+fn cursor_limits_dense_component_projections_at_the_solved_point() {
+    use serde_json::json;
+    let view = 100000;
+    let mut m = Model::new("Rows");
+    let level = m.guid(view);
+    m.objects.insert(
+        "Board".into(),
+        serde_json::from_value(json!({
+            "types":{"Oak":{}},
+            "symbols":[{"line":[[0,0],[120,0]]}]
+        }))
+        .unwrap(),
+    );
+    let mut ids = Vec::new();
+    for y in 0..24 {
+        let c: Component = serde_json::from_value(json!({"object":"Board","variant":"Oak","level":level,"at":[0,y*80]})).unwrap();
+        ids.push(m.insert(Element::Component(c)));
+    }
+    let model = Arc::new(m);
+    let mut cursor = Cursor::default();
+    let options = Snaps::default();
+    let from = [P2(-700., 0.)];
+    let mut check = |at, square, avoid: &BTreeSet<Id>| {
+        let reach = Reach { point: 5., line: 14. };
+        let found = cursor.snap_without(&model, view, at, reach, &from, square, &options, &[], avoid);
+        assert_eq!(found, super::snap_without(&model, view, at, reach, &from, square, &options, &[], avoid));
+        found
+    };
+    let empty = BTreeSet::new();
+    let at = P2(120., 160.);
+    assert_eq!(check(at, false, &empty).source, Some(ids[2]));
+    assert_eq!(check(at, true, &empty).source, Some(ids[0]));
+    assert_ne!(check(at, true, &BTreeSet::from([ids[0]])).source, Some(ids[0]));
+    assert_eq!(check(P2(120., 320.), false, &empty).source, Some(ids[4]));
+    // The full set was still ranked and cached. The next frame can
+    // change the reach, exclusions and Shift without rebuilding it.
+    assert_eq!(cursor.nearby.objects.len(), ids.len());
+    let mut components = Components::new(&model);
+    let mut kept = Vec::new();
+    for id in ids.iter().copied() {
+        let Some(Element::Component(c)) = model.elements.get(id) else { panic!("missing board") };
+        if cursor.nearby.symbol(&model, id, c, &mut components).is_some() {
+            kept.push(id);
+        }
+    }
+    assert_eq!(kept, [ids[4]]);
+}
+
+#[test]
+fn cursor_projection_bounds_cover_all_marks_and_both_snap_radii() {
+    let s = Symbol {
+        nodes: Some([P2(-80., 1.); 9]),
+        rings: vec![vec![P2(-7., -4.), P2(4., 2.)]],
+        snaps: vec![P2(75., 0.)],
+        strokes: vec![Stroke::Point(P2(0., -13.), Kind::Anchor), Stroke::Ring(vec![P2(1., 9.)]), Stroke::Line(vec![P2(3., 21.)])],
+        bounds: None,
+    };
+    assert_eq!(s.extent(), Some([P2(-80., -13.), P2(75., 21.)]));
+    for reach in [Reach { point: 20., line: 5. }, Reach { point: 2., line: 20. }] {
+        let [lo, hi] = focus(P2(8., 9.), reach, &[], false).unwrap();
+        assert!(lo.0 <= -12. && lo.1 <= -11. && hi.0 >= 28. && hi.1 >= 29.);
     }
 }

@@ -753,8 +753,8 @@ fn rule_fields_from_type(m: &Model, name: &str, d: &mut SystemDraft) {
 
 fn system_fields(ui: &mut Ui, model: &Model, d: &mut SystemDraft) {
     ui.horizontal(|ui| {
-        let l = ui.label(t("Kind"));
-        let c = egui::ComboBox::from_id_salt("framing-system-kind").selected_text(&d.kind).show_ui(ui, |ui| {
+        let l = crate::dropdown::label(ui, 128., t("Kind"));
+        let c = crate::dropdown::sized(ui, "framing-system-kind", 240.).selected_text(&d.kind).show_ui(ui, |ui| {
             for kind in ["wall", "joists", "rafters", "manual"] {
                 ui.selectable_value(&mut d.kind, kind.into(), kind);
             }
@@ -788,10 +788,10 @@ fn system_fields(ui: &mut Ui, model: &Model, d: &mut SystemDraft) {
         });
     };
     ui.horizontal(|ui| {
-        let l = ui.label(t("Framing Rule"));
+        let l = crate::dropdown::label(ui, 128., t("Framing Rule"));
         let current = if d.framing_type.trim().is_empty() { t("None") } else { d.framing_type.as_str() };
         let before = d.framing_type.clone();
-        let c = egui::ComboBox::from_id_salt("framing-system-framing-type").selected_text(current).width(220.0).show_ui(ui, |ui| {
+        let c = crate::dropdown::sized(ui, "framing-system-framing-type", 240.).selected_text(current).show_ui(ui, |ui| {
             ui.selectable_value(&mut d.framing_type, String::new(), t("None"));
             for name in model.types.framing.keys() {
                 ui.selectable_value(&mut d.framing_type, name.clone(), name);
@@ -1007,7 +1007,7 @@ fn members_fields(ui: &mut Ui, model: &Model, d: &mut MembersDraft) {
         ui.end_row();
         for (i, row) in d.rows.iter_mut().enumerate() {
             ui.add(TextEdit::singleline(&mut row.key).desired_width(95.0));
-            ComboBox::from_id_salt(("framing-member-role", i)).selected_text(&row.role).width(95.0).show_ui(ui, |ui| {
+            crate::dropdown::sized(ui, ("framing-member-role", i), 95.).selected_text(&row.role).show_ui(ui, |ui| {
                 for role in openarchistudio_core::framing::Role::ALL {
                     ui.selectable_value(&mut row.role, role.name().to_string(), role.name());
                 }
@@ -1021,9 +1021,8 @@ fn members_fields(ui: &mut Ui, model: &Model, d: &mut MembersDraft) {
             for value in [&mut row.width, &mut row.depth, &mut row.plies] {
                 ui.add(TextEdit::singleline(value).desired_width(50.0));
             }
-            ComboBox::from_id_salt(("framing-member-material", i))
+            crate::dropdown::sized(ui, ("framing-member-material", i), 110.)
                 .selected_text(if row.material.is_empty() { t("None") } else { row.material.as_str() })
-                .width(110.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut row.material, String::new(), t("None"));
                     for name in model.materials.keys() {

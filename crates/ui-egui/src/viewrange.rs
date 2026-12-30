@@ -5,7 +5,7 @@
 //! plan (Associated Level, the level above or below), or Unlimited. OK and Apply run `modify` on the plans; the core keeps the
 //! planes in order and says which is out of place against which.
 
-use egui::{Align, Button, ComboBox, Context, Id as UiId, Layout, RichText, TextEdit, TextureHandle, Ui, vec2};
+use egui::{Align, Button, Context, Id as UiId, Layout, RichText, TextEdit, TextureHandle, Ui, vec2};
 use openarchistudio_core::model::{Element, Guid, Id, Model};
 use openarchistudio_core::view_range::{Base, Plane, ViewRange};
 use openarchistudio_i18n::msg;
@@ -41,6 +41,8 @@ pub(crate) enum Mode {
 #[derive(Clone)]
 pub(crate) struct RangeForm {
     rows: [Row; 4],
+    original: ViewRange,
+    absolute_limit: Option<String>,
     mode: Mode,
     picture: Option<TextureHandle>,
 }
@@ -53,40 +55,39 @@ pub(crate) fn range_json(r: &ViewRange) -> Value {
             o.entry(key).or_insert(json!("associated"));
         }
         o.entry("top").or_insert(Value::Null);
+        o.entry("absolute_limit").or_insert(Value::Null);
     }
     v
 }
 
-/// What a plane may be measured from, in the order the list shows them. One plan's: every level by name, low to high, then
-/// Unlimited (the cut plane its own level alone). Else: the plan's own level, the next one up (the top) or down (the bottom
-/// and the view depth), and Unlimited.
+/// A named level stays fixed. A story count follows the owning level,
+/// even when an intermediate story is added or deleted.
 fn bases(m: &Model, p: Plane, mode: Mode) -> Vec<Base> {
-    match (mode, p) {
-        (Mode::Plan(level), Plane::Cut) => vec![Base::Level(level)],
-        (Mode::Plan(_), _) => {
-            m.levels().into_iter().map(|(id, _)| Base::Level(m.guid(id))).chain(std::iter::once(Base::Unlimited)).collect()
-        }
-        (Mode::Relative, Plane::Cut) => vec![Base::Associated],
-        (Mode::Relative, Plane::Top) => vec![Base::Associated, Base::Above, Base::Unlimited],
-        (Mode::Relative, _) => vec![Base::Associated, Base::Below, Base::Unlimited],
+    let own = match mode {
+        Mode::Plan(level) => Base::Level(level),
+        Mode::Relative => Base::Associated,
+    };
+    if p == Plane::Cut {
+        return vec![own];
     }
-}
-
-/// `b` in a plan of `level` as a level by name: its own, the one above or below it (none there, Unlimited).
-fn specific(m: &Model, level: Guid, b: Base) -> Base {
-    let named = |g: Option<Guid>| g.map_or(Base::Unlimited, Base::Level);
-    match b {
-        Base::Associated => Base::Level(level),
-        Base::Above => named(m.level_above(level)),
-        Base::Below => named(m.level_below(level)),
-        other => other,
-    }
+    let mut choices: Vec<Base> = match mode {
+        Mode::Plan(_) => m.levels().into_iter().map(|(id, _)| Base::Level(m.guid(id))).collect(),
+        Mode::Relative => vec![own],
+    };
+    choices.extend([if p == Plane::Top { Base::Above } else { Base::Below }, Base::ProjectZero, Base::Unlimited]);
+    choices
 }
 
 /// What the list calls `b`.
-fn base_name(m: &Model, b: Base) -> String {
+fn base_name(m: &Model, b: Base, mode: Mode) -> String {
     match b {
         Base::Associated => t("Associated Level").to_string(),
+        Base::Above | Base::Below | Base::Stories(_) if matches!(mode, Mode::Plan(_)) => {
+            let up = matches!(b, Base::Above | Base::Stories(2..));
+            format!("{} ×", t(if up { "Level Above" } else { "Level Below" }))
+        }
+        Base::Stories(n) => t(if n > 0 { "Level Above" } else { "Level Below" }).to_string(),
+        Base::ProjectZero => t(msg!("Project Zero")).to_string(),
         Base::Above => t("Level Above").to_string(),
         Base::Below => t("Level Below").to_string(),
         Base::Unlimited => t("Unlimited").to_string(),
@@ -100,22 +101,36 @@ impl RangeForm {
         let row = |p: Plane| {
             let (base, offset) = r.plane(p);
             let base = match mode {
-                Mode::Plan(level) => specific(m, level, base),
-                Mode::Relative => base,
+                Mode::Plan(level) if base == Base::Associated => Base::Level(level),
+                _ => base,
             };
             Row { base, offset: m.field(offset) }
         };
-        RangeForm { rows: Plane::ALL.map(row), mode, picture: None }
+        RangeForm { rows: Plane::ALL.map(row), original: *r, absolute_limit: r.absolute_limit.map(|z| m.field(z)), mode, picture: None }
     }
 
     /// The range as typed, or what is wrong with it.
     pub(crate) fn range(&self, m: &Model) -> Result<ViewRange, String> {
-        let mut r = ViewRange::default();
+        // Preserve precision when a length is displayed in rounded units.
+        let length = |text: &str, original: Option<f64>, name: &str| {
+            original
+                .filter(|&x| text == m.field(x))
+                .or_else(|| m.units.parse(text).filter(|x| x.is_finite()))
+                .ok_or_else(|| tf("{}: the offset is a length", &[t(name)]).to_string())
+        };
+        let mut r = ViewRange {
+            absolute_limit: self
+                .absolute_limit
+                .as_ref()
+                .map(|s| length(s, self.original.absolute_limit, msg!("Absolute display limit")))
+                .transpose()?,
+            ..Default::default()
+        };
         for (p, row) in Plane::ALL.into_iter().zip(&self.rows) {
             let offset = match row.base {
                 Base::Unlimited => 0.0,
                 _ if row.offset.trim().is_empty() => 0.0,
-                _ => m.units.parse(&row.offset).ok_or_else(|| tf("{}: the offset is a length", &[t(label(p))]).to_string())?,
+                _ => length(&row.offset, Some(self.original.plane(p).1), label(p))?,
             };
             // A plan's own level by name is its associated level, as files have always held it.
             let base = match self.mode {
@@ -150,14 +165,40 @@ impl RangeForm {
                 let name = ui.label(t(label(p)));
                 let choices = bases(m, p, mode);
                 let c = ui.add_enabled_ui(choices.len() > 1, |ui| {
-                    ComboBox::from_id_salt(("view-range-base", i)).width(190.0).selected_text(base_name(m, row.base)).show_ui(ui, |ui| {
+                    crate::dropdown::sized(ui, ("view-range-base", i), 190.).selected_text(base_name(m, row.base, mode)).show_ui(ui, |ui| {
                         for b in choices {
-                            ui.selectable_value(&mut row.base, b, base_name(m, b));
+                            let selected = match row.base {
+                                Base::Stories(n) => {
+                                    if n > 0 {
+                                        Base::Above
+                                    } else {
+                                        Base::Below
+                                    }
+                                }
+                                base => base,
+                            };
+                            if ui.selectable_label(selected == b, base_name(m, b, mode)).clicked() && selected != b {
+                                row.base = b;
+                            }
                         }
                     })
                 });
                 c.inner.response.labelled_by(name.id);
-                ui.label(t("Offset"));
+                ui.horizontal(|ui| {
+                    if matches!(row.base, Base::Above | Base::Below | Base::Stories(_)) {
+                        let mut count = if let Base::Stories(n) = row.base { n.unsigned_abs() } else { 1 };
+                        if ui.add(egui::DragValue::new(&mut count).range(1..=i16::MAX as u16)).labelled_by(name.id).changed() {
+                            let up = matches!(row.base, Base::Above | Base::Stories(2..));
+                            row.base = match (up, count) {
+                                (true, 1) => Base::Above,
+                                (false, 1) => Base::Below,
+                                (true, n) => Base::Stories(n as i16),
+                                (false, n) => Base::Stories(-(n as i16)),
+                            };
+                        }
+                    }
+                    ui.label(t("Offset"));
+                });
                 let unlimited = row.base == Base::Unlimited;
                 // Its list and its offset both go by the plane's name, a list and a field.
                 ui.add_enabled(!unlimited, TextEdit::singleline(&mut row.offset).desired_width(110.0))
@@ -167,6 +208,18 @@ impl RangeForm {
             }
         });
         ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let enabled = &mut self.absolute_limit;
+            let mut active = enabled.is_some();
+            let limit = ui.checkbox(&mut active, t(msg!("Absolute display limit")));
+            if limit.changed() {
+                *enabled = active.then(|| m.field(0.));
+            }
+            if let Some(text) = enabled {
+                ui.label(t(msg!("Project Zero")));
+                ui.add(TextEdit::singleline(text).desired_width(110.)).labelled_by(limit.id);
+            }
+        });
         let note = match mode {
             Mode::Plan(_) => t("The cut plane is always over the plan's own level. Top ≥ Cut Plane ≥ Bottom ≥ View Depth."),
             Mode::Relative => {
@@ -303,5 +356,28 @@ impl BimApp {
             d.error = Some(e);
         }
         false
+    }
+}
+
+#[test]
+fn view_range_form_retains_story_counts_and_can_clear_project_zero() {
+    let m = Model::new("Studio");
+    let level = m.guid(m.levels()[0].0);
+    let r = ViewRange { absolute_limit: Some(0.), ..Default::default() }
+        .with(Plane::Top, Base::Stories(4), 0.125)
+        .with(Plane::Bottom, Base::ProjectZero, -12.375)
+        .with(Plane::Depth, Base::Stories(-2), -8.125);
+    for mode in [Mode::Plan(level), Mode::Relative] {
+        let mut form = RangeForm::new(&m, &r, mode);
+        assert_eq!(form.range(&m).unwrap(), r);
+        form.rows[1].offset = m.field(1550.);
+        form.absolute_limit = Some(m.field(-905.));
+        let changed = form.range(&m).unwrap();
+        assert_eq!(changed, ViewRange { cut: 1550., absolute_limit: Some(-905.), ..r });
+        form.absolute_limit = None;
+        let patch = range_json(&form.range(&m).unwrap());
+        assert_eq!(patch.get("absolute_limit"), Some(&Value::Null));
+        assert_eq!(patch["top_from"], json!({"stories":4}));
+        assert_eq!(patch["depth_from"], json!({"stories":-2}));
     }
 }

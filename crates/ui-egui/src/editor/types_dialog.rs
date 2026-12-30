@@ -113,9 +113,16 @@ impl ObjectEditor {
                 (self.params, self.types, self.forms, self.symbols) = (e.params, e.types, e.forms, e.symbols);
                 (self.adaptive, self.connectors, self.planes, self.lines) = (e.adaptive, e.connectors, e.planes, e.lines);
                 self.locals = e.locals;
+                self.view_bindings = e.view_bindings;
+                self.plan_points = e.plan_points;
+                self.dimensions = e.dimensions;
+                self.nested_instances = e.nested_instances;
                 self.options = e.options;
             }
             Err(_) => {
+                if let Some(binding) = self.view_bindings.remove(old) {
+                    self.view_bindings.insert(new.to_owned(), binding);
+                }
                 for p in self.params.iter_mut().filter(|p| p.name.trim() == old) {
                     p.name = new.to_string();
                 }
@@ -138,6 +145,7 @@ impl ObjectEditor {
         s.execute("object", &p)?;
         s.execute("object", &json!({"name": self.name.trim(), "delete_parameter": [name]}))?;
         self.params.retain(|p| p.name.trim() != name);
+        self.view_bindings.remove(name);
         for (_, set) in &mut self.types {
             set.remove(name);
         }
@@ -239,7 +247,7 @@ fn type_row(ed: &mut ObjectEditor, ui: &mut Ui) {
         ui.label(t("Type name:"));
         let names: Vec<String> = ed.types.iter().map(|(n, _)| n.clone()).collect();
         let now = names.get(ed.picked).cloned().unwrap_or_default();
-        if let Some(n) = pick(ui, t("Type Name").to_string(), &now, &names)
+        if let Some(n) = pick(ui, t("Type Name").to_string(), &now, &names, VALUE_W)
             && let Some(i) = names.iter().position(|x| *x == n)
         {
             ed.picked = i;
@@ -365,7 +373,7 @@ fn row(
                 Holds::Material | Holds::LineStyle | Holds::FillPattern => {
                     let mut options = vec![String::new()];
                     options.extend(entries.names(kind).iter().filter(|name| !name.is_empty()).cloned());
-                    if let Some(m) = cell(ui, VALUE_W, |ui| pick(ui, value_label, &text, &options)) {
+                    if let Some(m) = cell(ui, VALUE_W, |ui| pick(ui, value_label, &text, &options, VALUE_W)) {
                         text = m;
                     }
                 }
@@ -587,44 +595,42 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
             if e.is_shared {
                 // The project's loaded dictionaries by name, or any other file by its path.
                 let loaded: Vec<(&String, &String)> = base.dictionaries.iter().map(|(n, r)| (n, &r.path)).collect();
-                if !loaded.is_empty() {
-                    ui.horizontal(|ui| {
+                let shared_width = 300.0;
+                Grid::new("shared-parameter-source").num_columns(2).spacing(vec2(12., 6.)).show(ui, |ui| {
+                    if !loaded.is_empty() {
                         let l = ui.label(t("Dictionary:"));
                         let now = loaded.iter().find(|(_, p)| **p == e.file).map_or_else(|| t("(none)").to_string(), |(n, _)| (*n).clone());
-                        let c = ComboBox::from_id_salt("object-parameter-dictionary").selected_text(now).width(300.0).show_ui(ui, |ui| {
-                            for (name, path) in &loaded {
-                                if ui.selectable_label(e.file == **path, name.as_str()).clicked() {
-                                    e.file = (*path).clone();
+                        let c =
+                            crate::dropdown::sized(ui, "object-parameter-dictionary", shared_width).selected_text(now).show_ui(ui, |ui| {
+                                for (name, path) in &loaded {
+                                    if ui.selectable_label(e.file == **path, name.as_str()).clicked() {
+                                        e.file = (*path).clone();
+                                    }
                                 }
-                            }
-                        });
+                            });
                         c.response.labelled_by(l.id);
-                    });
-                }
-                ui.horizontal(|ui| {
+                        ui.end_row();
+                    }
                     let l = ui.label(t("Path"));
-                    ui.add_sized([300.0, ui.spacing().interact_size.y], TextEdit::singleline(&mut e.file)).labelled_by(l.id);
-                });
-                match &e.read {
-                    Some((_, Ok(list))) => {
+                    ui.add_sized([shared_width, ui.spacing().interact_size.y], TextEdit::singleline(&mut e.file)).labelled_by(l.id);
+                    ui.end_row();
+                    if let Some((_, Ok(list))) = &e.read {
                         let names: Vec<String> = list.iter().map(|(_, n, ..)| n.clone()).collect();
                         let now = list.iter().find(|(g, ..)| Some(*g) == e.shared).map(|(_, n, ..)| n.clone()).unwrap_or_default();
-                        ui.horizontal(|ui| {
-                            ui.label(t("Parameter:"));
-                            if let Some(n) = pick(ui, t("Shared parameter").to_string(), &now, &names)
-                                && let Some((g, name, kind, of, instance)) = list.iter().find(|(_, x, ..)| *x == n)
-                            {
-                                (e.shared, e.name, e.kind, e.of) = (Some(*g), name.clone(), *kind, *of);
-                                if let Some(instance) = instance {
-                                    e.instance = *instance;
-                                }
+                        ui.label(t("Parameter:"));
+                        if let Some(n) = pick(ui, t("Shared parameter").to_string(), &now, &names, shared_width)
+                            && let Some((g, name, kind, of, instance)) = list.iter().find(|(_, x, ..)| *x == n)
+                        {
+                            (e.shared, e.name, e.kind, e.of) = (Some(*g), name.clone(), *kind, *of);
+                            if let Some(instance) = instance {
+                                e.instance = *instance;
                             }
-                        });
+                        }
+                        ui.end_row();
                     }
-                    Some((_, Err(why))) => {
-                        ui.label(RichText::new(why).color(pal().error));
-                    }
-                    None => {}
+                });
+                if let Some((_, Err(why))) = &e.read {
+                    ui.label(RichText::new(why).color(pal().error));
                 }
             }
             // A shared parameter's name and kind are the file's.
@@ -648,14 +654,12 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                 let l = ui.label(t("Type of Parameter:"));
                 ui.add_enabled_ui(own, |ui| {
                     let was = e.kind;
-                    let c = ComboBox::from_id_salt("object-parameter-kind").selected_text(t(kind_name(e.kind))).width(180.0).show_ui(
-                        ui,
-                        |ui| {
+                    let c =
+                        crate::dropdown::sized(ui, "object-parameter-kind", 260.0).selected_text(t(kind_name(e.kind))).show_ui(ui, |ui| {
                             for k in KINDS {
                                 ui.selectable_value(&mut e.kind, k, t(kind_name(k)));
                             }
-                        },
-                    );
+                        });
                     c.response.labelled_by(l.id);
                     // The group follows the kind while it is the kind's own.
                     if e.kind != was && e.group == kind_group(was) {
@@ -666,7 +670,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                 if e.kind == Holds::ObjectVariant {
                     let l = ui.label(t("Category:"));
                     let shown = e.of.map_or_else(|| t("(none)").to_string(), category_label);
-                    let c = ComboBox::from_id_salt("object-parameter-of").selected_text(shown).width(180.0).show_ui(ui, |ui| {
+                    let c = crate::dropdown::sized(ui, "object-parameter-of", 260.0).selected_text(shown).show_ui(ui, |ui| {
                         for c in CATEGORIES {
                             if ui.selectable_label(e.of == Some(c), category_label(c)).clicked() {
                                 e.of = Some(c);
@@ -679,7 +683,7 @@ fn editing(ctx: &Context, ed: &mut ObjectEditor, base: &Model) {
                 let l = ui.label(t("Group parameter under:"));
                 // Revit's groups, then the headings of the object's own.
                 let own: Vec<Under> = headings(&ed.params).into_iter().filter(|g| matches!(g, Under::Own(_))).collect();
-                let c = ComboBox::from_id_salt("object-parameter-group").selected_text(t(e.group.label())).width(180.0).show_ui(ui, |ui| {
+                let c = crate::dropdown::sized(ui, "object-parameter-group", 260.0).selected_text(t(e.group.label())).show_ui(ui, |ui| {
                     for g in Group::ALL.into_iter().map(Under::Group).chain(own) {
                         let label = t(g.label()).to_string();
                         ui.selectable_value(&mut e.group, g, label);
@@ -790,4 +794,38 @@ fn commit(ed: &mut ObjectEditor, e: &Editing) -> Result<(), String> {
     }
     ed.types_dialog.selected = Some(name);
     Ok(())
+}
+
+#[test]
+fn view_bound_parameter_rename_and_removal_follow_the_object_draft() {
+    let mut session = Session::new();
+    let data = json!({
+        "name":"Screen","category":"generic","types":{"Base":{}},
+        "parameters":[{"name":"Handle","kind":"number","formula":"1"}],
+        "view_bindings":{"Handle":{"library":"screen","field":"grip","kind":"yesno","plan":true}},
+        "symbols":[{"line":[[0,0],[100,0]]}],
+        "plan_points":[{"at":[10,20],"source_id":7,"visible":"Handle"}]
+    });
+    session.execute("object", &data).unwrap();
+    let mut editor = ObjectEditor::of("Screen", &session.model.objects["Screen"]);
+    let old = editor.draft();
+    editor.rename_everywhere("Handle", "Grip");
+    let changed = editor.draft();
+    editor.put_back(old);
+    assert!(editor.view_bindings.contains_key("Handle"));
+    assert_eq!(editor.plan_points, session.model.objects["Screen"].plan_points);
+    editor.put_back(changed);
+    let load = editor.command(&session.model).unwrap();
+    session.execute("object", &load).unwrap();
+    let (project, _) = Model::read(&session.model.to_json().unwrap()).unwrap();
+    let object = &project.objects["Screen"];
+    assert_eq!(object.view_bindings["Grip"].field, "grip");
+    assert!(!object.view_bindings.contains_key("Handle"));
+    assert_eq!(object.snap_points(&object.values("Base", &BTreeMap::new()).unwrap()).unwrap().len(), 1);
+    editor.plan_points[0].visible = None;
+    editor.delete_parameter(&session.model, "Grip").unwrap();
+    let load = editor.command(&session.model).unwrap();
+    session.execute("object", &load).unwrap();
+    assert!(session.model.objects["Screen"].view_bindings.is_empty());
+    assert!(session.model.objects["Screen"].parameters.is_empty());
 }
