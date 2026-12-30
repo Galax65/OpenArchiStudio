@@ -2127,6 +2127,21 @@ fn prism_sheet_a_flat_tool_cannot_cut_and_an_intersection_needs_its_volume() {
 }
 
 #[test]
+fn opening_master_prism_distinguishes_edge_visibility_from_a_missing_side() {
+    let shape = "prism_ 4,0.07, 0,0,15, a,0,edgeCode, a,0.6,15, 0,0.6,15";
+    let edge = |mask| format!("edgeCode=15\nif flag then edgeCode={mask}\n{shape}");
+    let drawn = run_in("GSYM", "3DSC", &edge(13)).unwrap();
+    assert_eq!(drawn.forms, model(&shape.replace("edgeCode", "15")));
+    assert_eq!(drawn.forms.len(), 1);
+    assert!(drawn.forms[0].get("no_volume").is_none());
+    assert!(drawn.needs.is_empty());
+    assert!(drawn.issues.iter().any(|issue| issue.contains("conditional prism edge visibility")));
+    for mask in [-1, 5, 901, 4015] {
+        assert!(stop(&edge(mask)).contains("dynamic polygon edge"), "{mask}");
+    }
+}
+
+#[test]
 fn a_prism_without_its_sides_encloses_nothing() {
     let marked = |script: &str| model(script)[0].get("no_volume").is_some();
     assert!(!marked("prism_ 4, 0.02, 0,0,15, a,0,15, a,a,13, 0,a,15"));

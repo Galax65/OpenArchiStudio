@@ -155,16 +155,16 @@ pub(super) fn coat(v: Data<'_>) -> Option<usize> {
 
 /// What a part's plan is drawn with.
 #[derive(Clone, Copy, Default)]
-struct Drawn {
+pub(super) struct Drawn {
     /// Marks of its own, rather than what is seen of its body.
-    symbolic: bool,
+    pub(super) symbolic: bool,
     /// Some of them in pens the part chooses, and the grounds of its fills among those.
-    pens: bool,
+    pub(super) pens: bool,
     grounds: bool,
 }
 
 impl Drawn {
-    fn of(definition: &Value) -> Self {
+    pub(super) fn of(definition: &Value) -> Self {
         let marks = || definition["symbols"].as_array().into_iter().flatten();
         let inked = |mark: &Value| !mark["pen"].is_null();
         Self {

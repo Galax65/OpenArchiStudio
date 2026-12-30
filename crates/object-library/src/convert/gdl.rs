@@ -15,7 +15,7 @@ mod queue;
 const MAX_VARIABLES: usize = 2 * (source::MAX_SOURCE_FIELDS + source::MAX_ARRAY_CELLS) + 8192;
 pub(super) use algebra::Comparisons;
 pub(super) use array::LoopNames;
-pub(super) use cases::{Questions, settled};
+pub(super) use cases::{ChoiceAnswers, Questions, settled};
 pub(super) use cut::{Cut, settle};
 pub(super) use flow::Loaded;
 mod expr;
@@ -1838,7 +1838,21 @@ impl Context<'_> {
             }
             let status = if stride == 2 { "1" } else { &point[if stride == 5 { 3 } else { 2 }] };
             let show = plan && contour::visibility_bit(b, status);
-            let flag = match if show { Ok(1) } else { b.whole(status, "dynamic polygon edge") } {
+            // The first three bits of an ordinary 3D corner select
+            // line visibility. Native solids carry the face itself (8).
+            // Leave holes, arcs, open sides and plan strokes to the
+            // ordinary checks. Never infer a face from the default alone.
+            let closed = !plan
+                && number(status).is_err()
+                && cells::whole(b, status).is_some_and(|codes| !codes.is_empty() && codes.iter().all(|n| (8..=15).contains(n)));
+            let flag = match if show {
+                Ok(1)
+            } else if closed {
+                self.warn("conditional prism edge visibility requires review");
+                Ok(8)
+            } else {
+                b.whole(status, "dynamic polygon edge")
+            } {
                 Ok(flag) => flag,
                 Err(_)
                     if !plan

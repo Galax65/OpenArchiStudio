@@ -182,6 +182,8 @@ pub(in crate::convert::gdl) fn string_width(s: &Shared, text: &str, height: &str
     }
     // Exceeding a measurement limit must not consume the drawing's formula
     // budget. The layout only appends local expressions through Shared::named.
+    // A later expression can reuse one of the removed local numbers.
+    s.choice_answers.take();
     let mut names = s.names.borrow_mut();
     for (_, formula) in s.list.borrow_mut().drain(start..) {
         names.remove(&formula);

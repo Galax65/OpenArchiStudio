@@ -19,8 +19,8 @@ pub(in crate::convert) fn applicable(def: &Value, scripts: &source::Scripts) -> 
         && scripts.by_role.get("VLSC").is_some_and(|s| s.to_ascii_lowercase().contains("lock"))
 }
 
-// A single assignment in all allowed states. Leave inverses, conditional
-// expressions and divisions by other parameters to the ordinary reader.
+// The same assignment must hold in all allowed states. Minima, maxima
+// and switches are finite. Inverses and variable divisors are not.
 fn bounded(node: &Node) -> bool {
     match node {
         Node::Number(_) | Node::Name(_) => true,
@@ -33,9 +33,61 @@ fn bounded(node: &Node) -> bool {
                     _ => false,
                 })
         }
-        Node::Call(op, args) => matches!(op.as_str(), "sin" | "cos" | "abs") && args.len() == 1 && bounded(&args[0]),
-        Node::Op(..) => false,
+        Node::Call(op, args) => {
+            let arity = match op.as_str() {
+                "sin" | "cos" | "abs" | "not" => args.len() == 1,
+                "min" | "max" | "and" | "or" => !args.is_empty(),
+                "if" => args.len() == 3,
+                _ => false,
+            };
+            arity && args.iter().all(bounded)
+        }
+        Node::Op(op, a, b) => matches!(op, '=' | '<' | '>' | 'l' | 'g') && bounded(a) && bounded(b),
     }
+}
+
+/// PARAMETERS affects the next interpretation. A part can use a
+/// previously computed length in a different locked dimension. Expand
+/// such references only for locked, numeric definitions whose entire
+/// assignment chain can be checked against the placed table.
+fn expand_locked(
+    set: &BTreeMap<String, String>,
+    scripts: &source::Scripts,
+    name: &str,
+    expanded: &mut BTreeMap<String, String>,
+    stack: &mut Vec<String>,
+) -> Option<()> {
+    if expanded.contains_key(name) {
+        return Some(());
+    }
+    if stack.len() >= 12 || expanded.len() >= MAX_INPUTS || stack.iter().any(|key| key == name) {
+        return None;
+    }
+    stack.push(name.to_owned());
+    let mut out = String::new();
+    let raw = set.get(name)?;
+    for token in raw.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_') {
+        let word = token.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        if let Some(key) = word.strip_prefix("Input_")
+            && set.contains_key(key)
+            && scripts.fields.get(key).is_some_and(|(kind, _)| *kind == "length")
+        {
+            // The input is in mm, while the script computes metres.
+            out.push_str("(1000*(");
+            expand_locked(set, scripts, key, expanded, stack)?;
+            out.push_str(expanded.get(key)?);
+            out.push_str("))");
+            out.push_str(&token[word.len()..]);
+        } else {
+            out.push_str(token);
+        }
+        if out.len() > 900 {
+            return None;
+        }
+    }
+    stack.pop();
+    expanded.insert(name.to_owned(), out);
+    Some(())
 }
 
 fn locked_set(
@@ -108,8 +160,18 @@ pub(in crate::convert) fn probe(
         }
     }
     let mut outputs = BTreeMap::new();
-    for (raw, target) in &selected {
-        let expr = mm(set.get(raw)?);
+    let mut expanded = BTreeMap::new();
+    for raw in selected.keys() {
+        expand_locked(&set, scripts, raw, &mut expanded, &mut Vec::new())?;
+    }
+    // A field with its own UI, role or constraints must not silently
+    // become a formula. Private intermediates need agreement as well.
+    for (raw, expression) in &expanded {
+        let target = selected.get(raw).cloned().unwrap_or_else(|| format!("Input_{raw}"));
+        if !selected.contains_key(raw) && fields.contains_key(target.as_str()) {
+            return None;
+        }
+        let expr = mm(expression);
         if !bounded(&formula::parse(&expr).ok()?) {
             return None;
         }
@@ -120,7 +182,7 @@ pub(in crate::convert) fn probe(
                 return None;
             }
             match field["kind"].as_str()? {
-                "angle" => {}
+                "angle" | "integer" | "yesno" => {}
                 "length" => length = true,
                 _ => return None,
             }
@@ -128,7 +190,7 @@ pub(in crate::convert) fn probe(
         if !length && !target.starts_with("Input_") {
             return None;
         }
-        outputs.insert(target.clone(), expr);
+        outputs.insert(target, expr);
     }
     // A parameter edit can change the direction of an assignment even
     // when the initial values agree. Replay each named edit encountered
@@ -150,7 +212,7 @@ pub(in crate::convert) fn probe(
     for key in edits {
         vars.insert(settings::EDITING.into(), key.to_owned());
         let next = locked_set(&mut ctx, &mut b, entry, scripts, &vars);
-        if selected.keys().any(|key| next.get(key) != set.get(key)) {
+        if expanded.keys().any(|key| next.get(key) != set.get(key)) {
             return None;
         }
     }
@@ -165,8 +227,11 @@ impl Outputs {
                     return false;
                 };
                 let Some(&("length", expected)) = scripts.fields.get(raw) else { return false };
-                formula::eval(expr, &mut |id| values.get(id).and_then(Value::as_f64).ok_or_else(String::new))
-                    .is_ok_and(|n| (n - expected).abs() < 1e-5)
+                formula::eval(expr, &mut |id| {
+                    let v = values.get(id).ok_or_else(String::new)?;
+                    v.as_f64().or_else(|| v.as_bool().map(f64::from)).ok_or_else(String::new)
+                })
+                .is_ok_and(|n| (n - expected).abs() < 1e-5)
             })
     }
 
@@ -187,7 +252,7 @@ impl Outputs {
                 for values in placements.values_mut() {
                     values.remove(&name);
                 }
-            } else {
+            } else if !name.starts_with("Input_") {
                 params.push(output);
             }
         }
@@ -226,6 +291,42 @@ mod tests {
         let mut sections = crate::convert::Sections::default();
         let (result, ..) = crate::convert::read_on_worker(&Catalog::default(), &entry, Some((scripts.clone(), None)), &mut sections);
         (scripts, result.definition.unwrap(), sections.outputs)
+    }
+
+    #[test]
+    fn locked_dimensions_use_the_next_interpretation_for_dependent_lengths() {
+        let mut scripts = source::Scripts::default();
+        for (key, n) in [("rise", 300.), ("base", 90.), ("shelf", 390.)] {
+            scripts.scalar(key, "length", n).unwrap();
+        }
+        let mut set = BTreeMap::from([
+            ("shelf".into(), "((Input_base + Input_rise)/1000)".into()),
+            ("zzyzx".into(), "max(0.2,(Input_shelf/1000))".into()),
+        ]);
+        let expand = |set: &BTreeMap<String, String>| {
+            let mut expanded = BTreeMap::new();
+            expand_locked(set, &scripts, "zzyzx", &mut expanded, &mut Vec::new())?;
+            let expr = mm(expanded.get("zzyzx")?);
+            Some((expanded.into_keys().collect::<BTreeSet<_>>(), expr))
+        };
+        let (chain, expr) = expand(&set).unwrap();
+        assert_eq!(chain, BTreeSet::from(["zzyzx".to_owned(), "shelf".to_owned()]));
+        assert!(bounded(&formula::parse(&expr).unwrap()));
+        let eval = |rise: f64| {
+            formula::eval(&expr, &mut |name| match name {
+                "Input_base" => Ok(90.),
+                "Input_rise" => Ok(rise),
+                _ => panic!("read a stale intermediate {name}"),
+            })
+            .unwrap()
+        };
+        assert_eq!(eval(45.), 200.);
+        assert_eq!(eval(410.), 500.);
+        set.insert("shelf".into(), "Input_shelf/1000".into());
+        assert!(expand(&set).is_none());
+        for text in ["Input_base / Input_rise", "1 / 0", "if(Input_base,1,sqrt(Input_rise))"] {
+            assert!(!bounded(&formula::parse(text).unwrap()));
+        }
     }
 
     #[test]
@@ -269,6 +370,25 @@ mod tests {
         assert_eq!(read("Input_run", 0.), 850.);
         assert_eq!(read("Height", 90.), 850.);
         assert_eq!(read("Depth", 90.), 80.);
+    }
+
+    #[test]
+    fn locked_dimensions_agree_with_the_placed_boolean_switch() {
+        let mut scripts = source::Scripts::default();
+        scripts.scalar("zzyzx", "length", 650.).unwrap();
+        let outputs = Outputs {
+            fields: [("Height".to_owned(), "Input_base+if(Input_raised,Input_lift,0)".to_owned())].into(),
+            modes: BTreeMap::new(),
+        };
+        let mut values =
+            BTreeMap::from([("Input_base".into(), json!(530.)), ("Input_lift".into(), json!(120.)), ("Input_raised".into(), json!(true))]);
+        assert!(outputs.agrees(&scripts, &values));
+        values.insert("Input_raised".into(), json!(false));
+        assert!(!outputs.agrees(&scripts, &values));
+        scripts.fields.get_mut("zzyzx").unwrap().1 = 530.;
+        assert!(outputs.agrees(&scripts, &values));
+        values.insert("Input_raised".into(), json!("false"));
+        assert!(!outputs.agrees(&scripts, &values));
     }
 
     #[test]

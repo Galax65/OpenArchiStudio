@@ -1400,6 +1400,8 @@ struct Shared {
     choice: std::cell::RefCell<Option<Replay>>,
     /// What formulas came to where a test holds.
     settled: std::cell::RefCell<BTreeMap<(String, String), Option<f64>>>,
+    /// Proofs under one value of a selector, shared only within this pass.
+    choice_answers: std::cell::RefCell<gdl::ChoiceAnswers>,
     /// Normalisation of a pair of operands is independent of the surrounding guards.
     comparisons: std::cell::RefCell<gdl::Comparisons>,
 }
@@ -1407,6 +1409,7 @@ struct Shared {
 #[cfg(feature = "archicad")]
 impl Shared {
     fn use_limits(&mut self, limits: Option<std::rc::Rc<InputLimits>>) {
+        *self.choice_answers.get_mut() = Default::default();
         // The cross-placement cache key does not include the input domain.
         if limits.is_some() {
             self.questions = None;

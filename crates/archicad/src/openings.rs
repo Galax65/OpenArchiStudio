@@ -1,7 +1,7 @@
 //! Hosted openings. Keep widths, host and sill even without usable panels.
 use super::*;
 use object_definitions::Shape;
-use openarchistudio_core::project_layers::Representation;
+use openarchistudio_core::project_layers::{PlanSymbol, Representation};
 mod arch;
 mod arched_door;
 mod divided;
@@ -172,6 +172,32 @@ pub(super) fn framed(v: Data<'_>) -> Result<bool> {
     Ok(v.byte(116)? & THICKNESS_IS_PARAMETER != 0)
 }
 
+/// A frame or swing pen is a fallback for an opening without library ink.
+/// Setting a placement pen would override every PEN expression in the plan,
+/// including subsequent edits to the inputs that drive those expressions.
+fn library_symbol(definition: &Value, fallback: Option<u8>) -> PlanSymbol {
+    let drawn = objects::Drawn::of(definition);
+    let display = if drawn.symbolic { Representation::Symbolic } else { Representation::Projected };
+    let pen = if drawn.pens { None } else { fallback };
+    PlanSymbol { display, pen, ..Default::default() }
+}
+
+#[test]
+fn opening_symbol_pens_take_precedence_over_a_frame_hint() {
+    let def = json!({"symbols":[
+        {"line":[[0,0],[100,0]],"pen":"Outline"},
+        {"line":[[0,8],[100,8]],"pen":14}
+    ]});
+    let symbol = library_symbol(&def, Some(12));
+    assert_eq!(symbol.display, Representation::Symbolic);
+    assert_eq!(symbol.pen, None);
+    assert_eq!(library_symbol(&json!({"symbols":[{"line":[[0,0],[100,0]],"pen":"Outline"}]}), Some(12)).pen, None);
+    assert_eq!(library_symbol(&json!({"symbols":[{"line":[[0,0],[100,0]]}]}), Some(12)).pen, Some(12));
+    let projected = library_symbol(&json!({}), Some(12));
+    assert_eq!(projected.display, Representation::Projected);
+    assert_eq!(projected.pen, Some(12));
+}
+
 impl Project<'_> {
     pub(super) fn opening(&mut self, id: Id, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
         let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
@@ -200,7 +226,6 @@ impl Project<'_> {
         // A library's opening lines may have a separate, very fine pen.
         let symbol_pen = if !p.panels.is_empty() { p.get(if window { "gs_frame_pen" } else { "or_oplinepen" }) as usize } else { 0 };
         let pen = (1..=255).contains(&symbol_pen).then_some(symbol_pen as u8);
-        let symbol = |display| openarchistudio_core::project_layers::PlanSymbol { display, pen, ..Default::default() };
         // Validate against the same section that will evaluate the insert after placement.
         let model = &self.session.model;
         let thickness = model.opening_depth_at(model.wall(native_guid(wall_id)).ok_or("missing host wall")?, offset);
@@ -209,9 +234,7 @@ impl Project<'_> {
             item["flip_hand"] = json!(v.byte(118)? != 0);
             item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
             let definition = self.library.definition(taken.definition);
-            let drawn = definition["symbols"].as_array().is_some_and(|marks| !marks.is_empty());
-            let display = if drawn { Representation::Symbolic } else { Representation::Projected };
-            self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol(display));
+            self.session.model_mut().project_layers.symbols.insert(native_guid(id), library_symbol(definition, pen));
             let part = library::main_guid(self.db.one(v, "part")?);
             let command = if window { "window" } else { "door" };
             self.objects.place(part, (taken.definition, definition), taken.values, (command, id, item));
@@ -229,7 +252,7 @@ impl Project<'_> {
         } else {
             Representation::Projected
         };
-        self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol(display));
+        self.session.model_mut().project_layers.symbols.insert(native_guid(id), PlanSymbol { display, pen, ..Default::default() });
         let result = if let Some(label) = opening_cut(&mut s, &p, height, width) {
             Ok(label)
         } else {

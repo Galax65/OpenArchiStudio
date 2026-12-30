@@ -80,6 +80,7 @@ struct Terms<'a> {
     list: &'a [Local],
     read: Vec<&'a Local>,
     incomplete: bool,
+    missing: bool,
 }
 
 impl<'a> Terms<'a> {
@@ -90,6 +91,7 @@ impl<'a> Terms<'a> {
         let Some(pair) = Shared::local(self.list, name) else {
             // A missing local can turn up in a later pass.
             self.incomplete = true;
+            self.missing = true;
             return None;
         };
         if !self.incomplete {
@@ -474,10 +476,44 @@ impl Cases<'_, '_> {
     }
 }
 
+/// A guard can be checked for reachability, simplified for a dialog,
+/// then used to resolve many different stack depths. All three ask the
+/// same question at each value. Invalidate the answers on local rollback.
+#[derive(Default)]
+pub(in crate::convert) struct ChoiceAnswers {
+    formulas: BTreeMap<String, Vec<Answer>>,
+    bytes: usize,
+}
+
+struct Answer {
+    name: String,
+    bits: u64,
+    result: Option<f64>,
+}
+
 fn at_choice(shared: &Shared, list: &[Local], formula: &str, name: &str, value: f64) -> Option<f64> {
+    const LIMIT: usize = 512 << 10;
+    let bits = value.to_bits();
+    let mut saved = shared.choice_answers.borrow_mut();
+    if let Some(answers) = saved.formulas.get(formula)
+        && let Some(answer) = answers.iter().find(|a| a.bits == bits && a.name == name)
+    {
+        return answer.result;
+    }
     let mut terms = Terms { list, incomplete: true, ..Default::default() };
-    let mut cases =
-        Cases { shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+    let result = evaluate_choice(shared, &mut terms, formula, name, value);
+    // Charge for a separate key even where several values share its text.
+    // Exhaustion merely makes subsequent questions rebuild their graph.
+    let size = size_of::<(String, Vec<Answer>, Answer)>() + formula.len() + name.len();
+    if !terms.missing && size <= LIMIT - saved.bytes {
+        saved.bytes += size;
+        saved.formulas.entry(formula.to_owned()).or_default().push(Answer { name: name.into(), bits, result });
+    }
+    result
+}
+
+fn evaluate_choice(shared: &Shared, terms: &mut Terms<'_>, formula: &str, name: &str, value: f64) -> Option<f64> {
+    let mut cases = Cases { shared, terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
     let bound = cases.push(Node::Number(value))?;
     cases.named.insert(name.to_owned(), bound);
     let asked = cases.node(formula, 0)?;
@@ -851,6 +887,27 @@ pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formul
     };
     shared.settled.borrow_mut().insert(question, answer);
     answer
+}
+
+#[test]
+fn branch_search_placed_profile_shares_only_resolved_selector_questions_in_one_pass() {
+    let mut shared = Shared { on: true, ..Default::default() };
+    let mut limits = InputLimits { profile: true, ..Default::default() };
+    limits.choices.insert("Input_grid".into(), vec![1., 3.]);
+    shared.use_limits(Some(limits.into()));
+    assert_eq!(at_choice(&shared, &shared.list.borrow(), "Value_1", "Input_grid", 1.), None);
+    assert!(shared.choice_answers.borrow().formulas.is_empty());
+    let test = shared.named("(Input_grid)=(1)".into(), 0).unwrap();
+    assert!(profile_choice(&shared, &test));
+    let bytes = shared.choice_answers.borrow().bytes;
+    assert!(bytes > 0);
+    assert!(!excluded_by_choices(&shared, &None, &test));
+    assert_eq!(at_choice(&shared, &shared.list.borrow(), &test, "Input_grid", 1.), Some(1.));
+    assert_eq!(at_choice(&shared, &shared.list.borrow(), &test, "Input_grid", 3.), Some(0.));
+    assert_eq!(shared.choice_answers.borrow().bytes, bytes);
+    assert_eq!(at_choice(&shared, &shared.list.borrow(), &test, "Input_other", 1.), None);
+    shared.use_limits(None);
+    assert!(shared.choice_answers.borrow().formulas.is_empty());
 }
 
 #[test]
