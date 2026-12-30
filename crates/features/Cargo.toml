@@ -14,6 +14,9 @@ workspace = true
 # workspace asks for together, and the lowest crate of the core depends on it: so every selection shares one build of each crate.
 # It holds no code. When `cargo verify` reports a second build, crates/verify/CLAUDE.md says how to find the feature to add here.
 [dependencies]
+# The editor and the engine both use ahash. Match the editor's feature set when
+# testing the engine alone, so the two selections share its compiled library.
+ahash = { version = "0.8", default-features = false, features = ["no-rng"] }
 brotli-decompressor = "5"
 bytemuck = { version = "1", features = ["derive", "extern_crate_alloc", "min_const_generics"] }
 either = { version = "1", features = ["use_std"] }
@@ -31,6 +34,7 @@ smallvec = { version = "1", features = ["const_generics", "const_new", "union", 
 strict-num = "0.1"
 tiny-skia = { workspace = true, features = ["default"] }
 tiny-skia-path = "0.11"
+zerocopy = { version = "0.8", features = ["derive"] }
 
 # The Linux window brings these features to the libraries under the CLI
 # and integration tests as well. Only test selections use this crate.
