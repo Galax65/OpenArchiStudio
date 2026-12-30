@@ -5811,7 +5811,6 @@ pub const MAX_PROJECT_PARAMETERS: usize = 4096;
 /// The categories project parameters are for.
 pub const PARAMETER_CATEGORIES: [&str; 37] = [
     "wall",
-    "region",
     "floor",
     "ceiling",
     "roof",
@@ -5843,6 +5842,7 @@ pub const PARAMETER_CATEGORIES: [&str; 37] = [
     "downconductor",
     "groundconductor",
     "cable",
+    "region",
     "project",
     "material",
     "sheet",
