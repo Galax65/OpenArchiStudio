@@ -588,6 +588,9 @@ fn keeps_view_controls(before: &Builder, after: &Builder) -> bool {
         let reads = b.shared.reads(formulas);
         let mut inputs: BTreeSet<_> = b.inputs(|k| reads.contains(k)).into_iter().collect();
         inputs.extend(b.named.keys().chain(b.lettering.inputs.keys()).filter(|k| reads.contains(*k)).cloned());
+        if b.paired_minima.is_some() && inputs.contains("Width") {
+            inputs.insert("Height".into());
+        }
         inputs
     };
     [&["forms"][..], &["symbols", "plan_forms"][..]].into_iter().all(|keys| controls(before, keys).is_subset(&controls(after, keys)))
@@ -617,6 +620,32 @@ pub(super) fn opening_counts(run: Draw, names: &[String], pens: &[String], like:
         return Ok(next);
     }
     Ok(found)
+}
+
+/// Retain the original definition until the limits and access of both sizes are known.
+pub(super) fn linked_axes(part: &crate::Part, before: &Found, mut after: Found) -> Option<(serde_json::Value, [String; 2])> {
+    let b = &after.builder;
+    if b.paired_minima.is_none()
+        || !compatible_opening(before, &after)
+        || before.attempt.depth != after.attempt.depth
+        || before.attempt.dialog != after.attempt.dialog
+        || before.attempt.stored != after.attempt.stored
+        || !b.plan_valid_if.is_empty()
+        || !before.builder.plan_valid_if.is_empty()
+        || !b.used().contains("Width")
+        || !keeps_plan(&before.builder, b)
+        || !keeps_view_controls(&before.builder, b)
+        || !rows::same_cut_rows(part, before, &after)
+    {
+        return None;
+    }
+    let minima = after.builder.paired_minima.take()?;
+    after.builder.keep_plan_points(&mut after.notes);
+    let mut def = after.builder.finish().ok()?;
+    let depth = &after.attempt.depth;
+    super::geometry_inputs(&mut def, depth);
+    host::stand(&mut def, part, depth, &after.held, [None, None]).ok()?;
+    Some((def, minima))
 }
 
 fn keeps_opening(found: &Found, next: &Found) -> bool {

@@ -104,6 +104,38 @@ impl Settings {
     }
 }
 
+/// A direct assignment of the edited dimension, possibly clamped to an
+/// independent lower bound. Keep that bound for comparison with VALUES.
+fn minimum(b: &Builder, expression: &str, size: &str) -> Option<String> {
+    // Applying a lower bound twice changes nothing. A conditional path
+    // is equivalent only if both arms preserve the same bound.
+    fn walk(b: &Builder, expression: &str, size: &str, left: &mut usize) -> Option<String> {
+        *left = left.checked_sub(1)?;
+        if expression == size {
+            return Some(String::new());
+        }
+        let open = |s: &str| b.shared.formula(s).unwrap_or_else(|| s.to_owned());
+        let expr = open(expression);
+        let args = arguments(algebra::inner(expr.strip_prefix("if")?)?).ok()?;
+        let [test, yes, no] = args.as_slice() else { return None };
+        let prior = walk(b, no, size, left)?;
+        if let Some((own, "<", lower)) = algebra::sides(&open(test))
+            && own == *no
+            && lower == *yes
+        {
+            let mut result = String::new();
+            let locals = b.shared.list.borrow();
+            access::expand(&locals, yes, locals.len(), 0, &mut result).ok()?;
+            if words(&result).any(|s| matches!(s, "Width" | "Height")) || !prior.is_empty() && prior != result {
+                return None;
+            }
+            return Some(result);
+        }
+        (walk(b, yes, size, left)? == prior).then_some(prior)
+    }
+    walk(b, expression, size, &mut 32)
+}
+
 impl Context<'_> {
     /// What the parameter script sets with the values `vars`. One that can't be read to its end has set what comes before that.
     pub(super) fn settings(
@@ -339,6 +371,42 @@ impl Context<'_> {
         updates
     }
 
+    /// Rename only the axis being edited to Width. The other starts as an
+    /// independent Height, so equal defaults do not prove a reciprocal link.
+    fn paired_edits(
+        &mut self,
+        b: &mut Builder,
+        entry: &Entry,
+        scripts: &source::Scripts,
+        inputs: &Variables,
+        same: &BTreeSet<String>,
+    ) -> Option<BTreeMap<String, String>> {
+        let (width, height) = (inputs.get("a")?, inputs.get("b")?);
+        if width != "(Width / 1000)" || height != "(Height / 1000)" {
+            return None;
+        }
+        let mut vars = inputs.clone();
+        vars.insert(EDITING.into(), "A".into());
+        let mut written = BTreeSet::new();
+        let mut x = self.assignments(b, entry, scripts, &vars, 0, Some(&mut written));
+        if !written.contains("a") {
+            x.insert("a".into(), width.clone());
+        }
+        vars.insert(EDITING.into(), "B".into());
+        vars.insert("a".into(), height.clone());
+        vars.insert("b".into(), width.clone());
+        written.clear();
+        let mut y = self.assignments(b, entry, scripts, &vars, 0, Some(&mut written));
+        if !written.contains("b") {
+            y.insert("b".into(), width.clone());
+        }
+        if x.get("a") != y.get("a") || x.get("b") != y.get("b") || same.iter().any(|name| x.get(name) != y.get(name)) {
+            return None;
+        }
+        b.paired_minima = Some([minimum(b, x.get("a")?, width)?, minimum(b, x.get("b")?, width)?]);
+        Some(x)
+    }
+
     /// The `inputs` of a part, those its parameter script works out from others as their formulas. Each has to come to the value
     /// the part has.
     pub(super) fn settle(&mut self, b: &mut Builder, entry: &Entry, scripts: &source::Scripts, inputs: &mut Variables) -> bool {
@@ -389,12 +457,18 @@ impl Context<'_> {
             inputs.values.extend(updates);
             return true;
         }
-        if same.is_empty() || delegated && !same.iter().any(|name| dimension(name)) {
+        let paired = b.size_trial && b.opening && !delegated;
+        if same.is_empty() && !paired || delegated && !same.iter().any(|name| dimension(name)) {
             return false;
         }
         // Two independent flags cost at most seven script evaluations
         // including the failed prefixes, charged to one step budget.
-        let mut set = self.assignments(b, entry, scripts, inputs, if delegated { 2 } else { 0 }, None);
+        let mut set = if paired {
+            let Some(set) = self.paired_edits(b, entry, scripts, inputs, &same) else { return false };
+            set
+        } else {
+            self.assignments(b, entry, scripts, inputs, if delegated { 2 } else { 0 }, None)
+        };
         if delegated {
             if b.size_choices {
                 let dimensions = set.iter().filter(|(key, _)| dimension(key) || matches!(key.as_str(), "a" | "b"));
@@ -421,6 +495,11 @@ impl Context<'_> {
         let edits = edit_names(script);
         let mut reverse = BTreeMap::new();
         set.retain(|name, value| {
+            if paired && matches!(name.as_str(), "a" | "b") {
+                // Both lower bounds are enforced on the shared native input.
+                *value = inputs["a"].clone();
+                return true;
+            }
             if !same.contains(name) {
                 return false;
             }
@@ -592,6 +671,53 @@ fn opening_master_keeps_only_assignments_agreed_by_all_array_declarations() {
     assert!(trial("", 1).is_none());
     assert!(trial("if side then parameters inner = a - 0.13", 2).is_none());
     assert!(trial("if topPanel then unknown_statement", 2).is_none());
+}
+
+#[test]
+fn opening_master_accepts_repeated_limits_only_if_both_arms_agree() {
+    let b = Builder::new();
+    let clamp = |size: &str, limit: &str| format!("if(({size})<({limit}),{limit},{size})");
+    let once = clamp("d", "edge");
+    let twice = clamp(&once, "edge");
+    let branch = format!("if(flag,{once},{twice})");
+    assert_eq!(minimum(&b, &clamp(&branch, "edge"), "d").as_deref(), Some("edge"));
+    assert!(minimum(&b, &clamp(&branch, "another"), "d").is_none());
+    assert!(minimum(&b, &format!("if(flag,{once},d)"), "d").is_none());
+}
+
+#[test]
+fn opening_master_links_axes_only_for_reciprocal_dimension_edits_in_a_macro() {
+    let run = |rules: &str| {
+        let part = Part { signature: "WSYM".into(), sizes_mm: [("A".into(), 1150.), ("B".into(), 1150.)].into(), ..Part::default() };
+        let entry = |path: &str| Entry { path: path.into(), part: Some(part.clone()), ..Entry::default() };
+        let catalog = Catalog { entries: vec![entry("Size.gsm")], ..Catalog::default() };
+        let loaded = Loaded::default();
+        let mut called = source::Scripts::default();
+        called.by_role.insert("VLSC".into(), rules.into());
+        loaded.macros.borrow_mut().insert(("size".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("VLSC".into(), "call 'Size' parameters a=a, b=b".into());
+        let mut inputs = Variables::default();
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.size_trial = true;
+        b.opening = true;
+        for (key, name) in [("a", "Width"), ("b", "Height")] {
+            scripts.scalar(key, "length", 1150.).unwrap();
+            b.input(name, "length", json!(1150.)).unwrap();
+            inputs.insert(key.into(), format!("({name} / 1000)"));
+        }
+        let mut issues = Vec::new();
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        ctx.settle(&mut b, &entry("Pivot.gsm"), &scripts, &mut inputs) && b.paired_minima.is_some() && inputs["a"] == inputs["b"]
+    };
+    let x = "if glob_modpar_name='A' then parameters b=a";
+    let y = "if glob_modpar_name='B' then parameters a=b";
+    assert!(run(&format!("{x}\n{y}")));
+    assert!(!run(x));
+    assert!(!run("parameters a=b"));
+    assert!(!run(&format!("{x}+0.07\n{y}")));
+    assert!(!run(&format!("{x}\n{y}\nunknown_statement")));
 }
 
 #[test]

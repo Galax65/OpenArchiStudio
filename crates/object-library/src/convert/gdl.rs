@@ -1628,7 +1628,11 @@ impl Context<'_> {
         }
         // A macro without this view's script draws nothing in it, and its
         // outputs are then all zero.
-        for setting in [WIRE, SHADOW_CAST, NO_RECEIVE, RESOL, EXPLICIT_RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN] {
+        // GLOB_MODPAR_NAME identifies the edit in called parameter scripts too.
+        // It is not a parameter that depends on whether the caller used ALL.
+        for setting in
+            [settings::EDITING, WIRE, SHADOW_CAST, NO_RECEIVE, RESOL, EXPLICIT_RESOL, FILL, HATCH, LINE, STYLE, labels::FACE, PEN]
+        {
             if let Some(value) = b.vars.get(setting) {
                 params.insert(setting.into(), value.clone());
             }

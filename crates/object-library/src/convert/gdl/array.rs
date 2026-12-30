@@ -3,7 +3,9 @@
 use super::*;
 
 mod rows;
+mod series;
 mod tally;
+pub(super) use series::Series;
 
 /// Stands for the counter.
 const COUNTER: &str = "Loop_Counter";
@@ -455,6 +457,32 @@ fn advance(b: &Builder, scope: &flow::Scope<'_>, axis: usize, index: &str, step:
     Ok(Some(frame))
 }
 
+/// Copies stand in object axes, after the seed's own transforms. A move
+/// changes all their origins equally. Only the linear part acts on a step.
+fn oriented(shared: &Shared, frame: &Frame, mut step: [String; 3]) -> Result<[String; 3]> {
+    if !frame.transforms.is_empty() {
+        let pass = Pass { shared, marked: Default::default(), first: 0, steps: Default::default() };
+        for mut transform in frame.transforms.iter().rev().cloned() {
+            step = pass.stepped(&mut transform, step).ok_or("unsupported array transform")?;
+        }
+    }
+    Ok(step)
+}
+
+/// A GROUP was drawn in its own axes. Rebase each of its array steps
+/// independently, without applying the seed's transforms a second time.
+pub(super) fn place_rows(shared: &Shared, frame: &Frame, form: &mut Value) -> Result<()> {
+    let Some(rows) = form.get_mut("repeat") else { return Ok(()) };
+    let mut basis = frame.clone();
+    basis.at = std::array::from_fn(|_| "0".into());
+    for row in rows.as_array_mut().ok_or("array rows")? {
+        let [_, x, y, z] = row.as_array_mut().ok_or("array row")?.as_mut_slice() else { return Err("array row".into()) };
+        let step = basis.point(x.as_str().ok_or("array step")?, y.as_str().ok_or("array step")?, z.as_str().ok_or("array step")?);
+        [*x, *y, *z] = oriented(shared, frame, step)?.map(Value::String);
+    }
+    Ok(())
+}
+
 /// A row of n dividers can have n + 1 panes. DEL may also discard frames
 /// from before the row. Compare the names, even if two inputs agree now.
 fn count_offset(text: &str) -> Option<(&str, usize)> {
@@ -469,38 +497,159 @@ struct Row {
     extra: usize,
     step: [String; 3],
     before: bool,
+    /// The local slope shared by an inclined end and this row, if known.
+    incline: Option<String>,
+}
+
+/// A row of gaps has fewer members than the reference row. A negative
+/// DEL would have different semantics, so require a lower bound as well as
+/// the exact same subtraction on FOR and DEL.
+fn row_pop(b: &Builder, limit: &str, pop: &str) -> Option<usize> {
+    if let Some((name, skip)) = limit.split_once('-') {
+        let (reset, removed) = pop.split_once('-')?;
+        let name = name.trim().to_ascii_lowercase();
+        let n = skip.trim().parse::<u8>().ok()?;
+        if !expr::identifier(&name) || !reset.trim().eq_ignore_ascii_case(&name) || removed.trim().parse::<u8>().ok()? != n {
+            return None;
+        }
+        let bound = b.vars.get(&name)?;
+        let formula = b.shared.formula(bound);
+        let source = formula.as_deref().unwrap_or(bound);
+        let enough = |arg: &str| number(arg).is_ok_and(|x| x >= f64::from(n));
+        if enough(source) {
+            return Some(0);
+        }
+        let args = source.strip_prefix("max(")?.strip_suffix(')')?;
+        return arguments(args).ok()?.into_iter().any(enough).then_some(0);
+    }
+    let (bound, added) = count_offset(limit)?;
+    let (name, removed) = count_offset(pop)?;
+    if !expr::identifier(bound) || !name.eq_ignore_ascii_case(bound) {
+        return None;
+    }
+    removed.checked_sub(added)
+}
+
+fn pitch_components(line: &str) -> Option<[&str; 3]> {
+    if let Some((axis, pitch)) = shift(line) {
+        let mut step = ["0"; 3];
+        step[axis] = pitch;
+        return Some(step);
+    }
+    let (op, values) = line.split_once(char::is_whitespace)?;
+    if !op.eq_ignore_ascii_case("add") {
+        return None;
+    }
+    arguments(values.trim()).ok()?.try_into().ok()
+}
+
+fn step_value(b: &Builder, s: &str) -> Option<String> {
+    // Loop-invariant arithmetic only. An operand that takes values from
+    // the queue or asks the host must remain inside the loop.
+    if !s.chars().all(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || "_+-*/.()".contains(c)) {
+        return None;
+    }
+    for (i, _) in s.match_indices('(') {
+        let name = s[..i].trim_end().rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_').next()?;
+        if !matches!(name.to_ascii_lowercase().as_str(), "" | "tan" | "sin" | "cos") {
+            return None;
+        }
+    }
+    Some(mm(&expr::expr(b, s).ok()?))
+}
+
+fn compact(text: &str) -> String {
+    text.split_whitespace().collect::<String>().to_ascii_lowercase()
+}
+
+/// An end at 90 - alpha in the local XZ plane has dz = dx tan(alpha).
+/// A translation along that plane leaves the clipping half-space fixed.
+fn incline([x, _, z]: [&str; 3]) -> Option<String> {
+    let x = compact(x);
+    let z = compact(z);
+    let (left, right) = z.rsplit_once("*tan(")?;
+    if !(left == format!("({x})") || left == x && (expr::identifier(&x) || number(&x).is_ok())) {
+        return None;
+    }
+    let angle = right.strip_suffix(')')?;
+    (expr::identifier(angle) || number(angle).is_ok()).then(|| angle.to_owned())
+}
+
+fn shared_ends(body: &flow::Lines, rows: &[(String, Row)], seed: &Value, ends: &[Value]) -> bool {
+    let Some(group) = seed["group"].as_str() else { return false };
+    if ends.len() > 2
+        || ends.iter().any(|e| e["void"] != true || e["cuts"] != "forms" || e["reach"].is_null() || e["cut_groups"] != json!([group]))
+    {
+        return false;
+    }
+    // A balanced stack alone cannot prove that the local XZ plane at
+    // the cone is the one in which each row was specified.
+    let drawing = match body {
+        [(_, line)] => line,
+        [prefix @ .., (_, line), (_, pop)]
+            if prefix.iter().all(|(_, s)| pitch_components(s).is_some())
+                && pop
+                    .split_once(char::is_whitespace)
+                    .is_some_and(|(op, n)| op.eq_ignore_ascii_case("del") && n.trim().parse::<usize>() == Ok(prefix.len())) =>
+        {
+            line
+        }
+        _ => return false,
+    };
+    let Some((op, args)) = drawing.split_once(char::is_whitespace) else { return false };
+    if !op.eq_ignore_ascii_case("cone") {
+        return false;
+    }
+    let Ok(args) = arguments(args.trim()) else { return false };
+    let [_, _, _, low, high] = args.as_slice() else { return false };
+    [low, high].into_iter().all(|angle| {
+        if number(angle.trim()) == Ok(90.) {
+            return true;
+        }
+        let angle = compact(angle);
+        let Some((square, tilt)) = angle.split_once('-') else { return false };
+        number(square) == Ok(90.) && rows.iter().all(|(_, r)| r.incline.as_deref() == Some(tilt))
+    })
+}
+
+/// The inner pass uses the basis after the row's local prefix. Only
+/// translations and fixed quarter-turns leave its deferred steps alone.
+fn inner_basis(frame: &Frame, prefix: &flow::Lines) -> Option<Frame> {
+    let mut frame = frame.clone();
+    for (_, line) in prefix {
+        let (op, args) = line.split_once(char::is_whitespace)?;
+        let op = op.to_ascii_lowercase();
+        match op.as_str() {
+            "add" | "addx" | "addy" | "addz" => {}
+            "rotx" | "roty" | "rotz" if number(args.trim()).ok()?.rem_euclid(90.) == 0. => {
+                frame.transform(&op, &[args.trim().to_owned()]).ok()?;
+            }
+            _ => return None,
+        }
+    }
+    Some(frame)
 }
 
 impl Row {
     fn read<'a>(b: &Builder, frame: &Frame, limit: &str, body: &'a flow::Lines, reset: &str) -> Option<(Self, &'a flow::Lines)> {
-        let before = body.first().is_some_and(|(_, line)| shift(line).is_some());
+        let before = !body.last().is_some_and(|(_, line)| pitch_components(line).is_some());
         let ((_, advance), rest) = if before { body.split_first()? } else { body.split_last()? };
-        let (axis, pitch) = shift(advance)?;
+        let raw = pitch_components(advance)?;
         let (op, pop) = reset.split_once(char::is_whitespace)?;
-        let (bound, added) = count_offset(limit)?;
-        let (name, removed) = count_offset(pop)?;
-        if !op.eq_ignore_ascii_case("del") || !expr::identifier(bound) || !name.eq_ignore_ascii_case(bound) {
+        if !op.eq_ignore_ascii_case("del") {
             return None;
         }
-        let extra = removed.checked_sub(added)?;
+        let extra = row_pop(b, limit, pop)?;
         let count = expr::expr(b, limit).ok()?;
         if !cells::integral(b, &count) || number(&count).is_ok_and(|n| n < 0.) {
             return None;
         }
-        // Only arithmetic on loop-invariant scalar values is a stride.
-        // A queue read or a call must remain inside the loop.
-        if !pitch.chars().all(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || "_+-*/.()".contains(c))
-            || pitch.match_indices('(').any(|(i, _)| pitch[..i].trim_end().ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
-        {
-            return None;
-        }
-        let mut local = ["0"; 3];
-        let distance = mm(&expr::expr(b, pitch).ok()?);
-        local[axis] = &distance;
+        let [x, y, z] = raw.map(|v| step_value(b, v));
+        let local = [x?, y?, z?];
         let mut axes = frame.clone();
         axes.at = std::array::from_fn(|_| "0".into());
-        let step = axes.point(local[0], local[1], local[2]);
-        Some((Self { count, extra, step, before }, rest))
+        let step = axes.point(&local[0], &local[1], &local[2]);
+        Some((Self { count, extra, step, before, incline: incline(raw) }, rest))
     }
 }
 
@@ -598,6 +747,7 @@ impl Context<'_> {
             && !scope.in_master
             && (2..=32).contains(&body.len())
             && (body.len() > 2
+                || body.iter().any(|(_, line)| line.split_whitespace().next().is_some_and(|op| op.eq_ignore_ascii_case("add")))
                 || body.iter().any(|(_, line)| shift(line).is_some_and(|(_, pitch)| pitch.contains(['(', '/', '*'])))
                 || cases::settled(&b.shared, &b.guard, &expr::combine(last, ">", "0")?) != Some(1.))
             && self.grid(b, scope, body, reset, (var, limit), (position.0, position.1))?
@@ -613,7 +763,7 @@ impl Context<'_> {
             let [(_, end)] = rest else { return Ok(false) };
             let Some(step) = shift(end) else { return Ok(false) };
             let op = first.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-            if !matches!(op.as_str(), "block" | "prism" | "prism_" | "sprism_") {
+            if !matches!(op.as_str(), "block" | "prism" | "prism_" | "sprism_" | "cylind") {
                 return Ok(false);
             }
             (step, &body[..1], expr::combine(COUNTER, "-", "1")?)
@@ -673,8 +823,12 @@ impl Context<'_> {
         }
         let mut rows = Vec::new();
         let mut seeds = BTreeMap::from([(var.to_owned(), "1".to_owned())]);
-        let primitive = match rest {
-            [(_, header), inner_body @ .., (_, next), (_, pop)]
+        let split =
+            rest.iter().position(|(_, line)| line.split_whitespace().next().is_some_and(|op| op.eq_ignore_ascii_case("for"))).unwrap_or(0);
+        let (prefix, nested) = rest.split_at(split);
+        let mut shifted = Vec::new();
+        let primitive = match nested {
+            [(_, header), inner_body @ .., (_, next), (line, pop)]
                 if header.split_whitespace().next().is_some_and(|op| op.eq_ignore_ascii_case("for")) =>
             {
                 let inner = flow::Header::parse(header)?;
@@ -690,18 +844,33 @@ impl Context<'_> {
                 {
                     return Ok(false);
                 }
-                let Some((row, drawing)) = Row::read(b, frame, &inner.stop, inner_body, pop) else { return Ok(false) };
-                if row.extra != 0 {
+                let Some(basis) = inner_basis(frame, prefix) else { return Ok(false) };
+                let Some((row, drawing)) = Row::read(b, &basis, &inner.stop, inner_body, pop) else { return Ok(false) };
+                // The inner DEL pops the prefix together with the advances.
+                if row.extra != prefix.len() {
                     return Ok(false);
                 }
                 seeds.insert(name.clone(), "1".into());
                 rows.push((name.clone(), row));
-                drawing
+                if prefix.is_empty() {
+                    drawing
+                } else {
+                    shifted.extend_from_slice(prefix);
+                    shifted.extend_from_slice(drawing);
+                    shifted.push((*line, format!("del {}", prefix.len())));
+                    shifted.as_slice()
+                }
             }
             _ => rest,
         };
-        // NTR changes on every advance, just like the loop counter.
-        let reads_counter = |s: &str| words(s).any(|w| w.eq_ignore_ascii_case("ntr") || seeds.contains_key(&w.to_lowercase()));
+        // An advance changes NTR. A pass cannot stand in for all the
+        // others if it reads its counter or consumes values from the queue.
+        let reads_counter = |s: &str| {
+            words(s).any(|word| {
+                let name = word.to_lowercase();
+                matches!(name.as_str(), "ntr" | "get" | "use" | "nsp") || seeds.contains_key(&name)
+            })
+        };
         if primitive.is_empty()
             || reads_counter(limit)
             || primitive
@@ -710,9 +879,8 @@ impl Context<'_> {
             || body.iter().any(|(_, line)| match line.split_whitespace().next().unwrap_or_default().to_ascii_lowercase().as_str() {
                 "for" => line.split_once('=').is_none_or(|(_, right)| reads_counter(right)),
                 "next" => false,
-                "block" | "prism" | "prism_" | "sprism_" | "add" | "addx" | "addy" | "addz" | "del" | "if" | "else" | "endif" | "lin_" => {
-                    reads_counter(line)
-                }
+                "block" | "prism" | "prism_" | "sprism_" | "cylind" | "cone" | "rotx" | "roty" | "rotz" | "add" | "addx" | "addy"
+                | "addz" | "del" | "if" | "else" | "endif" | "lin_" => reads_counter(line),
                 _ => true,
             })
         {
@@ -732,7 +900,7 @@ impl Context<'_> {
         scope.offsets.pop();
         let Some(pass) = pass? else { return Ok(false) };
         let [mut forms, symbols] = pass.drawn;
-        if pass.closed || !symbols.is_empty() || forms.len() != 1 || pass.changes.keys().any(|name| !seeds.contains_key(name)) {
+        if pass.closed || !symbols.is_empty() || forms.is_empty() || pass.changes.keys().any(|name| !seeds.contains_key(name)) {
             return Ok(false);
         }
         let mut form = forms.remove(0);
@@ -743,6 +911,9 @@ impl Context<'_> {
         let extra = outer.extra;
         let runs = keep(expr::combine(&outer.count, ">", "0")?)?;
         rows.push((var.to_owned(), outer));
+        if !forms.is_empty() && !shared_ends(primitive, &rows, &form, &forms) {
+            return Ok(false);
+        }
         let mut visible = form["visible"].as_str().map(str::to_owned);
         let mut repeat = Vec::new();
         for (name, row) in rows {
@@ -755,15 +926,23 @@ impl Context<'_> {
             }
             b.vars.insert(name, after);
             let mut axis = vec![keep(format!("max(1,{})", row.count))?];
-            for step in row.step {
+            let frame = scope.offsets.last().ok_or("coordinate stack")?;
+            for step in oriented(&b.shared, frame, row.step)? {
                 axis.push(keep(step)?);
             }
             repeat.push(axis);
         }
+        for end in &mut forms {
+            let guard = end["visible"].as_str().map(str::to_owned);
+            end["visible"] = json!(flow::both(&b.shared, &guard, &visible)?);
+        }
         form["visible"] = json!(visible);
         form["repeat"] = json!(repeat);
         let guard = b.guard.take();
-        let result = b.step().and_then(|()| b.push("forms", form));
+        let result = std::iter::once(form).chain(forms).try_for_each(|shape| {
+            b.step()?;
+            b.push("forms", shape)
+        });
         b.guard = guard;
         result?;
         scope.offsets.truncate(scope.offsets.len() - extra);
@@ -855,7 +1034,15 @@ impl Context<'_> {
                     format!("if({}<0.001,1,{count})", far.join("+"))
                 };
                 let row: Vec<String> = std::iter::once(keep(count)?).chain(by).collect();
-                item["repeat"] = json!([row]);
+                if let Some(rows) = item.get_mut("repeat") {
+                    let Some(rows) = rows.as_array_mut() else { return Ok(false) };
+                    if rows.len() >= if key == "forms" { 3 } else { 2 } {
+                        return Ok(false);
+                    }
+                    rows.push(json!(row));
+                } else {
+                    item["repeat"] = json!([row]);
+                }
             }
             made.push((key, item));
         }

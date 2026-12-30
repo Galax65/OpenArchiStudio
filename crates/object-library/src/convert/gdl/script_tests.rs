@@ -1243,6 +1243,151 @@ fn advancing_array_repeats_independent_rows_in_local_axes() {
 }
 
 #[test]
+fn advancing_array_repeats_a_shifted_row_between_each_pair_of_members() {
+    let source = "posts=max(2,int(a*3))
+        pins=2
+        group 'strip'
+        for span=1 to posts-1
+            add 0,0.07,0.03
+            addx -0.02
+            for pin=1 to pins+1
+                cylind 0.02,0.005
+                addx 0.02
+            next pin
+            del pins+3
+            addx 0.25
+        next span
+        del posts-1
+        endgroup
+        rotz 90
+        placegroup 'strip'";
+    let forms = model(source);
+    assert_eq!(forms.len(), 1);
+    let rows = forms[0]["repeat"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, y) in rows.iter().zip([20., 250.]) {
+        assert!(number(row[1].as_str().unwrap()).unwrap().abs() < 1e-8);
+        assert!((number(row[2].as_str().unwrap()).unwrap() - y).abs() < 1e-8);
+    }
+    for (before, after) in
+        [("del pins+3", "del pins+2"), ("del posts-1", "del posts-2"), ("addx -0.02", "addx span*0.02"), ("max(2,int(a*3))", "int(a*3)")]
+    {
+        assert!(run_in("GSYM", "3DSC", &source.replace(before, after)).is_err(), "{after}");
+    }
+}
+
+#[test]
+fn advancing_array_places_the_same_rows_in_a_group_and_a_local_subtraction() {
+    use openarchistudio_oas::formula::eval;
+    let row = "slots=max(2,int(a*4))
+        for i=1 to slots
+            cylind 0.1,0.01
+            addx 0.03*2
+        next i
+        del slots";
+    let placement = "addy 0.2
+        rotz a*90
+        mulx -2";
+    let grouped = format!(
+        r#"group "sheet"
+        block 0.5,0.5,0.05
+        endgroup
+        group "holes"
+        {row}
+        endgroup
+        {placement}
+        placegroup "holes"
+        placegroup subgroup("sheet","holes")"#
+    );
+    let read = |script: &str, width: f64| {
+        let drawn = run_in("GSYM", "3DSC", script).unwrap();
+        let mut values = BTreeMap::from([("Width".to_owned(), width)]);
+        let n = |s: &str, values: &BTreeMap<String, f64>| eval(s, &mut |k| values.get(k).copied().ok_or_else(String::new)).unwrap();
+        for (name, value) in drawn.locals {
+            values.insert(name, n(&value, &values));
+        }
+        let steps = drawn
+            .forms
+            .iter()
+            .filter_map(|form| {
+                let axis = form.get("repeat")?[0].as_array()?;
+                Some(axis.iter().map(|x| n(x.as_str().unwrap(), &values)).collect::<Vec<_>>())
+            })
+            .collect::<Vec<_>>();
+        (drawn.forms, steps)
+    };
+    for (width, expected) in [(1000., [4., 0., -120., 0.]), (2000., [8., 120., 0., 0.])] {
+        let (forms, rows) = read(&grouped, width);
+        assert_eq!(forms.len(), 3);
+        assert_eq!(forms[2]["cuts"], "forms");
+        assert_eq!(forms[2]["cut_groups"][0], forms[1]["group"]);
+        let (_, direct) = read(&format!("{placement}\n{row}"), width);
+        assert_eq!((rows.len(), direct.len()), (2, 1));
+        for axis in rows.iter().chain(&direct) {
+            assert!(axis.iter().zip(expected).all(|(v, t)| (v - t).abs() < 1e-7), "{axis:?}");
+        }
+    }
+    let unsupported = grouped.replace("subgroup", "isectgroup");
+    assert!(run_in("GSYM", "3DSC", &unsupported).is_err());
+}
+
+#[test]
+fn advancing_array_inclined_rows_share_only_stationary_clipping_planes() {
+    let source = "count=max(2,int(a*3))
+        slope=20
+        gap=0.15
+        group 'posts'
+            for i=1 to count
+                cone 0.3,0.02,0.02,90,90-slope
+                add gap,0,gap*tan(slope)
+            next i
+            del count
+        endgroup
+        placegroup 'posts'";
+    let forms = model(source);
+    assert_eq!(forms.len(), 2);
+    let row = &forms[0]["repeat"][0];
+    assert!((number(row[1].as_str().unwrap()).unwrap() - 150.).abs() < 1e-8);
+    assert!((number(row[3].as_str().unwrap()).unwrap() - 150. * 20f64.to_radians().tan()).abs() < 1e-8);
+    assert_eq!(forms[1]["void"], true);
+    assert_eq!(forms[1]["cut_groups"][0], forms[0]["group"]);
+    assert!(forms[1].get("repeat").is_none());
+    let tilted = source.replace("cone ", "roty 10\ncone ").replace("add gap", "del 1\nadd gap");
+    assert!(run_in("GSYM", "3DSC", &tilted).is_err());
+    let tapped = source.replace("gap=0.15", "gap=0.15\nput 0.3").replace("cone 0.3", "cone get(1)");
+    assert!(run_in("GSYM", "3DSC", &tapped).is_err());
+    for bad in ["gap*tan(slope+1)", "gap*tan(slope)*2", "gap", "get(1)", "gap*i"] {
+        assert!(run_in("GSYM", "3DSC", &source.replace("gap*tan(slope)", bad)).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn advancing_array_inner_vectors_use_the_rotated_basis() {
+    let source = "count=max(2,int(a*4))
+        pins=2
+        for s=1 to count-1
+            rotx 90
+            add 0,0.05,0.02
+            for i=1 to pins
+                block 0.01,0.01,0.01
+                add 0.05,0.01,0
+            next i
+            del pins+2
+            add 0.3,0,0.06
+        next s
+        del count-1";
+    let forms = model(source);
+    let rows = forms[0]["repeat"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, want) in rows.iter().zip([[50., 0., 10.], [300., 0., 60.]]) {
+        for (expr, n) in row.as_array().unwrap()[1..].iter().zip(want) {
+            assert!((number(expr.as_str().unwrap()).unwrap() - n).abs() < 1e-8);
+        }
+    }
+    assert!(run_in("GSYM", "3DSC", &source.replace("rotx 90", "rotx a*45")).is_err());
+}
+
+#[test]
 fn advancing_array_offsets_the_first_bar_and_restores_the_axes_after_a_grid() {
     let grid = "rows = min(9, int(a*6))
         bays = min(4, int(a*3))

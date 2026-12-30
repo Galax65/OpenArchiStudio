@@ -44,11 +44,24 @@ fn offsets<'a, const N: usize>(rows: &'a [[Expr; N]], mut num: impl FnMut(&'a Ex
 }
 
 impl Form {
+    pub(super) fn check_repeat(&self) -> Result<(), String> {
+        if self.repeat.len() > 3 {
+            return Err("a form can repeat on up to three axes".into());
+        }
+        // Subtracting a row means subtracting its members in order. A
+        // repeated intersection would instead need their union first.
+        if self.void
+            && !self.repeat.is_empty()
+            && (self.cuts() != Cuts::Forms || self.reach.is_some() || self.inside || !self.group.is_empty())
+        {
+            return Err("only a finite, untrimmed void subtracting from forms alone can repeat".into());
+        }
+        Ok(())
+    }
+
     /// Where the copies of its array stand from it.
     pub(super) fn offsets<'a>(&'a self, num: impl FnMut(&'a Expr) -> Result<f64, String>) -> Result<Vec<P3>, String> {
-        if !self.repeat.is_empty() && (self.void || self.repeat.len() > 3) {
-            return Err("only a solid form can repeat on up to three axes".into());
-        }
+        self.check_repeat()?;
         offsets(&self.repeat, num)
     }
 }

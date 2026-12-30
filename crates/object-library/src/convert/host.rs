@@ -65,6 +65,70 @@ pub(super) fn face(part: &Part, depth: &str) -> String {
     if turned { format!("{REVEAL} + ({depth}) - Wall Thickness / 2") } else { format!("Wall Thickness / 2 - {REVEAL}") }
 }
 
+/// Both directions of a size edit gave the same result. Keep the placement's
+/// other inputs and require the very same visibility and edit rules for the two
+/// dimensions. Their common lower bound is the larger of the two minima.
+pub(super) fn paired(original: &Value, mut next: Value, limits: [String; 2]) -> Option<Value> {
+    let fields = original["parameters"].as_array()?;
+    for field in next["parameters"].as_array()? {
+        let kept = fields.iter().find(|p| p["name"] == field["name"])?;
+        if ["kind", "value", "formula"].iter().any(|&key| kept[key] != field[key]) {
+            return None;
+        }
+    }
+    let at = |name: &str| fields.iter().position(|p| p["name"] == name && p["kind"] == "length" && p["formula"].is_null());
+    let (a, b) = (at("Width")?, at("Height")?);
+    if fields[a]["value"].as_f64()? != fields[b]["value"].as_f64()? {
+        return None;
+    }
+    let read = |field: &Value, limit: &str| {
+        let mut input = if field["input"].is_null() { serde_json::Map::new() } else { field["input"].as_object()?.clone() };
+        input.remove("id");
+        let minimum = match input.remove("min_expr") {
+            Some(v) => v.as_str()?.to_owned(),
+            None => String::new(),
+        };
+        if !limit.is_empty() && minimum != format!("({limit})*1000") {
+            return None;
+        }
+        Some((input, minimum))
+    };
+    let (left, x) = read(&fields[a], &limits[0])?;
+    let (right, y) = read(&fields[b], &limits[1])?;
+    if left != right || left.contains_key("locked") || left.contains_key("choices") {
+        return None;
+    }
+    let mut fields = fields.clone();
+    if x != y && !y.is_empty() {
+        let bound = if x.is_empty() { y } else { format!("max({x},{y})") };
+        if bound.chars().count() > openarchistudio_oas::formula::MAX_FORMULA {
+            return None;
+        }
+        if fields[a]["input"].is_null() {
+            fields[a]["input"] = json!({"id":"a"});
+        }
+        fields[a]["input"]["min_expr"] = json!(bound);
+    }
+    fields[b] = json!({"name":"Height", "kind":"length", "formula":"Width"});
+    next["parameters"] = Value::Array(fields);
+    Some(next)
+}
+
+#[test]
+fn opening_master_paired_axes_keep_both_minima_and_respect_access() {
+    let mut def = json!({"parameters":[
+        {"name":"Width","kind":"length","value":750,"input":{"id":"a","min_expr":"(x)*1000"}},
+        {"name":"Height","kind":"length","value":750,"input":{"id":"b","min_expr":"(y)*1000"}}
+    ]});
+    let limits = || ["x".to_owned(), "y".to_owned()];
+    let joined = paired(&def, def.clone(), limits()).unwrap();
+    assert_eq!(joined["parameters"][0]["input"]["min_expr"], "max((x)*1000,(y)*1000)");
+    assert_eq!(joined["parameters"][1]["formula"], "Width");
+    assert!(paired(&def, def.clone(), ["x".into(), "other".into()]).is_none());
+    def["parameters"][1]["input"]["locked"] = json!("1");
+    assert!(paired(&def, def.clone(), limits()).is_none());
+}
+
 /// Turn what the scripts drew into a door or a window: its hole, its sizes and where it sits in the wall. `depth` is how
 /// thick its frame is, in millimetres. An input `held` when the scripts ran can't be another one now.
 pub(super) fn stand(def: &mut Value, part: &Part, depth: &str, held: &BTreeSet<String>, sources: [Option<String>; 2]) -> Result<()> {

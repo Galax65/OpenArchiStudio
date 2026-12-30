@@ -57,6 +57,9 @@ impl ToolTrims {
             if !f.cut_groups.iter().any(|g| names.contains_key(g.as_str())) {
                 continue;
             }
+            if !f.repeat.is_empty() {
+                return Err(format!("form {}: a void trimming another cutter cannot repeat", i + 1));
+            }
             // A finite trimmer can leave either side of its boundary, with
             // no group of its own. Endless trimmers must be subtractive half-spaces.
             let half_space = matches!(f.reach, Some(Reach::Above | Reach::Below))
@@ -304,6 +307,48 @@ mod tests {
         let (found, [a, b]) = filled(p);
         let same = |p: P3, q: P3| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-6);
         assert!((found - share).abs() < 1e-9 && same(a, lo) && same(b, hi), "{found} of {a:?} {b:?}");
+    }
+
+    #[test]
+    fn form_arrays_repeat_a_finite_subtraction_only_on_its_preceding_groups() {
+        let cutter = json!({"void":true,"cuts":"forms","cut_groups":["slat"],
+            "profile":[[10,10],[20,10],[20,20],[10,20]],"from":-1,"to":201,
+            "repeat":[["H / 50",30,0,0],[2,0,40,0]]});
+        let forms = json!([block(0., "slat"), block(0., "other"), cutter, block(0., "slat")]);
+        for count in [1, 2, 3] {
+            let pieces = built(forms.clone(), json!({"H":count*50})).unwrap();
+            assert_eq!(pieces.len(), 3);
+            near(&pieces[0], 1. - 0.02 * f64::from(count), [0.; 3], [100., 100., 200.]);
+            for piece in &pieces[1..] {
+                near(piece, 1., [0.; 3], [100., 100., 200.]);
+            }
+        }
+        let f = object(forms);
+        let values = f.values("Base", &BTreeMap::new()).unwrap();
+        let selection = f.solid(2, &values, &mut HashMap::new()).unwrap().unwrap();
+        assert_eq!(round(selection.tris.iter().flatten()), Some([[10., 10., -1.], [50., 60., 201.]]));
+    }
+
+    #[test]
+    fn form_arrays_reject_ambiguous_cutters_and_excessive_counts() {
+        let tool = json!({"void":true,"cuts":"forms","repeat":[[2,30,0,0]],
+            "profile":[[5,5],[15,5],[15,15],[5,15]],"to":50});
+        for extra in
+            [json!({"cuts":"host"}), json!({"cuts":"both"}), json!({"inside":true}), json!({"reach":"below"}), json!({"group":"tool"})]
+        {
+            let mut bad = tool.clone();
+            bad.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            assert!(built(json!([block(0., "edge"), bad]), json!({})).is_err());
+        }
+        let mut trim = tool.clone();
+        trim["cut_groups"] = json!(["tool"]);
+        let mut root = tool.clone();
+        root["group"] = json!("tool");
+        root.as_object_mut().unwrap().remove("repeat");
+        assert!(built(json!([block(0., "edge"), root, trim]), json!({})).unwrap_err().contains("trimming another cutter"));
+        let mut bad = tool;
+        bad["repeat"] = json!([[256, 30, 0, 0], [17, 0, 30, 0]]);
+        assert!(built(json!([block(0., "edge"), bad]), json!({})).unwrap_err().contains("invalid array count"));
     }
 
     #[test]

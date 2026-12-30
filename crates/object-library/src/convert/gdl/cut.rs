@@ -193,6 +193,9 @@ fn worked(b: &mut Builder, base: &[Value], tools: &[(&Value, Side)]) -> Result<V
     let visible = |form: &Value| form["visible"].as_str().map(str::to_owned);
     let mut test = None;
     for (tool, _) in tools.iter().filter(|(_, side)| *side == Side::In) {
+        if tool.get("repeat").is_some() {
+            return Err("intersection with a repeated group".into());
+        }
         test = both(&b.shared, &test, &visible(tool))?;
         test = both(&b.shared, &test, &tool_depth(b, tool)?)?;
     }
@@ -245,6 +248,9 @@ fn trimmable(others: &[Value], allow_finite: bool) -> bool {
     let mut groups = BTreeSet::new();
     let mut trimmed = BTreeSet::new();
     for form in others {
+        if form.get("repeat").is_some() {
+            return false;
+        }
         if form.get("void").is_none() {
             let Some(name) = form["group"].as_str() else { return false };
             if trimmed.contains(name) || form.get("reach").is_some() {

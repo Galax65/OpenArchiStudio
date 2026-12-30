@@ -64,14 +64,14 @@ impl<'a> Update<'a> {
     }
 }
 
-fn local_name(vars: &Variables, name: &str) -> bool {
+pub(in crate::convert::gdl) fn local_name(vars: &Variables, name: &str) -> bool {
     expr::identifier(name)
         && !vars.known.contains(name)
         && !matches!(name, "a" | "b" | "zzyzx" | "ntr" | "nsp" | "pi" | "true" | "false")
         && !["glob_", "wall_", "wido_", "symb_", "ac_", "roof_", "slab_", "shell_"].iter().any(|prefix| name.starts_with(prefix))
 }
 
-fn local(vars: &Variables, name: &str) -> bool {
+pub(in crate::convert::gdl) fn local(vars: &Variables, name: &str) -> bool {
     local_name(vars, name) && FIELDS[1..].iter().all(|prefix| tagged(vars, prefix, name).is_none())
 }
 

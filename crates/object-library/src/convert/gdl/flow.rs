@@ -4,7 +4,7 @@ use expr::{expr, key};
 use faces::Faces;
 use queue::Buffer;
 mod counted;
-pub(super) use counted::Header;
+pub(super) use counted::{Header, local, local_name};
 mod prune;
 
 pub(super) type Lines = [(usize, String)];
@@ -724,7 +724,7 @@ fn opens(code: &str) -> bool {
     code.to_ascii_lowercase().strip_suffix("do").is_some_and(|head| head.ends_with(|c: char| c.is_whitespace() || c == ')'))
 }
 
-fn end(lines: &Lines, block: &str) -> Result<(usize, Option<usize>)> {
+pub(super) fn end(lines: &Lines, block: &str) -> Result<(usize, Option<usize>)> {
     let mut stack = vec![block.to_string()];
     let mut alt = None;
     for (i, (_, s)) in lines.iter().enumerate() {
@@ -1179,6 +1179,7 @@ pub(super) struct Scope<'a> {
     pub(super) parameters: Vec<String>,
     /// Local arrays written for the next interpretation while reading VALUES.
     outputs: counted::Outputs,
+    pub(super) series: Option<array::Series>,
     pub(super) returned: Vec<Binding>,
     pub(super) buffer: Buffer,
     pub(super) faces: Faces,
@@ -1217,6 +1218,7 @@ impl<'a> Scope<'a> {
             shared_label: false,
             parameters: Vec::new(),
             outputs: Default::default(),
+            series: None,
             returned: Vec::new(),
             buffer: Default::default(),
             faces: Faces::default(),
@@ -1434,6 +1436,7 @@ impl Scope<'_> {
         let result = forms.iter().try_for_each(|form| {
             b.step()?;
             let mut placed = frame.place(form)?;
+            array::place_rows(&b.shared, frame, &mut placed)?;
             if let Some(map) = placed.get_mut("texture_map").filter(|v| v.get("points").is_some())
                 && frame.hold(map).is_err()
             {
@@ -1832,6 +1835,15 @@ impl Context<'_> {
                 continue;
             }
             let name = op(code);
+            let expanded;
+            let code = if let Some(series) = &scope.series
+                && let Some(line) = series.read(b, &name, code, scope.paths.is_empty().then_some(scope.offsets.len()))?
+            {
+                expanded = line;
+                &expanded
+            } else {
+                code
+            };
             if b.tiles.is_some() && name == "pgon{2}" {
                 scope.faces.check_plane(&scope.paths);
             }
@@ -2192,6 +2204,38 @@ impl Context<'_> {
                         lines = &rest[i + 1 + usize::from(unwound)..];
                         continue;
                     }
+                    if scope.role == "2DSC"
+                        && first == "1"
+                        && step == 1.
+                        && number(&last).is_err()
+                        && !scope.counted
+                        && !b.in_pass
+                        && scope.paths.is_empty()
+                        && scope.open.is_none()
+                        && !scope.shared_label
+                        && depth < 39
+                        && self.deep < 200
+                        && counted::local(&b.vars, &var)
+                    {
+                        if scope.in_master
+                            && depth == 0
+                            && scope.exits.is_empty()
+                            && scope.series.is_none()
+                            && let Some(series) = array::Series::capture(b, scope, &rest[..i], (&var, stop, &last))?
+                        {
+                            scope.series = Some(series);
+                            lines = &rest[i + 1..];
+                            continue;
+                        }
+                        if !scope.in_master
+                            && scope.series.is_some()
+                            && let Some((_, pop)) = rest.get(i + 1)
+                            && self.plan_series(b, scope, &rest[..i], pop, (&var, stop, &last), (depth + 1, n))?
+                        {
+                            lines = &rest[i + 2..];
+                            continue;
+                        }
+                    }
                     if scope.role == "VLSC"
                         && self.lists.is_some()
                         // A placement may also be collecting the settings
@@ -2329,6 +2373,9 @@ impl Context<'_> {
                 }
                 "do" | "repeat" => {
                     let test = &rest[i].1.trim()[5..];
+                    if let Some(series) = &scope.series {
+                        series.read(b, "", test, None)?;
+                    }
                     let exit = self.post_test(b, scope, (&rest[..i], test, name == "repeat"), (depth + 1, n), None)?;
                     (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
                     if exit.next != Next::Run {

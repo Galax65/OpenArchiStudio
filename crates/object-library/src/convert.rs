@@ -715,6 +715,30 @@ fn read(
             } else {
                 None
             };
+            // Some openings keep both dimensions equal whichever one is edited.
+            // Check this once, after the controls and both drawings are settled.
+            let linked = if placed
+                && part.is_opening()
+                && !sizing
+                && selected.attempt.stopped == [false; 2]
+                && part.sizes_mm.get("A").is_some_and(|x| *x > 0. && Some(x) == part.sizes_mm.get("B"))
+                && scripts.by_role.get("VLSC").is_some_and(|source| !source.trim().is_empty())
+                && ["Width", "Height"].iter().all(|&name| !selected.held.contains(name))
+            {
+                let retry = || -> Result<search::Found> {
+                    let mut builder = draft(&selected.held)?;
+                    builder.size_trial = true;
+                    builder.require_both = true;
+                    builder.shared.use_limits(selected.builder.shared.limits.clone());
+                    builder.lettering.compact = selected.builder.lettering.compact;
+                    let mut notes = Vec::new();
+                    let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
+                    Ok(search::Found { builder, attempt, notes, held: selected.held.clone() })
+                };
+                retry().ok().and_then(|next| search::linked_axes(part, &selected, next))
+            } else {
+                None
+            };
             let search::Found { mut builder, attempt, notes, held } = selected;
             for note in notes {
                 if !issues.contains(&note) {
@@ -920,6 +944,11 @@ fn read(
                 && let Ok(probe) = draft(&held)
             {
                 _sections.outputs = gdl::outputs::probe(catalog, &loaded, entry, &scripts, &def, probe);
+            }
+            if let Some((next, limits)) = linked
+                && let Some(replacement) = host::paired(&def, next, limits)
+            {
+                def = replacement;
             }
             // Only the choices actually delivered to the editor constrain a surface switch.
             if !gdl::materials::covered(&def, &material_lists) && !issues.iter().any(|issue| issue == "material requires mapping") {
@@ -1719,6 +1748,9 @@ struct Builder {
     pens: BTreeSet<String>,
     /// Dimensions explicitly assigned to this opening's nominal width and height.
     size_sources: [Option<String>; 2],
+    /// Bounds of the two axes that an edit of one copies to the other.
+    #[cfg(feature = "archicad")]
+    paired_minima: Option<[String; 2]>,
     /// One final attempt to derive the dimensions of a placed opening from a macro.
     size_trial: bool,
     /// Independent unknown scalar reads while proving a delegated size.
@@ -1787,6 +1819,8 @@ impl Builder {
             shared: Default::default(),
             pens: Default::default(),
             size_sources: Default::default(),
+            #[cfg(feature = "archicad")]
+            paired_minima: None,
             size_trial: false,
             #[cfg(feature = "archicad")]
             size_unknowns: Default::default(),

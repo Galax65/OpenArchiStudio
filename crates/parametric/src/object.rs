@@ -3594,9 +3594,7 @@ impl ObjectDefinition {
             if (form.mesh_transform.is_some() || form.mesh_lift.is_some()) && form.mesh.is_empty() {
                 return Err(format!("{who}: a mesh transform requires a mesh"));
             }
-            if !form.repeat.is_empty() && (form.void || form.repeat.len() > 3) {
-                return Err(format!("{who}: only a solid form can repeat on up to three axes"));
-            }
+            form.check_repeat().map_err(|why| format!("{who}: {why}"))?;
             form.check_transforms().map_err(|why| format!("{who}: {why}"))?;
             if let Some(map) = &form.texture_map {
                 map.check(form).map_err(|why| format!("{who}: {why}"))?;
@@ -4352,8 +4350,11 @@ impl ObjectDefinition {
             if trims.trimmers.contains(&i) {
                 continue;
             }
+            if form.void && !form.repeat.is_empty() {
+                form.check_repeat().map_err(|why| format!("form {}: {why}", i + 1))?;
+            }
             if form.void && form.reach.is_some() {
-                voids.push((i, solids.len(), None));
+                voids.push((i, solids.len(), None, Vec::new()));
                 continue;
             }
             let Some(mut solid) = kernel.form(self, form, values, read).map_err(|e| format!("form {}: {e}", i + 1))? else {
@@ -4392,11 +4393,22 @@ impl ObjectDefinition {
                         }
                     }
                 }
-                voids.push((i, solids.len(), Some(kernel.cutter(solid, form.inside))));
+                // All copies use the same preceding solids and group filter.
+                // Keep the copies separate so overlapping cuts remove their
+                // union, without treating intersecting shells as one mesh.
+                let mut copies = Vec::new();
+                if !form.repeat.is_empty() {
+                    let why = |e| format!("form {}: {e}", i + 1);
+                    for offset in form.offsets(|e| number(e, values, read)).map_err(why)? {
+                        let copy = kernel.copy(&solid, offset, &mut arrays).map_err(why)?;
+                        copies.push(kernel.cutter(copy, false));
+                    }
+                }
+                voids.push((i, solids.len(), Some(kernel.cutter(solid, form.inside)), copies));
             }
         }
         // Each void cuts only the solids that precede it. A host-only void never enters this list.
-        for (i, before, cutter) in voids {
+        for (i, before, cutter, mut copies) in voids {
             let form = &self.forms[i];
             let mut found: Vec<_> = solids[..before].iter_mut().zip(&of).filter(|(_, solid)| form.takes(solid)).map(|(s, _)| s).collect();
             let cutter = match (cutter, form.reach) {
@@ -4406,8 +4418,10 @@ impl ObjectDefinition {
                 (cutter, _) => cutter,
             };
             let Some(mut cutter) = cutter else { continue };
-            for solid in &mut found {
-                kernel.cut(solid, &mut cutter, cuts).map_err(|e| format!("form {}: {e}", i + 1))?;
+            for blade in std::iter::once(&mut cutter).chain(&mut copies) {
+                for solid in &mut found {
+                    kernel.cut(solid, blade, cuts).map_err(|e| format!("form {}: {e}", i + 1))?;
+                }
             }
         }
         Ok(solids.into_iter().map(Into::into).filter(|p: &Piece| !p.tris.is_empty()).collect())
