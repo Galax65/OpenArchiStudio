@@ -837,7 +837,7 @@ impl<'a> Project<'a> {
         let pairs = self.wall_joins()?;
         self.solid_joins(&pairs)?;
         self.settle_layers();
-        layers::working_view(self.session.model_mut(), working_layers, settings)
+        layers::working_view(self.session.model_mut(), working_layers, settings, layers::model_window_edges(db))
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {

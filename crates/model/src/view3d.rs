@@ -2322,7 +2322,7 @@ fn make_solids(
                         let (color, tex) = object_finish(m, id, &piece, fallback);
                         // Preserve the part across all faces of each glass
                         // leaf, including its sides and any cuts.
-                        let pane = if matches!(e, Element::Door(_)) && tex >> 24 != 0 { index as u32 + 1 } else { 0 };
+                        let pane = if matches!(e, Element::Door(_) | Element::Window(_)) && tex >> 24 != 0 { index as u32 + 1 } else { 0 };
                         out.push(Solid::Mesh {
                             owner: id,
                             color,

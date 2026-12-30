@@ -45,6 +45,45 @@ fn saved_projection<'a>(db: &'a Records, id: Id) -> Result<Data<'a>> {
     db.one(options, "view-projection")
 }
 
+/// The projection stores two consecutive, length-prefixed UTF-16 names
+/// just before its fixed trailer. Only the first names the 3D style.
+/// The preceding renderer data is variable even within a file version.
+pub(super) fn projection_edges(db: &Records, settings: Data<'_>) -> Option<bool> {
+    if !matches!((settings.short(39).ok()?, settings.short(41).ok()?, settings.short(43).ok()?), (8, 130, 3) | (9, 131, 3)) {
+        return None;
+    }
+    let end = settings.0.len().checked_sub(78)?;
+    let mut names = (end.saturating_sub(4096).max(91)..end.saturating_sub(10)).filter_map(|i| {
+        if settings.short(i - 2).ok()? != 1 {
+            return None;
+        }
+        let n = settings.int(i).ok()?;
+        if n == 0 || n > (end - i - 10) / 2 {
+            return None;
+        }
+        let second = i + 6 + n * 2;
+        if settings.short(second - 2).ok()? != 1 || settings.int(second).ok()?.checked_mul(2)? != end - second - 4 {
+            return None;
+        }
+        settings.text(second).ok()?;
+        settings.text(i).ok()
+    });
+    let name = names.next()?;
+    if names.next().is_some() {
+        return None;
+    }
+    let mut matches = db.ids("projection-style").iter().map(|&id| db.get(id)).filter(|style| style.text(51).is_ok_and(|s| s == name));
+    let style = matches.next()?;
+    if matches.next().is_some() || !matches!((style.short(39).ok()?, style.short(41).ok()?, style.short(43).ok()?), (1, 130 | 131, 3)) {
+        return None;
+    }
+    match style.byte(55 + 2 * name.encode_utf16().count() + 33).ok()? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
 fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
     let mut r = [0.; 3];
     let mut u = [0.; 3];
@@ -1581,6 +1620,9 @@ impl Project<'_> {
                 ..openarchistudio_core::model::View3D::default_view()
             }
         };
+        if let Some(edges) = projection_edges(self.db, settings) {
+            v.display.edges = edges;
+        }
         v.name = src.name.clone();
         let mut n = 1;
         while self.session.model.view_named(&v.name).is_some() {

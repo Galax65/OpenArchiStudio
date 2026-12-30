@@ -1142,6 +1142,9 @@ pub(super) fn camera(s: &mut Session, p: &Value) -> R {
             }
             let source = m.default_3d().and_then(|id| graphics::graphics_of(m, id)).map(|g| g.resolved(m));
             next.graphics = Graphics::for_camera(source.as_deref());
+            if let Some(Element::View3D(view)) = m.default_3d().and_then(|id| m.elements.get(id)) {
+                next.display = view.display;
+            }
             next.camera = Some(set);
             s.model_mut().insert(Element::View3D(next))
         }

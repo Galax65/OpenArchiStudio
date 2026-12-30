@@ -232,6 +232,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x918a8d050b97e54eb8082c7aaae75328 => "view-source",
         0x00651dd336c2ef469d1904273dd684fd => "view-options",
         0x5d4695626aca5a4381be315664f94477 => "projection-3d",
+        0x900ac26a5e731843ae769e150277a99f => "projection-style",
         0xd9b366b174d4d148a084a9c5454305c2 => "view-projection",
         0x80df59a3a428e14c8c811d5b82d5e2e3 => "project-settings",
         0x9ab53efdf761924b9e49177ebc1e407f => "project-location",
@@ -647,7 +648,20 @@ fn working_layer_switches_follow_the_complete_model_window_and_reject_ambiguous_
     let mut projection = vec![0; 91];
     projection[39] = 8;
     projection[90] = 1;
+    projection[41] = 130;
+    projection[43] = 3;
+    projection.extend(1u16.to_le_bytes());
+    projection.extend(text(0, "Свет"));
+    projection.extend(1u16.to_le_bytes());
+    projection.extend(text(0, "Print"));
+    projection.extend([0; 62]);
     add(14, "view-projection", projection, &[13]);
+    let mut style = text(51, "Свет");
+    style[39] = 1;
+    style[41] = 130;
+    style[43] = 3;
+    style.extend([0; 34]);
+    add(17, "projection-style", style, &[]);
     add(15, "view-layers", text(53, ""), &[13, 16]);
     let mut layers = vec![0; 132];
     layers[100] = 2;
@@ -665,9 +679,19 @@ fn working_layer_switches_follow_the_complete_model_window_and_reject_ambiguous_
         let mut project = super::Project::new(db, &progress).unwrap();
         let (_, current) = project.project_layers().unwrap();
         let m = project.session.model_mut();
-        super::layers::working_view(m, current, &[]).unwrap();
+        let edges = super::layers::model_window_edges(db);
+        super::layers::working_view(m, current, &[], edges).unwrap();
+        assert!(
+            matches!(m.elements.get(m.default_3d().unwrap()), Some(openarchistudio_core::model::Element::View3D(view)) if view.display.edges == edges.unwrap_or(true))
+        );
         m.layer_state(m.default_3d().unwrap()).unwrap().clone()
     };
+    assert_eq!(super::layers::model_window_edges(&db), Some(false));
+    for (id, offset, byte) in [(17, 96, 2), (17, 55, 0), (14, 43, 9), (14, 107, 0xff), (11, 44, 1)] {
+        let old = std::mem::replace(&mut db.objects.get_mut(&key(id)).unwrap().1[offset], byte);
+        assert_eq!(super::layers::model_window_edges(&db), None);
+        db.objects.get_mut(&key(id)).unwrap().1[offset] = old;
+    }
     let model = switches(&db);
     assert_eq!(model.hidden, [20].into());
     assert_eq!(model.locked, [19].into());

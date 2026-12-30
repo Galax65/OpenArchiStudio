@@ -5217,20 +5217,23 @@ floor {}"#,
                 "from":-depth, "to":depth, "material":"Glass", "allow_surface":true})
         };
         // One opening, identical glass. The meeting edge is 100 mm off centre.
-        for depth in [0, 4] {
-            let name = format!("Glazed pair {depth}");
+        for (x, category, depth) in [(0, "door", 0), (4000, "door", 4), (8000, "window", 0), (12000, "window", 4)] {
+            let name = format!("Glazed {category} pair {depth}");
             s.execute(
                 "object",
                 &serde_json::json!({
-                    "name":name, "category":"door", "types":{"Pair":{}},
+                    "name":name, "category":category, "types":{"Pair":{}},
                     "parameters":[{"name":"Width","value":1800},{"name":"Height","value":2100}],
                     "forms":[pane(-900, -100, depth), pane(-100, 900, depth)]
                 }),
             )
             .unwrap();
-            let x = depth * 1000;
             s.execute("wall", &serde_json::json!({"points":[[x-1500,0],[x+1500,0]]})).unwrap();
-            s.execute("door", &serde_json::json!({"at":[x,0],"object":name,"variant":"Pair"})).unwrap();
+            let mut placed = serde_json::json!({"at":[x,0],"object":name,"variant":"Pair"});
+            if category == "window" {
+                placed["sill"] = serde_json::json!(0);
+            }
+            s.execute(category, &placed).unwrap();
             let (scene, look) = (Scene::new(&s.model), Look::of_3d(&s.model));
             let cam =
                 Camera { target: [f64::from(x), 0., 1050.], azimuth: -90., elevation: 0., scale: 0.1, width: 400, height: 300, lens: None };

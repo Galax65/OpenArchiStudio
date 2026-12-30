@@ -21,7 +21,7 @@ fn working_layer(v: Data<'_>, index: usize, target: u32, current: &mut Combinati
 /// It has no drawing database. Check both the database discriminator
 /// and the window frame: plans can carry the very same camera.
 /// A custom window need not link back to a Navigator projection.
-fn model_window_layers(db: &Records) -> Option<Id> {
+fn model_window_options(db: &Records) -> Option<Data<'_>> {
     let mut windows = db.ids("window-state").iter().copied().filter(|&id| db.get(id).short(47) == Ok(0xffff));
     let id = windows.next()?;
     let state = db.get(id);
@@ -48,7 +48,16 @@ fn model_window_layers(db: &Records) -> Option<Id> {
     if !matches!(projection.short(39).ok()?, 8 | 9) || projection.byte(90).ok()? > 1 {
         return None;
     }
-    let layers = db.one(options, "view-layers").ok()?;
+    Some(options)
+}
+
+pub(super) fn model_window_edges(db: &Records) -> Option<bool> {
+    let settings = db.one(model_window_options(db)?, "view-projection").ok()?;
+    super::views::projection_edges(db, settings)
+}
+
+fn model_window_layers(db: &Records) -> Option<Id> {
+    let layers = db.one(model_window_options(db)?, "view-layers").ok()?;
     let key = db.link(layers, "layer-combination").ok()?;
     (layers.text(53).ok()? == db.get(key).text(59).ok()?).then_some(key)
 }
@@ -56,31 +65,42 @@ fn model_window_layers(db: &Records) -> Option<Id> {
 /// The unfiltered combination stays available for inspection. Give the
 /// working view its own switches even if a named combination happens to
 /// match. Append this view last to preserve the ids of imported items.
-pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[Id]) -> Result<()> {
-    if current.hidden.is_empty()
+pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[Id], edges: Option<bool>) -> Result<()> {
+    let unchanged = current.hidden.is_empty()
         && current.wireframe.is_empty()
         && current.locked.is_empty()
-        && current.intersection_groups == m.project_layers.catalogue.combinations[&0].intersection_groups
-    {
+        && current.intersection_groups == m.project_layers.catalogue.combinations[&0].intersection_groups;
+    if unchanged && edges != Some(false) {
         return Ok(());
     }
     let existing = m.default_3d();
     if existing.is_some_and(|id| m.layer_combination(id) != 0) {
         return Ok(());
     }
-    let table = &mut m.project_layers.catalogue.combinations;
-    let key = table.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
-    current.name = "{3D}".to_owned();
-    current.custom = true;
-    table.insert(key, current);
+    let key = if unchanged {
+        0
+    } else {
+        let table = &mut m.project_layers.catalogue.combinations;
+        let key = table.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
+        current.name = "{3D}".to_owned();
+        current.custom = true;
+        table.insert(key, current);
+        key
+    };
     if let Some(id) = existing {
         if let Some(Element::View3D(view)) = m.elements.get_mut(id) {
             view.graphics.layer_combination = key;
+            if let Some(edges) = edges {
+                view.display.edges = edges;
+            }
         }
     } else {
         let mut view = View3D::default_view();
         view.graphics = openarchistudio_core::graphics::Graphics::for_camera(None);
         view.graphics.layer_combination = key;
+        if let Some(edges) = edges {
+            view.display.edges = edges;
+        }
         let element = Element::View3D(view);
         if let &[source] = settings
             && m.elements.get(native_guid(source)).is_none()
@@ -117,7 +137,7 @@ fn working_layer_switches_seed_only_the_model_view_and_keep_the_all_layers_choic
     let all = c.combinations[&0].clone();
     assert!(working_layer(Data(&[0; 8]), 3, 12, &mut combo).is_err());
     let source = 0x40321a5ba7334c2b83d713889cb275f1;
-    working_view(&mut m, combo, &[source]).unwrap();
+    working_view(&mut m, combo, &[source], None).unwrap();
     let view = m.default_3d().unwrap();
     assert_eq!(m.guid(view), native_guid(source));
     let state = m.layer_state(view).unwrap();
