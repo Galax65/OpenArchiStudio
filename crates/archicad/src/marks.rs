@@ -108,6 +108,37 @@ fn link_profile_caps(m: &mut Model, pairs: &BTreeSet<(Guid, Guid)>, explicit: &B
     }
 }
 
+pub(super) struct WallJunctions {
+    pairs: BTreeSet<(Guid, Guid)>,
+    crossings: BTreeSet<(u128, [Guid; 2])>,
+    triples: Vec<(u128, [Guid; 3])>,
+}
+
+/// Only the upper return is a full cutter. The parallel wall shares
+/// its seat over that return's height, not down to its own base.
+fn link_profile_heads(m: &mut Model, pairs: &BTreeSet<(u128, [Guid; 2])>, triples: &[(u128, [Guid; 3])], explicit: &BTreeSet<Guid>) {
+    let mut caps = std::collections::BTreeMap::new();
+    for &(node, [run, panel, head]) in triples {
+        if ![run, panel, head].iter().any(|g| explicit.contains(g))
+            && pairs.contains(&(node, [run, panel]))
+            && pairs.contains(&(node, [panel, head]))
+            && !pairs.contains(&(node, [panel, run]))
+            && !pairs.contains(&(node, [head, panel]))
+            && openarchistudio_core::walls::covers_profile_head(m, run, panel, head)
+        {
+            caps.entry(panel).and_modify(|g| *g = None).or_insert(Some(head));
+        }
+    }
+    for (&target, &candidate) in &caps {
+        if let Some(head) = candidate
+            && !caps.contains_key(&head)
+            && let Some(Element::Wall(w)) = m.elements.get_mut(target)
+        {
+            w.contacts.push(head);
+        }
+    }
+}
+
 /// A point on a straight reference segment, and its clearance to the nearer end.
 /// A T has only one through run. At an X the order in the junction decides.
 fn crossing_clearance(a: &Wall, b: &Wall) -> Option<(f64, f64)> {
@@ -279,7 +310,7 @@ impl Project<'_> {
     /// Vertical intersections. A pair of shared end nodes also occurs
     /// on stacked walls with coincident axes underneath a trimming body.
     /// Record the lower envelope only when both junctions agree.
-    pub(super) fn wall_joins(&mut self) -> Result<BTreeSet<(Guid, Guid)>> {
+    pub(super) fn wall_joins(&mut self) -> Result<WallJunctions> {
         let db = self.db;
         let m = self.session.model_mut();
         // The beam junction references the two segments, not the
@@ -333,14 +364,12 @@ impl Project<'_> {
             if !(2..=4).contains(&walls.len()) {
                 continue;
             }
-            if walls.iter().all(|&id| m.wall(native_guid(id)).is_some_and(|w| w.location == Location::Centre && w.reference_offset == 0.)) {
-                match walls.as_slice() {
-                    [a, b] => {
-                        crossings.insert((node, [native_guid(*a), native_guid(*b)]));
-                    }
-                    [a, b, c] => triples.push((node, [native_guid(*a), native_guid(*b), native_guid(*c)])),
-                    _ => {}
+            match walls.as_slice() {
+                [a, b] => {
+                    crossings.insert((node, [native_guid(*a), native_guid(*b)]));
                 }
+                [a, b, c] => triples.push((node, [native_guid(*a), native_guid(*b), native_guid(*c)])),
+                _ => {}
             }
             if let [a, b] = walls.as_slice() {
                 pairs.insert((native_guid(*a), native_guid(*b)));
@@ -409,7 +438,7 @@ impl Project<'_> {
             }
         }
         link_crossings(m, &crossings, &triples);
-        Ok(pairs)
+        Ok(WallJunctions { pairs, crossings, triples })
     }
 
     /// Every link identifies one wall and the top surface that trims it.
@@ -449,7 +478,7 @@ impl Project<'_> {
 
     // The pair is directional. The first GUID is the target, the second is
     // the operator. Other operation codes must not become plain subtraction.
-    pub(super) fn solid_joins(&mut self, wall_pairs: &BTreeSet<(Guid, Guid)>) -> Result<()> {
+    pub(super) fn solid_joins(&mut self, nodes: &WallJunctions) -> Result<()> {
         let db = self.db;
         let m = self.session.model_mut();
         let mut targets = std::collections::BTreeMap::new();
@@ -556,7 +585,8 @@ impl Project<'_> {
                 self.report.partial(id, "unresolved beam-column junction");
             }
         }
-        link_profile_caps(m, wall_pairs, &explicit_walls);
+        link_profile_caps(m, &nodes.pairs, &explicit_walls);
+        link_profile_heads(m, &nodes.crossings, &nodes.triples, &explicit_walls);
         // All workers see the same graph. If a failed operation has to be
         // removed, recompute subsequent targets in order on the new graph.
         let validate = |m: &openarchistudio_core::model::Model, key| -> Result<()> {
@@ -739,6 +769,93 @@ mod tests {
         w.takeoff_order = None;
         s.model_mut().resolve();
         assert!(s.model.quantities(stem).unwrap().areas.net < area - 1.);
+    }
+
+    #[test]
+    fn ordered_returns_measure_the_wider_wall_to_a_reversed_backing() {
+        let make = |flip: bool, shift: i32| {
+            let mut s = Session::new();
+            let edge = |[p, q]: [[i32; 2]; 2]| if flip { [[q[0], -q[1]], [p[0], -p[1]]] } else { [p, q] };
+            let run = ordered_return_wall(&mut s, 600, edge([[0, 0], [4200, 0]]), [0, 3000], [1, 1]);
+            ordered_return_wall(&mut s, 220, edge([[0, -4000], [0, 0]]), [0, 3000], [2, 1]);
+            let back = ordered_return_wall(&mut s, 1750, edge([[0, shift - 1750], [-400, shift - 1750]]), [0, 3000], [2, 2]);
+            (s, run, back)
+        };
+        for flip in [false, true] {
+            let (mut s, run, back) = make(flip, 0);
+            assert_return(&s, run, 600., 4200. * 3000.);
+            let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(back) else { panic!() };
+            w.join = false;
+            s.model_mut().resolve();
+            assert_return(&s, run, 600., 4200. * 3000.);
+            let (mut s, run, _) = make(flip, 40);
+            let before = s.model.quantities(run).unwrap();
+            let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(run) else { panic!() };
+            w.takeoff_order = None;
+            s.model_mut().resolve();
+            assert_eq!(before, s.model.quantities(run).unwrap());
+        }
+    }
+
+    #[test]
+    fn ordered_returns_keep_a_square_end_against_two_contiguous_thinner_runs() {
+        let make = |gap: i32| {
+            let mut s = Session::new();
+            let run = ordered_return_wall(&mut s, 700, [[0, 0], [5200, 0]], [0, 3000], [3, 1]);
+            ordered_return_wall(&mut s, 380, [[0, -4100], [0, 0]], [-150, 3000], [1, 1]);
+            let thin = ordered_return_wall(&mut s, 120, [[-3000, 0], [0, 0]], [0, 3000], [4, 2]);
+            ordered_return_wall(&mut s, 450, [[-3400, -120 - gap], [0, -120 - gap]], [0, 3000], [2, 1]);
+            (s, run, thin)
+        };
+        let (mut s, run, thin) = make(0);
+        assert_return(&s, run, 700., 5200. * 3000.);
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(thin) else { panic!() };
+        w.start.1 += 0.005;
+        w.end.1 += 0.005;
+        s.model_mut().resolve();
+        assert_return(&s, run, 700., 5200. * 3000.);
+        s.execute("type", &json!({"category":"window","name":"Panel","width":900,"height":1200,"sill":600})).unwrap();
+        s.execute("window", &json!({"type":"Panel","wall":run,"offset":2500})).unwrap();
+        assert_return(&s, run, 700., 5200. * 3000. - 900. * 1200.);
+        for gap in [-20, 20] {
+            let (mut s, run, _) = make(gap);
+            let before = s.model.quantities(run).unwrap();
+            let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(run) else { panic!() };
+            w.takeoff_order = None;
+            s.model_mut().resolve();
+            assert_eq!(before, s.model.quantities(run).unwrap());
+        }
+    }
+
+    #[test]
+    fn ordered_returns_never_measure_a_reversed_pair_of_tees() {
+        let mut s = Session::new();
+        let return_id = ordered_return_wall(&mut s, 50, [[0, 0], [0, 250]], [0, 1800], [3, 1]);
+        ordered_return_wall(&mut s, 400, [[2400, 0], [-2600, 0]], [0, 2600], [2, 1]);
+        ordered_return_wall(&mut s, 500, [[2400, -100], [-2600, -100]], [0, 2600], [4, 1]);
+        use openarchistudio_core::walls;
+        let before = walls::outline(&s.model, return_id);
+        let axis = |m: &Model| {
+            let wall = m.wall(return_id).unwrap();
+            (wall.start, wall.end)
+        };
+        let saved = axis(&s.model);
+        let id = s.model.guid(return_id);
+        assert_return(&s, return_id, 50., 0.);
+        assert_eq!(walls::outline(&s.model, return_id), before);
+        assert!(!walls::plan_cut(&s.model, return_id, None, 900.).is_empty());
+        assert!(!walls::prisms(&s.model, return_id, true).is_empty());
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(return_id) else { panic!() };
+        w.join = false;
+        s.model_mut().resolve();
+        assert_eq!(s.model.guid(return_id), id);
+        assert_eq!(axis(&s.model), saved);
+        assert_return(&s, return_id, 50., 250. * 1800.);
+        let Some(Element::Wall(w)) = s.model_mut().elements.get_mut(return_id) else { panic!() };
+        w.join = true;
+        w.end.1 = 1800.;
+        s.model_mut().resolve();
+        assert!(s.model.volume(return_id).unwrap() > 0.);
     }
 
     #[test]
@@ -1083,6 +1200,64 @@ mod tests {
         assert!((s.model.quantities(id).unwrap().areas.net - full).abs() < 0.01);
         s.execute("redo", &json!({})).unwrap();
         check(&s);
+    }
+
+    #[test]
+    fn ordered_rebate_takeoff_limits_the_parallel_seat_to_the_return_height() {
+        let mut s = Session::new();
+        let run = ordered_return_wall(&mut s, 300, [[3600, 0], [800, 0]], [0, 2400], [1, 2]);
+        s.execute("type", &json!({"category":"wall","name":"Panel","layers":[{"function":"structure","thickness":400}]})).unwrap();
+        let panel = s
+            .execute(
+                "wall",
+                &json!({"type":"Panel","points":[[3600,30],[0,30]],"height":3200,"takeoff_order":[1,1],
+            "plan_profile":[[0,-90],[1,-90],[1,90],[0.3,90],[0,90]]}),
+            )
+            .unwrap()["ids"][0]
+            .as_u64()
+            .unwrap();
+        let head = s
+            .execute(
+                "wall",
+                &json!({"type":"Panel","points":[[3600,-2000],[3600,0]],"base_offset":1800,"height":1050,
+            "takeoff_order":[2,1],"location":"exterior-finish","plan_profile":[[0,0],[1,0],[1,400],[0,400]]}),
+            )
+            .unwrap()["ids"][0]
+            .as_u64()
+            .unwrap();
+        let [a, b, c] = [run, panel, head].map(|i| s.model.guid(i));
+        assert!(!openarchistudio_core::walls::covers_profile_head(&s.model, a, b, c));
+        s.execute("material", &json!({"name":"Finish","color":"#887766"})).unwrap();
+        s.execute("material", &json!({"name":"Brick","building":{"finish":"Finish","priority":420,"foreground":1}})).unwrap();
+        for name in ["Panel", "Return 1 2"] {
+            s.model_mut().types.wall.get_mut(name).unwrap().layers[0].material = "Brick".into();
+        }
+        let links = BTreeSet::from([(1, [a, b]), (2, [b, c])]);
+        link_profile_heads(s.model_mut(), &links, &[(1, [a, b, c])], &BTreeSet::new());
+        assert!(s.model.wall(panel).unwrap().contacts.is_empty());
+        let together = BTreeSet::from([(1, [a, b]), (1, [b, c])]);
+        link_profile_heads(s.model_mut(), &together, &[(1, [a, b, c])], &BTreeSet::from([a]));
+        assert!(s.model.wall(panel).unwrap().contacts.is_empty());
+        link_profile_heads(s.model_mut(), &together, &[(1, [a, b, c])], &BTreeSet::new());
+        s.model_mut().resolve();
+        s.model.check().unwrap();
+        assert_eq!(s.model.wall(panel).unwrap().contacts, [c]);
+        let check = |s: &Session, rise: f64, gap: f64| {
+            use openarchistudio_core::walls::{prism_volume, prisms};
+            let v = 3600. * 180. * 3200. - 400. * 60. * rise - 2800. * 120. * gap;
+            let measured = s.model.quantities(panel).unwrap().volume;
+            let model = prisms(&s.model, panel, true).iter().map(prism_volume).sum::<f64>();
+            assert!((measured - v).abs() < 0.01 && (model - v).abs() < 0.01, "expected {v}, got {measured} and {model} at gap {gap}");
+        };
+        check(&s, 1050., 600.);
+        s.execute("modify", &json!({"id":head,"base_offset":2000})).unwrap();
+        check(&s, 1050., 400.);
+        s.execute("move", &json!({"ids":[run],"by":[0,30]})).unwrap();
+        check(&s, 1050., 0.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 1050., 400.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 1050., 600.);
     }
 
     #[test]

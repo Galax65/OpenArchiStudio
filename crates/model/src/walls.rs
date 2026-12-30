@@ -36,11 +36,16 @@ mod overlap;
 
 pub mod profile;
 
+mod profile_head;
+pub use profile_head::covers_profile_head;
+
 mod returns;
 
 pub mod slant;
 
 mod splay;
+
+mod spring;
 
 mod top_cuts;
 pub use top_cuts::check as check_top_cuts;
@@ -513,6 +518,65 @@ pub fn ends_meet(m: &Model, w: &Wall, at_end: bool, o: &Wall, o_end: bool) -> bo
     }
 }
 
+/// A short facing outside an existing mitre can put its boundary exactly
+/// on the corner. Neither side of the main joint changes at the facing's
+/// top or bottom. A real crossing, including one shifted into the wall,
+/// must still take part at its own heights.
+fn outside_the_corner(m: &Model, node: P2, arms: &[Arm]) -> bool {
+    const EPS: f64 = 0.001;
+    let mut ends = arms.iter().filter(|a| !a.through);
+    let (Some(a), Some(b), None) = (ends.next(), ends.next(), ends.next()) else { return false };
+    let (Some(w), Some(other)) = (m.wall(a.id), m.wall(b.id)) else { return false };
+    if a.way.dot(b.way).abs() > 1e-8
+        || w.type_name != other.type_name
+        || w.location != other.location
+        || !matches!(w.location, Location::InteriorFinish | Location::ExteriorFinish)
+        || w.level != other.level
+        || (m.own_base(w) - m.own_base(other)).abs() > EPS
+        || (m.own_top(w) - m.own_top(other)).abs() > EPS
+        || m.types.wall.get(&w.type_name).is_none_or(|t| t.wall_section.is_some() || t.curtain.is_some())
+        || [(a, w), (b, other)].iter().any(|(arm, v)| {
+            arm.butts
+                || !v.join
+                || v.takeoff_order.is_none()
+                || v.reference_offset != 0.
+                || v.arc != 0.
+                || v.slant != 0.
+                || !v.plan_profile.is_empty()
+                || !v.profile.is_empty()
+                || v.attach_top.is_some()
+                || v.attach_base.is_some()
+                || node.dist(if arm.at_end { v.end } else { v.start }) > EPS
+        })
+    {
+        return false;
+    }
+    arms.iter().filter(|x| x.through).all(|x| {
+        let Some(strip) = m.wall(x.id) else { return false };
+        if strip.arc != 0.
+            || strip.slant != 0.
+            || strip.takeoff_order.is_none()
+            || strip.reference_offset == 0.
+            || !m.types.wall.get(&strip.type_name).is_some_and(|t| t.wall_section.is_some())
+            || m.thickness(strip) >= m.thickness(w)
+            || m.own_base(strip) <= m.own_base(w)
+            || m.own_top(strip) >= m.own_top(w)
+        {
+            return false;
+        }
+        let n = (strip.end - strip.start).unit().perp();
+        let d = n.dot(node - strip.start);
+        let (outer, inner) = faces(m, strip);
+        [(a, b), (b, a)].iter().any(|(arm, adjacent)| {
+            if arm.way.dot(n).abs() > 1e-8 {
+                return false;
+            }
+            let away = n.dot(arm.centre - node);
+            away * adjacent.way.dot(n) > EPS && (((outer - d).abs() <= EPS && away > EPS) || ((inner - d).abs() <= EPS && away < -EPS))
+        })
+    })
+}
+
 /// The walls at wall `id`'s start (or `at_end`, its end), round the node counter-clockwise, its own
 /// among them: those ending there, and a wall it ends on, both ways from where it does. Whether it
 /// ends on one, too. With `physical`, respect Allow Join; plain-wall centre-line boundaries meet regardless.
@@ -615,6 +679,10 @@ fn arms(
                 through = true;
             }
         }
+    }
+    if through && physical && outside_the_corner(m, node, &arms) {
+        arms.retain(|a| !a.through);
+        through = false;
     }
     // Collinear arms have no angular separation. Start with the wall
     // being closed, then the nearest reference lines. At a shared node
@@ -1908,8 +1976,11 @@ pub(crate) fn takeoff(m: &Model, id: Id) -> Purpose {
 
 pub(crate) fn body_prisms(m: &Model, id: Id, index: Option<&Index>, openings: bool, voided: bool, purpose: Purpose) -> Vec<Prism> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    let parts = wall_seats(m, id, w, prisms_holed(m, id, openings, voided, index, purpose), index);
-    slab_seats(m, id, w, parts, index)
+    let mut parts = prisms_holed(m, id, openings, voided, index, purpose);
+    if w.trim_top {
+        spring::trim(m, id, w, &mut parts, index);
+    }
+    slab_seats(m, id, w, wall_seats(m, id, w, parts, index), index)
 }
 
 /// The host at the stage when its openings are made. Contacts with
@@ -3523,6 +3594,9 @@ fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
     let base = m.own_base(w);
     let top = m.own_top(w);
     let nearby = m.lookup().walls_near_at(&[(crate::derived::axis_box(w), base, top)], width);
+    if let Some((ring, lo, hi)) = profile_head::seat(m, id, w, &nearby, index) {
+        parts = subtract_prism(parts, &ring, Plane::flat(lo), Plane::flat(hi));
+    }
     for other in nearby {
         let Some(op) = m.wall(other) else { continue };
         // Only a crossing of the reference lines makes a T junction

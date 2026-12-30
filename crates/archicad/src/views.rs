@@ -629,18 +629,21 @@ fn independent_point(data: Data<'_>) -> bool {
     data.0.len() == 304 && data.short(163) == Ok(7) && data.byte(165) == Ok(1)
 }
 
-// On a floor plan an independent pick keeps its own XY just before its
+// Independent picks store drawing coordinates just before their
 // spatial coordinates. Its cached position can refer to an older pick,
 // even the project origin. Use the independent coordinates only if they
 // project onto this exact station and the cached ones do not.
-fn fixed_plan_origin(w: Data<'_>, at: [f64; 3], along: [f64; 3], saved: [f64; 3]) -> [f64; 3] {
+fn fixed_drawing_origin(w: Data<'_>, at: [f64; 3], along: [f64; 3], saved: [f64; 3], plane: Option<Elevation>) -> [f64; 3] {
     use openarchistudio_core::view3d::{dot, sub};
     let aligned = |p| dot(sub(p, at), along).abs() < 0.001;
     if aligned(saved) {
         return saved;
     }
     let Ok([x, y]) = w.point(108) else { return saved };
-    if aligned([x, y, 0.]) { [x, y, 0.] } else { saved }
+    // In a section or elevation these numbers are the station along
+    // the drawing and its height. Compare in the same frame as the ends.
+    let pick = plane.map_or([x, y, 0.], |p| p.project_back([x, y]));
+    if aligned(pick) { pick } else { saved }
 }
 
 #[test]
@@ -652,9 +655,26 @@ fn fixed_plan_origin_uses_the_independent_pick_on_the_dimension_station() {
     let w = Data(&bytes);
     assert!(independent_point(w));
     let pick = [1925., 820., 0.];
-    assert_eq!(fixed_plan_origin(w, [1925., 1700., 0.], [1., 0., 0.], [0.; 3]), pick);
-    assert_eq!(fixed_plan_origin(w, [2300., 820., 0.], [0., 1., 0.], [2300., 760., 0.]), pick);
-    assert_eq!(fixed_plan_origin(w, [1125., 1420., 0.], [0.6, 0.8, 0.], [0.; 3]), pick);
+    assert_eq!(fixed_drawing_origin(w, [1925., 1700., 0.], [1., 0., 0.], [0.; 3], None), pick);
+    assert_eq!(fixed_drawing_origin(w, [2300., 820., 0.], [0., 1., 0.], [2300., 760., 0.], None), pick);
+    assert_eq!(fixed_drawing_origin(w, [1125., 1420., 0.], [0.6, 0.8, 0.], [0.; 3], None), pick);
+}
+
+#[test]
+fn fixed_section_origin_uses_station_and_height_in_the_drawing_plane() {
+    let p = Elevation::from_planes([400., 600., 400., 6600.], [-600., 600., -600., 6600.], [-500., 4500.]).unwrap();
+    let mut bytes = [0; 304];
+    bytes[163..166].copy_from_slice(&[7, 0, 1]);
+    bytes[108..116].copy_from_slice(&3.25_f64.to_le_bytes());
+    bytes[116..124].copy_from_slice(&1.5_f64.to_le_bytes());
+    let saved = p.project_back([0., 0.]);
+    let target = [400., 3250., 1500.];
+    for (end, axis) in [([3250., 2300.], [0., 1., 0.]), ([4000., 1500.], [0., 0., 1.])] {
+        let at = p.project_back(end);
+        assert_eq!(fixed_drawing_origin(Data(&bytes), at, axis, saved, Some(p)), target);
+        let other = p.project_back([3300., 1600.]);
+        assert_eq!(fixed_drawing_origin(Data(&bytes), other, axis, saved, Some(p)), saved);
+    }
 }
 
 #[test]
@@ -664,11 +684,11 @@ fn fixed_plan_origin_preserves_a_valid_zero_and_rejects_an_unrelated_pick() {
     bytes[116..124].copy_from_slice(&0.82_f64.to_le_bytes());
     let w = Data(&bytes);
     let along = [1., 0., 0.];
-    assert_eq!(fixed_plan_origin(w, [0., 444., 0.], along, [0.; 3]), [0.; 3]);
+    assert_eq!(fixed_drawing_origin(w, [0., 444., 0.], along, [0.; 3], None), [0.; 3]);
     let old = [21., 34., 0.];
-    assert_eq!(fixed_plan_origin(w, [12., 444., 0.], along, old), old);
-    assert_eq!(fixed_plan_origin(w, [0., 444., 0.], [0.; 3], old), old);
-    assert_eq!(fixed_plan_origin(Data(&[]), [0., 444., 0.], along, old), old);
+    assert_eq!(fixed_drawing_origin(w, [12., 444., 0.], along, old, None), old);
+    assert_eq!(fixed_drawing_origin(w, [0., 444., 0.], [0.; 3], old, None), old);
+    assert_eq!(fixed_drawing_origin(Data(&[]), [0., 444., 0.], along, old, None), old);
 }
 
 // A section may still remember a source element after losing its model
@@ -1347,11 +1367,11 @@ impl Project<'_> {
                     } else {
                         None
                     };
-                    if plane.is_none() && db.is(key, "database") {
+                    if plane.is_some() || db.is(key, "database") || db.is(key, "worksheet-db") {
                         let along = axis.unwrap_or_else(|| unit(delta));
                         for (i, w) in [first, last].into_iter().enumerate() {
                             if matches!(snaps.get(&w), Some(Snap::Fixed)) {
-                                origins[i] = fixed_plan_origin(db.get(w), ends[i], along, origins[i]);
+                                origins[i] = fixed_drawing_origin(db.get(w), ends[i], along, origins[i], plane);
                             }
                         }
                     }

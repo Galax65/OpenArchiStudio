@@ -29,6 +29,39 @@ fn same_height(m: &Model, a: &Wall, b: &Wall) -> bool {
     same(m.base_z(a), m.base_z(b)) && same(m.top_z(a), m.top_z(b))
 }
 
+// Opposite tees inside the same through walls can leave the entire
+// start cap beyond the end, and the end cap behind the start. Taking
+// the unsigned area of that reversed ring would add material.
+fn enclosed(m: &Model, me: &Arm, at: &[Arm]) -> Option<MeasuredEnd> {
+    let w = m.wall(me.id)?;
+    let len = w.start.dist(w.end);
+    for a in at.iter().filter(|a| !a.mine) {
+        let run = m.wall(a.id)?;
+        let (near, far) = along_arm(me, a);
+        if !a.through
+            || !across(me, a, run)
+            || near > EPS
+            || far < len - EPS
+            || m.base_z(run) > m.base_z(w) + EPS
+            || m.top_z(run) < m.top_z(w) - EPS
+        {
+            return None;
+        }
+    }
+    let inside = |end: bool| {
+        let p = if end { w.end } else { w.start };
+        let way = (if end { w.start - w.end } else { w.end - w.start }).unit();
+        let cap = super::cap(m, me.id, end);
+        !cap.is_empty() && cap.iter().all(|q| (*q - p).dot(way) >= len - EPS)
+    };
+    if !inside(false) || !inside(true) || super::has_inserts(m, m.guid(me.id)) {
+        return None;
+    }
+    let (others, through) = arms(m, me.id, !me.at_end, None, &|_| true, true, None);
+    (through && others.len() == at.len() && others.iter().all(|b| b.mine || b.through && at.iter().any(|a| a.id == b.id)))
+        .then(|| MeasuredEnd::new(m, w, len))
+}
+
 fn through(m: &Model, me: &Arm, run: &Arm, other: Option<&Arm>) -> Option<MeasuredEnd> {
     let w = m.wall(me.id)?;
     let support = m.wall(run.id)?;
@@ -260,26 +293,134 @@ fn stepped(m: &Model, local: &[Arm], me: &Arm, stem: &Arm, valid: impl Fn(&Arm) 
     }
 }
 
+// A short, deeper return can end with its *inside* face on the end
+// of the run's outside face. It lies wholly behind the seam. The stem
+// leaves on this run's side, so its overlap belongs to the wider run.
+fn reversed_back(m: &Model, me: &Arm, at: &[Arm]) -> Option<MeasuredEnd> {
+    let (a, b) = neighbours(at)?;
+    let (back, stem) = if me.way.dot(a.way) < me.way.dot(b.way) { (a, b) } else { (b, a) };
+    let w = m.wall(me.id)?;
+    let cap = m.wall(back.id)?;
+    let branch = m.wall(stem.id)?;
+    if at.len() != 3
+        || back.at_end != me.at_end
+        || me.way.cross(back.way).abs() > SQUARE
+        || me.way.dot(back.way) >= 0.
+        || me.way.dot(stem.way).abs() > SQUARE
+        || me.thick <= stem.thick + EPS
+        || back.thick <= me.thick + EPS
+        || cap.start.dist(cap.end) >= back.thick - EPS
+        || w.start.dist(w.end) <= me.thick + EPS
+        || w.level != cap.level
+        || w.level != branch.level
+        || !same_height(m, w, cap)
+        || !same_height(m, w, branch)
+        || branch.takeoff_order?[0] != cap.takeoff_order?[0]
+        || w.takeoff_order?[0] >= branch.takeoff_order?[0]
+        || at.iter().any(|a| a.through || m.wall(a.id).is_none_or(|o| !o.contacts.is_empty()))
+    {
+        return None;
+    }
+    let seam = tip(w, me);
+    let inside = if back.at_end { back.ccw } else { back.cw };
+    if seam.dist(inside) > EPS
+        || seam.dist(tip(branch, stem)) > EPS
+        || !same(along_arm(me, stem).0, 0.)
+        || !same(along_arm(stem, me).0, 0.)
+        || super::geom::dist_to_segment(tip(cap, back), branch.start, branch.end) > EPS
+    {
+        return None;
+    }
+    Some(MeasuredEnd::new(m, w, 0.))
+}
+
+// Two thinner walls may continue one thick run beyond its end.
+// Check both outside faces, their shared seam and the total depth.
+// A backing that reaches past the inside corner can claim it instead.
+fn split_back(m: &Model, me: &Arm, at: &[Arm]) -> Option<MeasuredEnd> {
+    if at.len() != 4 || at.iter().any(|a| a.through || m.wall(a.id).is_none_or(|o| !o.contacts.is_empty())) {
+        return None;
+    }
+    let w = m.wall(me.id)?;
+    let seam = tip(w, me);
+    let inward = (me.centre - seam).unit();
+    let mut across = None;
+    let mut parts = Vec::new();
+    for a in at.iter().filter(|a| !a.mine) {
+        let o = m.wall(a.id)?;
+        if o.level != w.level {
+            return None;
+        }
+        let origin = tip(o, a);
+        let direction = me.way.dot(a.way);
+        if direction.abs() <= SQUARE {
+            if across.replace(a).is_some()
+                || origin.dist(seam) > EPS
+                || a.thick >= me.thick - EPS
+                || !same(along_arm(me, a).0, 0.)
+                || !same(along_arm(a, me).0, 0.)
+                || m.base_z(o) > m.base_z(w) + EPS
+                || m.top_z(o) < m.top_z(w) - EPS
+            {
+                return None;
+            }
+        } else if direction < 0.
+            && me.way.cross(a.way).abs() <= SQUARE
+            && a.at_end != me.at_end
+            && same_height(m, w, o)
+            && same((origin - seam).dot(me.way), 0.)
+        {
+            parts.push(((origin - seam).dot(inward), a.thick));
+        } else {
+            return None;
+        }
+    }
+    let stem = across?;
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &[(start, face), (next, back)] = parts.as_slice() else { return None };
+    // Use the same 0.01 mm alignment tolerance as ends_meet at a tee.
+    const LINE: f64 = 0.01;
+    if start.abs() > LINE
+        || (next - start - face).abs() > LINE
+        || next + back >= me.thick - LINE
+        || face >= stem.thick - EPS
+        || back <= stem.thick + EPS
+    {
+        return None;
+    }
+    Some(MeasuredEnd::new(m, w, 0.))
+}
+
 pub(super) fn ordered(m: &Model, w: &Wall, at: &[Arm], plain: impl Fn(&Wall) -> bool) -> Option<MeasuredEnd> {
     let [skin] = m.type_layers("wall", &w.type_name) else { return None };
-    let valid = |a: &Arm| {
+    let plain_arm = |a: &Arm| {
         m.wall(a.id).is_some_and(|o| {
             !a.butts
                 && o.join
                 && plain(o)
                 && o.location == Location::ExteriorFinish
                 && o.takeoff_order.is_some()
-                && o.start.dist(o.end) > a.thick + EPS
                 && o.solid_cuts.is_empty()
                 && o.contacts.iter().all(|&g| m.elements.get(g).is_some_and(|e| e.column().is_some()))
                 && matches!(m.type_layers("wall",&o.type_name),[layer] if layer.material==skin.material)
         })
     };
     let me = at.iter().find(|a| a.mine)?;
-    if !at.iter().all(&valid) {
+    if !at.iter().all(&plain_arm) {
         return None;
     }
+    let long = |a: &Arm| m.wall(a.id).is_some_and(|o| o.start.dist(o.end) > a.thick + EPS);
+    if !at.iter().all(&long) {
+        return reversed_back(m, me, at);
+    }
+    let valid = |a: &Arm| plain_arm(a) && long(a);
+    if let Some(cap) = enclosed(m, me, at) {
+        return Some(cap);
+    }
     let Some((a, b)) = neighbours(at) else {
+        if at.len() == 4 {
+            return split_back(m, me, at);
+        }
         let run = at.iter().find(|a| !a.mine)?;
         return if at.len() == 3 && run.through { through(m, me, run, None) } else { None };
     };

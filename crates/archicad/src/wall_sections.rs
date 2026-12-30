@@ -189,6 +189,42 @@ mod tests {
         assert_eq!((s.model.own_base(wall), s.model.own_top(wall)), (260., 380.));
     }
 
+    #[test]
+    fn wall_reference_offset_keeps_a_facing_outside_a_mitred_corner() {
+        use openarchistudio_core::walls::{cap_heights, joined, outline_at};
+        let mut s = Session::new();
+        let [first, second] = [[[0, 0], [2000, 0]], [[2000, 0], [2000, 1800]]].map(|points| {
+            let wall =
+                s.execute("wall", &json!({"points":points,"height":2800,"location":"interior-finish","takeoff_order":[2,1]})).unwrap();
+            wall["ids"][0].as_u64().unwrap()
+        });
+        let corner = outline_at(&s.model, first, 600.);
+        let outline = vec![P2(90., 0.), P2(130., 0.), P2(130., 200.), P2(90., 200.)];
+        let section = Section { name: "Band".into(), skins: vec![Skin { outline, material: None }] };
+        let (location, origin) = placement(&section, 40., 200.);
+        s.execute("type", &json!({"category":"wall","name":"Band","thickness":40.,"wall_section":section})).unwrap();
+        let result = s
+            .execute(
+                "wall",
+                &json!({"type":"Band","points":[[1000,-130],[2300,-130]],"height":200,
+            "location":location,"reference_offset":origin.0,"base_offset":500,"takeoff_order":[3,1]}),
+            )
+            .unwrap();
+        let strip = result["ids"][0].as_u64().unwrap();
+        assert_eq!(joined(&s.model, first, true), (vec![second], false));
+        assert_eq!(joined(&s.model, second, false), (vec![first], false));
+        assert!(cap_heights(&s.model, first, None).is_empty());
+        assert!(cap_heights(&s.model, second, None).is_empty());
+        assert_eq!(outline_at(&s.model, first, 600.), corner);
+        assert!(cap_heights(&s.model, first, Some(&s.model.wall_index())).is_empty());
+        // A genuine intersection still divides both walls vertically.
+        s.execute("move", &json!({"ids":[strip],"by":[0,10]})).unwrap();
+        assert_eq!(cap_heights(&s.model, first, None), [500., 700.]);
+        assert_eq!(cap_heights(&s.model, second, None), [500., 700.]);
+        s.execute("undo", &json!({})).unwrap();
+        assert!(cap_heights(&s.model, second, None).is_empty());
+    }
+
     fn shelf() -> Vec<u8> {
         let mut bytes = vec![0u8; 1000];
         bytes[525] = 6;

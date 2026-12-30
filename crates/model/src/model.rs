@@ -17328,6 +17328,49 @@ mod tests {
         })
     }
 
+    #[test]
+    fn a_skew_vault_stops_a_detached_wall_corner_at_its_support() -> Result<(), String> {
+        use crate::shells::{Path, Shell, Sweep};
+        let mut m = Model::new("Site");
+        let level = m.guid(100000);
+        let vault = m.insert(Element::Shell(Shell {
+            type_name: "Generic - 200mm".into(),
+            level,
+            offset: 1200.,
+            at: P2(0., -200.),
+            profile: Path { points: vec![P2(1000., 0.), P2(-1000., 0.)], arcs: vec![120.] },
+            sweep: Sweep::Extruded { along: [300., 3000., 0.] },
+            segments: Some(36),
+            edge_angle: 90.,
+            ..Default::default()
+        }));
+        let Element::Wall(mut upper) = wall(level, P2(-800., 0.), P2(1020., 0.)) else { return Err("expected a wall".into()) };
+        let mut lower = upper.clone();
+        lower.height = 1200.;
+        lower.takeoff_order = Some([1, 2]);
+        let support = m.insert(Element::Wall(lower));
+        upper.takeoff_order = Some([1, 1]);
+        upper.attach_top = Some(m.guid(vault));
+        upper.trim_top = true;
+        upper.contacts.push(m.guid(support));
+        let id = m.insert(Element::Wall(upper));
+        m.resolve();
+        let body = walls::prisms(&m, id, true);
+        // The spring crosses the end cap halfway across the wall.
+        // On the other face it is 10 mm inside the end of the run.
+        let footprint = body.iter().map(|p| crate::geom::area(&p.ring).abs()).sum::<f64>();
+        assert!((footprint - (1820. * 200. - 100. * 10. / 2.)).abs() < 0.01, "{footprint}");
+        let measured = body.iter().map(walls::prism_volume).sum::<f64>();
+        assert!((m.quantities(id).unwrap().volume - measured).abs() < 0.01);
+        assert!(body.iter().all(|p| p.ring.iter().all(|&q| p.top.at(q) < 2000.)));
+        // A lower support restores the vertical connection at that edge.
+        let Some(Element::Wall(w)) = m.elements.get_mut(support) else { return Err("expected a supporting wall".into()) };
+        w.height -= 100.;
+        m.resolve();
+        assert!(walls::prisms(&m, id, true).iter().any(|p| p.ring.iter().any(|&q| p.top.at(q) > 2900.)));
+        Ok(())
+    }
+
     /// A 6 x 4 m box of walls on Level 1 (id 100000), returning the bottom wall's id.
     fn boxed(m: &mut Model) -> Id {
         let (a, b, c, d) = (P2(0.0, 0.0), P2(6000.0, 0.0), P2(6000.0, 4000.0), P2(0.0, 4000.0));
