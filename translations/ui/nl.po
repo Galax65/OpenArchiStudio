@@ -30446,6 +30446,10 @@ msgstr "Gebruiken"
 msgid "Use Default Folder"
 msgstr "Standaardmap gebruiken"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Use PNG transparency"
+msgstr "PNG-transparantie gebruiken"
+
 #: crates/ui-egui/src/codes/tree.rs
 msgid "Use Pasted Rows"
 msgstr "Geplakte rijen gebruiken"

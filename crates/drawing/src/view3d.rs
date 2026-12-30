@@ -1906,6 +1906,7 @@ const RASTER_ROWS: usize = 32;
 /// A triangle as the software picture projects it.
 struct Projected {
     id: u32,
+    masked: bool,
     lining: bool,
     p: [(f64, f64, f64); 3],
     area: f64,
@@ -2260,6 +2261,7 @@ impl Scene {
                 |_| true,
                 None,
                 &|_| None,
+                None,
                 (&mut tiles.depth, &mut hit, &mut lit),
                 cancelled,
             );
@@ -3412,6 +3414,10 @@ impl Scene {
         self.picture_with(cam, Some(clip), tints, look, cancelled, &detail.scans)
     }
 
+    fn has_mask(&self, t: &Tri) -> bool {
+        self.skins.get(t.texture() as usize).and_then(Option::as_ref).is_some_and(Sampler::has_alpha)
+    }
+
     /// The triangles `keep` takes, drawn into `into`'s depths and hits: the nearest at each pixel of a
     /// `size` picture through `cam`; with `front`, only where they are nearer than its depths. Where
     /// `lights` says how lit a triangle's corners are (a curve's), its pixels take the blend of the three.
@@ -3424,7 +3430,7 @@ impl Scene {
         lights: &dyn Fn(usize) -> Option<[f64; 3]>,
         (depth, hit, lit): (&mut [f32], &mut [u32], &mut [f32]),
     ) {
-        self.raster_cancellable((cam, clip, cut), (w, h), keep, front, lights, (depth, hit, lit), &|| false);
+        self.raster_cancellable((cam, clip, cut), (w, h), keep, front, lights, None, (depth, hit, lit), &|| false);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3435,6 +3441,7 @@ impl Scene {
         keep: impl Fn(&Tri) -> bool,
         front: Option<&[f32]>,
         lights: &dyn Fn(usize) -> Option<[f64; 3]>,
+        opacity: Option<&(dyn Fn(usize, usize, f32) -> u8 + Sync)>,
         (depth, hit, lit): (&mut [f32], &mut [u32], &mut [f32]),
         cancelled: &(dyn Fn() -> bool + Sync),
     ) {
@@ -3478,7 +3485,8 @@ impl Scene {
                     let y = (y0.max(0.0) as usize, y1.min(h as f64 - 1.0) as usize);
                     let corners = lit.map(|l| part.map(|w| w[0] * l[0] + w[1] * l[1] + w[2] * l[2]));
                     let n = tris.len();
-                    tris.push(Projected { id: i as u32, lining: t.face == Some(lining::FACE), p: [a, b, c], area, x, y, corners });
+                    let masked = opacity.is_some() && self.has_mask(&t);
+                    tris.push(Projected { id: i as u32, masked, lining: t.face == Some(lining::FACE), p: [a, b, c], area, x, y, corners });
                     for bin in bins.iter_mut().take(y.1 / ROWS + 1).skip(y.0 / ROWS) {
                         bin.push(n);
                     }
@@ -3491,7 +3499,7 @@ impl Scene {
             if cancelled() {
                 return;
             }
-            self.raster_batch(&tris, &bins, (clip, cut), (w, h), front, (&mut *depth, &mut *hit, &mut *lit), cancelled);
+            self.raster_batch(&tris, &bins, (clip, cut), (w, h), front, opacity, (&mut *depth, &mut *hit, &mut *lit), cancelled);
         }
     }
 
@@ -3504,6 +3512,7 @@ impl Scene {
         (clip, cut): (Option<&Clip>, Option<&Boxed>),
         (w, h): (usize, usize),
         front: Option<&[f32]>,
+        opacity: Option<&(dyn Fn(usize, usize, f32) -> u8 + Sync)>,
         (depth, hit, lit): (&mut [f32], &mut [u32], &mut [f32]),
         cancelled: &(dyn Fn() -> bool + Sync),
     ) {
@@ -3542,6 +3551,16 @@ impl Scene {
                         if let (Some(d), Some(s)) = (depth.get_mut(k), hit.get_mut(k))
                             && z > *d
                         {
+                            // Opaque texels write ordinary depth. Fractional coverage
+                            // goes to the nearer transparent pass. Holes write neither.
+                            if t.masked
+                                && let Some(sample) = opacity
+                            {
+                                let alpha = sample(t.id as usize, global, z);
+                                if alpha == 0 || (front.is_none() && alpha < 255) {
+                                    continue;
+                                }
+                            }
                             (*d, *s) = (z, t.id);
                             if let (Some([ka, kb, kc]), Some(slot)) = (t.corners, lit.get_mut(k)) {
                                 *slot = (wa * ka + wb * kb + wc * kc) as f32;
@@ -3906,7 +3925,37 @@ impl Scene {
         };
         // What the view sees through is drawn over what lies behind it, after the opaque surfaces: the
         // nearest of them at each pixel, where nothing opaque is nearer. (Not in a section's hidden line.)
-        let see_through = |t: &Tri| !flat && t.alpha(look) > 0;
+        // A textured triangle's colour at pixel `k`, where its surface lies `z` toward the camera: the texture at that point of
+        // its plane, for a pixel's width of it. None for any other, or where the view colours it its own way, or in a section.
+        let texturing = !flat && self.skins.iter().any(Option::is_some);
+        let projector = cam.projector();
+        let textured = |t: usize, k: usize, z: f32| -> Option<(Rgb, u8)> {
+            if !texturing {
+                return None;
+            }
+            let tri = self.tris.get(t)?;
+            let sampler = self.skins.get(tri.texture() as usize)?.as_ref()?;
+            if !plain && colour(&tri) != tri.color {
+                return None;
+            }
+            let (x, y) = ((k % w) as f64 + 0.5, (k / w) as f64 + 0.5);
+            let at = cam.point_at((x, y), f64::from(z));
+            let foot = 1.0 / projector.px_per_mm(projector.ahead(at));
+            if !self.mappings.is_empty()
+                && let Some(color) = self.mappings.at(t, &tri, at, sampler, foot)
+            {
+                return Some(color);
+            }
+            let [ox, oy, turn] = self.frames.get(&tri.owner).copied().unwrap_or([0.0, 0.0, 0.0]);
+            let [across, up, n] = basis(&tri, turn);
+            // A ground's pattern starts where a plan's does; a wall's or a roof's is anchored to the world.
+            let p = if n[2] > PAVED { [at[0] - ox, at[1] - oy, at[2]] } else { at };
+            Some(sampler.sample(dot(p, across), dot(p, up), foot))
+        };
+        let masked = !flat && self.skins.iter().flatten().any(Sampler::has_alpha);
+        let sample = |i, k, z| textured(i, k, z).map_or(255, |(_, a)| a);
+        let opacity = masked.then_some(&sample as &(dyn Fn(usize, usize, f32) -> u8 + Sync));
+        let see_through = |t: &Tri| !flat && (t.alpha(look) > 0 || masked && self.has_mask(t) && colour(t) == t.color);
         let shown = |t: &Tri| {
             ((plain || t.seen_in(look)) && look.forms_show(t.vis, false))
                 && (clip.is_some() || !look.wire(t.owner))
@@ -3915,11 +3964,20 @@ impl Scene {
         let mut depth = vec![f32::NEG_INFINITY; w * h];
         let mut hit = vec![u32::MAX; w * h];
         let mut curve_lit = vec![0.0; w * h];
-        let opaque = |t: &Tri| shown(t) && !see_through(t);
+        let opaque = |t: &Tri| shown(t) && (flat || t.alpha(look) == 0);
         // A 3D view's section box keeps what lies inside it; a section has its own clip.
         let cut = look.section_box().filter(|_| clip.is_none()).map(|b| Boxed::new(cam, b));
         let cut = cut.as_ref();
-        self.raster_cancellable((cam, clip, cut), (w, h), opaque, None, &corner_light, (&mut depth, &mut hit, &mut curve_lit), cancelled);
+        self.raster_cancellable(
+            (cam, clip, cut),
+            (w, h),
+            opaque,
+            None,
+            &corner_light,
+            opacity,
+            (&mut depth, &mut hit, &mut curve_lit),
+            cancelled,
+        );
         if cancelled() {
             return Image::empty();
         }
@@ -3987,7 +4045,16 @@ impl Scene {
         }
         if through_surfaces {
             let clear = |t: &Tri| shown(t) && see_through(t);
-            self.raster((cam, clip, cut), (w, h), clear, Some(&depth), &corner_light, (&mut near, &mut seen, &mut seen_lit));
+            self.raster_cancellable(
+                (cam, clip, cut),
+                (w, h),
+                clear,
+                Some(&depth),
+                &corner_light,
+                opacity,
+                (&mut near, &mut seen, &mut seen_lit),
+                cancelled,
+            );
         }
         // The points of the scans seen through, where nearer than what is opaque and than the surface seen through there: the
         // nearest of those holds the pixel, its scan's slot in `seen` and its colour in `veil`.
@@ -4012,45 +4079,20 @@ impl Scene {
             let l = lit(if dot(n, toward(t.p[0])) < 0.0 { mul(n, -1.0) } else { n });
             (l, if flat { PAPER } else { paint(colour(t), l) })
         };
-        // A textured triangle's colour at pixel `k`, where its surface lies `z` toward the camera: the texture at that point of
-        // its plane, for a pixel's width of it. None for any other, or where the view colours it its own way, or in a section.
-        let texturing = !flat && self.skins.iter().any(Option::is_some);
-        let projector = cam.projector();
-        let textured = |t: usize, k: usize, z: f32| -> Option<Rgb> {
-            if !texturing {
-                return None;
-            }
-            let tri = self.tris.get(t)?;
-            let sampler = self.skins.get(tri.texture() as usize)?.as_ref()?;
-            if !plain && colour(&tri) != tri.color {
-                return None;
-            }
-            let (x, y) = ((k % w) as f64 + 0.5, (k / w) as f64 + 0.5);
-            let at = cam.point_at((x, y), f64::from(z));
-            let foot = 1.0 / projector.px_per_mm(projector.ahead(at));
-            if !self.mappings.is_empty()
-                && let Some(color) = self.mappings.at(t, &tri, at, sampler, foot)
-            {
-                return Some(color);
-            }
-            let [ox, oy, turn] = self.frames.get(&tri.owner).copied().unwrap_or([0.0, 0.0, 0.0]);
-            let [across, up, n] = basis(&tri, turn);
-            // A ground's pattern starts where a plan's does; a wall's or a roof's is anchored to the world.
-            let p = if n[2] > PAVED { [at[0] - ox, at[1] - oy, at[2]] } else { at };
-            Some(sampler.at(dot(p, across), dot(p, up), foot))
-        };
         // What triangle `t` shows at pixel `k`, whose surface is `depths` there: a curve's, the blend of its corners' lighting; a
         // flat face's, its own shade; a texture's colour lit as the face is.
         let shaded = |t: usize, k: usize, curve: &[f32], depths: &[f32]| {
             let tri = self.tris.get(t)?;
             let corners = curve.get(k).filter(|_| smooth.get(t).is_some_and(Option::is_some));
             let skin = textured(t, k, depths.get(k).copied().unwrap_or_default());
-            Some(match (skin, corners) {
+            let alpha = skin.map_or(255, |(_, a)| a);
+            let rgb = match (skin.map(|(rgb, _)| rgb), corners) {
                 (Some(c), Some(l)) => paint(c, f64::from(*l)),
                 (Some(c), None) => paint(c, lit_of(&tri).0),
                 (None, Some(l)) => paint(colour(&tri), f64::from(*l)),
                 (None, None) => lit_of(&tri).1,
-            })
+            };
+            Some((rgb, alpha))
         };
         let tints: BTreeMap<Id, Rgb> = tints.iter().copied().collect();
         let tri = |k: usize| hit.get(k).map(|&t| t as usize).filter(|t| *t < self.tris.len());
@@ -4088,7 +4130,7 @@ impl Scene {
         // The point of a scan seen through at pixel `k`: its colour, its scan, and how much of what is behind it shows.
         let veiled_at = |k: usize| {
             let scan = self.scans.get((*seen.get(k)? as usize).checked_sub(first)?)?;
-            Some((*veil.get(k)?, scan.owner, scan.alpha(plain, look)))
+            Some(((*veil.get(k)?, 255), scan.owner, scan.alpha(plain, look)))
         };
         let pixel = |k: usize, tints: &BTreeMap<Id, Rgb>| {
             // A surface's edge is where it meets another surface or nothing; a point is not one.
@@ -4102,7 +4144,7 @@ impl Scene {
             let c = match (edge, dot(k), tri(k).and_then(|t| shaded(t, k, &curve_lit, &depth))) {
                 (_, Some((owner, c)), _) => tints.get(&owner).map_or(c, |t| mix(c, *t)),
                 (true, ..) => tint.copied().unwrap_or_else(edge_of),
-                (false, _, Some(s)) => {
+                (false, _, Some((s, _))) => {
                     let s = shadows.as_ref().and_then(|v| v.get(k)).map_or(s, |l| paint(s, f64::from(*l)));
                     let s = match &solar {
                         Some(mask) if mask[k] => {
@@ -4132,10 +4174,11 @@ impl Scene {
                 .and_then(|t| Some((shaded(t, k, &seen_lit, &near)?, self.tris.get(t)?.owner, self.tris.get(t)?.alpha(look))))
                 .or_else(|| veiled_at(k))
             {
-                Some((s, owner, alpha)) => {
+                Some(((s, coverage), owner, alpha)) => {
                     let tint = tints.get(&owner);
                     let weight = 1.0 - f64::from(alpha) / 100.0;
-                    blend(c, tint.map_or(s, |c| mix(s, *c)), if tint.is_some() { weight.max(0.35) } else { weight })
+                    let weight = if tint.is_some() { weight.max(0.35) } else { weight };
+                    blend(c, tint.map_or(s, |c| mix(s, *c)), weight * f64::from(coverage) / 255.0)
                 }
                 None => c,
             };

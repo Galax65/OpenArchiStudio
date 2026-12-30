@@ -831,8 +831,8 @@ fn read(
         if let Some(value) = surface {
             features["surface"] = value;
         }
-        if definition.is_some()
-            && let Some(tiles) = surface_tiles
+        if let Some(def) = &definition
+            && let Some(tiles) = surface_tiles.and_then(|plan| plan.resolve(def))
         {
             features["surface_tiles"] = tiles;
         }

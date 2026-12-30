@@ -199,14 +199,25 @@ pub fn placed_parts(
     partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<Key, Vec<Placed>>> {
+    with_assets(paths, tables, project, partial, cancelled, None)
+}
+
+pub(super) fn with_assets(
+    paths: &[PathBuf],
+    tables: &Tables,
+    project: &[(u128, String, &[u8])],
+    partial: &mut dyn FnMut(u128, &str),
+    cancelled: &dyn Fn() -> bool,
+    images: Option<&mut BTreeMap<String, Vec<u8>>>,
+) -> Result<BTreeMap<Key, Vec<Placed>>> {
     let lower = |(guid, revision): &Key| (guid.to_ascii_lowercase(), revision.to_ascii_lowercase());
     let ids = tables.keys().map(|key| lower(key).0).collect();
-    let paths: Vec<_> = paths.iter().filter(|p| p.exists()).map(PathBuf::as_path).collect();
-    if tables.is_empty() || paths.is_empty() && project.is_empty() {
+    let existing: Vec<_> = paths.iter().filter(|p| p.exists()).map(PathBuf::as_path).collect();
+    if tables.is_empty() || existing.is_empty() && project.is_empty() {
         return Ok(BTreeMap::new());
     }
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
-    let mut catalog = inspect_budgeted(&paths, cancelled, Catalog { selection: Some(ids), ..Default::default() }, &mut budget)?;
+    let mut catalog = inspect_budgeted(&existing, cancelled, Catalog { selection: Some(ids), ..Default::default() }, &mut budget)?;
     project_parts(&mut catalog, project, &mut budget, partial, cancelled)?;
     let mut index = BTreeMap::new();
     for entry in &catalog.entries {
@@ -259,7 +270,12 @@ pub fn placed_parts(
     if cancelled() {
         return Err("cancelled".into());
     }
-    made.into_inner().map_err(|_| "a part could not be read".into())
+    let rows = made.into_inner().map_err(|_| "a part could not be read")?;
+    if let Some(images) = images {
+        let tiles = rows.values().flatten().map(|(row, _)| row);
+        *images = container::tile_pictures(&catalog, paths, tiles, cancelled)?;
+    }
+    Ok(rows)
 }
 
 /// What holds an input to some values only.
@@ -300,6 +316,20 @@ fn shape(definition: Option<&Value>, placed: &BTreeMap<u128, BTreeMap<String, Va
         }
     }
     Some(shape)
+}
+
+// With UV expressions on every form the nominal material size is only the
+// first placement's default. The expressions themselves still have to match.
+fn tile_shape(tiles: &Value) -> Value {
+    let mut shape = tiles.clone();
+    for group in shape.as_array_mut().into_iter().flatten() {
+        if group["coordinates"].as_array().is_some_and(|maps| !maps.is_empty() && maps.iter().all(|map| map["uv"].is_array())) {
+            for tile in group["tiles"].as_array_mut().into_iter().flatten() {
+                tile["size"] = Value::Null;
+            }
+        }
+    }
+    shape
 }
 
 /// Per worker, only for keeping decoded tables between comparisons. A table
@@ -571,7 +601,7 @@ fn variants(
         // when the complete graphs and their admitted domains agree.
         let mut protected = held.clone();
         protected.extend(recovered.iter().cloned());
-        let shape = (whole, shape(result.definition.as_ref(), &placed, &protected), tiles.clone());
+        let shape = (whole, shape(result.definition.as_ref(), &placed, &protected), tile_shape(tiles));
         if whole {
             like = Some(held);
         }
@@ -597,6 +627,17 @@ fn variants(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_picture_groups_sizes_only_with_identical_normalized_coordinates() {
+        let panel = |width| json!([{"tiles":[{"file":"print","size":[width,400]}],"coordinates":[{"uv":[["Width/1000",1]]}]}]);
+        let (small, mut large) = (panel(500), panel(700));
+        assert_eq!(tile_shape(&small), tile_shape(&large));
+        large[0]["coordinates"][0]["uv"][0][0] = json!("Width/2000");
+        assert_ne!(tile_shape(&small), tile_shape(&large));
+        large[0]["coordinates"] = Value::Null;
+        assert_eq!(tile_shape(&large), large);
+    }
 
     #[test]
     fn project_macros_borrow_their_payload_but_still_pay_for_the_index() {

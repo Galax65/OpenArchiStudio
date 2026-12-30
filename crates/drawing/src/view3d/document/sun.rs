@@ -63,6 +63,7 @@ impl Map {
             if !t.seen_in(look)
                 || look.wire(t.owner)
                 || t.clearness() > 0
+                || scene.has_mask(&t)
                 || !crate::object::visibility::Shadow::from_packed(t.vis).casts(t.alpha(look) > 0)
                 || !look.forms_show(t.vis, false)
             {

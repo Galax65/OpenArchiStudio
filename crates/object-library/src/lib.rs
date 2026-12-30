@@ -146,6 +146,10 @@ pub struct Part {
     #[serde(skip)]
     #[cfg(feature = "archicad")]
     drawing_section: Option<(u64, usize)>,
+    /// GDLP sub-identifiers are local to the part. GIFF is its preview (zero).
+    #[serde(skip)]
+    #[cfg(feature = "archicad")]
+    pictures: BTreeMap<u32, Option<(u64, usize)>>,
     #[serde(skip)]
     #[cfg(feature = "archicad")]
     opening: Option<Opening>,
@@ -649,7 +653,7 @@ fn read_catalog(
     if !index {
         #[cfg(feature = "archicad")]
         {
-            catalog.trace_pictures = _pictures.is_some() && !catalog.picture_sources.is_empty();
+            catalog.trace_pictures = _pictures.is_some();
         }
         entries = preview::parts(&catalog, cancelled, &mut totals)?;
         #[cfg(feature = "archicad")]
@@ -657,7 +661,7 @@ fn read_catalog(
             && let Some(pictures) = _pictures
         {
             let sources = Vec::from_iter(catalog.picture_sources.iter().cloned());
-            *pictures = container::tile_pictures(&sources, entries.iter().filter_map(|row| row.get("features")), cancelled)?;
+            *pictures = container::tile_pictures(&catalog, &sources, entries.iter().filter_map(|row| row.get("features")), cancelled)?;
         }
     }
     let mut report = json!({"summary":catalog.summary(),"totals":totals});

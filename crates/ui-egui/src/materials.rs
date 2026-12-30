@@ -561,6 +561,12 @@ fn texture(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, as
     if let Some(p) = model.images.get(&x.image).filter(|_| x.kind == TextureKind::Image) {
         let (w, h) = p.size();
         ui.label(RichText::new(format!("{} ({w} × {h} px)", p.name())).color(pal().muted));
+        if !p.is_jpeg() {
+            let mut use_alpha = x.use_alpha;
+            if ui.checkbox(&mut use_alpha, t("Use PNG transparency")).changed() {
+                asked.run = Some(json!({"name": d.picked, "texture": {"use_alpha": use_alpha}}));
+            }
+        }
     }
     let labels = [msg!("Tile Width"), msg!("Tile Height"), msg!("Texture Angle"), msg!("Texture Offset Across"), msg!("Texture Offset Up")];
     tile_fields(ui, d, model, x, "texture", labels, asked);

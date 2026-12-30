@@ -2219,6 +2219,10 @@ impl Context<'_> {
                         }
                         let edges: Vec<String> = match edges.len().checked_sub(count) {
                             Some(0) => edges.to_vec(),
+                            Some(12) if wrap == 6 && b.tiles.is_some() => {
+                                scope.faces.picture_plane(&frame, &edges[..12]);
+                                edges[12..].to_vec()
+                            }
                             Some(12) if wrap & 0xff != 0 => edges[12..].to_vec(),
                             Some(more) if more == count * 2 => edges.iter().step_by(3).cloned().collect(),
                             _ => return Err("invalid face".into()),
@@ -2276,7 +2280,7 @@ impl Context<'_> {
             let (kind, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             if kind.eq_ignore_ascii_case("texture") && scope.role == "3DSC" {
                 if b.tiles.is_some() {
-                    tiles::define(b, rest);
+                    tiles::define(b, scope.entry, rest);
                 } else if b.saw_textures == Some(false) && tiles::candidate(rest) {
                     b.saw_textures = Some(true);
                 }

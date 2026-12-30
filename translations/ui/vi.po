@@ -30446,6 +30446,10 @@ msgstr "Dùng"
 msgid "Use Default Folder"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "Use PNG transparency"
+msgstr "Dùng độ trong suốt của PNG"
+
 #: crates/ui-egui/src/codes/tree.rs
 msgid "Use Pasted Rows"
 msgstr ""

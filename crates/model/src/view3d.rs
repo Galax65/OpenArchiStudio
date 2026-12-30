@@ -2408,7 +2408,12 @@ pub const FLUSH: f64 = 0.01;
 fn object_finish(m: &Model, id: Id, piece: &crate::object::Piece, fallback: Rgb) -> (Rgb, u32) {
     if let Some(material) = m.materials.get(&piece.material) {
         let [r, g, b] = material.color;
-        return (Rgb(r, g, b), skin(m, &piece.material));
+        let mut finish = skin(m, &piece.material);
+        if let Some(crate::object::Tint::Color(_, clear)) = piece.tint {
+            let opacity = (100 - (finish >> 24)) * (100 - u32::from(clear.min(100)));
+            finish = (finish & TEXTURE) | ((100 - (opacity + 50) / 100) << 24);
+        }
+        return (Rgb(r, g, b), finish);
     }
     match piece.tint {
         Some(crate::object::Tint::Color([r, g, b], clear)) => (Rgb(r, g, b), u32::from(clear) << 24),
@@ -2439,6 +2444,28 @@ fn part_material_local_rgb_and_model_pen_reach_the_mesh_without_a_texture_index(
     assert_eq!(object_finish(&m, 1, &pieces[0], fallback), (Rgb(255, 51, 153), 65 << 24));
     let [r, g, b] = m.pen_sets.sets[&m.pen_sets.model].entry(3).unwrap().rgb;
     assert_eq!(object_finish(&m, 1, &pieces[1], fallback), (Rgb(r, g, b), 0));
+}
+
+#[test]
+fn part_picture_material_keeps_its_identity_when_opacity_changes() {
+    let mut m = Model::new("Coatings");
+    let material = m.materials.entry("Ink".into()).or_default();
+    material.color = [70, 40, 10];
+    material.transparency = 20;
+    let def: crate::object::ObjectDefinition = serde_json::from_value(serde_json::json!({
+        "types":{"T":{}},
+        "forms":[{"profile":[[0,0],[40,0],[40,30],[0,30]],"from":0,"to":4,
+                     "material":"Ink","tint":{"rgb":[1,1,1],"transparency":0.5,"material_opacity":true}},
+                 {"profile":[[0,0],[40,0],[40,30],[0,30]],"from":4,"to":8,
+                     "material":"Ink","tint":{"rgb":[1,1,1],"transparency":0.5}}]
+    }))
+    .unwrap();
+    let values = def.values("T", &BTreeMap::new()).unwrap();
+    let pieces = def.pieces(&values).unwrap();
+    let key = skin(&m, "Ink") & TEXTURE;
+    for (i, clear) in [60_u32, 20].into_iter().enumerate() {
+        assert_eq!(object_finish(&m, 1, &pieces[i], Rgb(1, 2, 3)), (Rgb(70, 40, 10), key | clear << 24));
+    }
 }
 
 /// What a library material gives what is made of it: in the low 22 bits the surface id, one more than where it is in the

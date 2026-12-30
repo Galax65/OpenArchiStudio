@@ -143,6 +143,12 @@ pub(super) fn part(
         if tag == "2DDR" && part.drawing_section.replace((offset + start, len)).is_some() {
             return Err("duplicate stored drawing".into());
         }
+        if matches!(tag.as_str(), "GDLP" | "GIFF") {
+            let id = int(row, 12)?;
+            if (id == 0) == (tag == "GIFF") {
+                part.pictures.entry(id).and_modify(|slot| *slot = None).or_insert(Some((offset + start, len)));
+            }
+        }
         part.sections.push(tag);
         if !matches!(&row[..4], b"SRCM" | b"DRAP") {
             continue;

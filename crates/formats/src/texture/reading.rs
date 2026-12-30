@@ -3,7 +3,6 @@
 
 use super::{Level, MAX_BYTES, MAX_PIXELS, MAX_PLACED_SIDE};
 use flate2::Crc;
-use std::sync::Arc;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::options::DecoderOptions;
@@ -56,7 +55,7 @@ fn webp(bytes: &[u8]) -> Result<Brought, String> {
     if rgb.len() != w * h * 3 {
         return Err("it isn't a WebP OpenArchiStudio can read".into());
     }
-    Ok(Brought { level: Level { w, h, rgb: Arc::new(rgb) }, turn, as_it_came: false, lossy })
+    Ok(Brought { level: Level::new(w, h, rgb, Vec::new()), turn, as_it_came: false, lossy })
 }
 
 /// What a file of a kind that isn't read is, so that the reason says what to do about it.
@@ -78,7 +77,8 @@ pub(super) fn upright(level: Level, orientation: u16) -> Level {
     if !(2..=8).contains(&orientation) {
         return level;
     }
-    let Level { w, h, rgb } = level;
+    let Level { w, h, rgb, mask } = level;
+    let mut opacity = Vec::new();
     // From 5 on, its rows are the picture's columns.
     let (nw, nh) = if orientation >= 5 { (h, w) } else { (w, h) };
     let mut out = Vec::with_capacity(rgb.len());
@@ -95,9 +95,12 @@ pub(super) fn upright(level: Level, orientation: u16) -> Level {
             };
             let at = (sy * w + sx) * 3;
             out.extend_from_slice(rgb.get(at..at + 3).unwrap_or(&[255; 3]));
+            if let Some(mask) = &mask {
+                opacity.push(mask.opacity[at / 3]);
+            }
         }
     }
-    Level { w: nw, h: nh, rgb: Arc::new(out) }
+    Level::new(nw, nh, out, opacity)
 }
 
 /// The orientation Exif data gives (its first directory's tag 0x0112), from its TIFF header on; 1, upright, where it gives none.
@@ -235,21 +238,24 @@ fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
     }
     let (cols, rows) = (w.div_ceil(step), h.div_ceil(step));
     let n = if interlaced { cols * rows } else { cols };
-    let need = (n as u64 * 24 + (cols * rows) as u64 * 3).saturating_add(u64::from(width) * 32);
+    let need = (n as u64 * 32 + (cols * rows) as u64 * 4).saturating_add(u64::from(width) * 32);
     let budget = crate::memory::Budget::start(need, 1)?;
-    let mut sums = vec![[0u64; 3]; n];
+    let mut sums = vec![[0u64; 4]; n];
+    let mut opacity = Vec::with_capacity(cols * rows);
     let mut rgb = Vec::with_capacity(cols * rows * 3);
     let passes: &[(usize, usize, usize, usize)] = if interlaced {
         &[(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
     } else {
         &[(0, 0, 1, 1)]
     };
-    let flush = |rgb: &mut Vec<u8>, row: &mut [[u64; 3]], y: usize| {
+    let mut flush = |rgb: &mut Vec<u8>, row: &mut [[u64; 4]], y: usize| {
         let dy = step.min(h - y * step);
         for (x, cell) in row.iter_mut().enumerate() {
             let count = step.min(w - x * step) as u64 * dy as u64;
-            rgb.extend(cell.map(|sum| ((sum + count / 2) / count) as u8));
-            *cell = [0; 3];
+            let alpha = cell[3];
+            opacity.push(((alpha + count / 2) / count) as u8);
+            rgb.extend(cell[..3].iter().map(|sum| ((sum + alpha / 2) / alpha.max(1)) as u8));
+            *cell = [0; 4];
         }
     };
     for &(x0, y0, dx, dy) in passes {
@@ -277,8 +283,9 @@ fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
                 };
                 let cell = &mut sums[offset + (x0 + i * dx) / step];
                 for (sum, c) in cell.iter_mut().zip([r, g, b]) {
-                    *sum += 255 - ((255 - u64::from(c)) * u64::from(a) + 127) / 255;
+                    *sum += u64::from(c) * u64::from(a);
                 }
+                cell[3] += u64::from(a);
             }
             if !interlaced && ((y + 1) % step == 0 || y + 1 == h) {
                 flush(&mut rgb, &mut sums, y / step);
@@ -294,7 +301,7 @@ fn reduce_png(bytes: &[u8], side: usize) -> Result<Level, String> {
             flush(&mut rgb, row, y);
         }
     }
-    Ok(Level { w: cols, h: rows, rgb: Arc::new(rgb) })
+    Ok(Level::new(cols, rows, rgb, opacity))
 }
 
 fn png_size(bytes: &[u8]) -> Option<(u64, u64)> {
@@ -343,17 +350,17 @@ fn decode_source(bytes: &[u8], brought: bool) -> Result<(Level, u16), String> {
         }
         let (frame, pixels, _) = png_frame(bytes, false)?;
         let (w, h) = (w as usize, h as usize);
-        // Keep RGB scanlines directly. Composite alpha over white only for
-        // images which carry it. This avoids an intermediate RGBA pixmap.
+        // normalize_to_color8 expands palette and colour-key tRNS into an alpha channel.
         if frame.color_type == png::ColorType::Rgb {
-            return Ok((Level { w, h, rgb: Arc::new(pixels) }, 1));
+            return Ok((Level::new(w, h, pixels, Vec::new()), 1));
         }
-        let white = |c: u8, a: u8| 255 - (((255 - u16::from(c)) * u16::from(a) + 127) / 255) as u8;
         let mut rgb = Vec::with_capacity(w * h * 3);
+        let mut opacity = Vec::new();
         match frame.color_type {
             png::ColorType::Rgba => {
                 for &[r, g, b, a] in pixels.as_chunks::<4>().0 {
-                    rgb.extend_from_slice(&[white(r, a), white(g, a), white(b, a)]);
+                    rgb.extend_from_slice(&[r, g, b]);
+                    opacity.push(a);
                 }
             }
             png::ColorType::Grayscale => {
@@ -363,12 +370,13 @@ fn decode_source(bytes: &[u8], brought: bool) -> Result<(Level, u16), String> {
             }
             png::ColorType::GrayscaleAlpha => {
                 for &[c, a] in pixels.as_chunks::<2>().0 {
-                    rgb.extend_from_slice(&[white(c, a); 3]);
+                    rgb.extend_from_slice(&[c; 3]);
+                    opacity.push(a);
                 }
             }
             _ => return Err("unsupported PNG colour".into()),
         }
-        Ok((Level { w, h, rgb: Arc::new(rgb) }, 1))
+        Ok((Level::new(w, h, rgb, opacity), 1))
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         let edge = if brought { 65535 } else { STORED_EDGE };
         let options = DecoderOptions::default().set_max_width(edge).set_max_height(edge);
@@ -390,7 +398,7 @@ fn decode_source(bytes: &[u8], brought: bool) -> Result<(Level, u16), String> {
         if rgb.len() != w * h * 3 {
             return Err("it isn't a JPEG of colour OpenArchiStudio can read".into());
         }
-        Ok((Level { w, h, rgb: Arc::new(rgb) }, turn))
+        Ok((Level::new(w, h, rgb, Vec::new()), turn))
     } else {
         Err(foreign(bytes))
     }

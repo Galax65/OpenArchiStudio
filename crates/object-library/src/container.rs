@@ -70,8 +70,9 @@ pub fn library_assets(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Pictures, BTreeMap<Key, Vec<placed::Placed>>)> {
     let mut found = pictures(paths, names, false, cancelled)?;
-    let placed = placed::placed_parts(paths, tables, project, partial, cancelled)?;
-    for (name, data) in tile_pictures(paths, placed.values().flatten().map(|(row, _)| row), cancelled)? {
+    let mut tiles = Pictures::new();
+    let placed = placed::with_assets(paths, tables, project, partial, cancelled, Some(&mut tiles))?;
+    for (name, data) in tiles {
         // NUL is excluded from a library path. Do not mix these with
         // page fills or surfaces resolved by the original reader.
         found.insert(format!("\0tile:{name}"), data);
@@ -80,12 +81,37 @@ pub fn library_assets(
 }
 
 pub(super) fn tile_pictures<'a>(
+    catalog: &Catalog,
     paths: &[PathBuf],
     rows: impl Iterator<Item = &'a serde_json::Value>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Pictures> {
     let wanted = tile_names(rows);
-    if (1..=64).contains(&wanted.len()) { pictures(paths, &wanted, true, cancelled) } else { Ok(Pictures::new()) }
+    if (1..=64).contains(&wanted.len()) { selected(catalog, paths, &wanted, cancelled) } else { Ok(Pictures::new()) }
+}
+
+fn selected(catalog: &Catalog, paths: &[PathBuf], wanted: &BTreeSet<String>, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {
+    let external = wanted.iter().filter(|name| !name.starts_with('\0')).cloned().collect::<BTreeSet<_>>();
+    let mut found = if external.is_empty() { Pictures::new() } else { pictures(paths, &external, true, cancelled)? };
+    let mut left = (16usize << 20).saturating_sub(found.values().map(Vec::len).sum());
+    for key in wanted.iter().filter(|name| name.starts_with("\0gsm:")) {
+        if cancelled() {
+            return Err("cancelled".into());
+        }
+        let Some(id) = key.rsplit_once(':').and_then(|(_, n)| n.parse().ok()) else { continue };
+        let mut sources = catalog
+            .entries
+            .iter()
+            .filter(|entry| entry.part.as_ref().is_some_and(|p| p.pictures.contains_key(&id) && source::picture_key(p, id) == *key));
+        if let Some(owner) = sources.next()
+            && sources.next().is_none()
+            && let Some(data) = source::picture(owner, id, left)
+        {
+            left -= data.len();
+            found.insert(key.clone(), data);
+        }
+    }
+    Ok(found)
 }
 
 /// Picture names used by surface choices. More than 64 means the whole batch is over budget.
@@ -116,14 +142,20 @@ pub(super) struct StreamPictures {
 }
 
 impl StreamPictures {
-    pub(super) fn for_part(&mut self, paths: &[PathBuf], features: &serde_json::Value, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {
+    pub(super) fn for_part(
+        &mut self,
+        catalog: &Catalog,
+        paths: &[PathBuf],
+        features: &serde_json::Value,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Pictures> {
         let wanted = tile_names(std::iter::once(features));
         if wanted.is_empty() || wanted.len() > 64 {
             return Ok(Pictures::new());
         }
         let missing: BTreeSet<_> = wanted.difference(&self.checked).cloned().collect();
         if !missing.is_empty() && self.checked.len() + missing.len() <= 64 && self.bytes < 16 << 20 {
-            let tiles = pictures(paths, &missing, true, cancelled)?;
+            let tiles = selected(catalog, paths, &missing, cancelled)?;
             self.checked.extend(missing);
             for (name, data) in tiles {
                 if self.bytes + data.len() <= 16 << 20 {
@@ -136,8 +168,8 @@ impl StreamPictures {
     }
 }
 
-fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, unique_jpeg: bool, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {
-    read_pictures(paths, names, unique_jpeg, cancelled, |path| {
+fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, unique_tile: bool, cancelled: &dyn Fn() -> bool) -> Result<Pictures> {
+    read_pictures(paths, names, unique_tile, cancelled, |path| {
         let file = File::open(path).ok()?;
         let meta = file.metadata().ok()?;
         meta.is_file().then(|| (BufReader::new(file), meta.len()))
@@ -147,7 +179,7 @@ fn pictures(paths: &[PathBuf], names: &BTreeSet<String>, unique_jpeg: bool, canc
 fn read_pictures<R: Read + Seek>(
     paths: &[PathBuf],
     names: &BTreeSet<String>,
-    unique_jpeg: bool,
+    unique_tile: bool,
     cancelled: &dyn Fn() -> bool,
     open: impl Fn(&Path) -> Option<(R, u64)>,
 ) -> Result<Pictures> {
@@ -158,7 +190,7 @@ fn read_pictures<R: Read + Seek>(
     let mut limit = 16usize << 20;
     let mut found = BTreeMap::new();
     for path in paths {
-        if (!unique_jpeg && found.len() == names.len()) || budget.exhausted {
+        if (!unique_tile && found.len() == names.len()) || budget.exhausted {
             break;
         }
         if cancelled() {
@@ -179,12 +211,12 @@ fn read_pictures<R: Read + Seek>(
                 return Ok(());
             }
             let key = base.to_lowercase();
-            if unique_jpeg && names.contains(&key) {
+            if unique_tile && names.contains(&key) {
                 if !matches.insert(key.clone()) {
                     ambiguous.insert(key);
                     return Ok(());
                 }
-                if !matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg") {
+                if !matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png") {
                     return Ok(());
                 }
             }
@@ -204,7 +236,7 @@ fn read_pictures<R: Read + Seek>(
                 return Ok(());
             }
             budget.take(stored as usize)?;
-            if unique_jpeg {
+            if unique_tile {
                 let Some(next) = limit.checked_sub(stored as usize) else {
                     budget.exhausted = true;
                     return Err("tile budget exceeded".into());
@@ -222,12 +254,14 @@ fn read_pictures<R: Read + Seek>(
     if cancelled() {
         return Err("cancelled".into());
     }
-    if unique_jpeg {
+    if unique_tile {
         // A missing or malformed container could hold a second match.
         if budget.exhausted || inspected != paths.len() {
             found.clear();
         }
-        found.retain(|name, data| !ambiguous.contains(name) && data.starts_with(b"\xff\xd8\xff"));
+        found.retain(|name, data| {
+            !ambiguous.contains(name) && (data.starts_with(b"\xff\xd8\xff") || data.starts_with(b"\x89PNG\r\n\x1a\n"))
+        });
     }
     Ok(found)
 }
@@ -303,6 +337,43 @@ pub(super) fn walk<R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_picture_uses_section_identifiers_and_rechecks_embedded_payloads() {
+        let mut gsm = vec![0_u8; 128 + 16 * 4];
+        gsm[..2].copy_from_slice(b"WW");
+        gsm[36] = 4;
+        gsm[48..52].copy_from_slice(b"DAEH");
+        gsm[52] = 128;
+        gsm[56] = 64;
+        for (i, id) in [17_u32, 4, 17, 0].into_iter().enumerate() {
+            let tag = if id == 0 { b"FFIG" } else { b"PLDG" };
+            let at = gsm.len() as u32;
+            let row = &mut gsm[128 + i * 16..144 + i * 16];
+            row[..4].copy_from_slice(tag);
+            row[4..8].copy_from_slice(&at.to_le_bytes());
+            row[8] = 35;
+            row[12..].copy_from_slice(&id.to_le_bytes());
+            gsm.extend(tag);
+            gsm.extend(b"WW\x13\0");
+            gsm.extend(35_u32.to_le_bytes());
+            gsm.extend(id.to_le_bytes());
+            gsm.extend(b"image/png\0\x89PNG\r\n\x1a\n");
+            gsm.push(i as u8);
+        }
+        let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
+        let part = binary::part(&mut std::io::Cursor::new(&gsm), 0, gsm.len() as u64, &mut budget, None).unwrap();
+        let read = |file: &[u8], id, bytes| {
+            let entry = Entry { embedded: Some(Embedded::Project(file)), part: Some(part.clone()), ..Entry::default() };
+            source::picture(&entry, id, bytes)
+        };
+        assert_eq!(read(&gsm, 4, 9).unwrap().last(), Some(&1));
+        assert_eq!(read(&gsm, 0, 9).unwrap().last(), Some(&3));
+        assert!(read(&gsm, 17, 9).is_none());
+        assert!(read(&gsm, 4, 8).is_none());
+        gsm[128 + 64 + 35 + 12] = 3;
+        assert!(read(&gsm, 4, 9).is_none());
+    }
 
     #[test]
     fn part_picture_needs_a_unique_match_in_a_complete_catalogue() {

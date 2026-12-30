@@ -488,9 +488,11 @@ pub struct Mesh {
     pub under: Option<Under>,
     /// What its planes were numbered by where the view's layer combination parts them, for a patch over it to go on from.
     plane_groups: super::PlaneGroups,
-    /// The textures, by the number a vertex holds (the first, 0, is none), and their pixels: each a word of red, green and blue.
+    /// The textures, by the number a vertex holds (the first, 0, is none), and their pixels: each a word of red, green, blue and opacity.
     pub skins: Vec<Skin>,
     pub texels: Vec<u32>,
+    // Only triangles with alpha masks need tile coordinates for picking.
+    masks: BTreeMap<u32, (super::Sampler, [[f64; 2]; 3])>,
     /// The view's edges, silhouettes and ambient shadows, which the card draws as the processor does.
     pub display: super::DisplayOptions,
     /// World-space direction to the sun saved in this view.
@@ -723,11 +725,6 @@ impl Mesh {
         }
         // What the view sees through is drawn after what it doesn't, each in the order the processor draws it.
         let clear = |i: usize| alphas.get(i).is_some_and(|a| *a > 0);
-        // The opaque kept where they are, the see-through put after them: no second list of every one.
-        let seen_through: Vec<u32> = shown.iter().copied().filter(|&i| clear(i as usize)).collect();
-        shown.retain(|&i| !clear(i as usize));
-        shown.extend(seen_through);
-        let shown = shown;
         // A texture is looked up as the CPU does unless the view colours its surface another way.
         let colour = |t: &super::Tri| {
             if lines {
@@ -740,6 +737,15 @@ impl Mesh {
         };
         let textured =
             |t: &super::Tri| !lines && scene.skins.get(t.texture() as usize).is_some_and(Option::is_some) && colour(t) == t.color;
+        // Masked faces can have both solid and partially transparent texels.
+        // Draw them in both passes unless the whole material already transmits.
+        let masks = !lines && scene.skins.iter().flatten().any(super::Sampler::has_alpha);
+        let masked = |i: usize| masks && scene.tris.get(i).is_some_and(|t| scene.has_mask(&t) && textured(&t));
+        let seen_through: Vec<u32> = shown.iter().copied().filter(|&i| clear(i as usize) || masked(i as usize)).collect();
+        shown.retain(|&i| !clear(i as usize));
+        let solid = shown.len();
+        shown.extend(seen_through);
+        let shown = shown;
         let mapped = !lines && !scene.mappings.is_empty();
         let packed = |t: &super::Tri| {
             let Rgb(r, g, b) = colour(t);
@@ -747,7 +753,7 @@ impl Mesh {
             // Include the policy in the instance key, even for textured faces.
             let policy = if look.sun.enabled() {
                 let shadow = crate::object::visibility::Shadow::from_packed(t.vis);
-                let casts = t.clearness() == 0 && shadow.casts(t.alpha(look) > 0) && !look.wire(t.owner);
+                let casts = t.clearness() == 0 && !scene.has_mask(t) && shadow.casts(t.alpha(look) > 0) && !look.wire(t.owner);
                 u32::from(!casts) << 24 | u32::from(!shadow.receive) << 25
             } else {
                 0
@@ -776,6 +782,9 @@ impl Mesh {
             }
             // A projected texture can depend on the placement, even on an otherwise identical
             // shape. Give these copies their own vertices. Other shapes still use instancing.
+            if masks && (first..first + local.len()).any(masked) {
+                return false;
+            }
             if mapped
                 && scene.mappings.overlaps(first, first + local.len())
                 && (first..first + local.len()).any(|i| scene.mappings.contains(i) && scene.tris.get(i).is_some_and(|t| textured(&t)))
@@ -862,7 +871,7 @@ impl Mesh {
             }
         }
         let is_taken = |i: usize| taken.get(i).copied().unwrap_or(false);
-        let clear_from = shown.iter().filter(|&&i| !clear(i as usize) && !is_taken(i as usize)).count() * 3;
+        let clear_from = shown[..solid].iter().filter(|&&i| !is_taken(i as usize)).count() * 3;
         let drawn = shown.iter().filter(|&&i| !is_taken(i as usize)).count();
         let levels: Vec<_> = scene.levels.iter().filter(|(id, ..)| !wireframe && (plain || look.shows(*id))).cloned().collect();
         let boxes: Vec<_> = scene.boxes.iter().filter(|(id, _)| !wireframe && (plain || look.shows(*id))).cloned().collect();
@@ -899,6 +908,7 @@ impl Mesh {
             plane_groups,
             skins: vec![Skin::default(); scene.skins.len()],
             texels: Vec::new(),
+            masks: BTreeMap::new(),
             display: look.display(),
             sunlight: look.sun.direction().map(|v| v as f32),
             solar: (look.sun.enabled() && !wireframe).then_some((look.sun.strength, look.sun.contours)),
@@ -1190,10 +1200,15 @@ impl Mesh {
             let Some(Some(sampler)) = scene.skins.get(id as usize) else { continue };
             let plan = sampler.plan();
             let mut levels = Vec::new();
-            for (w, h, rgb) in &plan.levels {
+            for (level, (w, h, rgb)) in plan.levels.iter().enumerate() {
                 levels.push((mesh.texels.len() as u32, *w as u32, *h as u32));
+                let opacity = sampler.opacity(level);
                 mesh.texels.extend(
-                    rgb.as_chunks::<3>().0.iter().map(|p| u32::from(p[0]) | u32::from(p[1]) << 8 | u32::from(p[2]) << 16 | 0xff << 24),
+                    rgb.as_chunks::<3>()
+                        .0
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &[r, g, b])| u32::from_le_bytes([r, g, b, opacity.map_or(255, |a| a[i])])),
                 );
             }
             let f = |v: f64| v as f32;
@@ -1208,7 +1223,7 @@ impl Mesh {
         // All material slots and plane offsets are now fixed. Keep the 40-byte corner layout:
         // only a mapped, visible triangle needs any extra words. A corner's slot is part of
         // its packed vertex key, so two sides of a UV seam cannot be indexed as one corner.
-        if mapped {
+        if mapped || masks {
             for (i, (tri, vertices)) in mesh.tris.iter().zip(mesh.vertices.as_chunks_mut::<3>().0).enumerate() {
                 if i % 8192 == 0 && cancelled() {
                     return Ok(None);
@@ -1218,7 +1233,24 @@ impl Mesh {
                     continue;
                 }
                 let Some(Some(sampler)) = scene.skins.get(id as usize) else { continue };
-                let Some(uv) = scene.mappings.card_uv(tri.key as usize, tri.p, sampler)? else { continue };
+                let mut uv = scene.mappings.card_uv(tri.key as usize, tri.p, sampler)?;
+                if sampler.has_alpha() {
+                    // Masked triangles use the same coordinates for shading and the hit test.
+                    if uv.is_none() {
+                        let t = scene.tris.get(tri.key as usize).ok_or("missing masked face")?;
+                        let [ox, oy, turn] = frames.get(&t.owner).copied().unwrap_or_default();
+                        let [across, up, n] = super::basis(&t, turn);
+                        let coords = t.p.map(|at| {
+                            let p = if n[2] > super::PAVED { [at[0] - ox, at[1] - oy, at[2]] } else { at };
+                            [dot(p, across), dot(p, up)]
+                        });
+                        uv = Some(sampler.triangle_uv(coords, false).ok_or("masked texture exceeds graphics card precision")?);
+                    }
+                    if let Some(points) = uv {
+                        mesh.masks.insert(tri.key, (sampler.clone(), points.map(|p| p.map(f64::from))));
+                    }
+                }
+                let Some(uv) = uv else { continue };
                 if mesh.instance_planes.len() > MAPPED as usize - 9 {
                     return Err("more mapped corners than the card can address".into());
                 }
@@ -1832,8 +1864,20 @@ impl Mesh {
                 if cut.as_ref().is_some_and(|k| !k.keeps(x, y, z)) {
                     continue;
                 }
+                let mut translucent = clear;
+                if let Some((sampler, uv)) = self.masks.get(&(key as u32)) {
+                    let at = cam.point_at((x, y), z);
+                    if let Some([u, v]) = super::mapping::interpolate(*p, *uv, at) {
+                        let foot = 1. / project.px_per_mm(project.ahead(at));
+                        match sampler.sample_tile(u, v, foot).1 {
+                            0 => continue,
+                            255 => {}
+                            _ => translucent = true,
+                        }
+                    }
+                }
                 let z = super::lining::display_depth(z, lining);
-                let found = &mut found[usize::from(clear)];
+                let found = &mut found[usize::from(translucent)];
                 if found.is_none_or(|(d, j, ..)| z > d || z == d && key < j) {
                     *found = Some((z, key, hit, Some(*p)));
                 }

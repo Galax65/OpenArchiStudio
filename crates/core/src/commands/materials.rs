@@ -103,7 +103,9 @@ pub(super) fn material(s: &mut Session, p: &Value) -> R {
             }
             mat.texture = Some(t);
         }
-        Some(v) => return Err(bad(c, format!("`texture` is {{kind, size?, angle?, offset?, path?}} or null, not {v}"))),
+        Some(v) => {
+            return Err(bad(c, format!("`texture` is {{kind, size?, angle?, offset?, path?, image?, use_alpha?}} or null, not {v}")));
+        }
     }
     // A picture in place of the patterns: a texture of kind `image`, from a smaller file.
     for (key, slot) in [("cut_image", &mut mat.cut_image), ("surface_image", &mut mat.surface_image)] {
@@ -243,8 +245,8 @@ pub(super) fn pair(c: &str, key: &str, v: &Value) -> Result<[f64; 2], String> {
 /// into the project (`path`) or the project's own picture (`image`). `what` is `texture`, or the image fill it is
 /// (`cut_image`, `surface_image`), whose picture comes from a smaller file and is kept smaller.
 pub(super) fn texture_param(c: &str, m: &mut Model, p: &Map<String, Value>, old: Option<Texture>, what: &str) -> Result<Texture, String> {
-    if let Some(k) = p.keys().find(|k| !["kind", "size", "angle", "offset", "path", "image"].contains(&k.as_str())) {
-        return Err(bad(c, format!("texture: `{k}` isn't one of kind, size, angle, offset, path, image")));
+    if let Some(k) = p.keys().find(|k| !["kind", "size", "angle", "offset", "path", "image", "use_alpha"].contains(&k.as_str())) {
+        return Err(bad(c, format!("texture: `{k}` isn't one of kind, size, angle, offset, path, image, use_alpha")));
     }
     let fill = what != "texture";
     let (max_bytes, side) = if fill { (texture::FILL_MAX_BYTES, texture::FILL_MAX_SIDE) } else { (texture::MAX_BYTES, texture::MAX_SIDE) };
@@ -256,6 +258,12 @@ pub(super) fn texture_param(c: &str, m: &mut Model, p: &Map<String, Value>, old:
     };
     // Over the old one while it's of this kind; else a new one at its natural size.
     let mut t = old.filter(|t| t.kind == kind).unwrap_or_else(|| Texture::new(kind));
+    if let Some(v) = p.get("use_alpha").filter(|v| !v.is_null()) {
+        t.use_alpha = v.as_bool().ok_or_else(|| bad(c, "texture `use_alpha` must be true or false"))?;
+        if fill && t.use_alpha {
+            return Err(bad(c, "only a surface texture can use an alpha mask"));
+        }
+    }
     if let Some(v) = p.get("size").filter(|v| !v.is_null()) {
         t.size = pair(c, "size", v)?;
     }

@@ -50,6 +50,25 @@ fn each_pattern_is_picked_from_a_list_that_shows_it() {
 }
 
 #[test]
+fn png_alpha_switch_changes_the_material_and_undo_restores_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mask.png");
+    let bytes = openarchistudio_core::render::rgba_png(2, 1, &[0, 0, 0, 0, 255, 0, 0, 255]).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    let mut h = app(BOX);
+    h.state_mut().run("material", json!({"name":"Brick","texture":{"kind":"image","path":path}}));
+    open_materials(&mut h);
+    press(&mut h, "Brick");
+    let tile = |h: &Harness<BimApp>| h.state().session.model.materials["Brick"].texture.clone().unwrap();
+    let before = tile(&h);
+    assert!(!before.use_alpha);
+    pick(&mut h, Role::CheckBox, "Use PNG transparency");
+    assert!(tile(&h).use_alpha);
+    h.state_mut().run("undo", json!({}));
+    assert_eq!(tile(&h), before);
+}
+
+#[test]
 fn manage_materials_edits_a_project_with_a_placed_png_and_pdf() {
     use openarchistudio_core::model::Pattern;
 

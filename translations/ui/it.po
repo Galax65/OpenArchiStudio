@@ -30446,6 +30446,10 @@ msgstr "Usa"
 msgid "Use Default Folder"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "Use PNG transparency"
+msgstr "Usa la trasparenza del PNG"
+
 #: crates/ui-egui/src/codes/tree.rs
 msgid "Use Pasted Rows"
 msgstr "Usa le righe incollate"

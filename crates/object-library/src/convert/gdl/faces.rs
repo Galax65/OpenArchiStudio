@@ -10,6 +10,9 @@ pub(super) struct Faces {
     uv: Vec<[String; 2]>,
     /// Explicit polygon coordinates override TEVE only for that face.
     face_uv: BTreeMap<usize, Vec<[String; 2]>>,
+    /// Local distances along the two axes of a planar PGON{2}. The
+    /// logical tile dimensions are resolved only in the picture pass.
+    picture: Option<Vec<[String; 2]>>,
     mapping: Option<Value>,
     custom: bool,
     edges: Vec<[usize; 2]>,
@@ -111,6 +114,7 @@ impl Faces {
             || self.rings != other.rings
             || self.uv.len() != other.uv.len()
             || self.face_uv.keys().ne(other.face_uv.keys())
+            || self.picture != other.picture
             || self.mapping != other.mapping
             || self.custom != other.custom
         {
@@ -237,9 +241,15 @@ impl Faces {
         Ok(())
     }
 
+    pub(super) fn picture_plane(&mut self, frame: &Frame, axes: &[String]) {
+        if self.rings.is_empty() && self.points.iter().all(|(f, _)| f == frame) {
+            self.picture = tiles::plane(axes, self.points.iter().map(|(_, p)| p));
+        }
+    }
+
     /// Draw what has been described, in the axes its points share.
     pub(super) fn finish(&mut self, b: &mut Builder) -> Result<()> {
-        let Self { points, rings, uv, face_uv, mapping, custom, .. } = std::mem::take(self);
+        let Self { points, rings, uv, face_uv, mapping, custom, picture, .. } = std::mem::take(self);
         let Some((frame, _)) = points.first().filter(|_| !rings.is_empty()) else { return Ok(()) };
         let mut frame = frame.clone();
         let together = points.iter().all(|(other, _)| *other == frame);
@@ -279,7 +289,14 @@ impl Faces {
         let mapping = local.or(mapping).or_else(|| mapping::vertices(&uv, &at, body.len(), &rings));
         b.texture_issue |= explicit && mapping.is_none();
         let first = mapping::count(b);
+        let picture =
+            picture.filter(|_| rings.len() == 1 && mapping.is_none()).and_then(|uv| mapping::vertices(&uv, &at, body.len(), &rings));
         body.draw(b, &frame)?;
+        if let Some(map) = picture
+            && mapping::count(b) == first + 1
+        {
+            b.data["forms"][first][tiles::DISTANCES] = map;
+        }
         if let Some(mapping) = mapping
             && mapping::attach(b, first, &mapping).is_err()
         {

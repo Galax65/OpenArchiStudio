@@ -175,12 +175,12 @@ pub fn visit_pictured_sources(
 ) -> Result<Value> {
     let mut catalog = stream_catalog(paths, settings, cancelled)?;
     let sources = Vec::from_iter(std::mem::take(&mut catalog.picture_sources));
-    catalog.trace_pictures = !sources.is_empty();
+    catalog.trace_pictures = true;
     let summary = json!(catalog.summary());
     let palettes = catalog.palettes.take().unwrap_or_default();
     let mut cache = container::StreamPictures::default();
     visit_catalog(&catalog, &palettes, openarchistudio_oas::library_parallelism(), cancelled, &mut |row, palette| {
-        let files = cache.for_part(&sources, &row["features"], cancelled)?;
+        let files = cache.for_part(&catalog, &sources, &row["features"], cancelled)?;
         visit(row, palette, files)
     })?;
     Ok(summary)

@@ -10,6 +10,62 @@ use serde_json::{Value, json};
 const GROUND: Rgb = Rgb(247, 247, 245);
 
 #[test]
+fn png_alpha_controls_shading_and_picking_through_a_mapped_face() {
+    use openarchistudio_core::texture::Picture;
+
+    let mut s = Session::new();
+    let pixels = [0u8, 0, 0, 0, 128, 0, 0, 128, 255, 0, 0, 255];
+    let png = openarchistudio_core::render::rgba_png(3, 1, &pixels).unwrap();
+    let picture = Picture::import("Stripes", &png).unwrap();
+    let image = picture.id();
+    s.execute("material", &json!({"name":"Blue","color":[0,0,255]})).unwrap();
+    s.model_mut().images.insert(image.clone(), picture);
+    s.execute("material", &json!({"name":"Screen","texture":{"kind":"image","image":image,"size":[600,200],"use_alpha":true}})).unwrap();
+    // Two separate objects. The upper one is a single UV-mapped surface.
+    let mut place = |name: &str, form: Value| {
+        s.execute("object", &json!({"name":name,"types":{"T":{}},"forms":[form]})).unwrap();
+        s.execute("component", &json!({"object":name,"at":[0,0]})).unwrap()["id"].as_u64().unwrap()
+    };
+    let behind = place("Backing", json!({"profile":[[-400,-200],[400,-200],[400,200],[-400,200]],"from":0,"to":10,"material":"Blue"}));
+    let screen = place(
+        "Screen",
+        json!({
+            "material":"Screen","allow_surface":true,
+            "polyhedron":{"points":[[-300,-100,100],[300,-100,100],[300,100,100],[-300,100,100]],"faces":[[[0,1,2]],[[0,2,3]]]},
+            "texture_map":{"uv":[[0,0],[1,0],[1,1],[0,1]],"corner_indices":[0,1,2,0,2,3]}
+        }),
+    );
+    let cam = Camera { width: 193, height: 193, azimuth: 0., elevation: 90., target: [0., 0., 100.], scale: 0.25, lens: None };
+    // Sample the material itself. A foreground outline can cover a sample independently of the texel.
+    s.execute("graphic_display_options", &json!({"view":"{3D}","edges":false})).unwrap();
+    let mut gpu = headless();
+    for transparency in [0, 50] {
+        s.execute("material", &json!({"name":"Screen","transparency":transparency})).unwrap();
+        let look = Look::of_3d(&s.model);
+        let scene = Scene::new(&s.model);
+        let mesh = Arc::new(Mesh::new(&scene, &look).unwrap());
+        let cpu = scene.render_in(&cam, &[], &look);
+        let card = gpu.as_mut().map(|gpu| shown(gpu, &mesh, &cam, &[], None));
+        let mut colors = [(0, 0); 3];
+        for (color, (u, id)) in colors.iter_mut().zip([(-200., behind), (0., screen), (200., screen)]) {
+            let (x, y, _) = cam.project([u, 0., 100.]);
+            assert_eq!(cpu.pick(x, y), Some(id));
+            assert_eq!(mesh.pick(&cam, &[], x, y).map(|p| p.id), Some(id));
+            let Rgb(r, g, b) = cpu.color(x, y);
+            if let Some(card) = &card {
+                let (rgba, _) = card[y as usize * cam.width as usize + x as usize];
+                assert!([r, g, b].into_iter().zip(rgba).all(|(a, b)| a.abs_diff(b) <= 3), "cpu {r} {g} {b}, gpu {rgba:?}");
+            }
+            *color = (r, b);
+        }
+        let [(r0, b0), (r1, b1), (r2, b2)] = colors;
+        assert_eq!(r0, 0);
+        assert!(r0 < r1 && r1 < r2 && b0 > b1 && b1 > b2, "{colors:?}");
+        assert_eq!(b2 == 0, transparency == 0);
+    }
+}
+
+#[test]
 fn solar_depth_is_reused_and_respects_the_cut_and_face_policy() {
     let Some(mut gpu) = headless() else { return };
     let cam = Camera { width: 129, height: 129, azimuth: 0., elevation: 90., target: [0.; 3], scale: 0.15, lens: None };

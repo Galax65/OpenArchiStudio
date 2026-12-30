@@ -137,11 +137,13 @@ fn lit(n: vec3<f32>) -> f32 {
     return 0.62 + 0.38 * max(dot(n, g.sunlight.xyz), 0.0);
 }
 
-fn texel(s: Skin, x: i32, y: i32) -> vec3<f32> {
+fn texel(s: Skin, x: i32, y: i32) -> vec4<f32> {
     let w = i32(s.level.y);
     let h = i32(s.level.z);
     let t = texels[s.level.x + u32(((y % h) + h) % h * w + ((x % w) + w) % w)];
-    return vec3<f32>(f32(t & 255u), f32((t >> 8u) & 255u), f32((t >> 16u) & 255u));
+    let a = f32(t >> 24u);
+    let rgb = vec3<f32>(f32(t & 255u), f32((t >> 8u) & 255u), f32((t >> 16u) & 255u));
+    return vec4<f32>(rgb * (a / 255.0), a);
 }
 
 // What `Sampler::at` gives: the texture laid over the face's plane at the point `world` (from the mesh's origin), across
@@ -149,10 +151,10 @@ fn texel(s: Skin, x: i32, y: i32) -> vec3<f32> {
 // A face as high up as this is a ground's: its texture lies in plan, as the processor's `basis` has it.
 const PAVED: f32 = 0.5;
 
-fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>, inverse_distance: f32) -> vec3<f32> {
+fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec2<f32>, inverse_distance: f32) -> vec4<f32> {
     var s = skins[id & ~MAPPED];
     if s.level.y == 0u || s.level.z == 0u {
-        return vec3<f32>(128.0);
+        return vec4<f32>(128.0, 128.0, 128.0, 255.0);
     }
     // Fragment position.w is 1 / distance to the eye along the view axis.
     // Match level_for and the tightly packed, floor-halved texture chain.
@@ -191,7 +193,7 @@ fn skin_color(id: u32, world: vec3<f32>, n: vec3<f32>, frame: vec4<f32>, uv: vec
     return tile_color(s, x / s.size.x, -y / s.size.y);
 }
 
-fn tile_color(s: Skin, fu: f32, fv: f32) -> vec3<f32> {
+fn tile_color(s: Skin, fu: f32, fv: f32) -> vec4<f32> {
     let px = (fu - floor(fu)) * f32(s.level.y) - 0.5;
     let py = (fv - floor(fv)) * f32(s.level.z) - 0.5;
     let x0 = floor(px);
@@ -205,7 +207,13 @@ fn tile_color(s: Skin, fu: f32, fv: f32) -> vec3<f32> {
     let c = texel(s, ix, iy + 1);
     let d = texel(s, ix + 1, iy + 1);
     let mixed = (a * (1.0 - tx) + b * tx) * (1.0 - ty) + (c * (1.0 - tx) + d * tx) * ty;
-    return floor(clamp(mixed, vec3<f32>(0.0), vec3<f32>(255.0)));
+    // Mix in premultiplied space, then light the straight colour.
+    let alpha = floor(mixed.a + 0.5);
+    var rgb = floor(mixed.rgb);
+    if min(min(a.a, b.a), min(c.a, d.a)) < 255.0 {
+        rgb = floor(mixed.rgb * (255.0 / max(mixed.a, 1e-8)) + vec3<f32>(0.5));
+    }
+    return clamp(vec4<f32>(rgb, alpha), vec4<f32>(0.0), vec4<f32>(255.0));
 }
 
 // The normals come as 16-bit signed fractions. The look is the texture's number with the top bit set where the face is textured
@@ -404,8 +412,8 @@ struct SceneTargets {
 }
 
 // A surface's colour, lit (0 to 255), untinted: the tint is the picture's (fs_post), so a selection changes no surface.
-fn shaded(in: SceneOut, front: bool) -> vec3<f32> {
-    var c = in.base;
+fn shaded(in: SceneOut, front: bool) -> vec4<f32> {
+    var c = vec4<f32>(in.base, 255.0);
     if in.tex != 0u {
         var frame = vec4<f32>(0.0);
         if in.ids.y != 0u {
@@ -413,12 +421,14 @@ fn shaded(in: SceneOut, front: bool) -> vec3<f32> {
         }
         c = skin_color(in.tex, in.world, in.face, frame, in.uv, in.clip.w);
     }
-    return floor(c * select(in.light.y, in.light.x, front) + vec3<f32>(0.5));
+    return vec4<f32>(floor(c.rgb * select(in.light.y, in.light.x, front) + vec3<f32>(0.5)), c.a);
 }
 
 fn scene_targets(in: SceneOut, front: bool) -> SceneTargets {
     var out: SceneTargets;
-    out.color = vec4<f32>(shaded(in, front) / 255.0, 1.0);
+    let pixel = shaded(in, front);
+    if pixel.a < 255.0 { discard; }
+    out.color = vec4<f32>(pixel.rgb / 255.0, 1.0);
     if g.solar.z > 0.0 && in.no_shadow < 0.5 {
         out.color.a = 1.0 - solar_mask(in.world, in.face);
     }
@@ -493,7 +503,9 @@ fn fs_clear(in: SceneOut, @builtin(front_facing) front: bool) -> ClearTargets {
         discard;
     }
     var out: ClearTargets;
-    out.color = vec4<f32>(shaded(in, front) / 255.0, 1.0);
+    let pixel = shaded(in, front);
+    if pixel.a == 0.0 { discard; }
+    out.color = pixel / 255.0;
     out.owner = in.ids.y;
     out.depth = depth;
     return out;
@@ -741,13 +753,14 @@ fn fs_post(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         if clear != 0u {
             glass = true;
             let owner = owners[clear - 1u];
-            var s = bytes(textureLoad(clear_color, vec2<i32>(x, y), 0));
+            let pixel = textureLoad(clear_color, vec2<i32>(x, y), 0);
+            var s = bytes(pixel);
             var weight = owner.edge.w;
             if owner.tint.w > 0.5 {
                 s = floor((s + owner.tint.xyz) / 2.0);
                 weight = max(weight, 0.35);
             }
-            rgb = floor(rgb + (s - rgb) * weight + vec3<f32>(0.5));
+            rgb = floor(rgb + (s - rgb) * (weight * pixel.a) + vec3<f32>(0.5));
         }
         if g.display.x > 0.5 || lines {
             let pane = pane_at_edge(x, y, clear);

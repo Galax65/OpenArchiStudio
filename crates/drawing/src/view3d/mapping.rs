@@ -120,17 +120,17 @@ impl Maps {
         sampler.triangle_uv(points, fractions).map(Some).ok_or("object texture coordinates exceed graphics card precision")
     }
 
-    pub(super) fn at(&self, i: usize, t: &Tri, p: P3, sampler: &Sampler, foot: f64) -> Option<Rgb> {
+    pub(super) fn at(&self, i: usize, t: &Tri, p: P3, sampler: &Sampler, foot: f64) -> Option<(Rgb, u8)> {
         let (index, surface) = self.surface(i)?;
         match surface {
             Surface::Projected { mode, origin, axes, dual } => {
                 let [u, v] = project(*mode, *axes, *dual, sub(p, *origin), t.p);
-                Some(sampler.at(u, v, foot))
+                Some(sampler.sample(u, v, foot))
             }
             Surface::Custom { uv, reversed } => {
                 let corners = oriented(uv, index, *reversed)?;
                 let [u, v] = interpolate(t.p, corners, p)?;
-                Some(sampler.at_fraction(u, v, foot))
+                Some(sampler.sample_fraction(u, v, foot))
             }
         }
     }
@@ -206,7 +206,7 @@ fn project(mode: Projection, axes: [P3; 3], dual: [P3; 3], offset: P3, tri: [P3;
 }
 
 /// Barycentric interpolation at the reconstructed 3D point is perspective correct.
-fn interpolate([a, b, c]: [P3; 3], [u, v, w]: TriangleUv, at: P3) -> Option<[f64; 2]> {
+pub(super) fn interpolate([a, b, c]: [P3; 3], [u, v, w]: TriangleUv, at: P3) -> Option<[f64; 2]> {
     let (b, c, p) = (sub(b, a), sub(c, a), sub(at, a));
     let normal = cross(b, c);
     let scale = dot(normal, normal);
@@ -293,7 +293,7 @@ mod tests {
         for (i, [u, v]) in span.at.clone().zip([[0., 0.], [0.0625, 0.0625]]) {
             let tri = scene.tris.get(i).unwrap();
             let sampler = scene.skins[tri.texture() as usize].as_ref().unwrap();
-            let expected = sampler.at_fraction(u, v, 1.);
+            let expected = sampler.sample_fraction(u, v, 1.);
             assert_eq!(scene.mappings.at(i, &tri, at, sampler, 1.), Some(expected));
             let j = mesh.tris.iter().position(|t| t.key as usize == i).unwrap();
             let corner = mesh.tris[j].p.iter().position(|&p| p == at).unwrap();
@@ -361,7 +361,7 @@ mod tests {
         let tri = scene.tris.get(i).unwrap();
         let sampler = scene.skins[tri.texture() as usize].as_ref().unwrap();
         let point = [origin[0] - 25., origin[1] + 45., origin[2]];
-        assert_eq!(scene.mappings.at(i, &tri, point, sampler, 1.), Some(sampler.at(45., 25., 1.)));
+        assert_eq!(scene.mappings.at(i, &tri, point, sampler, 1.), Some(sampler.sample(45., 25., 1.)));
         assert!(!scene.mappings.contains(span.at.end - 1));
     }
 }

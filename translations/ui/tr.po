@@ -30446,6 +30446,10 @@ msgstr "Kullan"
 msgid "Use Default Folder"
 msgstr "Varsayılan Klasörü Kullan"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Use PNG transparency"
+msgstr "PNG saydamlığını kullan"
+
 #: crates/ui-egui/src/codes/tree.rs
 msgid "Use Pasted Rows"
 msgstr "Yapıştırılan Satırları Kullan"

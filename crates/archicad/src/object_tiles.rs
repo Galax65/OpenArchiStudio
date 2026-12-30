@@ -8,6 +8,13 @@ use openarchistudio_core::texture::{Kind, MAX_IMAGES, MAX_SIDE, Picture, Texture
 
 pub(super) type Pictures = BTreeMap<String, Vec<u8>>;
 
+fn label(key: &str) -> String {
+    match key.strip_prefix("\0gsm:").and_then(|s| s.rsplit_once(':')) {
+        Some((_, id)) => format!("Picture {id}"),
+        None => key.to_owned(),
+    }
+}
+
 #[derive(Default)]
 struct Images {
     names: BTreeMap<String, String>,
@@ -29,12 +36,15 @@ impl Images {
         let image = self.names.get(leaf)?.clone();
         let size: [f64; 2] = serde_json::from_value(tile["size"].clone()).ok()?;
         let color: [u8; 3] = serde_json::from_value(tile["color"].clone()).ok()?;
-        let reference = TileReference { name: leaf.into(), size, angle: 0. };
-        let texture = Texture { kind: Kind::Image, size, angle: 0., offset: [0.; 2], image: image.clone() };
+        let leaf = label(leaf);
+        let use_alpha = tile["use_alpha"] == true;
+        let reference = TileReference { name: leaf.clone(), size, angle: 0. };
+        let texture = Texture { kind: Kind::Image, size, angle: 0., offset: [0.; 2], image: image.clone(), use_alpha };
         texture.check(&self.decoded).ok()?;
         let [w, h] = size;
         let [r, g, b] = color;
-        let name = format!("{leaf} · {w}x{h} mm · #{r:02x}{g:02x}{b:02x} · {image}");
+        let alpha = if use_alpha { " α" } else { "" };
+        let name = format!("{leaf} · {w}x{h} mm · #{r:02x}{g:02x}{b:02x}{alpha} · {image}");
         if !reference.valid() || name.len() > openarchistudio_core::model::MAX_TEXT {
             return None;
         }
@@ -83,6 +93,10 @@ fn attach(def: &mut Value, group: &Value, ordinal: usize, images: &Images) -> Op
             let form = &def["forms"][i];
             form["material"] == "" && form["void"] != true && form["tint"]["rgb"].is_array()
         })
+        || group["coordinates"].as_array().is_some_and(|maps| {
+            indices.len() != maps.len()
+                || indices.iter().zip(maps).any(|(&i, map)| !map.is_null() && !def["forms"][i]["texture_map"].is_null())
+        })
     {
         return None;
     }
@@ -95,8 +109,16 @@ fn attach(def: &mut Value, group: &Value, ordinal: usize, images: &Images) -> Op
         formula = key;
     }
     def["parameters"].as_array_mut()?.extend(parameters);
-    for i in indices {
-        def["forms"][i]["material"] = json!(formula);
+    for (n, i) in indices.into_iter().enumerate() {
+        let form = &mut def["forms"][i];
+        form["material"] = json!(formula);
+        let coordinates = &group["coordinates"][n];
+        if !coordinates.is_null() {
+            form["texture_map"] = coordinates.clone();
+        }
+        if tiles.iter().any(|tile| tile["use_alpha"] == true) && !form["tint"]["transparency"].is_null() {
+            form["tint"]["material_opacity"] = json!(true);
+        }
     }
     Some(surfaces)
 }
@@ -175,8 +197,8 @@ fn decode(model: &Model, files: Pictures, check: &impl Fn() -> Result<()>) -> Re
     let side = ((4 << 20) / files.len().max(1)).isqrt().min(MAX_SIDE);
     for (name, bytes) in files {
         check()?;
-        if let Ok(picture) = embedded::picture(&name, &bytes, side)
-            && picture.is_jpeg()
+        if (bytes.starts_with(b"\xff\xd8\xff") || bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+            && let Ok(picture) = embedded::picture(&label(&name), &bytes, side)
         {
             images.add(model, name, picture);
         }
@@ -285,6 +307,40 @@ pub(super) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn part_picture_alpha_and_editable_opacity_survive_a_round_trip() {
+        use openarchistudio_core::object::{ObjectDefinition, Tint};
+        let mut model = Model::new("Studio");
+        let key = "\0gsm:notice:blue:12";
+        let mut pixels = tiny_skia::Pixmap::new(2, 1).unwrap();
+        pixels.data_mut()[..4].copy_from_slice(&[50, 80, 100, 255]);
+        let png = pixels.encode_png().unwrap();
+        let images = decode(&model, Pictures::from([(key.to_owned(), png.clone())]), &|| Ok(())).unwrap();
+        let mut row = json!({
+            "whole":true,"definition":{"category":"generic","library_id":"gsm.panel","types":{"Standard":{}},
+            "parameters":[{"name":"Amount","kind":"number","value":70}],
+            "forms":[{"profile":[[0,0],[40,0],[40,30],[0,30]],"from":0,"to":4,
+                     "material":"","tint":{"rgb":[0,0,0],"transparency":"1-Amount/100"}}]},
+            "surface_tiles":[{"input":"","forms":[0],"tiles":[
+                {"file":key,"size":[1000,1500],"color":[0,0,0],"use_alpha":true}]}]
+        });
+        let mut pending = Pending { capacity: 1, ..Default::default() };
+        assert_eq!(apply(&mut pending, &model, &mut row, &images, false), None);
+        let mut selected = ObjectDefinitions::default();
+        selected.place(None, (0, &row["definition"]), BTreeMap::new(), ("component", 1, json!({})));
+        pending.install(&mut model, &selected);
+        let def: ObjectDefinition = serde_json::from_slice(&serde_json::to_vec(&row["definition"]).unwrap()).unwrap();
+        def.check(&|name| model.materials.contains_key(name)).unwrap();
+        for value in [25, 100] {
+            let settings = def.values("Standard", &BTreeMap::from([("Amount".into(), json!(value))])).unwrap();
+            let piece = def.pieces(&settings).unwrap().remove(0);
+            assert_eq!(piece.tint, Some(Tint::Color([0; 3], 100 - value)));
+            let texture = model.materials[&piece.material].texture.as_ref().unwrap();
+            assert!(texture.use_alpha);
+            assert_eq!(model.images[&texture.image].file(), png.as_slice());
+        }
+    }
 
     #[test]
     fn part_picture_choice_requires_all_images_and_remains_editable_after_reload() {

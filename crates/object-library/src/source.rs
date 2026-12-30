@@ -336,6 +336,40 @@ pub(super) fn placed_forms(entry: &Entry, part: &Part, scripts: &Scripts) -> Res
     }
 }
 
+/// A control character cannot occur in a library file name. Keep a script's
+/// private picture index separate from similarly named images in the project.
+#[cfg(feature = "archicad")]
+pub(super) fn picture_key(part: &Part, id: u32) -> String {
+    format!("\0gsm:{}:{}:{id}", part.guid, part.revision)
+}
+
+#[cfg(feature = "archicad")]
+pub(super) fn picture(entry: &Entry, id: u32, left: usize) -> Option<Vec<u8>> {
+    let (at, len) = (*entry.part.as_ref()?.pictures.get(&id)?)?;
+    if len < 26 || len - 26 > left {
+        return None;
+    }
+    let mut bytes = match &entry.embedded {
+        Some(data) => read_at(&mut std::io::Cursor::new(data.as_ref()), at, len),
+        None => read_at(&mut File::open(&entry.source).ok()?, at, len),
+    }
+    .ok()?;
+    let tag = if id == 0 { b"FFIG" } else { b"PLDG" };
+    if &bytes[..4] != tag || u32::from_le_bytes(array(&bytes, 8).ok()?) as usize != len || u32::from_le_bytes(array(&bytes, 12).ok()?) != id
+    {
+        return None;
+    }
+    let skip = if bytes[16..].starts_with(b"image/png\0\x89PNG\r\n\x1a\n") {
+        26
+    } else if bytes[16..].starts_with(b"image/jpeg\0\xff\xd8\xff") {
+        27
+    } else {
+        return None;
+    };
+    bytes.drain(..skip);
+    Some(bytes)
+}
+
 /// The part's stored plan drawing.
 #[cfg(feature = "archicad")]
 pub(super) fn drawing(entry: &Entry) -> Result<drawing::Drawing> {

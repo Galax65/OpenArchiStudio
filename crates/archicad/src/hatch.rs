@@ -221,7 +221,7 @@ use openarchistudio_core::texture::{Kind, Texture, TileReference};
 pub(super) type SurfacePictures = BTreeMap<Id, (TileReference, Option<Texture>)>;
 
 // GDL refers to pictures by their stem. A duplicate stem or a different
-// image type must also shadow a JPEG of the same name on this computer.
+// image type must also shadow an image of the same name on this computer.
 #[derive(Default)]
 struct LibraryPictures<'a> {
     names: BTreeMap<String, Option<&'a [u8]>>,
@@ -229,9 +229,9 @@ struct LibraryPictures<'a> {
 
 impl<'a> LibraryPictures<'a> {
     fn add(&mut self, name: &str, ext: &str, bytes: &'a [u8]) {
-        let jpeg =
-            ((ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")) && bytes.starts_with(b"\xff\xd8\xff")).then_some(bytes);
-        self.names.entry(name.to_lowercase()).and_modify(|value| *value = None).or_insert(jpeg);
+        let valid = ((ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")) && bytes.starts_with(b"\xff\xd8\xff"))
+            || (ext.eq_ignore_ascii_case("png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        self.names.entry(name.to_lowercase()).and_modify(|value| *value = None).or_insert(valid.then_some(bytes));
     }
 
     fn tiles(
@@ -264,9 +264,8 @@ impl<'a> LibraryPictures<'a> {
         let extra: Vec<_> = artwork.keys().filter(|s| s.starts_with("\0tile:")).cloned().collect();
         for key in extra {
             if let Some(data) = artwork.remove(&key)
-                && external_complete
-                && embedded_complete
                 && let Some(name) = key.strip_prefix("\0tile:")
+                && (name.starts_with("\0gsm:") || (external_complete && embedded_complete))
                 && !self.names.contains_key(name)
                 && let Some(next) = left.checked_sub(data.len())
             {
@@ -455,7 +454,14 @@ impl Project<'_> {
                 for id in linked.remove(&resource).into_iter().flatten() {
                     let Some((r, slot)) = surfaces.get_mut(&id) else { continue };
                     if let Some(image) = &picture {
-                        *slot = Some(Texture { kind: Kind::Image, size: r.size, angle: r.angle, offset: [0.; 2], image: image.clone() });
+                        *slot = Some(Texture {
+                            kind: Kind::Image,
+                            size: r.size,
+                            angle: r.angle,
+                            offset: [0.; 2],
+                            image: image.clone(),
+                            use_alpha: false,
+                        });
                     } else {
                         self.report.partial(id, "surface retains dimensions and name without its library picture");
                     }

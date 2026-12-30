@@ -1744,6 +1744,10 @@ pub struct ConnectorValues {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormTint {
+    /// Keep the opacity expression of an imported textured surface. The
+    /// material still supplies the colour, mapping and image.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub material_opacity: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rgb: Option<[Expr; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3629,6 +3633,13 @@ impl ObjectDefinition {
             if form.tint.as_deref().is_some_and(|t| t.rgb.is_none() && (t.pen.is_none() || t.transparency.is_some())) {
                 return Err(format!("{who}: a surface tint needs RGB or a pen, and transparency needs RGB"));
             }
+            if form
+                .tint
+                .as_deref()
+                .is_some_and(|t| t.material_opacity && (t.transparency.is_none() || t.pen.is_some() || form.material.is_empty()))
+            {
+                return Err(format!("{who}: material opacity requires a material, an RGB tint and a transparency expression"));
+            }
             let mut exprs = form
                 .sketch_exprs()
                 .chain([&form.from, &form.to])
@@ -4420,7 +4431,11 @@ impl ObjectDefinition {
             _ if self.names_material(&form.material) => String::new(),
             _ => form.material.clone(),
         };
-        let tint = if let Some(t) = form.tint.as_deref().filter(|_| material.is_empty()) { t.evaluated(&mut num)? } else { None };
+        let tint = if let Some(t) = form.tint.as_deref().filter(|t| material.is_empty() || t.material_opacity) {
+            t.evaluated(&mut num)?
+        } else {
+            None
+        };
         let mut placement = form.placement(&mut num)?;
         let mut piece = if !form.mesh.is_empty() {
             mesh(&form.mesh, material, MeshPlacement::read(form, &mut num)?, form.allow_surface)?

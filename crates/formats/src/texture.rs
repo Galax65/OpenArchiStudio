@@ -160,18 +160,21 @@ pub struct Texture {
     pub offset: [f64; 2],
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub image: String,
+    /// Use the tile's opacity as a mask for the material in shaded views.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_alpha: bool,
 }
 
 impl Texture {
     /// A texture of `kind`, at its natural size.
     pub fn new(kind: Kind) -> Texture {
-        Texture { kind, size: kind.natural(), angle: 0.0, offset: [0.0; 2], image: String::new() }
+        Texture { kind, size: kind.natural(), angle: 0.0, offset: [0.0; 2], image: String::new(), use_alpha: false }
     }
 
     /// An image fill of picture `image`: a tile of it a metre across, as tall as the picture's `w` by `h` px make it.
     pub fn image_fill(image: String, (w, h): (usize, usize)) -> Texture {
         let size = [1000.0, (1000.0 * h as f64 / w.max(1) as f64).clamp(SHORTEST, LONGEST)];
-        Texture { kind: Kind::Image, size, angle: 0.0, offset: [0.0; 2], image }
+        Texture { kind: Kind::Image, size, angle: 0.0, offset: [0.0; 2], image, use_alpha: false }
     }
 
     /// Whether it's sound as an image fill, what a material's cut or surfaces show in place of their patterns: as a texture,
@@ -191,6 +194,9 @@ impl Texture {
         if !(self.angle.is_finite() && self.angle.abs() <= 1e6 && self.offset.iter().all(|x| x.is_finite() && x.abs() <= MAX_COORD)) {
             return Err("its angle and its offset need to be numbers".into());
         }
+        if self.use_alpha && self.kind != Kind::Image {
+            return Err("only a picture has an alpha channel".into());
+        }
         match (self.kind, self.image.as_str()) {
             (Kind::Image, name) if !images.contains_key(name) => {
                 let names: Vec<&str> = images.keys().map(String::as_str).collect();
@@ -209,13 +215,40 @@ pub struct Level {
     w: usize,
     h: usize,
     rgb: Arc<Vec<u8>>,
+    mask: Option<Arc<Mask>>,
+}
+
+struct Mask {
+    opacity: Vec<u8>,
+    paper: OnceLock<Arc<Vec<u8>>>,
 }
 
 impl Level {
+    fn new(w: usize, h: usize, rgb: Vec<u8>, opacity: Vec<u8>) -> Self {
+        let mask = opacity.iter().any(|&a| a != 255).then(|| Arc::new(Mask { opacity, paper: OnceLock::new() }));
+        Self { w, h, rgb: Arc::new(rgb), mask }
+    }
+
+    /// Placed pictures and materials without an alpha mask keep their white backing.
+    fn paper(&self) -> &Arc<Vec<u8>> {
+        let Some(mask) = &self.mask else { return &self.rgb };
+        mask.paper.get_or_init(|| {
+            Arc::new(
+                self.rgb
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .zip(&mask.opacity)
+                    .flat_map(|(rgb, &a)| rgb.map(|c| 255 - (((255 - u16::from(c)) * u16::from(a) + 127) / 255) as u8))
+                    .collect(),
+            )
+        })
+    }
+
     /// The pixel at `(x, y)`, wrapped round the picture.
     fn at(&self, x: i64, y: i64) -> [f64; 3] {
         let (x, y) = (x.rem_euclid(self.w.max(1) as i64) as usize, y.rem_euclid(self.h.max(1) as i64) as usize);
-        match self.rgb.get((y * self.w + x) * 3..(y * self.w + x) * 3 + 3) {
+        match self.paper().get((y * self.w + x) * 3..(y * self.w + x) * 3 + 3) {
             Some(&[r, g, b]) => [f64::from(r), f64::from(g), f64::from(b)],
             _ => [128.0; 3],
         }
@@ -233,6 +266,29 @@ impl Level {
         std::array::from_fn(|k| (a[k] * (1.0 - tx) + b[k] * tx) * (1.0 - ty) + (c[k] * (1.0 - tx) + d[k] * tx) * ty)
     }
 
+    /// Interpolate colour weighted by coverage so invisible texels never bleed into an edge.
+    fn sample(&self, fu: f64, fv: f64) -> (Rgb, u8) {
+        let Some(mask) = &self.mask else {
+            let [r, g, b] = self.bilinear(fu, fv);
+            return (Rgb(r as u8, g as u8, b as u8), 255);
+        };
+        let (x, y) = (fu * self.w as f64 - 0.5, fv * self.h as f64 - 0.5);
+        let (tx, ty) = (x - x.floor(), y - y.floor());
+        let index = |dx: i64, dy: i64| {
+            let x = (x.floor() as i64 + dx).rem_euclid(self.w as i64) as usize;
+            let y = (y.floor() as i64 + dy).rem_euclid(self.h as i64) as usize;
+            y * self.w + x
+        };
+        let pixels = [index(0, 0), index(1, 0), index(0, 1), index(1, 1)];
+        let weights = [(1. - tx) * (1. - ty), tx * (1. - ty), (1. - tx) * ty, tx * ty];
+        let weighted = std::array::from_fn::<_, 4, _>(|k| weights[k] * f64::from(mask.opacity[pixels[k]]));
+        let alpha: f64 = weighted.iter().sum();
+        let channel = |k: usize| {
+            (pixels.iter().zip(weighted).map(|(&i, a)| f64::from(self.rgb[i * 3 + k]) * a).sum::<f64>() / alpha.max(1e-12)).round() as u8
+        };
+        (Rgb(channel(0), channel(1), channel(2)), alpha.round() as u8)
+    }
+
     /// Its file: a JPEG at quality 90 for one that lost detail already, else a PNG.
     fn encoded(&self, lossy: bool) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
@@ -241,9 +297,17 @@ impl Level {
             jpeg_encoder::Encoder::new(&mut out, 90).encode(&self.rgb, w, h, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
         } else {
             let mut enc = png::Encoder::new(&mut out, self.w as u32, self.h as u32);
-            enc.set_color(png::ColorType::Rgb);
+            let rgba;
+            let bytes = if let Some(mask) = &self.mask {
+                enc.set_color(png::ColorType::Rgba);
+                rgba = self.rgb.as_chunks::<3>().0.iter().zip(&mask.opacity).flat_map(|(&[r, g, b], &a)| [r, g, b, a]).collect::<Vec<_>>();
+                &rgba
+            } else {
+                enc.set_color(png::ColorType::Rgb);
+                self.rgb.as_ref()
+            };
             enc.set_depth(png::BitDepth::Eight);
-            enc.write_header().and_then(|mut w| w.write_image_data(&self.rgb)).map_err(|e| e.to_string())?;
+            enc.write_header().and_then(|mut w| w.write_image_data(bytes)).map_err(|e| e.to_string())?;
         }
         Ok(out)
     }
@@ -252,6 +316,7 @@ impl Level {
     fn halved(&self) -> Level {
         let (w, h) = ((self.w / 2).max(1), (self.h / 2).max(1));
         let mut rgb = Vec::with_capacity(w * h * 3);
+        let mut opacity = Vec::new();
         for y in 0..h {
             for x in 0..w {
                 // A one-pixel row or column wraps onto itself. For odd
@@ -259,6 +324,17 @@ impl Level {
                 let a = 6 * (y * self.w + x);
                 let b = a + if self.h == 1 { 0 } else { 3 * self.w };
                 let dx = if self.w == 1 { 0 } else { 3 };
+                if let Some(mask) = &self.mask {
+                    let points = [a, a + dx, b, b + dx];
+                    let weights = points.map(|p| u32::from(mask.opacity[p / 3]));
+                    let alpha: u32 = weights.iter().sum();
+                    opacity.push(((alpha + 2) / 4) as u8);
+                    for k in 0..3 {
+                        let sum: u32 = points.iter().zip(weights).map(|(&p, w)| u32::from(self.rgb[p + k]) * w).sum();
+                        rgb.push(((sum + alpha / 2) / alpha.max(1)) as u8);
+                    }
+                    continue;
+                }
                 for k in 0..3 {
                     let sum = u16::from(self.rgb[a + k])
                         + u16::from(self.rgb[a + dx + k])
@@ -268,7 +344,7 @@ impl Level {
                 }
             }
         }
-        Level { w, h, rgb: Arc::new(rgb) }
+        Level::new(w, h, rgb, opacity)
     }
 }
 
@@ -332,7 +408,7 @@ impl Pixels {
 /// What a picture shows whose pixels can't be read: white, as the paper under it.
 fn blank() -> &'static Arc<Vec<Level>> {
     static BLANK: OnceLock<Arc<Vec<Level>>> = OnceLock::new();
-    BLANK.get_or_init(|| Arc::new(vec![Level { w: 1, h: 1, rgb: Arc::new(vec![255; 3]) }]))
+    BLANK.get_or_init(|| Arc::new(vec![Level::new(1, 1, vec![255; 3], Vec::new())]))
 }
 
 impl std::fmt::Debug for Picture {
@@ -497,7 +573,7 @@ impl Picture {
     /// Its pixels at its full size: its width and height, px, and their red, green and blue, row by row from the top.
     pub fn pixels(&self) -> (usize, usize, &[u8]) {
         let base = self.full();
-        (base.w, base.h, &base.rgb)
+        (base.w, base.h, base.paper())
     }
 
     /// Share a level with the viewport. Keep a little headroom for animated zoom
@@ -515,7 +591,7 @@ impl Picture {
             .take_while(|l| l.w as f64 >= width * 1.5 || l.h as f64 >= height * 1.5)
             .last()
             .or_else(|| levels.iter().find(|l| l.w.max(l.h) <= 4096))?;
-        Some(([level.w, level.h], Arc::clone(&level.rgb)))
+        Some(([level.w, level.h], Arc::clone(level.paper())))
     }
 
     /// The file it is kept as: a PNG, or a JPEG as it came.
@@ -562,7 +638,7 @@ impl Picture {
         let (lw, lh) = (level.w.max(1), level.h.max(1));
         let pixel = |x: i64, y: i64| -> [f64; 3] {
             let (x, y) = (x.clamp(0, lw as i64 - 1) as usize, y.clamp(0, lh as i64 - 1) as usize);
-            match level.rgb.get((y * lw + x) * 3..(y * lw + x) * 3 + 3) {
+            match level.paper().get((y * lw + x) * 3..(y * lw + x) * 3 + 3) {
                 Some(&[r, g, b]) => [f64::from(r), f64::from(g), f64::from(b)],
                 _ => [255.0; 3],
             }
@@ -765,7 +841,7 @@ fn pattern(kind: Kind, color: [u8; 3]) -> Arc<Vec<Level>> {
             rgb.extend(shade(kind, c, x as f64 + 0.5, y as f64 + 0.5).map(|k| k.round().clamp(0.0, 255.0) as u8));
         }
     }
-    let made = Arc::new(chain(Level { w: SIDE, h: SIDE, rgb: Arc::new(rgb) }));
+    let made = Arc::new(chain(Level::new(SIDE, SIDE, rgb, Vec::new())));
     // Two that drew it at once keep the first's.
     match drawn.lock() {
         Ok(mut map) => {
@@ -815,7 +891,14 @@ impl Sampler {
     /// `texture` over a material of `color`, of a picture `images` holds; none for one that can't be: a picture it hasn't.
     pub fn new(texture: &Texture, color: [u8; 3], images: &BTreeMap<String, Picture>) -> Option<Sampler> {
         let levels = match texture.kind {
-            Kind::Image => Arc::clone(images.get(&texture.image)?.levels()),
+            Kind::Image => {
+                let levels = images.get(&texture.image)?.levels();
+                if texture.use_alpha || levels.first()?.mask.is_none() {
+                    Arc::clone(levels)
+                } else {
+                    Arc::new(levels.iter().map(|l| Level { w: l.w, h: l.h, rgb: Arc::clone(l.paper()), mask: None }).collect())
+                }
+            }
             kind => pattern(kind, color),
         };
         let base = levels.first()?;
@@ -862,11 +945,30 @@ impl Sampler {
     /// The colour at `(u, v)` mm over its face, for a pixel that covers `foot` mm of it: the coarser level of the picture
     /// where a pixel covers more than one of its own.
     pub fn at(&self, u: f64, v: f64, foot: f64) -> Rgb {
+        self.sample(u, v, foot).0
+    }
+
+    /// Straight colour and opacity (255 means solid), including the texture's turn and offset.
+    pub fn sample(&self, u: f64, v: f64, foot: f64) -> (Rgb, u8) {
         let [fu, fv] = self.tile(u, v);
-        let (fu, fv) = (fu - fu.floor(), fv - fv.floor());
-        let Some(l) = self.levels.get(self.level_for(foot)) else { return Rgb(128, 128, 128) };
-        let [r, g, b] = l.bilinear(fu, fv);
-        Rgb(r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, b.clamp(0.0, 255.0) as u8)
+        self.sample_tile(fu, fv, foot)
+    }
+
+    pub fn sample_fraction(&self, u: f64, v: f64, foot: f64) -> (Rgb, u8) {
+        self.sample(u * self.size[0], v * self.size[1], foot)
+    }
+
+    pub fn sample_tile(&self, fu: f64, fv: f64, foot: f64) -> (Rgb, u8) {
+        let Some(l) = self.levels.get(self.level_for(foot)) else { return (Rgb(128, 128, 128), 255) };
+        l.sample(fu - fu.floor(), fv - fv.floor())
+    }
+
+    pub fn opacity(&self, level: usize) -> Option<&[u8]> {
+        self.levels.get(level)?.mask.as_ref().map(|m| m.opacity.as_slice())
+    }
+
+    pub fn has_alpha(&self) -> bool {
+        self.opacity(0).is_some()
     }
 
     /// The level of the mip chain a pixel that covers `foot` mm of the face looks up in.
@@ -1000,6 +1102,39 @@ mod tests {
         let turned = colours(&texture, [(50.0, 50.0), (50.0, 150.0), (150.0, 50.0), (150.0, 150.0)]);
         let near = |a: Rgb, b: Rgb| a.0.abs_diff(b.0) <= 2 && a.1.abs_diff(b.1) <= 2 && a.2.abs_diff(b.2) <= 2;
         assert!(turned.iter().zip([red, green, blue, yellow]).all(|(a, b)| near(*a, b)), "{turned:?}");
+    }
+
+    #[test]
+    fn png_alpha_and_palette_transparency_survive_filtering_reduction_and_reopening() {
+        let mut indexed = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut indexed, 2, 1);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(png::BitDepth::One);
+            // The transparent entry is red. Its colour must not bleed onto the blue edge.
+            encoder.set_palette(vec![255, 0, 0, 0, 0, 255]);
+            encoder.set_trns(vec![0]);
+            encoder.write_header().unwrap().write_image_data(&[0b0100_0000]).unwrap();
+        }
+        let sample = |file: &[u8], side, use_alpha| {
+            let original = Picture::import_within("Screen", file, side).unwrap();
+            let picture = Picture::from_file("Screen", original.file().to_vec()).unwrap();
+            let image = picture.id();
+            let texture = Texture { image: image.clone(), use_alpha, size: [200., 100.], ..Texture::new(Kind::Image) };
+            let restored: Texture = serde_json::from_str(&serde_json::to_string(&texture).unwrap()).unwrap();
+            assert_eq!(texture, restored);
+            Sampler::new(&restored, [0; 3], &BTreeMap::from([(image, picture)])).unwrap()
+        };
+        let mask = sample(&indexed, 2, true);
+        assert!(mask.has_alpha());
+        assert_eq!(mask.sample(50., -50., 1.).1, 0);
+        assert_eq!(mask.sample(150., -50., 1.), (Rgb(0, 0, 255), 255));
+        assert_eq!(mask.sample(100., -50., 1.), (Rgb(0, 0, 255), 128));
+        assert_eq!(mask.sample(0., 0., 500.), (Rgb(0, 0, 255), 128));
+        assert_eq!(sample(&indexed, 1, true).sample(0., 0., 1.), (Rgb(0, 0, 255), 128));
+        assert_eq!(sample(&indexed, 2, false).sample(50., -50., 1.), (Rgb(255, 255, 255), 255));
+        let rgba = png(2, 2, [0, 100, 0, 100]);
+        assert_eq!(sample(&rgba, 1, true).sample(0., 0., 1.), (Rgb(0, 255, 0), 100));
     }
 
     #[test]
@@ -1187,7 +1322,7 @@ mod tests {
             assert_eq!(decode(p.file()).map(|l| (l.w, l.h)), Ok((32, 16)));
         }
         // Each way a camera is held, against where its first pixel goes.
-        let level = || Level { w: 2, h: 1, rgb: Arc::new(vec![1, 1, 1, 2, 2, 2]) };
+        let level = || Level::new(2, 1, vec![1, 1, 1, 2, 2, 2], Vec::new());
         for (o, w, first) in [(1, 2, 1), (2, 2, 2), (3, 2, 2), (4, 2, 1), (5, 1, 1), (6, 1, 1), (7, 1, 2), (8, 1, 2), (99, 2, 1)] {
             let l = upright(level(), o);
             assert_eq!((l.w, l.rgb[0]), (w, first), "{o}");
