@@ -55,6 +55,18 @@ impl BimApp {
             let is_default = camera.is_none() && (view.is_none() || view == model.default_3d());
             (lens, camera, name, is_default, model.units)
         };
+        let levels = view.and_then(|id| {
+            use openarchistudio_core::graphics::Group;
+            let model = &self.session.model;
+            let Element::View3D(v) = model.elements.get(id)? else { return None };
+            if v.document.is_some() || (lens.is_none() && camera.is_none()) {
+                return None;
+            }
+            let shown = v.graphics.resolved(model).shows_in_3d("level");
+            let editable = v.graphics.controlled_by(model, Group::Categories).is_none();
+            Some((id, shown, editable))
+        });
+        let mut change_levels = None;
         let widget = view.unwrap_or_default();
         let eye_elevation = self.orbit.camera.and_then(|c| c.eye_elevation());
         let (mut set, mut raise, mut moved, mut renamed) = (None, None, None, None);
@@ -105,6 +117,13 @@ impl BimApp {
                 }
                 ui.end_row();
             }
+            if let Some((id, mut shown, editable)) = levels {
+                ui.label(t("Visibility"));
+                if ui.add_enabled(editable, egui::Checkbox::new(&mut shown, t("Levels"))).changed() {
+                    change_levels = Some((id, shown));
+                }
+                ui.end_row();
+            }
             // A camera view: where its eye stands and what it looks at, each `x, y, z`.
             if let Some(cam) = camera {
                 let as_text = |p: [f64; 3]| p.map(|v| units.length(v)).join(", ");
@@ -136,6 +155,10 @@ impl BimApp {
                 }
             }
         });
+        if let Some((id, shown)) = change_levels {
+            let key = if shown { "show" } else { "hide" };
+            self.run("graphics", json!({"view":id, (key):["level"]}));
+        }
         if let (Some(id), Some(new)) = (view, renamed) {
             self.run("modify", json!({"id": id, "name": new}));
         }

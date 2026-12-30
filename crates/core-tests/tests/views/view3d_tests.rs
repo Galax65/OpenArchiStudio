@@ -847,6 +847,40 @@ fn dist(a: P3, b: P3) -> f64 {
     dot(sub(a, b), sub(a, b)).sqrt()
 }
 
+#[test]
+fn new_camera_levels_follow_the_source_and_keep_their_own_visibility() {
+    use serde_json::json;
+    let mut s = Session::new();
+    let level = s.model.levels()[0].0;
+    let make =
+        |s: &mut Session| s.execute("camera", &json!({"eye":[-4200.,-2300.,1500.],"target":[0.,0.,700.]})).unwrap()["id"].as_u64().unwrap();
+    let visible = |s: &Session, id: Id| Look::of(&s.model, id).shows(level);
+    let first = make(&mut s);
+    assert!(!visible(&s, first));
+    assert!(s.model.default_3d().is_none());
+    s.execute("graphics", &json!({"view":first,"show":["levels"]})).unwrap();
+    s.execute("camera", &json!({"view":first,"lens":42.})).unwrap();
+    assert!(visible(&s, first));
+    let main = s.execute("perspective", &json!({})).unwrap()["view"].as_u64().unwrap();
+    assert!(!visible(&s, main));
+    s.execute("graphics", &json!({"view":main,"show":["level"]})).unwrap();
+    let inherited = make(&mut s);
+    assert!(visible(&s, inherited));
+    s.execute("graphics", &json!({"view":main,"hide":["level"]})).unwrap();
+    let hidden = make(&mut s);
+    assert!(visible(&s, inherited));
+    assert!(!visible(&s, hidden));
+    s.execute("perspective", &json!({"view":inherited,"on":false})).unwrap();
+    s.execute("perspective", &json!({"view":inherited,"on":true})).unwrap();
+    assert!(visible(&s, inherited));
+    assert!(Look::of(&s.model, level).shows(level));
+    let (saved, warnings) = Model::read(&s.model.to_json().unwrap()).unwrap();
+    assert!(warnings.is_empty());
+    let saved_level = saved.elements.id(s.model.guid(level)).unwrap();
+    assert!(Look::of(&saved, s.model.guid(inherited)).shows(saved_level));
+    assert!(!Look::of(&saved, s.model.guid(hidden)).shows(saved_level));
+}
+
 /// The `camera` command: it creates a named perspective 3D view from an eye and a target, changes an
 /// existing one, and reads a camera back, as MCP and the desktop use it.
 #[test]

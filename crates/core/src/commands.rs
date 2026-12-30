@@ -2131,7 +2131,9 @@ pub static ALL: &[Command] = &[
         "grid_type",
         ui_msg!("Grid Types"),
         "{name?, like?, rename?, delete?: true, …values} a project grid type: `symbol` \
-         bubble|annotation_object|none and `heading` {object?: {name, variant?, offset?, values?, bindings?}}; Graphics: `line_pattern` (a \
+         bubble|annotation_object|none, `start_marker` and `end_marker` (both true by default), `bubble_diameter` (0.5 to 100 mm on paper, \
+         null to fit the name), `automatic_sections` (show it in sections without explicit extents, true by default), \
+         and `heading` {object?: {name, variant?, offset?, values?, bindings?}}. Graphics: `line_pattern` (a \
          line pattern of the project's, mm on paper; null, a solid line), `line_pen` (0 to 16; 4), `color` \
          (\"#rrggbb\" or [r, g, b]; #3c6496). Text: `font` (as text types take; Arial), `text_size` (2.5 mm), `bold`, \
          `italic`, `underline`, `width_factor` (1). A new one starts as `like` says, else as the default. A project starts with \
@@ -3966,7 +3968,8 @@ pub static ALL: &[Command] = &[
          spacing?: [X,Y] (mm), divisions?: [X,Y] (1..1000), rotation?: degrees (-360..360)} | null, \
          orientation?: project_north|true_north (a plan's: which north is up; true north turns it on screen by the active \
          location's angle to true north, never the model), reset?: true} what a view hides and how it draws the rest; with \
-         none of those, the view's settings as they are. A category hidden (walls, floors, rooms, grids, dimensions, levels…, \
+         none of those, the view's settings as they are. A grid's element override may set `grid_extent`: [start, end] in mm \
+         of elevation, for this section or projected elevation only. A category hidden (walls, floors, rooms, grids, dimensions, levels…, \
          in any case, singular or plural) leaves all its elements out of that view, and `hide_elements` the elements given. \
          In a 3D view rooms are hidden unless shown (`show: [rooms]`), every new 3D view so; shown, each is a \
          see-through solid. Subcategories are hidden and shown as categories are, and go with their category: under rooms, `roomreference` (the \
@@ -4038,7 +4041,8 @@ pub static ALL: &[Command] = &[
          in perspective, as through a camera, or with `on: false` parallel (axonometric) again, as the ViewCube's Toggle to \
          Perspective and Toggle to Parallel do. `lens` is the focal length it is seen through, 10 to 600 mm on a 35 mm camera \
          (whose 36 mm of film is the picture's width): 35 unless given or set before; turned off, it keeps it. The eye stands \
-         back from the middle of the picture as far as the lens and the zoom say; `render` takes how high it stands",
+         back from the middle of the picture as far as the lens and the zoom say; `render` takes how high it stands. A new \
+         perspective view starts with levels hidden. Use `graphics` to show them. Existing views keep their settings",
         perspective,
     ),
     edit(
@@ -4079,7 +4083,9 @@ pub static ALL: &[Command] = &[
         "{eye?: [x, y, z], target?: [x, y, z], lens?: mm, view?: a 3D view's name or id, name?, sun?: {azimuth?, altitude?, shadows?, contours?, strength?}} a 3D camera with independent lighting copied from the 3D window. \
          With `eye` (where the camera stands, mm) and `target` (what it looks at, mm) it makes a new \
          named perspective 3D view looking from `eye` at `target` through `lens` (35 mm unless given, 10 to 600), named \
-         `name` or by number (\"Camera 1\", \"Camera 2\"…). With `view` too, it gives that 3D view the camera instead (its \
+         `name` or by number (\"Camera 1\", \"Camera 2\"…). Level lines inherit visibility from the default 3D view, or start \
+         hidden when it does not exist. Change them using `graphics` with `show: [levels]` or `hide: [levels]`. \
+         With `view` too, it gives that 3D view the camera instead (its \
          id stays; `{3D}` may be given one): a point left out stays as that camera has it, so `lens` alone or one point \
          alone changes just that, and a view without a camera yet needs both. With `view` and none of `eye`, `target` or \
          `lens` it reads the camera back: `eye`, `target`, `lens` and whether the view is in perspective (null eye/target \

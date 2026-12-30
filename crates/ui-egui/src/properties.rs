@@ -2931,6 +2931,7 @@ impl BimApp {
                 let rows: Vec<Row> = rows.iter().copied().filter(|r| !(titled && matches!(r.3, PaperSize | PaperOrientation))).collect();
                 self.parameters(ui, &model, &ids, &rows);
                 if let Subject::Element(id) = subject {
+                    self.wall_top_cuts(ui, &model, id);
                     self.stair_turns(ui, &model, id);
                     self.stair_flights(ui, &model, id);
                     self.ramp_flights(ui, &model, id);
@@ -3160,6 +3161,112 @@ impl BimApp {
         });
         if let Some((hand, facing)) = pick {
             self.run("flip", json!({"ids": ids, "hand": hand, "facing": facing}));
+        }
+    }
+
+    /// Plane heights are relative to the wall base. Local X runs along the
+    /// location line from its start; Y points left. A strip is measured on its
+    /// own unit direction, edited as one angle to keep the direction normalized.
+    fn wall_top_cuts(&mut self, ui: &mut Ui, model: &Model, id: Id) {
+        use openarchistudio_core::model::WallTopCut;
+        let Some(w) = model.wall(id) else { return };
+        if self.sketch.is_some()
+            || !w.profile.is_empty()
+            || !w.plan_profile.is_empty()
+            || (w.top_cuts.is_empty() && !crate::profile::profile_editable(model, id))
+            || openarchistudio_core::curtain::pattern(model, w).is_some()
+        {
+            return;
+        }
+        let title = format!("{} · {} ({})", t("Top Outline"), t("Cut Plane"), w.top_cuts.len());
+        let open = !self.collapsed.contains("wall-top-cuts");
+        if group_header(ui, &title, open) && !self.collapsed.remove("wall-top-cuts") {
+            self.collapsed.insert("wall-top-cuts");
+        }
+        if !open {
+            return;
+        }
+        let f = Format::of(model, self.show_units);
+        let mut cuts = w.top_cuts.clone();
+        if !cuts.is_empty() {
+            let axes = format!("X · {}     Y · {}", t("Along wall"), t("Left"));
+            ui.label(RichText::new(axes).small().color(pal().muted));
+        }
+        let mut remove = None;
+        let mut error = None;
+        for (i, c) in cuts.iter_mut().enumerate() {
+            let n = i + 1;
+            ui.horizontal(|ui| {
+                ui.strong(format!("{} {n}", t("Cut Plane")));
+                if ui.small_button(format!("{} {n}", t("Remove"))).clicked() {
+                    remove = Some(i);
+                }
+            });
+            grid(ui, ("wall-top-cut", id, i), |ui| {
+                let mut input = |ui: &mut Ui, key: &str, label: String, kind: Kind, x: f64| -> Option<f64> {
+                    let title = ui.label(format!("{label} · {n}"));
+                    let display = if kind == Slope { x.atan().to_degrees() } else { x };
+                    let typed = self.field(ui, id, &format!("top_cuts.{i}.{key}"), shown(kind, &json!(display), &f), title.id, "");
+                    ui.end_row();
+                    let typed = typed?;
+                    let value = if kind == Slope { parse_slope(&typed, &f) } else { parse(kind, &typed, f.units) };
+                    match value {
+                        Ok(v) => {
+                            let x = v.as_f64()?;
+                            if kind != Slope {
+                                return Some(x);
+                            }
+                            if x.abs() < 90. {
+                                Some(x.to_radians().tan())
+                            } else {
+                                error = Some(tf("`{}` is not a slope", &[&typed]));
+                                None
+                            }
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            None
+                        }
+                    }
+                };
+                if let Some(h) = input(ui, "height", t("Height").to_string(), Length, c.height) {
+                    c.height = h;
+                }
+                if let Some(x) = input(ui, "along", format!("{} X", t("Slope")), Slope, c.along) {
+                    c.along = x;
+                }
+                if let Some(y) = input(ui, "across", format!("{} Y", t("Slope")), Slope, c.across) {
+                    c.across = y;
+                }
+                let label = ui.label(format!("{} · {n}", t("Boundary")));
+                let mut limited = c.range.is_some();
+                if ui.checkbox(&mut limited, "").labelled_by(label.id).changed() {
+                    c.range = limited.then_some([1., 0., 0., w.start.dist(w.end)]);
+                }
+                ui.end_row();
+                if let Some([nx, ny, a, b]) = &mut c.range {
+                    if let Some(degrees) = input(ui, "direction", t("Direction").to_string(), Angle, ny.atan2(*nx).to_degrees()) {
+                        (*ny, *nx) = degrees.to_radians().sin_cos();
+                    }
+                    if let Some(x) = input(ui, "start", t("Start").to_string(), Length, *a) {
+                        *a = x;
+                    }
+                    if let Some(x) = input(ui, "end", t("End").to_string(), Length, *b) {
+                        *b = x;
+                    }
+                }
+            });
+        }
+        if let Some(i) = remove {
+            cuts.remove(i);
+        }
+        if ui.add_enabled(cuts.len() < 16, Button::new(format!("{} · {}", t("Add"), t("Cut Plane")))).clicked() {
+            cuts.push(WallTopCut { height: model.own_top(w) - model.own_base(w), along: 0., across: 0., range: None });
+        }
+        if let Some(text) = error {
+            self.status = Status { text, error: true };
+        } else if cuts != w.top_cuts {
+            self.run("modify", json!({"id":id,"top_cuts":cuts}));
         }
     }
 

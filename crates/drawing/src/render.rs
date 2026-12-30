@@ -3040,6 +3040,10 @@ pub fn section_heights(m: &Model, id: impl Key) -> [f64; 2] {
     [lo - GRID_PAST, hi + GRID_PAST]
 }
 
+fn grid_in_section(m: &Model, g: &Grid, extent: Option<[f64; 2]>) -> bool {
+    extent.is_some() || m.grid_types.get(&g.type_name).is_none_or(|t| t.automatic_sections)
+}
+
 /// How far along its line, from its start, section or elevation `v` shows: cropped, from its start
 /// to its end; else as far as anything it shows reaches (what lies beyond its line, its levels and
 /// its grids), and its line.
@@ -3064,7 +3068,9 @@ fn span(m: &Model, w: &SectionWork, v: &Section, look: &Look, cancelled: &(dyn F
     let levels = level_spans(m, w, v, look, cancelled)?.into_iter().flat_map(|(_, a, b)| [a, b]);
     let lookup = m.lookup();
     let grids = lookup.grids().filter(|id| look.shows(*id)).filter_map(|id| match m.elements.get(id) {
-        Some(Element::Grid(g)) => geom::line_intersection(v.start, v.end, g.start, g.end).map(along),
+        Some(Element::Grid(g)) if grid_in_section(m, g, look.over(id).and_then(|o| o.grid_extent)) => {
+            geom::line_intersection(v.start, v.end, g.start, g.end).map(along)
+        }
         _ => None,
     });
     Some(solids.chain(levels).chain(grids).fold((0.0, len), |(lo, hi), x| (lo.min(x), hi.max(x))))
@@ -4286,7 +4292,9 @@ fn section_base_cancellable(
         if cancelled() {
             return None;
         }
+        let extent = look.over(grid_id).and_then(|o| o.grid_extent);
         if let Element::Grid(g) = e
+            && grid_in_section(m, g, extent)
             && let Some(x) = geom::line_intersection(v.start, v.end, g.start, g.end)
             && past(g.start).max(past(g.end)) >= v.near.unwrap_or(0.0) - TOL
             && v.depth.is_none_or(|far| past(g.start).min(past(g.end)) <= far)
@@ -4295,11 +4303,11 @@ fn section_base_cancellable(
             let along = (x - v.start).dot(u);
             d.owner = Some(grid_id);
             // On a scope box, it stands from the box's bottom to its top; else past every level.
-            let (bottom, top) = match g.scope_box.and_then(|b| m.elements.get(b)) {
-                Some(Element::ScopeBox(b)) => (b.bottom, b.top),
-                _ => (lo - GRID_PAST, hi + GRID_PAST),
-            };
-            grid(&mut d, m, g, P2(along, bottom), P2(along, top), Some(m.guid(id)));
+            let [start, end] = extent.unwrap_or_else(|| match g.scope_box.and_then(|b| m.elements.get(b)) {
+                Some(Element::ScopeBox(b)) => [b.bottom, b.top],
+                _ => [lo - GRID_PAST, hi + GRID_PAST],
+            });
+            grid(&mut d, m, g, P2(along, start), P2(along, end), Some(m.guid(id)));
         }
     }
     // Scope boxes its line crosses, where it is in their band: each as far along as its line runs inside, between its heights.
@@ -10796,7 +10804,7 @@ fn elevation_mark(d: &mut Drawing, m: &Model, v: &Section, view: Option<Guid>) {
 }
 
 /// A grid line drawn in its type's pattern, pen and colour, with a bubble holding its name beyond each end.
-fn grid(d: &mut Drawing, m: &Model, g: &Grid, start: P2, end: P2, view: Option<Guid>) {
+pub(crate) fn grid(d: &mut Drawing, m: &Model, g: &Grid, start: P2, end: P2, view: Option<Guid>) {
     // A file that names a type it no longer has (a broken file, which `check` wouldn't pass) draws in the project's default.
     let t = m
         .grid_types
@@ -10817,20 +10825,21 @@ fn grid(d: &mut Drawing, m: &Model, g: &Grid, start: P2, end: P2, view: Option<G
     let layout = crate::text::layout(&t.text_type(), &g.name, &[]);
     // Big enough for the name, and never smaller than a quarter of a millimetre of paper across: a ring round nothing reads
     // as a dot on the end of the line.
-    let r = (0.6 * t.text_size + layout.width.max(layout.height) / 2.0).max(2.2) as f32 * px_per_mm;
+    let radius = t.bubble_diameter.map_or_else(|| (0.6 * t.text_size + layout.width.max(layout.height) / 2.0).max(2.2), |d| d / 2.);
+    let r = radius as f32 * px_per_mm;
     let mut object = [false, false];
     if t.symbol == crate::grids::GridSymbol::AnnotationObject {
         let scale = view.map_or_else(|| "1:100".to_string(), |id| format!("1:{}", scale_of(m, id)));
         let owner = BTreeMap::from([("name", g.name.clone()), ("type", g.type_name.clone()), ("scale", scale)]);
         let angle = (end - start).1.atan2((end - start).0).to_degrees();
-        object[0] = heading_object(d, m, &t.heading, &owner, &g.name, start, angle, view, false);
-        object[1] = heading_object(d, m, &t.heading, &owner, &g.name, end, angle, view, false);
+        object[0] = t.start_marker && heading_object(d, m, &t.heading, &owner, &g.name, start, angle, view, false);
+        object[1] = t.end_marker && heading_object(d, m, &t.heading, &owner, &g.name, end, angle, view, false);
     }
     if t.symbol == crate::grids::GridSymbol::None {
         return;
     }
     for (i, ((x, y), k)) in [(a, -1.0f32), (b, 1.0f32)].into_iter().enumerate() {
-        if object[i] {
+        if object[i] || ![t.start_marker, t.end_marker][i] {
             continue;
         }
         let c = (x + dir.0 * r * k, y + dir.1 * r * k);

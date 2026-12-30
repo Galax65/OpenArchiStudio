@@ -1832,6 +1832,7 @@ msgid "Along the top"
 msgstr "Lungo la sommità"
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Along wall"
 msgstr ""
 
@@ -2686,6 +2687,7 @@ msgstr ""
 #: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/properties.rs
@@ -7418,6 +7420,7 @@ msgid "Cut Plan: how many stock bars of the length you type to buy for the bars,
 msgstr "Piano di taglio: quante barre commerciali della lunghezza che scrivi comprare per le armature, e quali pezzi ricavare da ciascuna"
 
 #: crates/ui-egui/src/editor/view_graphics.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/viewrange.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Cut Plane"
@@ -8146,6 +8149,7 @@ msgstr ""
 
 #: crates/parametric/src/fixtures.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/reinforce.rs
@@ -8283,6 +8287,7 @@ msgstr ""
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-egui/src/framing_ui.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/object/props/connector.rs
 msgid "Direction"
@@ -9833,6 +9838,7 @@ msgstr "Altezza finale"
 msgid "End Level Offset"
 msgstr "Offset dal piano finale"
 
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "End Marker"
 msgstr ""
@@ -14379,6 +14385,7 @@ msgstr ""
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Left"
 msgstr "Sinistra"
@@ -14565,6 +14572,7 @@ msgstr "Piano:"
 msgid "Level: a new level at an elevation"
 msgstr "Piano: un nuovo piano a una quota"
 
+#: crates/ui-egui/src/camera.rs
 #: crates/ui-egui/src/leveltypes.rs
 msgid "Levels"
 msgstr ""
@@ -24161,6 +24169,7 @@ msgid "Sectional"
 msgstr "Sezionale"
 
 #: crates/drawing/src/orient.rs
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-rune/src/messages.rs
@@ -26219,6 +26228,7 @@ msgstr "Altezza iniziale"
 msgid "Start Level Offset"
 msgstr "Offset dal piano iniziale"
 
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "Start Marker"
 msgstr ""
@@ -30832,6 +30842,7 @@ msgid "Views on {}"
 msgstr ""
 
 #: crates/parametric/src/object.rs
+#: crates/ui-egui/src/camera.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/graphics.rs
 msgid "Visibility"

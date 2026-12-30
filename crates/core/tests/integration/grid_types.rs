@@ -132,6 +132,39 @@ fn a_types_pen_colour_and_text_change_the_line_and_the_bubble() {
 }
 
 #[test]
+fn grid_markers_switch_ends_and_hold_their_paper_diameter() {
+    let mut s = Session::new();
+    let g = grid(&mut s);
+    let name = grid_type_name(&s.model, g);
+    let side = |s: &Session| {
+        let d = plan(s, 0.05);
+        let ring = d
+            .prims
+            .iter()
+            .zip(&d.owners)
+            .find_map(|(p, o)| match p {
+                Prim::Line { pts, closed: true, .. } if *o == Some(g) && pts.len() == 32 => Some(pts),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(bubbles(&d, g).len(), 1);
+        ((ring[0].0 + ring[16].0) / 2., bubbles(&d, g)[0])
+    };
+    s.execute("grid_type", &json!({"name":name,"start_marker":false,"bubble_diameter":5.5})).unwrap();
+    let (end, radius) = side(&s);
+    assert!(end > 400.);
+    s.execute("grid_type", &json!({"name":name,"start_marker":true,"end_marker":false,"text_size":5.,"bubble_diameter":11.})).unwrap();
+    let (start, larger) = side(&s);
+    assert!(start < 400. && (larger - 2. * radius).abs() < 0.01);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(side(&s), (end, radius));
+    assert!(s.execute("grid_type", &json!({"name":name,"bubble_diameter":-1.})).is_err());
+    s.execute("grid_type", &json!({"name":name,"start_marker":true,"bubble_diameter":null})).unwrap();
+    assert_eq!(bubbles(&plan(&s, 0.05), g).len(), 2);
+    assert!(s.model.grid_types[&name].bubble_diameter.is_none());
+}
+
+#[test]
 fn a_views_overrides_are_stronger_than_the_type_and_can_hide_it() {
     let mut s = Session::new();
     let g = grid(&mut s);
@@ -157,6 +190,39 @@ fn a_section_draws_a_grid_in_its_type_too() {
     assert_eq!(color, Rgb(60, 100, 150));
     assert!(dash.is_some(), "the same chain as in the plan");
     assert!(len > 0.0);
+}
+
+#[test]
+fn explicit_grid_elevations_are_per_section_and_survive_undo() {
+    let mut s = Session::new();
+    let g = grid(&mut s);
+    let name = grid_type_name(&s.model, g);
+    s.execute("grid_type", &json!({"name":name,"automatic_sections":false,"start_marker":false})).unwrap();
+    let cut = id(s.execute("section", &json!({"start":[5000,-2000],"end":[5000,2000],"name":"S"})).unwrap());
+    let other = id(s.execute("section", &json!({"start":[4000,-2000],"end":[4000,2000],"name":"T"})).unwrap());
+    let at = |s: &Session, cut| {
+        let v = View { width: 800, height: 600, cx: 2000., cy: 1000., scale: 0.1, angle: 0. };
+        let d = render::section(&s.model, cut, v);
+        d.prims.iter().zip(&d.owners).find_map(|(p, o)| match p {
+            Prim::Line { pts, closed: true, .. } if *o == Some(g) && pts.len() == 32 => Some((pts[0].1 + pts[16].1) / 2.),
+            _ => None,
+        })
+    };
+    assert_eq!(at(&s, cut), None);
+    let change = |s: &mut Session, a, b| s.execute("graphics", &json!({"view":cut,"elements":{(g.to_string()):{"grid_extent":[a,b]}}}));
+    change(&mut s, 2600., -550.).unwrap();
+    let bottom = at(&s, cut).unwrap();
+    assert!(bottom > 455.);
+    let (reopened, warnings) = Model::read(&s.model.to_json().unwrap()).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(reopened.section(s.model.guid(cut)).unwrap().graphics.elements[&s.model.guid(g)].grid_extent, Some([2600., -550.]));
+    assert_eq!(at(&s, other), None);
+    change(&mut s, -550., 2600.).unwrap();
+    assert!(at(&s, cut).unwrap() < 140.);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(at(&s, cut), Some(bottom));
+    assert!(change(&mut s, 80., 80.).is_err());
+    assert_eq!(bubbles(&plan(&s, 0.05), g).len(), 1);
 }
 
 #[allow(clippy::panic)] // A test reads a grid; another element is a broken fixture.

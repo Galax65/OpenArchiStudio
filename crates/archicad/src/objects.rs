@@ -7,6 +7,7 @@ use std::f64::consts::TAU;
 mod armchair;
 mod dining;
 mod folding;
+mod grid;
 mod return_stair;
 
 pub(super) const MAX_GUARD_BARS: usize = 16;
@@ -268,6 +269,16 @@ impl Project<'_> {
             }
         }
         let placed = self.placed_parts()?;
+        let mut grids: HashSet<_> = self
+            .session
+            .model
+            .elements
+            .iter()
+            .filter_map(|(_, e)| match e {
+                openarchistudio_core::model::Element::Grid(g) => Some(g.name.clone()),
+                _ => None,
+            })
+            .collect();
         self.progress.step((db.ids("object").len() - placed.len()) as u64);
         for (id, part) in placed {
             self.progress.check()?;
@@ -280,6 +291,12 @@ impl Project<'_> {
                     continue;
                 }
             };
+            if grid::is_grid(&p) {
+                if let Err(why) = self.place_grid(id, *part, &mut grids) {
+                    self.report.skip("grid", id, &why);
+                }
+                continue;
+            }
             if let Some(drawn) = self.library_object(id, v, &p) {
                 self.report.partial(id, "translated library object");
                 self.plan_symbol(id, v, &p, drawn);

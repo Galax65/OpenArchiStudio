@@ -42,6 +42,62 @@ fn corner_takeoff_order_is_editable_in_wall_properties() {
 }
 
 #[test]
+fn wall_top_cuts_edit_one_plane_in_project_units_and_undo() {
+    let mut h = app(
+        r#"wall {"points":[[0,0],[4200,0]],"height":3400,"top_cuts":[{"height":3100,"along":0.012,"across":0.01},{"height":2450,"along":0.04,"across":0,"range":[1,0,500,1300]}]}"#,
+    );
+    let (id, original) = wall(&h);
+    h.state_mut().selection = vec![id];
+    h.run();
+    assert!(h.state().profiled_wall().is_none());
+    let edit = |h: &mut Harness<BimApp>, label: &str, value: &str| {
+        text_field(h, label).scroll_to_me();
+        h.run();
+        type_into(h, label, value);
+        key(h, Key::Enter);
+    };
+    let steps = h.state().session.history().len();
+    edit(&mut h, "Height · 2", "2.7 m");
+    let cuts = wall(&h).1.top_cuts;
+    assert_eq!(cuts[0], original.top_cuts[0]);
+    assert_eq!(cuts[1].height, 2700., "{}", h.state().status.text);
+    assert_eq!(cuts[1].range, original.top_cuts[1].range);
+    assert_eq!(h.state().session.history().len(), steps + 1);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(wall(&h).1.top_cuts, original.top_cuts);
+    h.state_mut().selection = vec![id];
+    h.run();
+    edit(&mut h, "Slope Y · 2", "-6%");
+    assert!((wall(&h).1.top_cuts[1].across + 0.06).abs() < 1e-10);
+    edit(&mut h, "Direction · 2", "30°");
+    let before = wall(&h).1.top_cuts;
+    let [nx, ny, a, b] = before[1].range.unwrap();
+    assert!((nx.hypot(ny) - 1.).abs() < 1e-10 && (ny - 0.5).abs() < 1e-10);
+    assert_eq!([a, b], [500., 1300.]);
+    edit(&mut h, "Start · 2", "2 m");
+    assert!(h.state().status.error);
+    assert_eq!(wall(&h).1.top_cuts, before);
+}
+
+#[test]
+fn wall_top_cuts_add_and_remove_restore_profile_editing() {
+    let mut h = app(r#"wall {"points":[[0,0],[4200,0]],"height":3400}"#);
+    let (id, _) = wall(&h);
+    h.state_mut().selection = vec![id];
+    h.run();
+    assert_eq!(h.state().profiled_wall(), Some(id));
+    press(&mut h, "Add · Cut Plane");
+    assert_eq!(wall(&h).1.top_cuts[0].height, 3400.);
+    assert!(h.state().profiled_wall().is_none());
+    h.state_mut().edit_profile(id);
+    assert!(h.state().sketch.is_none() && h.state().go_to_view.is_none());
+    press(&mut h, "Remove 1");
+    assert!(wall(&h).1.top_cuts.is_empty());
+    assert_eq!(h.state().profiled_wall(), Some(id));
+}
+
+#[test]
 fn a_walls_angle_from_vertical_slants_it_from_properties() {
     let mut h = app(r#"wall {"points": [[0, 0], [5000, 0]], "height": 3000}"#);
     let (id, _) = wall(&h);

@@ -576,6 +576,23 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
     use crate::{model::Element, render};
     let lookup = m.lookup();
     drawing.weights = m.line_weights().at(crate::sheet::DENSITY / view.scale);
+    // In a vertical projection an axis normal to the drawing plane is a
+    // vertical line. Follow its current plan position and label, drawing
+    // only those grids given extents in this document's view.
+    if v.lens().is_none() && axes[1] == [0., 0., 1.] && axes[0][2] == 0. {
+        let right = P2(axes[0][0], axes[0][1]);
+        for key in lookup.grids().filter(|&key| look.shows(key)) {
+            let Some([a, b]) = look.over(key).and_then(|o| o.grid_extent) else { continue };
+            let Some(Element::Grid(g)) = m.elements.get(key) else { continue };
+            let x = g.start.dot(right);
+            if (g.end.dot(right) - x).abs() > 0.01 {
+                continue;
+            }
+            drawing.own(Some(key));
+            render::grid(&mut drawing, m, g, P2(x, a), P2(x, b), Some(m.guid(id)));
+        }
+        drawing.own(None);
+    }
     for key in lookup.rare("view3d") {
         let Some(Element::View3D(s)) = m.elements.get(key) else { continue };
         let Some(other) = s.document.as_ref().filter(|d| d.source == doc.source) else { continue };
@@ -616,6 +633,53 @@ pub(crate) fn draw(m: &Model, id: Id, v: &View3D, doc: &Document, view: View, lo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projected_grid_follows_one_axis_only_in_its_own_vertical_view() {
+        use crate::model::{Element, Grid};
+        let mut m = Model::new("Studio");
+        let g = m.insert(Element::Grid(Grid {
+            name: "R2".into(),
+            type_name: m.default_type("grid").unwrap().into(),
+            start: P2(260., 100.),
+            end: P2(260., 800.),
+            ..Default::default()
+        }));
+        let mut v = View3D::default_view();
+        let doc = Document {
+            source: m.guid(m.levels()[0].0),
+            reference: "S".into(),
+            members: None,
+            axes: Some([[1., 0., 0.], [0., 0., 1.]]),
+            bounds: [P2(-1000., -1000.), P2(1000., 3000.)],
+            paper_offsets: Default::default(),
+            lighting: Vec::new(),
+        };
+        v.document = Some(Box::new(doc.clone()));
+        let other = m.insert(Element::View3D(v.clone()));
+        v.name = "Elevation".into();
+        v.graphics.elements.entry(m.guid(g)).or_default().grid_extent = Some([2400., -650.]);
+        let id = m.insert(Element::View3D(v));
+        let view = doc.frame(0.1);
+        let ring = |m: &Model, id| {
+            let Some(Element::View3D(v)) = m.elements.get(id) else { panic!("missing view") };
+            let drawing = draw(m, id, v, &doc, view, &Look::of(m, id)).unwrap();
+            drawing.prims.iter().zip(&drawing.owners).find_map(|(p, o)| match p {
+                Prim::Line { pts, closed: true, .. } if *o == Some(g) && pts.len() == 32 => Some((pts[0].0 + pts[16].0) * 0.5),
+                _ => None,
+            })
+        };
+        assert_eq!(ring(&m, other), None);
+        let x = ring(&m, id).unwrap();
+        let Some(Element::Grid(grid)) = m.elements.get_mut(g) else { panic!("missing grid") };
+        grid.start.0 += 110.;
+        grid.end.0 += 110.;
+        assert!((ring(&m, id).unwrap() - x - 11.).abs() < 0.01);
+        let guid = m.guid(g);
+        let Some(Element::View3D(v)) = m.elements.get_mut(id) else { panic!("missing view") };
+        v.graphics.elements.entry(guid).or_default().hidden = true;
+        assert_eq!(ring(&m, id), None);
+    }
 
     #[test]
     fn coincident_hidden_depths_share_one_run_and_stop_at_visible_contours() {

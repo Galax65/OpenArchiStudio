@@ -786,7 +786,13 @@ pub(super) fn perspective(s: &mut Session, p: &Value) -> R {
     let lens = num(c, p, "lens")?.or(was.map(|w| w.lens)).unwrap_or(view3d::LENS);
     let v = match view {
         Some(v) => v,
-        None => s.model_mut().insert(Element::View3D(View3D::default_view())),
+        None => {
+            let mut view = View3D::default_view();
+            if on {
+                view.graphics = Graphics::for_camera(None);
+            }
+            s.model_mut().insert(Element::View3D(view))
+        }
     };
     let set = Perspective { lens, on };
     if let Some(Element::View3D(v3)) = s.model_mut().elements.get_mut(v) {
@@ -1105,13 +1111,18 @@ pub(super) fn camera(s: &mut Session, p: &Value) -> R {
     let id = match v {
         Some(id) => id,
         // The default `{3D}` when asked for and not made yet keeps its own name; a new camera view is named by number.
-        None if default_3d => s.model_mut().insert(Element::View3D(View3D { camera: Some(set), ..View3D::default_view() })),
         None => {
-            let name = match string(c, p, "name")? {
-                Some(n) => n,
-                None => s.model.free_view_name(s.model.language.word("Camera"), true),
-            };
-            s.model_mut().insert(Element::View3D(View3D { name, camera: Some(set), ..View3D::default_view() }))
+            let mut next = View3D::default_view();
+            if !default_3d {
+                next.name = match string(c, p, "name")? {
+                    Some(n) => n,
+                    None => s.model.free_view_name(s.model.language.word("Camera"), true),
+                };
+            }
+            let source = m.default_3d().and_then(|id| graphics::graphics_of(m, id)).map(|g| g.resolved(m));
+            next.graphics = Graphics::for_camera(source.as_deref());
+            next.camera = Some(set);
+            s.model_mut().insert(Element::View3D(next))
         }
     };
     if let Some(Element::View3D(v3)) = s.model_mut().elements.get_mut(id) {

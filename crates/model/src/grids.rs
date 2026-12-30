@@ -61,6 +61,17 @@ pub struct GridType {
     /// What each end draws: a bubble with the name, an annotation object, or nothing.
     #[serde(default)]
     pub symbol: GridSymbol,
+    /// Which ends carry a symbol; a new type draws both.
+    #[serde(default = "marked", skip_serializing_if = "is_marked")]
+    pub start_marker: bool,
+    #[serde(default = "marked", skip_serializing_if = "is_marked")]
+    pub end_marker: bool,
+    /// Project this axis in intersecting sections without explicit view extents.
+    #[serde(default = "marked", skip_serializing_if = "is_marked")]
+    pub automatic_sections: bool,
+    /// Diameter in millimetres on paper. Otherwise fit the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bubble_diameter: Option<f64>,
     #[serde(default)]
     pub heading: crate::headings::Heading,
     /// The project's line pattern it draws in, mm on paper; none, a solid line.
@@ -83,6 +94,14 @@ pub struct GridType {
     pub underline: bool,
     #[serde(default = "one")]
     pub width_factor: f64,
+}
+
+fn marked() -> bool {
+    true
+}
+
+fn is_marked(enabled: &bool) -> bool {
+    *enabled
 }
 
 fn line_pen() -> Pen {
@@ -109,6 +128,10 @@ impl Default for GridType {
     fn default() -> GridType {
         GridType {
             symbol: GridSymbol::Bubble,
+            start_marker: true,
+            end_marker: true,
+            automatic_sections: true,
+            bubble_diameter: None,
             heading: crate::headings::Heading::default(),
             line_pattern: None,
             line_pen: line_pen(),
@@ -135,6 +158,9 @@ impl GridType {
         }
         if !self.line_pen.is_valid() {
             return Err(format!("{who}: a line weight is a pen, 0 (a hairline) to {MAX_PEN}, not {}", self.line_pen.0));
+        }
+        if self.bubble_diameter.is_some_and(|d| !(0.5..=100.0).contains(&d)) {
+            return Err(format!("{who}: the bubble diameter must be 0.5 to 100 mm on paper"));
         }
         self.heading.check(&who, &["name", "type", "scale"])?;
         self.text_type().check_who(&who)

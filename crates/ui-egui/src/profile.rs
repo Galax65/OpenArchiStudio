@@ -52,11 +52,16 @@ pub(crate) fn straight(shape: openarchistudio_core::draw::Shape) -> bool {
 }
 
 /// Whether wall `id` can have its profile edited: straight, upright, not in a curtain wall's cell, and unattached unless it's a
-/// curtain wall, whose profile and attachments cut its grid together.
+/// curtain wall, whose profile and attachments cut its grid together. Independent
+/// top planes already define the head of the wall and exclude a second profile.
 pub(crate) fn profile_editable(m: &Model, id: Id) -> bool {
     m.wall(id).is_some_and(|w| {
         let curtain = openarchistudio_core::curtain::pattern(m, w).is_some();
-        w.arc == 0.0 && w.slant == 0.0 && (curtain || (w.attach_top.is_none() && w.attach_base.is_none())) && w.panel_of.is_none()
+        w.top_cuts.is_empty()
+            && w.arc == 0.0
+            && w.slant == 0.0
+            && (curtain || (w.attach_top.is_none() && w.attach_base.is_none()))
+            && w.panel_of.is_none()
     })
 }
 
@@ -116,7 +121,8 @@ impl BimApp {
     /// Sketch mode on wall `id`'s face in the view now open: its profile's loops, or its rectangle, as lines.
     fn sketch_profile(&mut self, id: Id) {
         let m = Arc::clone(&self.session.model);
-        let Some(w) = m.wall(id) else { return };
+        // The wall may have changed while the view picker was open.
+        let Some(w) = m.wall(id).filter(|_| profile_editable(&m, id)) else { return };
         let loops = if w.profile.is_empty() { vec![rectangle(w.start.dist(w.end), m.top_z(w) - m.base_z(w))] } else { w.profile.clone() };
         let lines = loops
             .iter()

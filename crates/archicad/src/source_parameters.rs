@@ -21,7 +21,7 @@ fn strings(bytes: &[u8], count: usize) -> Result<Vec<String>> {
     Ok(out)
 }
 
-fn field(v: Data<'_>, at: usize, end: usize) -> Result<Field> {
+pub(super) fn field(v: Data<'_>, at: usize, end: usize) -> Result<Field> {
     let bytes = v.bytes(at + 24, 32)?.split(|&c| c == 0).next().unwrap_or_default();
     let name = std::str::from_utf8(bytes).map_err(|_| "parameter name encoding")?.to_owned();
     require(!name.is_empty(), "empty parameter name")?;

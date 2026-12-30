@@ -40,6 +40,11 @@ impl GridTypeDialog {
             if self.t.line_pattern.is_none() {
                 o.insert("line_pattern".into(), Value::Null);
             }
+            // The default ends and automatic bubble size are omitted from files.
+            o.insert("start_marker".into(), json!(self.t.start_marker));
+            o.insert("end_marker".into(), json!(self.t.end_marker));
+            o.insert("automatic_sections".into(), json!(self.t.automatic_sections));
+            o.insert("bubble_diameter".into(), json!(self.t.bubble_diameter));
             // A false is left out when the type is serialized; send it, or unchecking it would change nothing.
             for (k, v) in [("bold", self.t.bold), ("italic", self.t.italic), ("underline", self.t.underline)] {
                 o.insert(k.into(), json!(v));
@@ -75,6 +80,9 @@ impl BimApp {
                 let below = typeprops::foot_height(ui, d.error.is_some());
                 typeprops::table(ui, "grid-type", below, |tb| {
                     tb.group("Marker");
+                    tb.row(t("Sections"), |ui, _| {
+                        ui.checkbox(&mut d.t.automatic_sections, t("Automatic"));
+                    });
                     let mut symbol = match d.t.symbol {
                         GridSymbol::Bubble => t("Bubble").to_string(),
                         GridSymbol::AnnotationObject => t("Annotation").to_string(),
@@ -90,6 +98,21 @@ impl BimApp {
                     } else {
                         GridSymbol::None
                     };
+                    if d.t.symbol != GridSymbol::None {
+                        tb.check(t("Start Marker"), &mut d.t.start_marker);
+                        tb.check(t("End Marker"), &mut d.t.end_marker);
+                    }
+                    if d.t.symbol == GridSymbol::Bubble {
+                        tb.row(t("Diameter"), |ui, label| {
+                            let mut auto = d.t.bubble_diameter.is_none();
+                            if ui.checkbox(&mut auto, t("Automatic")).changed() {
+                                d.t.bubble_diameter = (!auto).then_some((2.4 * d.t.text_size).clamp(0.5, 100.));
+                            }
+                            if let Some(size) = &mut d.t.bubble_diameter {
+                                ui.add(DragValue::new(size).range(0.5..=100.0).speed(0.1).max_decimals(2).suffix(" mm")).labelled_by(label);
+                            }
+                        });
+                    }
                     crate::headingui::object_rows(
                         tb,
                         &model,

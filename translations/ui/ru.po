@@ -1832,6 +1832,7 @@ msgid "Along the top"
 msgstr "Вдоль верха"
 
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Along wall"
 msgstr "Вдоль стены"
 
@@ -2686,6 +2687,7 @@ msgstr "Автогруппирование"
 #: crates/ui-egui/src/drawing_manager/panel.rs
 #: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/pen_sets.rs
 #: crates/ui-egui/src/properties.rs
@@ -7418,6 +7420,7 @@ msgid "Cut Plan: how many stock bars of the length you type to buy for the bars,
 msgstr "Карта раскроя: рассчитать число закупаемых стержней заданной длины и схему раскроя каждого из них"
 
 #: crates/ui-egui/src/editor/view_graphics.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/viewrange.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Cut Plane"
@@ -8146,6 +8149,7 @@ msgstr "Диалог"
 
 #: crates/parametric/src/fixtures.rs
 #: crates/ui-egui/src/editor/document.rs
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/reinforce.rs
@@ -8283,6 +8287,7 @@ msgstr "Размеры: {}"
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-egui/src/framing_ui.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/object/props/connector.rs
 msgid "Direction"
@@ -9833,6 +9838,7 @@ msgstr "Высота в конце"
 msgid "End Level Offset"
 msgstr "Смещение от конечного уровня"
 
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "End Marker"
 msgstr "Конечный маркер"
@@ -14379,6 +14385,7 @@ msgstr "Не размещать копию в конечной точке."
 #: crates/ui-egui/src/editor/options.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/select_title_block.rs
 msgid "Left"
 msgstr "Слева"
@@ -14565,6 +14572,7 @@ msgstr "Уровень:"
 msgid "Level: a new level at an elevation"
 msgstr "Уровень. Создать уровень на заданной отметке"
 
+#: crates/ui-egui/src/camera.rs
 #: crates/ui-egui/src/leveltypes.rs
 msgid "Levels"
 msgstr "Уровни"
@@ -24161,6 +24169,7 @@ msgid "Sectional"
 msgstr "Секционная"
 
 #: crates/drawing/src/orient.rs
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/sectiontypes.rs
 #: crates/ui-rune/src/messages.rs
@@ -26219,6 +26228,7 @@ msgstr "Высота в начале"
 msgid "Start Level Offset"
 msgstr "Смещение от начального уровня"
 
+#: crates/ui-egui/src/gridtypes.rs
 #: crates/ui-egui/src/sectiontypes.rs
 msgid "Start Marker"
 msgstr "Начальный маркер"
@@ -30832,6 +30842,7 @@ msgid "Views on {}"
 msgstr "Виды на листе «{}»"
 
 #: crates/parametric/src/object.rs
+#: crates/ui-egui/src/camera.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/graphics.rs
 msgid "Visibility"

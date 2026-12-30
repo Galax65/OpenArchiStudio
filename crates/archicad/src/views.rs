@@ -156,6 +156,7 @@ fn saved_camera(settings: Data<'_>) -> Result<openarchistudio_core::model::View3
         elevation,
         camera: Some(ViewCamera { eye, target }),
         perspective: Some(Perspective { lens, on: true }),
+        graphics: openarchistudio_core::graphics::Graphics::for_camera(None),
         ..View3D::default_view()
     })
 }
@@ -169,7 +170,7 @@ fn saved_camera_refuses_unsupported_frames_and_invalid_geometry() {
     bytes[90] = 1;
     bytes[91..99].copy_from_slice(&2f64.to_le_bytes());
     bytes[139..147].copy_from_slice(&60f64.to_le_bytes());
-    assert!(saved_camera(Data(&bytes)).is_ok());
+    assert!(!saved_camera(Data(&bytes)).unwrap().graphics.shows_in_3d("level"));
     for (at, value) in [(91, 0.), (91, f64::NAN), (107, 200.), (139, 0.), (139, 175.), (147, 5.)] {
         let mut bad = bytes.clone();
         bad[at..at + 8].copy_from_slice(&value.to_le_bytes());
@@ -1060,6 +1061,10 @@ impl Project<'_> {
                 owners.insert(db_id, (m.guid(level), 1., None));
             }
         }
+        self.project_grids(owners.iter().filter_map(|(&key, &(view, _, elevation))| {
+            let [x, y, _] = elevation?.right;
+            (db.is(key, "elevation-db") || db.is(key, "section-db")).then_some((key, view, P2(x, y)))
+        }))?;
         Ok(owners)
     }
 

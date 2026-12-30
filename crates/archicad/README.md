@@ -6,8 +6,12 @@ OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project reco
 |---|---|---|
 | PLN and PLA | Project records share the same ROF reader and editing commands. A library scan can use either file to select referenced parts from a separate library. | A scan of external libraries alone does not measure archive coverage. |
 | PLA library | Active archive entries with a verified binary GSM header are matched by the part's own identity and revision. | Each decoded archive record is limited to 128 MiB. Standalone GDL scripts are reported separately and are never executed. |
-| PLA pictures | The reader checks the entry name, media type, envelope and payload before admitting JPEG, PNG and little-endian TIFF pictures for supported materials. | Image decoding and texture budgets still apply. Only supported JPEG mappings can supply GDL tiles. |
+| PLA pictures | The reader checks the entry name, media type, envelope and payload before admitting JPEG, PNG and little-endian TIFF pictures for supported materials. | Supported GDL mappings can use JPEG and PNG. Decoding and texture budgets still apply. |
 | GDL | The [object guide](../../tools/object-library/README.md) describes the input selection report, live controls in each view and retained plan points. | An uninterrupted preview does not establish that every input remains editable. |
+| Object materials | Supported embedded pictures and planar UV coordinates stay in the project. The material's **Use PNG transparency** setting controls opacity in shaded views and picking. | Missing pictures, unsupported mappings and unverified material selectors can prevent textured placement. |
+| Wall tops | Straight vertical walls can retain inclined cuts across their width. Edit height, slopes and strip limits in the wall properties. | Up to 16 cutting planes. A separate profile or a conflicting attachment needs to be removed before editing the cut planes. |
+| Grid axes | Supported straight axes keep the marker end, label and printed diameter. A section can show its own extent of the same axis. | The projection must match a single axis in position, direction and marker style. |
+| Stairs | A matched pair of side contours and ordered risers can form an editable stair sketch with landings or winders. | The flight and landing share a structural thickness. Finishes and support details can differ from the source. |
 
 ## Editing imported objects
 

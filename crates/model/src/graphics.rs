@@ -427,6 +427,10 @@ pub struct Override {
     /// How a point cloud's points are coloured: by their own colours, their height or their intensity (Revit's Color Mode).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scan: Option<ScanColour>,
+    /// Elevations at the first and last end of a grid in this section or elevation.
+    /// Their order also chooses the orientation of its start and end symbols.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grid_extent: Option<[f64; 2]>,
 }
 
 /// What a view colours a point cloud's points by: their own colours (`normal`), their height (`elevation`, through
@@ -522,6 +526,7 @@ impl Override {
             transparency: if self.transparency > 0 { self.transparency } else { base.transparency },
             shown: self.shown || base.shown,
             scan: self.scan.or(base.scan),
+            grid_extent: self.grid_extent.or(base.grid_extent),
         }
     }
 
@@ -530,6 +535,11 @@ impl Override {
         self.cut.check(&format!("{who} cut"))?;
         if self.transparency > 100 {
             return Err(format!("{who}: transparency is a percent, 0 to 100, not {}", self.transparency));
+        }
+        if let Some([a, b]) = self.grid_extent
+            && (!a.is_finite() || !b.is_finite() || a.abs().max(b.abs()) > 1e8 || (a - b).abs() < 0.001)
+        {
+            return Err(format!("{who}: invalid grid elevations"));
         }
         if let Some(c) = &self.scan {
             c.check(who)?;
@@ -576,6 +586,7 @@ impl From<AppliedJson> for Applied {
             transparency: a.transparency,
             shown: false,
             scan: a.scan,
+            grid_extent: None,
         };
         Applied { filter: a.filter, over }
     }
@@ -752,6 +763,17 @@ fn is_zero_layer(id: &u32) -> bool {
 }
 
 impl Graphics {
+    /// A new camera starts without datum lines unless a source view
+    /// provides their visibility. Keep an ordinary editable category
+    /// setting, independent of the source after the camera is made.
+    pub fn for_camera(source: Option<&Graphics>) -> Graphics {
+        let mut g = Graphics::default();
+        if source.is_none_or(|s| !s.shows_in_3d("level")) {
+            g.categories.entry("level".into()).or_default().hidden = true;
+        }
+        g
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Graphics::default()
     }
@@ -887,9 +909,15 @@ impl Graphics {
                         .join(", ")
                 ));
             }
+            if o.grid_extent.is_some() {
+                return Err("give grid elevations for an individual grid".into());
+            }
             o.check(&format!("category `{c}`"))?;
         }
         for (id, o) in &self.elements {
+            if o.grid_extent.is_some() && !matches!(m.elements.get(*id), Some(Element::Grid(_))) {
+                return Err(format!("element {id} is not a grid"));
+            }
             o.check(&format!("element {id}"))?;
         }
         if self.linework.len() > MAX_LINEWORK {

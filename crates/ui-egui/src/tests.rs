@@ -3111,6 +3111,33 @@ fn the_camera_tool_makes_a_perspective_3d_view_from_an_eye_and_a_target() {
 }
 
 #[test]
+fn camera_properties_toggle_level_lines_in_the_selected_view_and_undo() {
+    let mut h = app_at(BOX, 0.05);
+    press(&mut h, "View");
+    press(&mut h, "Camera");
+    click(&mut h, P2(-1000., 3000.));
+    click(&mut h, P2(4000., 3000.));
+    let id = ids(&h, "view3d")[0];
+    let shown = |h: &Harness<BimApp>| {
+        let m = &h.state().session.model;
+        openarchistudio_core::graphics::Look::of(m, id).shows(m.levels()[0].0)
+    };
+    assert!(!shown(&h));
+    let steps = h.state().session.history().len();
+    pick(&mut h, Role::CheckBox, "Levels");
+    assert!(shown(&h));
+    assert_eq!(h.state().session.history().len(), steps + 1);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(!shown(&h));
+    topmost(&mut h, "Level 1");
+    click(&mut h, P2(-1000., 3000.));
+    assert_eq!(h.state().selection, vec![id]);
+    pick(&mut h, Role::CheckBox, "Levels");
+    assert!(shown(&h));
+}
+
+#[test]
 fn a_camera_views_mark_on_the_plan_edits_its_camera_in_properties() {
     let mut h = app_at(BOX, 0.05);
     press(&mut h, "View");
