@@ -1,5 +1,6 @@
 //! AC27 text boxes and embedded pictures on the actual paper. Coordinates
 //! are metres on paper, text dimensions are millimetres. No external paths.
+mod labels;
 use super::*;
 use openarchistudio_core::{
     geom::P2,
@@ -505,14 +506,17 @@ impl Project<'_> {
         Ok(())
     }
 
-    fn add_note(&mut self, id: Id, sheet: Id, scale: f64) -> Result<()> {
+    fn add_note(&mut self, id: Id, owner: Id, sheet: Id, scale: f64) -> Result<()> {
         let v = self.db.get(id);
+        let mut leader = None;
+        let mut associated = false;
         let t = if self.db.is(id, "label") {
-            let mut t = TextBox::read(self.db.one(v, "note")?)?;
-            let tail = if v.short(47)? == 131 { 203 } else { 180 };
-            let start = v.0.len().checked_sub(tail).ok_or("label position")?;
-            let [x, y] = v.point(start)?;
-            t.at = P2(x, y);
+            let note = self.db.link(v, "note")?;
+            let mut t = TextBox::read(self.db.get(note))?;
+            let position = labels::position(self.db, &self.session.model, id, note, owner, sheet, &t)?;
+            t.at = position.at;
+            leader = position.leader;
+            associated = position.associated;
             t
         } else {
             TextBox::read(v)?
@@ -561,12 +565,18 @@ impl Project<'_> {
             lettering: Some(Box::new(style)),
             size: None,
             angle: angle.to_degrees().rem_euclid(360.),
-            leader: None,
-            leader_kind: Default::default(),
+            leader,
+            leader_kind: if leader.is_some() { openarchistudio_core::model::LeaderKind::TwoSegment } else { Default::default() },
             override_format: !t.runs.is_empty(),
             runs: t.runs,
         };
         self.add_paper_element(id, Element::Text(note))?;
+        if associated {
+            self.report
+                .partial(id, "label imported as editable text with a fixed leader tip and native shoulder, without host association");
+        } else if leader.is_some() {
+            self.report.partial(id, "label uses the native leader shoulder and arrowhead");
+        }
         if document
             && let Some(Element::View3D(v)) = self.session.model_mut().elements.get_mut(native_guid(sheet))
             && let Some(doc) = &mut v.document
@@ -729,7 +739,7 @@ impl Project<'_> {
         }
         for id in self.db.many(v, "note").into_iter().chain(self.db.many(v, "label")) {
             self.progress.check()?;
-            if let Err(e) = self.add_note(id, sheet, scale) {
+            if let Err(e) = self.add_note(id, owner, sheet, scale) {
                 self.report.skip("text note", id, &e);
             }
         }

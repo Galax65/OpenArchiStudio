@@ -637,14 +637,36 @@ struct Area {
     curved: bool,
     outline: Option<u8>,
 }
-fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
+struct FillLayout {
+    start: usize,
+    n: usize,
+    curves: usize,
+    loops: usize,
+    ends: usize,
+    style: usize,
+}
+
+fn fill_layout(v: Data<'_>) -> Result<FillLayout> {
     // Extra UTF-16 code units in a custom element ID shift the geometry.
     let start = 245 + 2 * v.int(106)?;
     let (n, curves, loops) = (v.int(start - 28)?, v.int(start - 24)?, v.int(start - 20)?);
     require((3..=100_000).contains(&n) && curves <= n && loops > 0 && loops <= n / 3, "paper fill counts")?;
-    let arc = start + 16 * n + 16;
     let ends = start + 16 * n + if curves == 0 { 0 } else { 16 * (curves + 1) };
     let style = ends + 142 + 8 * n + 16 * loops;
+    Ok(FillLayout { start, n, curves, loops, ends, style })
+}
+
+pub(super) fn label_origin(v: Data<'_>) -> Result<P2> {
+    let FillLayout { style, .. } = fill_layout(v)?;
+    let links = style + 54;
+    require(v.short(47)? == 130 && links + 4 + v.int(links)? == v.0.len(), "fill label layout")?;
+    let [x, y] = v.point(style + 18)?;
+    Ok(P2(x, y))
+}
+
+fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
+    let FillLayout { start, n, curves, loops, ends, style } = fill_layout(v)?;
+    let arc = start + 16 * n + 16;
     let pattern = v.int(style - 4)?;
     let bits = ink.patterns.get(&pattern).ok_or("fill definition")?;
     let front = v.short(style)?;
@@ -704,6 +726,25 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     }
     require(first == n && sweeps.is_empty(), "unused paper fill vertices")?;
     Ok(area)
+}
+
+#[test]
+fn label_origin_follows_the_custom_fill_id_and_boundaries() {
+    for units in [0, 3, 10] {
+        let start = 245 + 2 * units;
+        let style = start + 16 * 4 + 142 + 8 * 4 + 16;
+        let mut bytes = vec![0; style + 54 + 4 + 69];
+        bytes[47] = 130;
+        bytes[106] = units as u8;
+        bytes[start - 28] = 4;
+        bytes[start - 20] = 1;
+        bytes[style + 18..style + 26].copy_from_slice(&1.25_f64.to_le_bytes());
+        bytes[style + 26..style + 34].copy_from_slice(&(-2.5_f64).to_le_bytes());
+        bytes[style + 54] = 69;
+        assert_eq!(label_origin(Data(&bytes)).unwrap(), P2(1250., -2500.));
+        bytes[start - 28] = 0;
+        assert!(label_origin(Data(&bytes)).is_err());
+    }
 }
 
 #[test]

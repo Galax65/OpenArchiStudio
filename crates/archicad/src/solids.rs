@@ -57,7 +57,8 @@ struct Solid {
     vertices: Vec<Point>,
     faces: Vec<Vec<Vec<u32>>>,
     /// The surface of each face, where all of them are said.
-    surfaces: Vec<usize>,
+    // One entry per face. None means it inherits the element finish.
+    surfaces: Vec<Option<usize>>,
     soft: Vec<[u32; 2]>,
     /// How far its own axes are turned in plan, degrees: zero for a body that leans or lies.
     angle: f64,
@@ -179,7 +180,7 @@ impl Solid {
         };
         let faces = self.faces.into_iter().enumerate().map(|(i, mut rings)| {
             let ring = rings.remove(0);
-            Face { ring, holes: rings, finish: self.surfaces.get(i).and_then(|s| finish(*s)) }
+            Face { ring, holes: rings, finish: self.surfaces.get(i).copied().flatten().and_then(&finish) }
         });
         let mut edges: Vec<Edge> = self.soft.into_iter().map(|ends| Edge { ends, kind: EdgeKind::Soft }).collect();
         edges.sort_by_key(|e| e.ends);
@@ -188,14 +189,38 @@ impl Solid {
         body.check()?;
         Ok((at, foot, body))
     }
+
+    /// Converted objects can carry a generated pen surface on their painted
+    /// faces, with a localized conversion note after its name. Reuse it for
+    /// unpainted faces only if the body itself identifies a unique surface.
+    fn pen_surface(&self, pen: u8, names: &HashMap<usize, String>) -> Option<String> {
+        let label = format!("PEN_MATERIAL{pen}");
+        let mut found = None;
+        for &index in self.surfaces.iter().flatten() {
+            let Some(name) = names.get(&index) else { continue };
+            if name != &label && !name.strip_prefix(&label).is_some_and(|s| s.starts_with(" (") && s.ends_with(')')) {
+                continue;
+            }
+            if found.replace(index).is_some_and(|i| i != index) {
+                return None;
+            }
+        }
+        found.and_then(|i| names.get(&i).cloned())
+    }
 }
 
 /// The surface of each of `count` faces, which the record has after a set of flags of its own length from `from` on; none where
 /// it isn't found.
-fn surfaces(body: Data<'_>, from: usize, count: usize) -> Vec<usize> {
+fn surfaces(body: Data<'_>, from: usize, count: usize) -> Vec<Option<usize>> {
     let row = |at: usize, i: usize| {
         let at = at + 4 + 9 * i;
-        (body.bytes(at, 5).ok()? == [3, 0, 1, 1, 0]).then(|| body.int(at + 5).ok()).flatten()
+        let surface = body.int(at + 5).ok()?;
+        match body.bytes(at, 5).ok()? {
+            // A disabled override still carries the old surface number.
+            [3, 0, 0, 1, 0] => Some(None),
+            [3, 0, 1, 1, 0] => Some(Some(surface)),
+            _ => None,
+        }
     };
     let starts = |at: &usize| body.int(*at) == Ok(count) && row(*at, 0).is_some() && row(*at, count - 1).is_some();
     let Some(at) = (from..body.0.len().min(from + FLAGS)).find(starts) else { return Vec::new() };
@@ -205,7 +230,7 @@ fn surfaces(body: Data<'_>, from: usize, count: usize) -> Vec<usize> {
 impl Project<'_> {
     pub(super) fn solid(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let Settings { material: base, surface: own, pen } = Settings::read(v)?;
-        let surface = own.map(|i| self.finish(i).map(str::to_owned)).transpose()?;
+        let mut surface = own.map(|i| self.finish(i).map(str::to_owned)).transpose()?;
         let material = if base == 0 {
             String::new()
         } else if let Some(name) = self.building_names.get(&base) {
@@ -216,9 +241,15 @@ impl Project<'_> {
         let solid = Solid::decode(self.db.one(v, "body")?, v)?;
         if base == 0 {
             require(
-                solid.surfaces.len() == solid.faces.len() && solid.surfaces.iter().all(|i| self.surfaces.contains_key(i)),
+                solid.surfaces.len() == solid.faces.len() && solid.surfaces.iter().flatten().all(|i| self.surfaces.contains_key(i)),
                 "incomplete surface-only morph",
             )?;
+            if solid.surfaces.contains(&None) {
+                surface = pen.and_then(|i| solid.pen_surface(i, &self.surfaces));
+                if surface.is_none() {
+                    self.report.partial(id, "unresolved inherited pen surface of a morph");
+                }
+            }
         }
         if solid.surfaces.is_empty() {
             self.report.partial(id, "the surfaces of a morph's faces");
@@ -343,6 +374,46 @@ mod tests {
             put(&mut r, if i == 1 { 7 } else { 5 });
         }
         r
+    }
+
+    #[test]
+    fn morph_inherited_pen_uses_only_an_unambiguous_surface_of_the_body() {
+        let solid = Solid::decode(Data(&block()), Data(&stands(0.))).unwrap();
+        let mut names = HashMap::from([
+            (5, "PEN_MATERIAL42 (converted)".to_owned()),
+            (7, "PEN_MATERIAL420".to_owned()),
+            (19, "PEN_MATERIAL42".to_owned()),
+        ]);
+        assert_eq!(solid.pen_surface(42, &names).as_deref(), Some("PEN_MATERIAL42 (converted)"));
+        assert_eq!(solid.pen_surface(4, &names), None);
+        names.insert(7, "PEN_MATERIAL42".to_owned());
+        assert_eq!(solid.pen_surface(42, &names), None);
+    }
+
+    #[test]
+    fn morph_inherited_faces_ignore_stale_surface_numbers_without_losing_neighbours() {
+        let mut data = block();
+        let n = Solid::decode(Data(&data), Data(&stands(0.))).unwrap().faces.len();
+        let first = data.len() - 9 * n;
+        for i in [0, 2, n - 1] {
+            data[first + 9 * i + 2] = 0;
+        }
+        let solid = Solid::decode(Data(&data), Data(&stands(0.))).unwrap();
+        assert_eq!(solid.surfaces.len(), n);
+        assert_eq!(solid.surfaces[..4], [None, Some(7), None, Some(5)]);
+        let (_, _, body) = solid.body(|id| Some(id.to_string())).unwrap();
+        assert!(body.closed());
+        assert_eq!(body.faces[0].finish, None);
+        assert_eq!(body.faces[1].finish.as_deref(), Some("7"));
+        assert_eq!(body.faces[2].finish, None);
+        assert_eq!(body.faces[3].finish.as_deref(), Some("5"));
+        assert_eq!(body.faces[n - 1].finish, None);
+        // Unknown flags and a truncated inactive entry are not inheritance.
+        data[first + 2] = 2;
+        assert!(Solid::decode(Data(&data), Data(&stands(0.))).unwrap().surfaces.is_empty());
+        data[first + 2] = 0;
+        data.pop();
+        assert!(Solid::decode(Data(&data), Data(&stands(0.))).unwrap().surfaces.is_empty());
     }
 
     #[test]
