@@ -1173,6 +1173,38 @@ fn a_flick_from_a_walls_end_grip_leaves_the_wall_as_it_was() {
 }
 
 #[test]
+fn a_fast_drag_that_continues_after_taking_a_grip_moves_only_that_end() {
+    for category in ["wall", "beam"] {
+        let mut h = app_at(&format!(r#"{category} {{"points": [[0,0],[8000,0]]}}"#), 0.01);
+        let id = ids(&h, category)[0];
+        h.state_mut().selection = vec![id];
+        h.run();
+        let point = |x| h.state().screen(P2(x, 0.));
+        let (start, a, b, to) = (point(8000.), point(7700.), point(7500.), point(7200.));
+        let ends = |h: &Harness<BimApp>| match h.state().session.model.elements.get(id).unwrap() {
+            Element::Wall(w) => (w.start, w.end),
+            e => {
+                let r = e.run().unwrap();
+                (r.start, r.end)
+            }
+        };
+        let before = ends(&h);
+        deliver(&mut h, vec![Event::PointerMoved(start), button(start, true)]);
+        for p in [a, b] {
+            deliver(&mut h, vec![Event::PointerMoved(p)]);
+        }
+        deliver(&mut h, vec![Event::PointerMoved(to), button(to, false)]);
+        h.run();
+        assert_eq!(ends(&h), (before.0, P2(7200., 0.)), "{category}");
+        assert_eq!(h.state().selection, [id]);
+        assert!(!h.state().editing_contour());
+        h.state_mut().run("undo", json!({}));
+        h.run();
+        assert_eq!(ends(&h), before);
+    }
+}
+
+#[test]
 fn a_flick_from_a_crop_regions_grip_leaves_the_crop_as_it_was() {
     let mut h = app_at(BOX, 0.05);
     press(&mut h, "View");

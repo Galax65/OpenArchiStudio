@@ -2459,14 +2459,7 @@ impl BimApp {
             let placing = if drag.by_click { response.clicked() } else { ui.input(|i| i.pointer.primary_released()) };
             let now = if placing {
                 // Later pointer motion can be batched with the release.
-                ui.input(|i| {
-                    i.events.iter().rev().find_map(|e| match e {
-                        egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => Some(*pos),
-                        _ => None,
-                    })
-                })
-                .or(response.interact_pointer_pos())
-                .or(latest)
+                crate::canvas::primary_release(ui).or(response.interact_pointer_pos()).or(latest)
             } else if drag.by_click {
                 hover
             } else {
@@ -2893,17 +2886,7 @@ impl BimApp {
         // A captured handle is an explicit edit. A short drag can finish
         // within the click interval, especially at high refresh rates.
         let released_handle = o.handle.is_some() && response.drag_stopped_by(PointerButton::Primary);
-        let handle_at_release = if released_handle {
-            ui.input(|i| {
-                i.events.iter().rev().find_map(|e| match e {
-                    egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => Some(*pos),
-                    _ => None,
-                })
-            })
-            .or(latest)
-        } else {
-            latest
-        };
+        let handle_at_release = if released_handle { crate::canvas::primary_release(ui).or(latest) } else { latest };
         let held_to = match (o.handle, handle_at_release) {
             (Some((_, h, q, from)), Some(now)) if h.vertical() => cam.along(2, q, px(from), px(now)).map(|by| {
                 let reach = f64::from(crate::section_box::GRIP) / cam.scale.max(1e-9);

@@ -585,12 +585,7 @@ impl BimApp {
         // press. The button-up event, not that click, ends a node move.
         let click = if released { None } else { self.contour_click(response, board) };
         let at = if released {
-            ui.input(|i| {
-                i.events.iter().rev().find_map(|e| match e {
-                    Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => Some(*pos),
-                    _ => None,
-                })
-            })
+            primary_release(ui)
         } else {
             click.or_else(|| ui.input(|i| i.pointer.latest_pos()).filter(|p| edit.held || response.hovered() && board.rect.contains(*p)))
         };
