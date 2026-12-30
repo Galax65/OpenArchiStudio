@@ -664,8 +664,10 @@ impl SelectTitleBlock {
                 match *cmd {
                     "model_options" => continue,
                     "rename" => {
-                        params.as_object_mut().unwrap().remove("id");
-                        params["view"] = json!("{3D}");
+                        if let Some(fields) = params.as_object_mut() {
+                            fields.remove("id");
+                            fields.insert("view".into(), json!("{3D}"));
+                        }
                     }
                     "renovation_filters" | "graphic_overrides" => params["target"] = json!("{3D}"),
                     _ => params["view"] = json!("{3D}"),

@@ -3537,7 +3537,8 @@ mod tests {
             let start: usize = 16 + 72 * 3;
             let mut table = vec![0; start];
             table[0] = 3;
-            for (record, (tag, name)) in table[16..].chunks_exact_mut(72).zip([(2, "span"), (13, "visible"), (12, "caption")]) {
+            let (records, _) = table[16..].as_chunks_mut::<72>();
+            for (record, (tag, name)) in records.iter_mut().zip([(2, "span"), (13, "visible"), (12, "caption")]) {
                 record[0] = tag;
                 record[24..24 + name.len()].copy_from_slice(name.as_bytes());
             }

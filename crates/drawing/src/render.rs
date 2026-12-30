@@ -6616,16 +6616,14 @@ pub(crate) fn plan_raw(
             // A shaft the plane cuts: its outline, and a cross.
             Element::Shaft(sh) => {
                 let (bottom, top) = m.span(sh.level, sh.base_offset, sh.top_level, sh.height);
-                if bottom <= range.cut && range.cut < top {
-                    if display.openings != crate::model_options::Showing::Hidden {
-                        shaft(
-                            &mut d,
-                            &sh.boundary,
-                            &sh.openings,
-                            display.openings == crate::model_options::Showing::Full,
-                            display.opening_axes,
-                        );
-                    }
+                if bottom <= range.cut && range.cut < top && display.openings != crate::model_options::Showing::Hidden {
+                    shaft(
+                        &mut d,
+                        &sh.boundary,
+                        &sh.openings,
+                        display.openings == crate::model_options::Showing::Full,
+                        display.opening_axes,
+                    );
                 }
             }
             // Over the cut plane, under the view range's top: its outline, and its tiles.

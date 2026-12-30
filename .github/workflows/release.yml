@@ -1,4 +1,4 @@
-# Each dev push builds the portable editor and CLI. A vMAJOR.MINOR.PATCH tag
+# Each dev push builds Windows, Linux and macOS previews on Linux. A vMAJOR.MINOR.PATCH tag
 # on main publishes all packages. Manual runs only produce artifacts.
 #   Windows  openarchistudio-<version>-windows-x64.msi
 #   Linux    openarchistudio-<version>-linux-<x86_64|aarch64>.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
@@ -29,6 +29,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
+      sign: ${{ steps.sign.outputs.enabled }}
       preview: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     steps:
       - uses: actions/checkout@v4
@@ -36,9 +37,13 @@ jobs:
           fetch-depth: 0
       - id: version
         run: bash ci/package-version.sh next
+      - id: sign
+        if: github.ref_type == 'tag'
+        env:
+          ENABLED: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
 
-  # Test the stamped sources alongside packaging. The publish job requires
-  # all four test runs, including the native arm64 Linux runner.
+  # Test stamped sources on Linux and Windows. Stable tags also require native Mac tests.
   check:
     name: Test ${{ matrix.runner }}
     needs: prepare
@@ -47,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, ubuntu-22.04, ubuntu-22.04-arm, macOS]
+        runner: ${{ fromJSON(github.ref_type == 'tag' && '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm","macOS"]' || '["windows-latest","ubuntu-22.04","ubuntu-22.04-arm"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Linux libraries
@@ -85,7 +90,7 @@ jobs:
   windows-build:
     name: Windows x64 ${{ matrix.package }}
     needs: prepare
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         include:
@@ -101,7 +106,7 @@ jobs:
       # version. The next dev push can reuse the same dependency cache.
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: portable-msvc-${{ matrix.package }}
+          shared-key: portable-mingw-${{ matrix.package }}
           save-if: ${{ github.ref_type == 'branch' }}
           cache-on-failure: true
       - name: Set package version
@@ -110,11 +115,12 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: bash ci/package-version.sh apply "$VERSION"
 
-      # Link the C runtime into the shipped programs so they run without the Visual C++ redistributable.
+      - name: MinGW and PE tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 llvm-18
       - name: Build
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked --timings --target x86_64-pc-windows-msvc -p ${{ matrix.package }}
+        run: bash packaging/windows/cross-build.sh "${{ matrix.package }}"
 
       - name: Build timings
         uses: actions/upload-artifact@v4
@@ -127,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-bin-${{ matrix.package }}
-          path: target/x86_64-pc-windows-msvc/release/${{ matrix.exe }}
+          path: target/x86_64-pc-windows-gnu/release/${{ matrix.exe }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -135,91 +141,85 @@ jobs:
   windows:
     name: Windows x64 package
     needs: [prepare, windows-build]
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BIN_DIR: target/x86_64-pc-windows-gnu/release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: windows-bin-*
           merge-multiple: true
-          path: target/x86_64-pc-windows-msvc/release
-      - name: Set package version
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash ci/package-version.sh apply "$VERSION"
-
-      - name: Check
+          path: ${{ env.BIN_DIR }}
+      - name: Portable ZIP
         shell: pwsh
-        run: |
-          $bin = "$PWD\target\x86_64-pc-windows-msvc\release"
-          # Explorer shows OpenArchiStudio.exe with the icon its build script links in: count it the way Explorer does.
-          Add-Type -Namespace Win32 -Name Shell -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int ExtractIconExW(string file, int index, IntPtr large, IntPtr small, int n);'
-          $icons = [Win32.Shell]::ExtractIconExW("$bin\OpenArchiStudio.exe", -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
-          if ($icons -ne 1) { throw "OpenArchiStudio.exe should carry one icon, not $icons" }
-          # This runner has the Visual C++ runtime, so a build needing it would pass here and fail on a clean PC.
-          # ponytail: looks for the DLL's name anywhere in the file, not just in the import table.
-          foreach ($exe in 'OpenArchiStudio.exe', 'openarchistudio-cli.exe') {
-            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin\$exe"))
-            if ($text.IndexOf('VCRUNTIME140', [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$exe needs the Visual C++ runtime" }
-          }
-
-      - name: Installer
+        run: packaging/windows/portable.ps1 -Version $env:VERSION -BinDir $env:BIN_DIR
+      - name: Installer and upgrade
         if: needs.prepare.outputs.preview != 'true'
-        shell: pwsh
         run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          dotnet tool install --global wix --version 5.0.2
-          $wix = "$env:USERPROFILE\.dotnet\tools\wix.exe"
-          & $wix extension add -g WixToolset.UI.wixext/5.0.2
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # The desktop app's updater takes this exact name from the release (`Target::asset_name` in crates/update), and installs it
-          # only if it matches the SHA-256 digest GitHub gives the uploaded asset: rename it there too, or updates stop installing.
-          $msi = "openarchistudio-$version-windows-x64.msi"
-          & $wix build packaging/windows/openarchistudio.wxs -arch x64 -ext WixToolset.UI.wixext -d Version=$($version.Split('-')[0]) -d BinDir=target\x86_64-pc-windows-msvc\release -o $msi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Add-Content -Path $env:GITHUB_ENV -Value "MSI=$msi"
-
-      # Installs the MSI to a folder of the user's choosing, upgrades it with a rebuild (another product code, the same
-      # upgrade code) and removes it: the folder has to survive the upgrade, as it must when an update runs the installer.
-      - name: Install elsewhere
-        if: needs.prepare.outputs.preview != 'true'
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          $rebuilt = "$env:RUNNER_TEMP\rebuilt.msi"
-          & "$env:USERPROFILE\.dotnet\tools\wix.exe" build packaging/windows/openarchistudio.wxs -arch x64 -ext WixToolset.UI.wixext -d Version=$($version.Split('-')[0]) -d BinDir=target\x86_64-pc-windows-msvc\release -o $rebuilt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          packaging/windows/check-install.ps1 -Msi $env:MSI -Upgrade $rebuilt
-
-      # The same programs without an installer, for a PC whose user can't install software. Unzipped and run before it is uploaded.
-      - name: Portable zip
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          packaging/windows/portable.ps1 -Version $version -BinDir target\x86_64-pc-windows-msvc\release
-
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends msitools
+          bash packaging/windows/msi.sh "$VERSION" "$BIN_DIR" target/windows-msi/rebuilt.msi
       - uses: actions/upload-artifact@v4
         with:
           compression-level: 0
           name: openarchistudio-windows-x64
+          path: ${{ env.PORTABLE }}
           if-no-files-found: error
-          path: |
-            ${{ env.MSI }}
-            ${{ env.PORTABLE }}
+      - uses: actions/upload-artifact@v4
+        if: needs.prepare.outputs.preview != 'true'
+        with:
+          name: openarchistudio-installer
+          path: dist/release/*.msi
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: needs.prepare.outputs.preview != 'true'
+        with:
+          name: windows-upgrade-check
+          path: target/windows-msi/rebuilt.msi
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+
+  # Execute the shipped files on Windows without rebuilding them.
+  windows-test:
+    name: Run packaged Windows programs
+    needs: [prepare, windows]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openarchistudio-windows-x64
+      - name: Extract and run the portable editor and CLI
+        shell: pwsh
+        run: packaging/windows/portable.ps1 -Version $env:VERSION -Archive "openarchistudio-$env:VERSION-windows-x64-portable.zip"
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.preview != 'true'
+        with:
+          name: openarchistudio-installer
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.preview != 'true'
+        with:
+          name: windows-upgrade-check
+      - name: Install elsewhere, upgrade and remove
+        if: needs.prepare.outputs.preview != 'true'
+        shell: pwsh
+        run: packaging/windows/check-install.ps1 -Msi "openarchistudio-$env:VERSION-windows-x64.msi" -Upgrade "$PWD\rebuilt.msi"
 
   linux:
     needs: prepare
-    if: needs.prepare.outputs.preview != 'true'
     name: Linux ${{ matrix.arch }}
     # The oldest Ubuntu runner, so the binaries need glibc 2.35 at most and run on the distros after it.
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-22.04, deb: amd64 }
-          - { arch: aarch64, runner: ubuntu-22.04-arm, deb: arm64 }
+        arch: ${{ fromJSON(needs.prepare.outputs.preview == 'true' && '["x86_64"]' || '["x86_64","aarch64"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Set package version
@@ -242,7 +242,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libxkbcommon-dev libwayland-dev libx11-dev \
             libxrandr-dev libxi-dev libgl1-mesa-dev desktop-file-utils appstream zsync
-          packaging/linux/install-nfpm.sh ${{ matrix.deb }}
+          packaging/linux/install-nfpm.sh ${{ matrix.arch == 'aarch64' && 'arm64' || 'amd64' }}
 
       - name: Rust
         run: rustup update stable && rustup default stable
@@ -260,6 +260,17 @@ jobs:
             APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
           done
 
+      - name: Install the deb on a clean Ubuntu image
+        if: matrix.arch == 'x86_64'
+        run: |
+          docker run --rm -v "$PWD/dist/release:/packages:ro" ubuntu:22.04 bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends /packages/*.deb
+            openarchistudio-cli --version
+            openarchistudio --version
+          '
+
       - uses: actions/upload-artifact@v4
         with:
           compression-level: 0
@@ -270,6 +281,7 @@ jobs:
   # The Flatpak and the Arch package repackage the Linux job's tarball: the same binaries as the
   # AppImage, the deb and the rpm.
   flatpak:
+    if: needs.prepare.outputs.preview != 'true'
     name: Flatpak ${{ matrix.arch }}
     needs: [prepare, linux]
     runs-on: ${{ matrix.runner }}
@@ -312,6 +324,7 @@ jobs:
           if-no-files-found: error
 
   arch:
+    if: needs.prepare.outputs.preview != 'true'
     name: Arch ${{ matrix.arch }}
     needs: [prepare, linux]
     runs-on: ubuntu-24.04
@@ -415,26 +428,121 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
-  macos:
+  macos-build:
     needs: prepare
-    if: needs.prepare.outputs.preview != 'true'
-    name: macOS universal
-    runs-on: ${{ github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt > 2 && 'macos-15' || 'macos-26' }}
+    name: macOS ${{ matrix.arch }} from Linux
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
       - uses: actions/checkout@v4
-      - name: Set package version
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash ci/package-version.sh apply "$VERSION"
-
       - name: Rust
+        run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-cross-${{ matrix.arch }}
+          save-if: ${{ github.ref_type == 'branch' }}
+          cache-on-failure: true
+      - name: Set package version
+        run: bash ci/package-version.sh apply "$VERSION"
+      - name: Install cargo-portable and Apple Rust target
         run: |
-          rustup update stable && rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          set -euo pipefail
+          rustup target add "$TARGET"
+          curl -fsSL --retry 4 https://github.com/messense/cargo-portable/releases/download/v0.11.5/cargo-portable-x86_64-unknown-linux-gnu.tar.xz -o "$RUNNER_TEMP/tool.tar.xz"
+          echo "5da20b0acbe892ddef31865701dd2729b5e32a81b90df3c2c3a9e43ae2fbca0b  $RUNNER_TEMP/tool.tar.xz" | sha256sum -c
+          tar -xf "$RUNNER_TEMP/tool.tar.xz" -C "$RUNNER_TEMP"
+          install -m755 "$(find "$RUNNER_TEMP" -type f -name cargo-portable -print -quit)" "$HOME/.cargo/bin/cargo-portable"
+          cargo portable --version
+          df -h /
+      - name: Cross-compile the macOS editor and command line tool
+        run: cargo portable build --release --locked --target "$TARGET.$MACOSX_DEPLOYMENT_TARGET" -p openarchistudio -p openarchistudio-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ env.TARGET }}
+          retention-days: 7
+          compression-level: 0
+          path: |
+            target/${{ env.TARGET }}/release/OpenArchiStudio
+            target/${{ env.TARGET }}/release/openarchistudio-cli
+          if-no-files-found: error
+      - name: Check deployment target and imports
+        run: |
+          for f in OpenArchiStudio openarchistudio-cli; do
+            file "target/$TARGET/release/$f"
+            cargo portable audit --target "$TARGET.$MACOSX_DEPLOYMENT_TARGET" "target/$TARGET/release/$f"
+          done
 
-      # Without the secrets (a fork, say) the app is signed ad hoc and not notarized: it runs, but
-      # Gatekeeper asks before it does.
+  macos:
+    name: Universal macOS package
+    needs: [prepare, macos-build]
+    runs-on: ubuntu-24.04
+    env:
+      OPENARCHISTUDIO_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*-apple-darwin
+          path: target
+      - name: Restore target directories
+        shell: bash
+        run: |
+          for arch in aarch64 x86_64; do
+            mkdir -p "target/$arch-apple-darwin"
+            mv "target/macos-$arch-apple-darwin" "target/$arch-apple-darwin/release"
+          done
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Prepare packaging tools
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz -o "$RUNNER_TEMP/signer.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $RUNNER_TEMP/signer.tar.gz" | sha256sum -c
+          tar -xf "$RUNNER_TEMP/signer.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m755 "$(find "$RUNNER_TEMP" -type f -name rcodesign -print -quit)" /usr/local/bin/rcodesign
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm-18 7zip
+          rcodesign --version
+      - name: Assemble and verify both slices, DMG and CLI ZIP
+        run: packaging/macos/package.sh --skip-build
+      - uses: actions/upload-artifact@v4
+        if: needs.prepare.outputs.sign != 'true'
+        with:
+          name: openarchistudio-macos-universal
+          path: dist/release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  # A Developer ID identity needs the Apple keychain and notarization tools.
+  # Use only the executables already compiled and audited on Linux.
+  macos-sign:
+    if: needs.prepare.outputs.sign == 'true'
+    needs: [prepare, macos]
+    runs-on: ${{ github.run_attempt == 2 && 'macos-26-intel' || github.run_attempt > 2 && 'macos-15' || 'macos-26' }}
+    env:
+      OPENARCHISTUDIO_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*-apple-darwin
+          path: target
+      - name: Restore target directories
+        shell: bash
+        run: |
+          for arch in aarch64 x86_64; do
+            mkdir -p "target/$arch-apple-darwin"
+            mv "target/macos-$arch-apple-darwin" "target/$arch-apple-darwin/release"
+          done
       - name: Signing certificate
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -442,12 +550,12 @@ jobs:
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: packaging/macos/import-cert.sh
 
-      - name: Build, sign and notarize
+      - name: Sign and notarize
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: packaging/macos/package.sh --arch universal
+        run: packaging/macos/package.sh --skip-build
 
       - uses: actions/upload-artifact@v4
         with:
@@ -463,7 +571,7 @@ jobs:
   preview:
     name: Publish dev preview
     if: needs.prepare.outputs.preview == 'true'
-    needs: [prepare, windows]
+    needs: [prepare, windows-test, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -471,56 +579,31 @@ jobs:
       group: publish-dev-preview
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: openarchistudio-windows-x64
+          pattern: openarchistudio-*
           path: dist
+          merge-multiple: true
       - name: Update the rolling pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        working-directory: dist
-        run: |
-          set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          tag=dev-latest
-          # GitHub normalizes special characters in asset names. Compute
-          # the checksum with the exact filename a user will download.
-          zip="openarchistudio-${VERSION/+/.}-windows-x64-portable.zip"
-          mv "openarchistudio-$VERSION-windows-x64-portable.zip" "$zip"
-          test -s "$zip"
-          sha256sum "$zip" > "$zip.sha256"
-          head=$(gh api "$repo/git/ref/heads/dev" --jq .object.sha)
-          if [[ $head != "$GITHUB_SHA" ]]; then
-            echo "A newer commit is on dev. Keeping this run's artifact only."
-            exit 0
-          fi
-          title="OpenArchiStudio $VERSION"
-          notes="Windows x64 portable editor and CLI from $GITHUB_SHA. Extract the archive and run OpenArchiStudio.exe. This testing build is outside the stable update channel."
-          export GH_REPO="$GITHUB_REPOSITORY"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            test "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" = true
-            # Upload first. Retire only older preview files, after both new assets are present.
-            gh release upload "$tag" "$zip" "$zip.sha256" --clobber
-            gh api -X PATCH "$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
-            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
-            gh release view "$tag" --json assets --jq '.assets[].name' |
-              while read -r old; do
-                if [[ $old == openarchistudio-*-dev.*-windows-x64-portable.zip* && $old != "$zip" && $old != "$zip.sha256" ]]; then
-                  gh release delete-asset "$tag" "$old" --yes
-                fi
-              done
-          else
-            gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" \
-              --title "$title" --notes "$notes" --prerelease --latest=false
-          fi
+        run: bash packaging/publish-dev.sh
 
   release:
     name: Release
     permissions:
       contents: write
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [prepare, check, windows, linux, flatpak, arch, linux-riscv64, macos]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+          needs.prepare.result == 'success' && needs.check.result == 'success' && needs.windows-test.result == 'success' &&
+          needs.linux.result == 'success' && needs.flatpak.result == 'success' && needs.arch.result == 'success' &&
+          needs.linux-riscv64.result == 'success' && needs.macos.result == 'success' &&
+          (needs.prepare.outputs.sign != 'true' || needs.macos-sign.result == 'success') }}
+    needs: [prepare, check, windows-test, linux, flatpak, arch, linux-riscv64, macos, macos-sign]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

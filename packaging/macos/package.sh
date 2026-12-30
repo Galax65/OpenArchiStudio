@@ -5,6 +5,7 @@
 #   $DIST/openarchistudio-cli-<version>-macos-<arch>.zip  openarchistudio-cli, the readme and the licences
 #
 # Usage: packaging/macos/package.sh [--arch universal|aarch64|x86_64] [--skip-build]
+# Ubuntu assembles the two cargo-portable targets with --skip-build.
 #
 # Signing (env):
 #   MACOS_SIGN_IDENTITY  the codesign identity (a name or a SHA-1). Default "-", ad hoc: it runs on
@@ -44,6 +45,15 @@ APP="$WORK/OpenArchiStudio.app"
 DMG="$DIST/openarchistudio-$VERSION-macos-$ARCH.dmg"
 CLI_ZIP="$DIST/openarchistudio-cli-$VERSION-macos-$ARCH.zip"
 
+LIPO=lipo
+if [[ $(uname -s) == Linux ]]; then
+  [[ $ARCH == universal && $SKIP_BUILD == 1 && $IDENTITY == - ]] || {
+    echo 'On Linux use --skip-build with both Apple targets and ad hoc signing' >&2
+    exit 1
+  }
+  LIPO=llvm-lipo-18
+fi
+
 NOTARIZE=0
 if [ "$IDENTITY" = "-" ]; then
   warn "macOS: signed ad hoc (no MACOS_SIGN_IDENTITY), so not notarized"
@@ -67,8 +77,9 @@ mkdir -p "$WORK/bin"
 for bin in OpenArchiStudio openarchistudio-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
-  lipo -create -output "$WORK/bin/$bin" "${inputs[@]}"
-  lipo -info "$WORK/bin/$bin"
+  "$LIPO" -create -output "$WORK/bin/$bin" "${inputs[@]}"
+  chmod 755 "$WORK/bin/$bin"
+  "$LIPO" -info "$WORK/bin/$bin"
 done
 
 # ---- signing -----------------------------------------------------------------------------------
@@ -108,9 +119,39 @@ cp "$ROOT/assets/app-icon/openarchistudio.icns" "$APP/Contents/Resources/OpenArc
 copy_docs "$APP/Contents/Resources"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@BUILD_SHA@/$BUILD_SHA/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
-plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
+# ---- the CLI -----------------------------------------------------------------------------------
+echo "==> building $CLI_ZIP"
+CLI_DIR="$WORK/openarchistudio-cli-$VERSION-macos-$ARCH"
+mkdir -p "$CLI_DIR"
+cp "$WORK/bin/openarchistudio-cli" "$CLI_DIR/"
+copy_docs "$CLI_DIR"
+
+if [[ $LIPO == llvm-lipo-18 ]]; then
+  # The Linux runner has no Apple signing credentials. Keep this bundle separate
+  # from Developer ID signing and notarization on the release Mac.
+  rcodesign sign --code-signature-flags runtime --entitlements-xml-file "$HERE/entitlements.plist" "$APP"
+  rcodesign sign --code-signature-flags runtime "$CLI_DIR/openarchistudio-cli"
+  test -s "$APP/Contents/_CodeSignature/CodeResources"
+  for bin in "$APP/Contents/MacOS/OpenArchiStudio" "$CLI_DIR/openarchistudio-cli"; do
+    test -x "$bin"
+    "$LIPO" "$bin" -verify_arch x86_64 arm64
+    rcodesign print-signature-info "$bin" > "$WORK/signatures"
+    grep -Ei 'flags:|identifier:|sub_path:' "$WORK/signatures"
+    test "$(grep -c 'flags:.*ADHOC.*RUNTIME' "$WORK/signatures")" = 2
+    llvm-objdump-18 --macho --arch=all --dylibs-used "$bin"
+  done
+  bash "$HERE/dmg.sh" "$APP" "$DMG"
+  rm -f "$CLI_ZIP"
+  (cd "$WORK" && zip -qry "$CLI_ZIP" "$(basename "$CLI_DIR")")
+  unzip -q "$CLI_ZIP" -d "$WORK/check"
+  diff -qr "$CLI_DIR" "$WORK/check/$(basename "$CLI_DIR")"
+  test -x "$WORK/check/$(basename "$CLI_DIR")/openarchistudio-cli"
+  exit 0
+fi
+
+plutil -lint "$APP/Contents/Info.plist"
 # Inside out: the executable, then the bundle (no --deep on the bundle's own signature).
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/OpenArchiStudio"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
@@ -164,12 +205,6 @@ if [ "$NOTARIZE" = 1 ]; then
   spctl --assess --type open --context context:primary-signature -vvv "$DMG"
 fi
 
-# ---- the CLI -----------------------------------------------------------------------------------
-echo "==> building $CLI_ZIP"
-CLI_DIR="$WORK/openarchistudio-cli-$VERSION-macos-$ARCH"
-mkdir -p "$CLI_DIR"
-cp "$WORK/bin/openarchistudio-cli" "$CLI_DIR/"
-copy_docs "$CLI_DIR"
 sign --options runtime "$CLI_DIR/openarchistudio-cli"
 codesign --verify --strict --verbose=2 "$CLI_DIR/openarchistudio-cli"
 rm -f "$CLI_ZIP"

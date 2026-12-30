@@ -42,7 +42,7 @@ fn links(v: Data<'_>) -> Result<(Id, Option<Id>)> {
         "dimension settings links",
     )?;
     let (mut owner, mut standard) = (None, None);
-    for link in v.bytes(at + 6, size - 3)?.chunks_exact(33) {
+    for link in v.bytes(at + 6, size - 3)?.as_chunks::<33>().0 {
         let link = Data(link);
         require(link.byte(0)? == 0x12, "dimension settings relation")?;
         let key = link.id(17)?;

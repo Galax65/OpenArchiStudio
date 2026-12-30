@@ -2,11 +2,11 @@
 
 ## Build channels
 
-Push changes to `dev`. Each push builds its tip on GitHub-hosted Windows runners. The editor and CLI build in parallel
-with separate dependency caches. A packaging job extracts the portable x64 ZIP and runs both programs.
-Each run keeps its artifact. Only the current branch tip updates the
-[dev pre-release](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) and its SHA-256 file.
-Use that page as the permanent link. The versioned filenames change. Stable clients ignore pre-releases.
+Every push to `dev` builds the editor and CLI for all three platforms on GitHub-hosted Linux runners.
+The [rolling pre-release](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) contains the Windows x64
+portable ZIP, Linux x86_64 AppImage and tarball, and the universal macOS DMG and CLI ZIP. Each download has a SHA-256 file.
+The workflow checks every uploaded digest before moving the tag and retiring the older packages. Only the current tip of
+`dev` can replace the preview. Stable clients ignore pre-releases.
 
 After merging into `main`, push a tag such as `v0.1.0` on the release commit. Release checks that the tagged commit
 belongs to `main` and uses the exact tag version for the binaries and all platform packages. It checks the tag again
@@ -21,7 +21,8 @@ sign. The runner updates the manifest and lockfile only in its checkout.
 
 Ordinary CI and Rune UI checks run on Linux and Windows. For an on-demand Mac check, select **macOS CI** or
 **macOS Rune UI** in Actions and choose **Run workflow**. These checks do not start on branch pushes or pull requests.
-Stable tags and manual Release builds require the macOS tests and universal package. Dev previews use Windows only.
+Stable tags also run native macOS tests. Package compilation for every release channel runs on Linux.
+Windows runs the unpacked editor and CLI and checks MSI install, upgrade and removal when an installer was built.
 
 The first attempt requests Apple Silicon on macOS 26, the second requests Intel on macOS 26, and the third uses
 Apple Silicon on macOS 15. The recovery workflow reads GitHub's job and check metadata without checking out code.
@@ -29,12 +30,25 @@ It retries at most twice, only when every failed or cancelled job has the hosted
 runner and no steps. A test failure or manual cancellation needs human review. If capacity stays unavailable,
 retry the failed macOS job from the original run once GitHub has capacity again.
 
+## Cross-compilation
+
+- Windows binaries use Rust's `x86_64-pc-windows-gnu` target with MinGW-w64 and static compiler runtimes.
+  `packaging/windows/cross-build.sh` checks the PE architecture, subsystem, runtime DLLs and icon resources.
+  `portable.ps1` makes the ZIP with PowerShell on Ubuntu and accepts `-Archive` to check the downloaded ZIP on Windows.
+  The installer uses the same WiX source and UI as a local Windows build.
+- The two macOS jobs each use a pinned cargo-portable with Clang and Darwin link stubs. They audit library imports against
+  the deployment target in Info.plist. Linux combines the arm64 and x86_64 executables with llvm-lipo, signs the app
+  and CLI ad hoc with rcodesign, and verifies the HFSX disk image by extracting it and comparing files and permissions.
+  This check cannot establish that Gatekeeper will accept an app. The preview has no Apple notarization.
+  For stable tags with an Apple certificate, a Mac signs the already compiled executables and uses the configured Apple
+  credentials for notarization. Only those final packages go to the stable release.
+
 ## Platform packages
 
 - Packages: `packaging/linux/package.sh` writes the AppImage, deb, rpm and tarball into `dist/release` (build on Ubuntu
   22.04, as CI does, so they run on its glibc and later; riscv64 is cross-built on 24.04, deb, rpm and tarball only, as the
   `linux-riscv64` job shows); `flatpak-bundle.sh` and `arch-package.sh` repackage that tarball as a Flatpak and an Arch
-  package; `packaging/macos/package.sh` writes the DMG, on a Mac. After touching `packaging/`, run shellcheck on the scripts
+  package; `packaging/macos/package.sh` makes the DMG and CLI ZIP. After touching `packaging/`, run shellcheck on the scripts
   and actionlint on the workflow, run the Linux one through, and install the deb in a clean container. The app id is
   `local.openarchistudio.desktop` everywhere (`APP_ID`, the desktop file, AppStream, the Flatpak, the bundle); the icons come
   from `assets/app-icon/openarchistudio.svg`. Run `node packaging/icons.cjs` to refresh the desktop exports.

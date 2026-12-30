@@ -227,7 +227,7 @@ fn readers(m: &Model, cancel: &Cancel) -> Option<BTreeMap<String, Vec<Id>>> {
         let Some(definition) = m.objects.get(name) else { continue };
         for binding in definition.view_bindings.values() {
             let ids = readers.entry(binding.library.to_ascii_lowercase()).or_default();
-            if ids.last() != Some(&id) {
+            if ids.last() != Some(id) {
                 ids.push(*id);
             }
         }
@@ -269,7 +269,7 @@ fn mask(lines: &[Line], cancel: &Cancel) -> Option<ColorImage> {
         d.push(render::Prim::Line { pts: line.to_vec(), width: 0.9, color: render::Rgb(0, 0, 0), dash: None, closed: false });
     }
     let mut rgba = render::raster(&d, W * 2, H * 2, 2., (0., 0.), None).ok()?;
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         let opacity = 255 - pixel[0];
         pixel.fill(opacity);
     }
