@@ -21,7 +21,7 @@ impl Controls {
         mut axes: Inputs,
         data: &super::source::Scripts,
         fixed: impl Iterator<Item = &'a str>,
-        driven: &std::collections::BTreeSet<String>,
+        driven: &BTreeMap<String, crate::convert::Derived>,
     ) -> Self {
         if axes.is_empty() || axes.len() > 8 || driven.is_empty() {
             return Self::default();
@@ -35,8 +35,13 @@ impl Controls {
                 read.insert(input);
                 continue;
             }
-            if driven.contains(key) {
-                frozen.insert(format!("array:{key}"), String::new());
+            if let Some(derived) = driven.get(key) {
+                let role = match derived {
+                    crate::convert::Derived::Cells => "array",
+                    crate::convert::Derived::Dimension(axis) => axis,
+                    crate::convert::Derived::Count => "assigned count",
+                };
+                frozen.insert(format!("{role}:{key}"), String::new());
                 continue;
             }
             let (field, entries) = super::Placement::value(data, key);

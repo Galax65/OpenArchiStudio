@@ -231,6 +231,18 @@ pub trait Step {
     fn slot(&self, name: &str) -> Option<f64>;
 }
 
+/// Follow a chain of IF choices using the same tests as numeric formulas.
+/// The selected leaf may name a finish or line style rather than a number.
+pub fn selected<'a>(formula: &str, mut node: &'a Node, get: &mut dyn FnMut(&str) -> Result<f64, String>) -> Result<&'a Node, String> {
+    while let Node::Call(op, args) = node
+        && op.eq_ignore_ascii_case("if")
+        && let [test, yes, no] = args.as_slice()
+    {
+        node = if worked(formula, test, get)? != 0. { yes } else { no };
+    }
+    Ok(node)
+}
+
 /// The value of `n`. Branches and boolean guards read only the names they need.
 /// Static validation walks all operands, including the ones skipped here.
 pub fn evaluate_node(n: &Node, get: &mut dyn FnMut(&str) -> Result<f64, String>, step: Option<&dyn Step>) -> Result<f64, String> {

@@ -302,6 +302,15 @@ impl Lists {
     }
 }
 
+pub(in crate::convert) enum Mode {
+    /// Initial VALUES without applying the chosen opening dimensions.
+    Values,
+    /// Recompute the final sizing rules, including delegated parameters.
+    Bounds,
+    /// Also collect UI controls for the selected drawing.
+    Dialog,
+}
+
 /// The values the inputs of a part may take, as its parameter script tells them with the inputs `b` has.
 pub(in crate::convert) fn told(
     catalog: &Catalog,
@@ -309,20 +318,21 @@ pub(in crate::convert) fn told(
     entry: &Entry,
     scripts: &source::Scripts,
     b: &mut Builder,
-    dialog: bool,
+    mode: Mode,
 ) -> (BTreeMap<String, List>, access::Access) {
+    let sizing_rules = !matches!(mode, Mode::Values);
     let source = scripts.by_role.get("VLSC").map(|script| script.to_ascii_lowercase()).unwrap_or_default();
     let has_ui = |s: &source::Scripts| s.by_role.get("UISC").is_some_and(|script| !script.trim().is_empty());
-    let ui = dialog && has_ui(scripts);
+    let ui = sizing_rules && has_ui(scripts);
     // A wrapper can delegate its views and its entire dialog from the
     // master. Only look for a panel already encountered reading this part.
-    let delegated = dialog
+    let delegated = sizing_rules
         && !ui
         && ["2DSC", "3DSC"].iter().all(|role| scripts.by_role.get(*role).is_none_or(|s| s.trim().is_empty()))
         && loaded.macros.borrow().values().any(|(_, called)| has_ui(called))
         && scripts.by_role.get("1DSC").is_some_and(|s| words(s).any(|w| w.eq_ignore_ascii_case("call")));
     let rules = source.contains("lock") || source.contains("hideparameter") || source.contains("call");
-    let sizing = dialog && b.size_trial && b.opening && host::delegates_sizes(scripts);
+    let sizing = sizing_rules && b.size_trial && b.opening && host::delegates_sizes(scripts);
     if !rules && !ui && !delegated && !sizing && !source.contains("values") {
         return Default::default();
     }
@@ -331,7 +341,7 @@ pub(in crate::convert) fn told(
     let mut inherited = None;
     // An opening may calculate a reserved dimension from A or B. Reuse
     // assignments verified against its table before collecting its bounds.
-    if dialog && b.opening && loaded.settled.borrow().as_ref().is_some_and(|s| s.iter().any(|name| name.starts_with("ac_"))) {
+    if sizing_rules && b.opening && loaded.settled.borrow().as_ref().is_some_and(|s| s.iter().any(|name| name.starts_with("ac_"))) {
         let mut ctx = Context::for_part(catalog, loaded, &mut issues, entry, scripts, b);
         // Only a size replay retained by selection can contribute the
         // delegated settings. Share its symbolic pass with the dialog.
@@ -371,7 +381,9 @@ pub(in crate::convert) fn told(
         }
         context.lists.take().map(|lists| lists.finish(b)).unwrap_or_default()
     };
-    if ui || delegated {
+    // The lists have already been settled. Each page and each selector
+    // can rerun the entire dialog, so only visit them on the final pass.
+    if matches!(mode, Mode::Dialog) && (ui || delegated) {
         context.read_dialog(b, entry, scripts, &vars, delegated, &lists);
     }
     (lists, context.access.unwrap_or_default())

@@ -72,6 +72,16 @@ pub(super) fn on_worker(catalog: &Catalog, entry: &Entry) -> Conversion {
     read_on_worker(catalog, entry, None, &mut Sections::default()).0
 }
 
+/// Proven outputs of a size replay. A hidden count is considered a
+/// branch result only if the part's own settings never expose it.
+#[cfg(feature = "archicad")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Derived {
+    Cells,
+    Dimension(&'static str),
+    Count,
+}
+
 /// Script data and symbolic proofs for successive variants of a single part on one worker.
 #[derive(Default)]
 pub(super) struct Sections {
@@ -89,7 +99,10 @@ pub(super) struct Sections {
     #[cfg(feature = "archicad")]
     pub(super) counters: BTreeMap<String, Value>,
     #[cfg(feature = "archicad")]
-    pub(super) driven: BTreeSet<String>,
+    pub(super) driven: BTreeMap<String, Derived>,
+    /// Candidate assignments, checked against every table before publication.
+    #[cfg(feature = "archicad")]
+    pub(super) outputs: Option<gdl::outputs::Outputs>,
     /// Recompute a placement's own input bounds when trying the previous set
     /// of editable inputs. The bounds themselves are never inherited.
     #[cfg(feature = "archicad")]
@@ -291,14 +304,42 @@ fn read(
             };
             let opening_bounds = |builder: &mut Builder, held: &BTreeSet<String>, profiles: &BTreeSet<String>| -> Result<()> {
                 let mut probe = draft(held)?;
+                let selectors: BTreeSet<_> = profiles
+                    .difference(held)
+                    .filter(|name| {
+                        name.strip_prefix("Input_").and_then(|key| scripts.fields.get(key)).is_some_and(|(kind, _)| *kind == "integer")
+                    })
+                    .cloned()
+                    .collect();
+                if !selectors.is_empty() {
+                    // Establish the candidate selector's VALUES without
+                    // relying on its own branches. It must still declare
+                    // exactly that domain when made editable.
+                    let mut fixed = draft(&held.union(&selectors).cloned().collect())?;
+                    let (initial, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut fixed, gdl::lists::Mode::Values);
+                    let mut settings = builder.data.clone();
+                    dress(&mut settings, &scripts, dimensions(part), &initial);
+                    let mut limits = InputLimits::read(&settings);
+                    limits.choices.retain(|name, _| selectors.contains(name));
+                    if limits.choices.len() == selectors.len() {
+                        limits.profile = true;
+                        limits.bounds.clear();
+                        probe.shared.use_limits(Some(limits.into()));
+                    }
+                }
                 // Replay the selected placement's sizing settings exactly
                 // as the dialog will. A lost bound must reject the new field.
                 probe.size_trial = !profiles.is_empty() && builder.size_trial;
-                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, !profiles.is_empty());
+                let mode = if profiles.is_empty() { gdl::lists::Mode::Values } else { gdl::lists::Mode::Bounds };
+                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, mode);
                 let mut settings = builder.data.clone();
                 dress(&mut settings, &scripts, dimensions(part), &lists);
                 let mut limits = InputLimits::read(&settings);
-                limits.choices.clear();
+                limits.choices.retain(|name, _| selectors.contains(name));
+                if !selectors.is_empty() && probe.shared.limits.as_ref().is_none_or(|fixed| fixed.choices != limits.choices) {
+                    return Err("unavailable row selector".into());
+                }
+                limits.profile = !profiles.is_empty();
                 // A formula evaluated at today's size is not a bound. The
                 // section may have its own explicit, open-ended lower bound.
                 limits.bounds.retain(|name, span| {
@@ -306,7 +347,7 @@ fn read(
                         || name.starts_with("Input_") && !name.contains(' ')
                         || *span == (0., f64::INFINITY) && name.strip_suffix(" / 1000").is_some_and(|s| profiles.contains(s))
                 });
-                if !limits.bounds.is_empty() {
+                if !limits.bounds.is_empty() || limits.profile {
                     builder.shared.use_limits(Some(std::rc::Rc::new(limits)));
                 }
                 Ok(())
@@ -421,7 +462,7 @@ fn read(
                 })
                 && let (Ok(mut next), Ok(mut probe)) = (draft(&selected.held), draft(&selected.held))
             {
-                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
+                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, gdl::lists::Mode::Values);
                 let mut settings = next.data.clone();
                 dress(&mut settings, &scripts, dimensions(part), &lists);
                 next.shared.use_limits(Some(std::rc::Rc::new(InputLimits::read(&settings))));
@@ -514,16 +555,18 @@ fn read(
             let setback = placed && part.opening.as_ref().is_some_and(|o| o.reveal_mm.is_some()) && newly_fixed(host::REVEAL);
             if (rows || nominal || setback || !_sections.varying.is_empty()) && selected.builder.shared.limits.is_none() {
                 let mut differing = std::mem::take(&mut _sections.varying);
-                let mut profiles = BTreeSet::new();
+                let mut profiles = BTreeMap::new();
                 if rows && let Ok(mut probe) = draft(&selected.held) {
-                    let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
+                    let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, gdl::lists::Mode::Values);
                     for (name, list) in lists {
                         if part.is_opening()
-                            && list.range == Some([Some(0.), None])
-                            && list.expressions == [None, None]
-                            && scripts.fields.get(&name).is_some_and(|&(kind, value)| kind == "length" && value > 0.)
+                            && let Some(&(kind, value)) = scripts.fields.get(&name)
                         {
-                            profiles.insert(name.clone());
+                            if kind == "length" && value > 0. && list.range == Some([Some(0.), None]) && list.expressions == [None, None] {
+                                profiles.insert(name.clone(), true);
+                            } else if kind == "integer" && InputLimits::selector(&list, value) {
+                                profiles.insert(name.clone(), false);
+                            }
                         }
                         if let Some([Some(min), _]) = list.range
                             && matches!(min, 0. | 1.)
@@ -767,7 +810,7 @@ fn read(
             if !hole && !builder.has_geometry() && !held.is_empty() {
                 selection = Some(evidence.report(&held));
             }
-            let profile_limits = builder.shared.limits.clone().filter(|_| !_sections.profiles.is_empty()).map(|s| (s, builder.used()));
+            let profile_options = builder.shared.limits.clone().filter(|s| s.profile).map(|s| (s, builder.used()));
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             selection = evidence.describe(&held, &mut issues);
             if count == 0 && !held.is_empty() {
@@ -781,11 +824,19 @@ fn read(
             }
             let mut plain = draft(&kept)?;
             plain.size_trial = size_trial;
+            if let Some((limits, _)) = &profile_options {
+                plain.shared.use_limits(Some(InputLimits { profile: true, choices: limits.choices.clone(), ..Default::default() }.into()));
+            }
             // Lists and access follow this placement. The next one must start
             // with the original branch selection, not the extra profile input.
             kept.extend(offset);
-            let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain, true);
+            let (lists, access) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut plain, gdl::lists::Mode::Dialog);
             if placed && size_trial && !part.is_opening() && !_sections.driven.is_empty() && held.len() <= 128 {
+                _sections.driven.retain(|key, derived| match derived {
+                    Derived::Cells => true,
+                    Derived::Dimension(axis) => def["parameters"].as_array().is_some_and(|p| p.iter().any(|field| field["name"] == *axis)),
+                    Derived::Count => access.concealed(&plain, key),
+                });
                 let mut counters = Vec::new();
                 for label in &held {
                     let Some(key) = label.strip_prefix("Input_") else { continue };
@@ -824,7 +875,7 @@ fn read(
                 return Err(format!("object exceeds the model limit of {MAX_INPUTS} parameters"));
             }
             dress(&mut def, &scripts, dimensions(part), &lists);
-            if let Some((limits, used)) = profile_limits
+            if let Some((limits, used)) = profile_options
                 && !InputLimits::read(&def).covers(&limits, &used)
             {
                 return Err("unavailable row constraints".into());
@@ -839,6 +890,14 @@ fn read(
                     field["input"] = json!({"id":raw.to_lowercase()});
                 }
                 field["input"]["valid_if"] = json!(test);
+            }
+            if placed
+                && !part.is_opening()
+                && part.signature == "GSYM"
+                && gdl::outputs::applicable(&def, &scripts)
+                && let Ok(probe) = draft(&held)
+            {
+                _sections.outputs = gdl::outputs::probe(catalog, &loaded, entry, &scripts, &def, probe);
             }
             // Only the choices actually delivered to the editor constrain a surface switch.
             if !gdl::materials::covered(&def, &material_lists) && !issues.iter().any(|issue| issue == "material requires mapping") {
@@ -1028,7 +1087,7 @@ fn limit(about: &mut Value, list: &gdl::lists::List, input: &Value) {
             "integer" => json!(x as i64),
             _ => json!(own(x)),
         };
-        if kind == "integer" && list.items.iter().any(|(x, _)| x.fract() != 0. || x.abs() > 1e9) {
+        if kind == "integer" && !InputLimits::integer_items(list) {
             return;
         }
         about["choices"] = list.items.iter().map(|(x, _)| value(*x)).collect();
@@ -1044,7 +1103,9 @@ fn limit(about: &mut Value, list: &gdl::lists::List, input: &Value) {
 #[cfg(feature = "archicad")]
 #[derive(Default)]
 struct InputLimits {
-    /// Dynamic bounds delivered to the editor. They are never used as
+    /// A finite row selector is usable while replaying its own branches.
+    profile: bool,
+    /// Dynamic bounds delivered by the editor. They are never used as
     /// unconditional bounds during symbolic translation.
     expressions: BTreeSet<(String, &'static str)>,
     choices: BTreeMap<String, Vec<f64>>,
@@ -1053,14 +1114,28 @@ struct InputLimits {
 
 #[cfg(feature = "archicad")]
 impl InputLimits {
+    const MAX_CHOICES: usize = 16;
+
+    fn integer_items(list: &gdl::lists::List) -> bool {
+        list.items.iter().all(|(x, _)| x.fract() == 0. && x.abs() <= 1e9)
+    }
+
+    fn selector(list: &gdl::lists::List, value: f64) -> bool {
+        list.range.is_none()
+            && (2..=Self::MAX_CHOICES).contains(&list.items.len())
+            && Self::integer_items(list)
+            && list.items.iter().any(|(x, _)| *x == value)
+    }
+
     /// A replay can add dependencies to a range but must still express both
-    /// ends. A constant bound used in a proof stays exact.
+    /// ends. A constant bound or finite domain used in a proof stays exact.
     fn covers(&self, prior: &Self, active: &BTreeSet<String>) -> bool {
         prior.expressions.iter().all(|item| !active.contains(&item.0) || self.expressions.contains(item))
             && prior
                 .bounds
                 .iter()
                 .all(|(k, span)| !active.contains(k.strip_suffix(" / 1000").unwrap_or(k)) || self.bounds.get(k) == Some(span))
+            && prior.choices.iter().all(|(k, choices)| self.choices.get(k) == Some(choices))
     }
 
     fn read(settings: &Value) -> Self {
@@ -1074,7 +1149,7 @@ impl InputLimits {
                 }
             }
             if field["kind"] == "integer"
-                && let Some(items) = input["choices"].as_array().filter(|v| (1..=16).contains(&v.len()))
+                && let Some(items) = input["choices"].as_array().filter(|v| (1..=Self::MAX_CHOICES).contains(&v.len()))
                 && let Some(values) = items.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()
             {
                 limits.choices.insert(name.to_owned(), values);
@@ -1094,6 +1169,22 @@ impl InputLimits {
         }
         limits
     }
+}
+
+#[cfg(all(test, feature = "archicad"))]
+#[test]
+fn branch_search_placed_profile_ranks_only_admissible_integer_domains() {
+    let mut list = gdl::lists::List { items: (1..=16).map(|i| (f64::from(i), String::new())).collect(), ..Default::default() };
+    assert!(InputLimits::selector(&list, 3.));
+    assert!(!InputLimits::selector(&list, 0.));
+    list.items.push((17., String::new()));
+    assert!(!InputLimits::selector(&list, 3.));
+    list.items.truncate(3);
+    list.items[1].0 = 2.5;
+    assert!(!InputLimits::selector(&list, 3.));
+    list.items[1].0 = 2.;
+    list.range = Some([Some(1.), Some(3.)]);
+    assert!(!InputLimits::selector(&list, 3.));
 }
 
 /// The names a formula reads, among its functions.
@@ -1603,9 +1694,9 @@ struct Builder {
     size_sources: [Option<String>; 2],
     /// One final attempt to derive the dimensions of a placed opening from a macro.
     size_trial: bool,
-    /// Arrays whose coordinates followed a dimension through a parameter edit.
+    /// Coordinates and dependent values verified by the size replay.
     #[cfg(feature = "archicad")]
-    driven: BTreeSet<String>,
+    driven: BTreeMap<String, Derived>,
     /// Those that name an attribute of the user's: the kind of each, and what the part's own number is.
     named: BTreeMap<String, (&'static str, String)>,
 }
@@ -1664,7 +1755,7 @@ impl Builder {
             size_sources: Default::default(),
             size_trial: false,
             #[cfg(feature = "archicad")]
-            driven: BTreeSet::new(),
+            driven: BTreeMap::new(),
             named: Default::default(),
         }
     }

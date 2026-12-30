@@ -31,6 +31,7 @@ mod snaps;
 use snaps::plan_point;
 mod mass;
 pub(super) mod materials;
+pub(super) mod outputs;
 mod polyops;
 mod prism;
 mod profiles;

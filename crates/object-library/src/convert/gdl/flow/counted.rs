@@ -193,7 +193,10 @@ fn table(b: &Builder, scope: &Scope<'_>, body: &Lines, counter: &str, bound: &st
     }
     let name = body.first()?.1.split_once('[')?.0.trim().to_ascii_lowercase();
     if name == counter
-        || !local_name(&b.vars, &name)
+        // An early return can mark a previously deferred local as
+        // assigned. Only a table already guarded against all reads may
+        // be written again without proving a fresh local name.
+        || !local_name(&b.vars, &name) && !scope.outputs.0.contains(&name)
         || tagged(&b.vars, "array:", &name)?.as_str() != "0,0"
         || scope.parameters.iter().any(|k| k == counter || k == &name || k.strip_prefix("array:") == Some(name.as_str()))
         || words(bound).any(|word| word.eq_ignore_ascii_case(counter) || word.eq_ignore_ascii_case(&name))
@@ -317,8 +320,27 @@ mod tests {
 
     fn ranges(code: &str) -> (BTreeMap<String, lists::List>, Builder) {
         let (entry, scripts, mut b) = panel(code);
-        let (lists, _) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, false);
+        let (lists, _) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, lists::Mode::Values);
         (lists, b)
+    }
+
+    #[test]
+    fn parameter_tables_reused_after_a_branch_still_block_all_reads() {
+        let (entry, _, mut b) = panel("");
+        let mut scope = Scope::new(&entry, "VLSC", Frame::default());
+        let body = vec![(1, "stops[j][1]=j*0.1".to_owned())];
+        b.vars.insert("array:stops".into(), "0,0".into());
+        let assign = |b: &mut Builder, scope: &mut Scope<'_>| output(b, scope, &body, "j", "panes", "Input_panes").unwrap();
+        b.vars.known.insert("stops".into());
+        assert!(!assign(&mut b, &mut scope));
+        b.vars.known.remove("stops");
+        assert!(assign(&mut b, &mut scope));
+        b.vars.known.insert("stops".into());
+        assert!(assign(&mut b, &mut scope));
+        assert!(scope.outputs.check("stops[1][1]").is_err());
+        assert!(scope.outputs.check("vardim1(stops)").is_err());
+        scope.parameters.push("stops".into());
+        assert!(!assign(&mut b, &mut scope));
     }
 
     #[test]

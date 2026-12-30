@@ -313,7 +313,7 @@ impl Context<'_> {
                 normal.partial = true;
                 continue;
             }
-            normal.group_selection(id, variants);
+            normal.group_selection(id, variants, &b.shared);
         }
         b.vars = previous;
         self.access = Some(normal);
@@ -321,27 +321,38 @@ impl Context<'_> {
 }
 
 impl Access {
-    /// Only plain fields unique to a single selection belong in its group.
-    /// Keep shared controls once, and use VALUES order even when the file
-    /// was saved with a different item selected.
-    fn group_selection(&mut self, id: u32, mut variants: Vec<(String, Vec<Field>)>) {
+    /// Only direct fields unique to a single selection belong in its group.
+    /// Retain the guards of shared profile controls until apply() resolves
+    /// local names and compares their actual visibility expressions.
+    fn group_selection(&mut self, id: u32, mut variants: Vec<(String, Vec<Field>)>, shared: &Shared) {
         let mut counts = BTreeMap::<String, usize>::new();
+        let mut guarded = BTreeSet::new();
         for field in self.fields.iter().filter(|f| f.page.id == id).chain(variants.iter().flat_map(|(_, fields)| fields)) {
             *counts.entry(field.name.clone()).or_default() += 1;
+            if field.direct && field.guard.as_deref().is_some_and(|g| super::cases::mentions_profile(shared, g)) {
+                guarded.insert(field.name.clone());
+            }
         }
         let unique = |f: &Field| f.direct && f.page.id == id && counts.get(&f.name) == Some(&1);
-        let Some(start) = self.fields.iter().position(unique) else { return };
+        let start = self
+            .fields
+            .iter()
+            .position(unique)
+            .or_else(|| self.fields.iter().rposition(|f| f.page.id == id).map(|i| i + 1))
+            .unwrap_or(self.fields.len());
+        let mut repeated = Vec::new();
         for (title, fields) in &mut variants {
             if fields.is_empty() {
                 fields.extend(self.fields.extract_if(.., |f| unique(f)));
             } else {
+                repeated.extend(fields.extract_if(.., |f| f.direct && f.page.id == id && !unique(f) && guarded.contains(&f.name)));
                 fields.retain(unique);
             }
             for field in fields {
                 field.group = if field.group.is_empty() { title.clone() } else { source::line(&format!("{title} / {}", field.group)) };
             }
         }
-        self.fields.splice(start..start, variants.into_iter().flat_map(|(_, fields)| fields));
+        self.fields.splice(start..start, variants.into_iter().flat_map(|(_, fields)| fields).chain(repeated));
     }
 
     /// Only one direct call with PARAMETERS ALL has a known correspondence
@@ -523,7 +534,8 @@ impl Access {
                 } else {
                     self.layout.visit(&page)?;
                 }
-                let literal = !self.unknown_page && b.guard.is_none() && caption(field).is_some_and(|s| s.eq_ignore_ascii_case(&name));
+                let quoted = caption(field).is_some_and(|s| s.eq_ignore_ascii_case(&name));
+                let literal = !self.unknown_page && b.guard.is_none() && quoted;
                 if literal
                     && op == "ui_infield{3}"
                     && args.get(5) == Some(&"8")
@@ -531,7 +543,18 @@ impl Access {
                 {
                     self.selections.push(selection);
                 }
-                let direct = literal && op == "ui_infield" && args.len() == 5;
+                let control = format!("Input_{name}");
+                let selector = b.shared.limits.as_ref().is_some_and(|s| s.profile && s.choices.contains_key(&control));
+                // UI_INFIELD{4} accepts the parameter name as a string
+                // expression. Keep its page and guard only when the resolved
+                // name still binds the caller's own selector.
+                let plain = op == "ui_infield" && args.len() == 5;
+                let profile_guard = || b.guard.as_deref().is_some_and(|g| super::cases::mentions_profile(&b.shared, g));
+                let direct = !self.unknown_page
+                    && (plain && quoted && (b.guard.is_none() || profile_guard())
+                        || selector
+                            && (op == "ui_infield{4}" || op == "ui_infield{3}" && (quoted || field.trim().eq_ignore_ascii_case(&name)))
+                            && b.vars.get(&name) == Some(&control));
                 self.partial |= rect.is_none();
                 self.fields.push(Field {
                     name,
@@ -551,11 +574,15 @@ impl Access {
         Ok(())
     }
 
+    pub(in crate::convert) fn concealed(&self, b: &Builder, key: &str) -> bool {
+        !self.partial && self.condition(b, key, true).is_ok_and(|test| test == "1") && !self.fields.iter().any(|f| f.name == key)
+    }
+
     pub(in crate::convert) fn unrestricted(&self, b: &Builder, key: &str) -> bool {
         !self.partial && [false, true].into_iter().all(|hide| self.condition(b, key, hide).is_ok_and(|test| test == "0"))
     }
 
-    fn condition(&self, b: &Builder, key: &str, hide: bool) -> Result<String> {
+    pub(super) fn condition(&self, b: &Builder, key: &str, hide: bool) -> Result<String> {
         let mut state = "0".to_owned();
         if self.direct.as_ref().is_some_and(|names| !names.contains(key)) {
             return Ok(state);
@@ -805,7 +832,7 @@ mod tests {
         loaded.macros.borrow_mut().insert(("panel".into(), String::new(), String::new()), (0, std::rc::Rc::new(called)));
         caller.by_role.insert("1DSC".into(), master.into());
         caller.by_role.insert("VLSC".into(), rules.into());
-        let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b, true);
+        let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b, lists::Mode::Dialog);
         let mut issues = Vec::new();
         let sizes = [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")];
         assert!(access.apply(&b, &mut def, sizes, &mut issues).is_empty());
@@ -938,7 +965,7 @@ mod tests {
                     b.vars.insert(format!("key{i}"), "1".into());
                 }
             }
-            let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, true);
+            let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, lists::Mode::Dialog);
             assert_eq!(access.partial, short);
             assert_eq!(access.fields.len(), if short { 1 } else { 2 });
             assert_eq!(access.fields[0].name, "frame");
@@ -946,6 +973,91 @@ mod tests {
                 assert_eq!(access.fields[1].name, "bars");
                 assert!(b.unset.borrow().is_empty(), "{:?}", b.unset);
             }
+        }
+    }
+
+    #[test]
+    fn branch_search_placed_profile_bounds_skip_dialog_pages_without_changing_values() {
+        let read = |mode| {
+            let entry = Entry { path: "Panel.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+            let mut scripts = source::Scripts::default();
+            let mut b = Builder::new();
+            scripts.scalar("bars", "integer", 3.).unwrap();
+            scripts.scalar(CURRENT_PAGE, "integer", 1.).unwrap();
+            b.vars.insert(CURRENT_PAGE.into(), "1".into());
+            b.vars.insert("bars".into(), "Input_bars".into());
+            b.input("Input_bars", "integer", json!(3)).unwrap();
+            scripts.by_role.insert("VLSC".into(), "values 'bars' 2,3,7\nhideparameter 'bars'".into());
+            scripts.by_role.insert(
+                "UISC".into(),
+                "ui_current_page gs_ui_current_page\nui_page 1,-1,'Section'\nui_page 2,1,'Grid'\n\
+                  if gs_ui_current_page=2 then ui_infield 'bars',0,0,120,18"
+                    .into(),
+            );
+            let (limits, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, mode);
+            (limits, access.fields.len(), b.steps)
+        };
+        let (probe, before, steps) = read(lists::Mode::Bounds);
+        let (finalized, fields, full) = read(lists::Mode::Dialog);
+        assert_eq!(probe["bars"].items.len(), 3);
+        assert_eq!(probe, finalized);
+        assert_eq!((before, fields), (0, 1));
+        assert!(steps < full);
+    }
+
+    #[test]
+    fn branch_search_placed_profile_dialog_search_retains_controls_on_both_panels() {
+        use crate::convert::InputLimits;
+        use openarchistudio_oas::formula::eval;
+        let entry = Entry { path: "Grid.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        let mut b = Builder::new();
+        let mut limits = InputLimits { profile: true, ..Default::default() };
+        for key in ["pattern", "bars", "rails", "common"] {
+            scripts.scalar(key, "integer", 2.).unwrap();
+            b.input(&format!("Input_{key}"), "integer", json!(2)).unwrap();
+            b.vars.insert(key.into(), format!("Input_{key}"));
+        }
+        limits.choices.insert("Input_pattern".into(), vec![1., 2., 3.]);
+        b.shared.use_limits(Some(limits.into()));
+        for (key, n) in [(CURRENT_PAGE, 4), ("side", 1)] {
+            scripts.scalar(key, "integer", f64::from(n)).unwrap();
+            b.vars.insert(key.into(), n.to_string());
+        }
+        scripts.by_role.insert(
+            "VLSC".into(),
+            "values 'side' 1,2\nvalues 'pattern' 1,2,3\nhideparameter 'bars','rails','pattern'\nlock 'rails'".into(),
+        );
+        scripts.by_role.insert(
+            "UISC".into(),
+            "ui_current_page gs_ui_current_page\nui_page 4,-1,'Panel'\n\
+             ui_infield{3} 'side',0,0,120,18,8,'',0,1,20,20,0,0,1,'Left',1,2,'Right',2\n\
+             if side = 1 then\n\
+             for j=1 to 3\npicked=j\nif pattern=j then j=3\nnext j\n\
+             fieldName='pattern'\nui_infield{4} fieldName,0,20,120,18,8,'',0,1,20,20,0,0,1,'A',1,2,'B',2,3,'C',3\n\
+             if picked=2 and j=4 then ui_infield 'bars',0,40,120,18\n\
+             if pattern=1 then ui_infield 'common',0,60,120,18\n\
+             else\nui_infield 'rails',0,20,120,18\n\
+             if pattern=3 then ui_infield 'common',0,60,120,18\nendif"
+                .into(),
+        );
+        let mut def = b.data.clone();
+        let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, lists::Mode::Dialog);
+        access.apply(&b, &mut def, [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")], &mut Vec::new());
+        let fields = def["parameters"].as_array().unwrap();
+        let group = |i: usize| &fields[i]["input"]["controls"][0]["group"];
+        assert_eq!(group(0), "Left");
+        assert_eq!(group(1), "Left");
+        assert_eq!(group(2), "Right");
+        let common = fields[3]["input"]["controls"].as_array().unwrap();
+        assert_eq!(common.len(), 2);
+        assert!(common.iter().all(|c| c["group"].is_null()));
+        assert_ne!(common[0]["show"], common[1]["show"]);
+        assert_eq!(fields[0]["input"]["hidden"], "1");
+        assert_eq!(fields[2]["input"]["locked"], "1");
+        let visible = fields[1]["input"]["controls"][0]["show"].as_str().unwrap();
+        for n in [1., 2., 3.] {
+            assert_eq!(eval(visible, &mut |k| (k == "Input_pattern").then_some(n).ok_or_else(String::new)).unwrap(), f64::from(n == 2.));
         }
     }
 
@@ -992,7 +1104,7 @@ mod tests {
                 ),
             );
             let mut def = b.data.clone();
-            let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b, true);
+            let (_, access) = lists::told(&catalog, &loaded, &entry("Main.gsm"), &caller, &mut b, lists::Mode::Dialog);
             assert_eq!(b.vars.get("pick"), Some(&initial.to_string()));
             assert!(access.apply(&b, &mut def, [("A", "Width"), ("B", "Depth"), ("ZZYZX", "Height")], &mut Vec::new()).is_empty());
             let fields = def["parameters"].as_array().unwrap();
@@ -1226,7 +1338,7 @@ ui_infield 'gap',50,0,50,18",
             if calculated {
                 def["parameters"][0] = json!({"name":"Width","kind":"length","formula":"Input_span"});
             }
-            let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, true);
+            let (_, access) = lists::told(&Catalog::default(), &Loaded::default(), &entry, &scripts, &mut b, lists::Mode::Dialog);
             access.apply(&b, &mut def, sizes, &mut Vec::new());
             def["parameters"].take()
         };

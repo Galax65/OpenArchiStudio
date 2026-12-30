@@ -239,10 +239,10 @@ impl Loaded {
         names
     }
 
-    /// Look for a section size used in a product with a
+    /// Look for a selector or section size used in a product with a
     /// restored row count. The companion size may be governed by the
     /// same access rule. Neither hint alone can admit an input.
-    pub(in crate::convert) fn row_profiles(&self, b: &Builder, restored: &BTreeSet<String>, names: &BTreeSet<String>) -> Vec<String> {
+    pub(in crate::convert) fn row_profiles(&self, b: &Builder, restored: &BTreeSet<String>, names: &BTreeMap<String, bool>) -> Vec<String> {
         let counts: BTreeSet<_> = b.data["parameters"]
             .as_array()
             .into_iter()
@@ -262,17 +262,18 @@ impl Loaded {
                 continue;
             }
             for (_, line) in program.lines.iter() {
-                if line.contains('*') {
+                let product = line.contains('*');
+                if product || token(line).eq_ignore_ascii_case("if") {
                     let line = line.to_lowercase();
-                    if words(&line).any(|s| counts.contains(s)) {
-                        for key in words(&line).filter(|k| names.contains(*k)) {
+                    if (product || line.contains("glob_modpar_name")) && words(&line).any(|s| counts.contains(s)) {
+                        for key in words(&line).filter(|k| names.get(*k).is_some_and(|size| product || !size)) {
                             *rank.entry(key.to_owned()).or_default() += 1;
                         }
                     }
                 }
                 if pairs.len() < 128 && line.contains(',') && matches!(op(line).as_ref(), "lock" | "hideparameter") {
                     let line = line.to_lowercase();
-                    let mut sizes = words(&line).filter(|s| names.contains(*s));
+                    let mut sizes = words(&line).filter(|s| names.get(*s) == Some(&true));
                     if let (Some(a), Some(b), None) = (sizes.next(), sizes.next(), sizes.next()) {
                         pairs.insert((a.to_owned(), b.to_owned()));
                     }
@@ -288,7 +289,7 @@ impl Loaded {
             }
         }
         let mut found: Vec<_> = rank.keys().chain(&secondary).collect();
-        found.sort_by_key(|k| std::cmp::Reverse(rank.get(*k).copied().unwrap_or_default()));
+        found.sort_by_key(|k| (!names[*k], std::cmp::Reverse(rank.get(*k).copied().unwrap_or_default())));
         found.into_iter().map(|k| format!("Input_{k}")).collect()
     }
 
@@ -859,6 +860,43 @@ pub(super) fn guard(shared: &Shared, parent: &Option<String>, cond: &str) -> Res
 
 pub(super) fn negated(test: &str) -> String {
     format!("not({test})")
+}
+
+/// On a bounded dialog search, assigning the exact final index ends
+/// that arm without changing the value of the counter after NEXT.
+/// A preceding conditional pass leaves its own guard around the update.
+fn continue_search(shared: &Shared, running: &Option<String>, counter: &str, current: f64, stop: f64) -> Option<String> {
+    if current.fract() != 0. || stop.fract() != 0. || !(0. ..=64.).contains(&current) || !(current..=64.).contains(&stop) {
+        return None;
+    }
+    let mut value = counter.to_owned();
+    for _ in 0..2 {
+        let local = shared.formula(&value);
+        let expr = local.as_deref().unwrap_or(&value);
+        let body = expr.strip_prefix("if(")?.strip_suffix(')')?;
+        let args = arguments(body).ok()?;
+        let [test, yes, no] = args[..] else {
+            return None;
+        };
+        let at = |s: &str| s.parse::<f64>().ok();
+        if running.as_deref() == Some(test) && at(no) == Some(current) {
+            if at(yes) == Some(stop) {
+                return Some("0".into());
+            }
+            value = yes.to_owned();
+            continue;
+        }
+        let keep = match (at(yes), at(no)) {
+            (Some(a), Some(b)) if a == stop && b == current => false,
+            (Some(a), Some(b)) if a == current && b == stop => true,
+            _ => return None,
+        };
+        if !cases::mentions_profile(shared, test) {
+            return None;
+        }
+        return Some(if keep { test.into() } else { negated(test) });
+    }
+    None
 }
 
 fn finite(n: f64) -> Result<f64> {
@@ -1909,6 +1947,12 @@ impl Context<'_> {
                     // What the arms around this one say already.
                     let known = if number(&test).is_err() { cases::settled(&b.shared, &b.guard, &test) } else { None };
                     let mut test = known.map_or(test, |x| u8::from(x != 0.).to_string());
+                    if number(&test).is_err()
+                        && b.shared.limits.as_ref().is_some_and(|s| s.profile)
+                        && cases::excluded_by_choices(&b.shared, &None, &test)
+                    {
+                        test = "0".into();
+                    }
                     if scope.role == "3DSC"
                         && !scope.in_master
                         && !b.in_pass
@@ -2170,15 +2214,33 @@ impl Context<'_> {
                     if step == 0. {
                         return Err("zero loop step".into());
                     }
+                    let mut running: Option<String> = None;
                     while if step > 0. { current <= stop } else { current >= stop } {
                         b.step()?;
                         b.vars.insert(var.clone(), current.to_string());
-                        let exit = self.block(b, scope, &rest[..i], depth + 1, n)?;
+                        let exit = match &running {
+                            Some(test) => self.branch(b, scope, test, [&rest[..i], &[]], depth + 1, n)?,
+                            None => self.block(b, scope, &rest[..i], depth + 1, n)?,
+                        };
                         (dead, back) = (either(&b.shared, dead, exit.dead)?, either(&b.shared, back, exit.back)?);
                         if exit.next != Next::Run {
                             return Ok(Exit { next: exit.next, dead, back });
                         }
-                        let now = b.fixed::<f64>(b.vars.get(&var).ok_or("dynamic loop counter")?, "dynamic loop counter")?;
+                        let next = b.vars.get(&var).ok_or("dynamic loop counter")?;
+                        if scope.role == "UISC"
+                            && step == 1.
+                            && next.parse::<f64>().is_err()
+                            && let Some(test) = continue_search(&b.shared, &running, next, current, stop)
+                        {
+                            if test == "0" {
+                                current = stop + step;
+                                break;
+                            }
+                            running = guard(&b.shared, &running, &test)?;
+                            current += step;
+                            continue;
+                        }
+                        let now = b.fixed::<f64>(next, "dynamic loop counter")?;
                         if conditional && now != current {
                             return Err("dynamic loop counter".into());
                         }
@@ -2443,10 +2505,20 @@ impl Context<'_> {
             (scope.offsets, scope.paths) = self.popped(b, routes)?;
             return Ok(true);
         }
-        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-            return Ok(false);
-        }
-        let Some(value) = b.vars.get(&name) else { return Ok(false) };
+        let shifted;
+        let value = if name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            let Some(value) = b.vars.get(&name) else { return Ok(false) };
+            value
+        } else {
+            // The same whole counter may pop a fixed extra frame. Keep
+            // exactly one scalar and a literal, never a buffer operation.
+            let Some((counter, amount)) = name.split_once(['+', '-']) else { return Ok(false) };
+            if !expr::identifier(counter.trim()) || !b.vars.contains_key(counter.trim()) || amount.trim().parse::<u16>().is_err() {
+                return Ok(false);
+            }
+            shifted = expr(b, argument)?;
+            &shifted
+        };
         if number(value).is_ok() || cases::settled(&b.shared, &b.guard, value).is_some() {
             return Ok(false);
         }
@@ -2674,6 +2746,16 @@ impl Context<'_> {
         test: &str,
         mut run: impl FnMut(&mut Self, &mut Builder, &mut Scope<'_>, bool) -> Result<Exit>,
     ) -> Result<Exit> {
+        let shorter = (scope.role == "UISC").then(|| cases::simple_choice(&b.shared, test)).flatten();
+        let test = shorter.as_deref().unwrap_or(test);
+        // The loop bound may be fixed on just this arm of a finite
+        // selector. Building the other arm could invent an impossible
+        // coordinate stack and a spurious failure of DEL.
+        if b.shared.limits.as_ref().is_some_and(|s| s.profile && !s.choices.is_empty())
+            && let Some(x) = cases::settled(&b.shared, &b.guard, test)
+        {
+            return run(self, b, scope, x != 0.);
+        }
         let live = prune::paths(b, scope, test);
         if let Some([on, off]) = live
             && (on == 0 || off == 0)
@@ -2892,6 +2974,24 @@ fn coordinate_variables_restart_at_each_origin_and_only_commit_the_last_statemen
     assert_eq!(changes["pen"], None);
     assert_eq!(b.vars["pen"], "3");
     assert!(!b.vars.contains_key("local"));
+}
+
+#[test]
+fn coordinate_ranges_fixed_extra_offset_preserves_every_pop_depth() {
+    let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+    let mut context = Context::new(&catalog, &loaded, &mut issues);
+    let entry = Entry::default();
+    let mut scope = Scope::new(&entry, "3DSC", Frame::default());
+    scope.offsets.resize(4, Frame::default());
+    let mut b = Builder::new();
+    b.shared.on = true;
+    b.vars.insert("layers".into(), "if(Flag,1,2)".into());
+    assert!(!context.pop_counted(&mut b, &mut scope, "layers+Other").unwrap());
+    assert!(!context.pop_counted(&mut b, &mut scope, "layers+get(1)").unwrap());
+    assert!(context.pop_counted(&mut b, &mut scope, "layers + 1").unwrap());
+    let mut depths = scope.paths.iter().map(|(_, stack)| stack.len()).collect::<Vec<_>>();
+    depths.sort_unstable();
+    assert_eq!(depths, [1, 2]);
 }
 
 #[test]
@@ -3259,14 +3359,43 @@ fn branch_search_placed_profile_keeps_a_repeated_size_limit_in_one_expression() 
 }
 
 #[test]
+fn branch_search_placed_profile_search_stops_at_the_last_position_and_nowhere_else() {
+    let mut shared = Shared::default();
+    let mut limits = crate::convert::InputLimits { profile: true, ..Default::default() };
+    for key in ["Input_left", "Input_right"] {
+        limits.choices.insert(key.into(), vec![1., 2., 3.]);
+    }
+    shared.use_limits(Some(limits.into()));
+    let first = continue_search(&shared, &None, "if(Input_left=2,4,1)", 1., 4.);
+    assert_eq!(first.as_deref(), Some("not(Input_left=2)"));
+    let next = |counter| continue_search(&shared, &first, counter, 2., 4.);
+    assert_eq!(next("if(not(Input_left=2),if(Input_right=1,4,2),2)").as_deref(), Some("not(Input_right=1)"));
+    assert_eq!(next("if(not(Input_left=2),4,2)").as_deref(), Some("0"));
+    assert!(next("if(Input_right=1,3,2)").is_none());
+    assert!(next("if(Input_right=1,5,2)").is_none());
+    assert!(next("if(Input_right=1,1,2)").is_none());
+    assert!(next("if(Other,4,2)").is_none());
+    assert!(next("if(Input_right=1,4,Other)").is_none());
+}
+
+#[test]
 fn branch_search_placed_profile_ranks_only_settings_of_recovered_counts() {
-    let source = "allowance = (bars-1)*rail\nlock 'rail','flange'\nspan=(tiers+1)*unrelated";
+    let source = "allowance = (bars-1)*rail*(pattern=4)\n\
+                  lock 'rail','flange'\n\
+                  if GLOB_MODPAR_NAME='Bars' or GLOB_MODPAR_NAME='Panel' then update=1\n\
+                  span=(tiers+1)*unrelated";
     let loaded = Loaded::default();
     loaded.program("Frame.gsm", "VLSC", source).unwrap();
     let mut b = Builder::new();
     b.input("Input_bars", "integer", json!(6)).unwrap();
     b.input("Input_tiers", "integer", json!(2)).unwrap();
-    let names = BTreeSet::from(["rail".into(), "flange".into(), "unrelated".into()]);
+    let names = BTreeMap::from([
+        ("rail".into(), true),
+        ("flange".into(), true),
+        ("pattern".into(), false),
+        ("panel".into(), false),
+        ("unrelated".into(), true),
+    ]);
     let found = loaded.row_profiles(&b, &BTreeSet::from(["Input_bars".to_owned()]), &names);
-    assert_eq!(found, ["Input_rail", "Input_flange"]);
+    assert_eq!(found, ["Input_rail", "Input_flange", "Input_panel", "Input_pattern"]);
 }

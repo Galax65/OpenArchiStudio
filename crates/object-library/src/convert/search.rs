@@ -531,16 +531,25 @@ pub(super) fn row_profiles(
     if found.attempt.stopped.contains(&true) || host_cuts(&found.builder) == 0 {
         return restored;
     }
-    for key in names.into_iter().take(2) {
-        if !found.held.contains(&key) {
-            continue;
-        }
+    // The members of one profile usually change together. Try that
+    // drawing once. Reserve at least half the allowance for individual
+    // controls if a single incompatible setting spoils the group.
+    let names: Vec<_> = names.into_iter().take(6).filter(|k| found.held.contains(k)).collect();
+    let batch = (names.len() > 1 && left / 2 >= found.builder.steps).then(|| names.iter().cloned().collect::<BTreeSet<_>>());
+    for keys in batch.into_iter().chain(names.into_iter().map(|name| BTreeSet::from([name]))) {
         if left < found.builder.steps {
             break;
         }
-        let mut held = found.held.clone();
-        held.remove(&key);
-        let Ok(next) = run(held, left) else { break };
+        let all = keys.len() > 1;
+        let allowance = if all { left / 2 } else { left };
+        let held = found.held.difference(&keys).cloned().collect();
+        let Ok(next) = run(held, allowance) else {
+            if all {
+                left -= allowance;
+                continue;
+            }
+            break;
+        };
         left = left.saturating_sub(next.builder.steps);
         let (a, b) = (&found.builder, &next.builder);
         if !compatible_opening(found, &next)
@@ -552,14 +561,18 @@ pub(super) fn row_profiles(
             || a.plan_valid_if != b.plan_valid_if
             || a.edge_valid_if != b.edge_valid_if
             || a.shared.limits.as_ref().is_some_and(|prior| b.shared.limits.as_ref().is_none_or(|next| !next.covers(prior, &a.used())))
-            || !preserves(a, b, &BTreeSet::from([key.clone()]))
+            || !preserves(a, b, &keys)
+            || all && !b.used().is_superset(&keys)
             || !keeps_view_controls(a, b)
             || !rows::same_rows(part, found, &next)
         {
             continue;
         }
-        restored.insert(key);
+        restored.extend(keys);
         *found = next;
+        if all {
+            break;
+        }
     }
     restored
 }
@@ -3295,8 +3308,10 @@ mod tests {
     #[test]
     fn branch_search_placed_profile_replays_both_views_and_preserves_existing_rows() {
         let names = ["Input_web", "Input_flange"].map(str::to_owned);
-        for fault in ["", "pitch", "control", "cut", "plan", "surface", "extra", "stopped", "range"] {
+        for fault in ["", "pitch", "control", "cut", "plan", "surface", "extra", "stopped", "range", "unused"] {
+            let calls = std::cell::Cell::new(0);
             let run = |held: BTreeSet<String>, left: usize| {
+                calls.set(calls.get() + 1);
                 let mut builder = Builder::new();
                 builder.limit = left;
                 builder.steps = 10;
@@ -3330,6 +3345,7 @@ mod tests {
                         "cut" => builder.data["forms"][1]["to"] = json!(47),
                         "plan" => builder.data["symbols"][0]["line"][0][0] = json!(1),
                         "surface" => first["from"] = json!(18),
+                        "unused" => first["from"] = json!(0),
                         "extra" => builder.data["forms"].as_array_mut().unwrap().push(json!({"to":9})),
                         "stopped" => stopped[1] = true,
                         _ => {}
@@ -3342,8 +3358,10 @@ mod tests {
                     notes: vec![],
                 })
             };
-            let mut selected = run(BTreeSet::from(names.clone()), 24).unwrap();
+            let mut selected = run(BTreeSet::from(names.clone()), 40).unwrap();
             let recovered = row_profiles(&run, &mut selected, &crate::Part::default(), names.to_vec());
+            // The initial drawing, one batch and only on failure two singles.
+            assert_eq!(calls.get(), if fault.is_empty() { 2 } else { 4 }, "{fault}");
             assert!(recovered.contains("Input_web"));
             assert_eq!(recovered.contains("Input_flange"), fault.is_empty(), "{fault}");
             assert!(selected.builder.used().contains("Input_rows"));

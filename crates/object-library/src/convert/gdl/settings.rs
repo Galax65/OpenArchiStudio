@@ -313,7 +313,7 @@ impl Context<'_> {
         if cells && updates.is_empty() {
             return false;
         }
-        b.driven.extend(updates.keys().filter_map(|cell| cell.split_once('[').map(|(key, _)| key.to_owned())));
+        b.driven.extend(updates.keys().filter_map(|cell| cell.split_once('[').map(|(key, _)| (key.to_owned(), Derived::Cells))));
         if cells && same.is_empty() {
             inputs.values.extend(updates);
             return true;
@@ -393,6 +393,22 @@ impl Context<'_> {
                 {
                     set.insert(key, length);
                     set.insert(hidden, projection);
+                }
+            }
+        }
+        if !updates.is_empty() {
+            // The same layout can store its overall size twice, and keep a
+            // hidden copy of a row count. The settled assignment must have
+            // reproduced the stored value. The latter must also have been
+            // symbolic on entry: freezing it to its own number proves nothing.
+            for (name, value) in &set {
+                let Some(&(kind, stored)) = scripts.fields.get(name) else { continue };
+                if kind == "length" {
+                    if let Some((_, axis)) = dimensions(part).into_iter().find(|(_, axis)| *value == format!("({axis} / 1000)")) {
+                        b.driven.insert(name.clone(), Derived::Dimension(axis));
+                    }
+                } else if kind == "integer" && inputs.get(name) == Some(&format!("Input_{name}")) && number_of(value) == Some(stored) {
+                    b.driven.insert(name.clone(), Derived::Count);
                 }
             }
         }
@@ -575,7 +591,7 @@ fn opening_master_compact_rows_move_the_leaf_cut_and_plan_together() {
 
 #[test]
 fn opening_master_sizing_rules_belong_only_to_the_direct_parameters_all_call() {
-    let read = |master: &str, selected: bool| {
+    let read = |master: &str, selected: bool, mode| {
         let part = Part { signature: "DSYM".into(), placeable: true, ..Part::default() };
         let entry = |path: &str| Entry { path: path.into(), part: Some(part.clone()), ..Entry::default() };
         let catalog = Catalog { entries: vec![entry("Opening.gsm"), entry("Helper.gsm")], ..Catalog::default() };
@@ -617,23 +633,24 @@ fn opening_master_sizing_rules_belong_only_to_the_direct_parameters_all_call() {
         assert!(ctx.settle(&mut b, &caller, &scripts, &mut vars));
         b.vars.insert("ac_inner".into(), "0.8".into());
         b.size_trial = selected;
-        let (lists, access) = lists::told(&catalog, &loaded, &caller, &scripts, &mut b, true);
+        let (lists, access) = lists::told(&catalog, &loaded, &caller, &scripts, &mut b, mode);
         let mut def = b.data.clone();
         access.apply(&b, &mut def, crate::convert::dimensions(&part), &mut issues);
         (lists, def["parameters"].take())
     };
     let all = "call 'Opening' parameters all";
-    let (lists, inputs) = read(all, true);
+    let (lists, inputs) = read(all, true, lists::Mode::Dialog);
+    assert_eq!(lists, read(all, true, lists::Mode::Bounds).0);
     assert_eq!(lists["a"].range, Some([Some(0.4), Some(1.8)]));
     assert!(lists.contains_key("b") && !lists.contains_key("extra"));
     assert_eq!(inputs[0]["input"]["hidden"], "1");
     assert!(inputs[0]["input"]["locked"].is_null());
     assert_eq!(inputs[1]["input"]["locked"], "1");
-    let (lists, inputs) = read("call 'Opening' parameters all, b=b", true);
+    let (lists, inputs) = read("call 'Opening' parameters all, b=b", true, lists::Mode::Dialog);
     assert!(lists.contains_key("a") && !lists.contains_key("b"));
     assert!(inputs[1]["input"]["locked"].is_null());
     for (master, selected) in [(all, false), ("call 'Opening' parameters a=a, b=b", true)] {
-        let (lists, inputs) = read(master, selected);
+        let (lists, inputs) = read(master, selected, lists::Mode::Dialog);
         assert!(lists.is_empty());
         assert!(inputs[0]["input"]["hidden"].is_null() && inputs[1]["input"]["locked"].is_null());
     }

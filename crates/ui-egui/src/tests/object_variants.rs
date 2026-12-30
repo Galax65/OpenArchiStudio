@@ -342,6 +342,28 @@ object_place {"object":"local.store-door","at":[10500,0],"flip_hand":true,"flip_
 }
 
 #[test]
+fn placement_size_exposes_the_lengths_that_drive_calculated_dimensions_once() {
+    let mut h = wide(
+        r#"object {"name":"Brace","library_id":"local.brace","category":"generic","types":{"Base":{}},"parameters":[{"name":"Reach","value":700},{"name":"Flange","value":50},{"name":"Width","formula":"Reach*0.8"},{"name":"Depth","formula":"2*Flange"},{"name":"Height","formula":"Reach*0.6"}],"forms":[{"profile":[[0,0],["Width",0],["Width","Depth"],[0,"Depth"]],"to":"Height"}]}
+object_place {"object":"local.brace","at":[0,0]}
+object_place {"object":"local.brace","at":[3000,0]}"#,
+    );
+    let placed = ids(&h, "component");
+    h.state_mut().selection = vec![placed[0]];
+    h.run();
+    h.state_mut().placement_action(crate::objects::QuickAction::Size);
+    h.run();
+    assert!(h.query_by_role_and_label(Role::SpinButton, "Width").is_none());
+    type_role(&mut h, Role::SpinButton, "Reach", "900");
+    type_role(&mut h, Role::SpinButton, "Flange", "75");
+    press(&mut h, "OK");
+    for (id, dims) in [(placed[0], [720., 150., 540.]), (placed[1], [560., 100., 420.])] {
+        let values = element_json(&h.state().session.model, id);
+        assert_eq!(["Width", "Depth", "Height"].map(|k| values["values"][k].as_f64().unwrap()), dims);
+    }
+}
+
+#[test]
 fn placement_size_in_3d_follows_furniture_roles_and_preserves_a_fixed_height() {
     let mut h = wide(
         r#"object {"name":"Hall bench","library_id":"local.bench","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","value":450,"instance":true,"input":{"id":"reach","role":"depth"}},{"name":"Depth","value":1100,"input":{"id":"span","role":"width"}},{"name":"Height","formula":"500"}],"forms":[{"profile":[[0,0],["Depth",0],["Depth","Width"],[0,"Width"]],"to":"Height"}]}

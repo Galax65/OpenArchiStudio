@@ -474,6 +474,92 @@ impl Cases<'_, '_> {
     }
 }
 
+fn at_choice(shared: &Shared, list: &[Local], formula: &str, name: &str, value: f64) -> Option<f64> {
+    let mut terms = Terms { list, incomplete: true, ..Default::default() };
+    let mut cases =
+        Cases { shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
+    let bound = cases.push(Node::Number(value))?;
+    cases.named.insert(name.to_owned(), bound);
+    let asked = cases.node(formula, 0)?;
+    if cases.tells[asked] != (true, 0) {
+        return None;
+    }
+    let mut values = vec![None; cases.nodes.len()];
+    cases.evaluate(&cases.needed(asked, &[]), &vec![0.; cases.inputs.len()], &mut values);
+    values[asked]
+}
+
+fn selector<'a>(shared: &'a Shared, references: Vec<&str>) -> Option<(&'a str, &'a [f64])> {
+    let limits = shared.limits.as_ref().filter(|s| s.profile && !s.choices.is_empty())?;
+    let names = shared.reads(references);
+    let mut keys = limits.choices.iter().filter(|(k, _)| names.contains(*k));
+    let (name, choices) = keys.next()?;
+    if keys.next().is_some() || choices.is_empty() || choices.len() > WAYS {
+        return None;
+    }
+    Some((name, choices))
+}
+
+/// A conditional projection on a profile can only be checked early if
+/// every admitted value of a single selector decides its guard.
+pub(super) fn profile_choice(shared: &Shared, guard: &str) -> bool {
+    let Some((name, choices)) = selector(shared, vec![guard]) else {
+        return false;
+    };
+    let list = shared.list.borrow();
+    choices.iter().all(|&x| at_choice(shared, &list, guard, name, x).is_some())
+}
+
+pub(super) fn mentions_profile(shared: &Shared, formula: &str) -> bool {
+    shared
+        .limits
+        .as_ref()
+        .is_some_and(|s| s.profile && !s.choices.is_empty() && shared.reads(vec![formula]).iter().any(|k| s.choices.contains_key(k)))
+}
+
+/// In a dialog search a long list of exclusions may stand for a
+/// single admitted value. Shorten it only when every admitted choice
+/// yields exactly that truth table. The final VALUES is checked again.
+pub(super) fn simple_choice(shared: &Shared, test: &str) -> Option<String> {
+    let (name, choices) = selector(shared, vec![test])?;
+    let list = shared.list.borrow();
+    let mut halves = [Vec::new(), Vec::new()];
+    for &choice in choices {
+        if choice.fract() != 0. || choice.abs() > 1e6 {
+            return None;
+        }
+        let answer = at_choice(shared, &list, test, name, choice)?;
+        halves[usize::from(answer != 0.)].push(choice);
+    }
+    let [no, yes] = halves;
+    let shorter = match (&yes[..], &no[..]) {
+        ([], _) => "0".into(),
+        (_, []) => "1".into(),
+        ([x], _) => format!("({name})=({x})"),
+        (_, [x]) => format!("not(({name})=({x}))"),
+        _ => return None,
+    };
+    (shorter.len() < test.len()).then_some(shorter)
+}
+
+/// A guard can leave just one possible stack depth for a finite
+/// selector. Anything unknown must keep the original drawing stopped.
+fn selected(shared: &Shared, guard: &str, formula: &str) -> Option<f64> {
+    let (name, choices) = selector(shared, vec![guard, formula])?;
+    let list = shared.list.borrow();
+    let mut result = None;
+    for &value in choices {
+        if at_choice(shared, &list, guard, name, value)? == 0. {
+            continue;
+        }
+        let x = at_choice(shared, &list, formula, name, value)?;
+        if result.replace(x).is_some_and(|prev| prev != x) {
+            return None;
+        }
+    }
+    result
+}
+
 /// A conditional PUT may leave an unusable count only for levels absent
 /// from an integer selector. Bind one selector at a time. Any unknown, open
 /// comparison or incomplete evaluation leaves that buffer path in play.
@@ -491,21 +577,7 @@ pub(super) fn excluded_by_choices(shared: &Shared, guard: &Option<String>, test:
             return false;
         }
         left -= choices.len();
-        let answer = |value| {
-            let mut terms = Terms { list: &list, incomplete: true, ..Default::default() };
-            let mut cases =
-                Cases { shared, terms: &mut terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
-            let bound = cases.push(Node::Number(value))?;
-            cases.named.insert(name.clone(), bound);
-            let asked = cases.node(&both, 0)?;
-            if cases.tells[asked] != (true, 0) {
-                return None;
-            }
-            let mut values = vec![None; cases.nodes.len()];
-            cases.evaluate(&cases.needed(asked, &[]), &vec![0.; cases.inputs.len()], &mut values);
-            values[asked]
-        };
-        if choices.iter().all(|&x| answer(x) == Some(0.)) {
+        if choices.iter().all(|&x| at_choice(shared, &list, &both, name, x) == Some(0.)) {
             return true;
         }
     }
@@ -771,7 +843,7 @@ pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formul
         saved
     } else {
         let mut terms = Terms { list: &list, incomplete: shared.questions.is_none(), ..Default::default() };
-        let answer = ask(shared, &mut terms, test, formula);
+        let answer = ask(shared, &mut terms, test, formula).or_else(|| selected(shared, test, formula));
         if let Some(q) = &shared.questions {
             q.borrow_mut().keep(&question, answer, terms);
         }
@@ -779,4 +851,32 @@ pub(in crate::convert) fn settled(shared: &Shared, test: &Option<String>, formul
     };
     shared.settled.borrow_mut().insert(question, answer);
     answer
+}
+
+#[test]
+fn branch_search_placed_profile_shortens_only_a_proved_list_test() {
+    let mut shared = Shared::default();
+    let mut limits = InputLimits { profile: true, ..Default::default() };
+    limits.choices.insert("Input_grid".into(), vec![1., 3., 5.]);
+    shared.use_limits(Some(limits.into()));
+    let compact = |test| simple_choice(&shared, test);
+    assert_eq!(compact("not(or((Input_grid)=(1),(Input_grid)=(5)))").as_deref(), Some("(Input_grid)=(3)"));
+    assert_eq!(compact("or((Input_grid)=(1),(Input_grid)=(5))").as_deref(), Some("not((Input_grid)=(3))"));
+    assert_eq!(compact("(Input_grid)=(7)").as_deref(), Some("0"));
+    assert!(compact("(Input_grid)=(1)").is_none());
+    assert!(compact("if((Input_grid)=(1),Other,0)").is_none());
+}
+
+#[test]
+fn branch_search_placed_profile_requires_one_answer_for_every_admitted_selection() {
+    let mut shared = Shared::default();
+    let mut limits = InputLimits { profile: true, ..Default::default() };
+    limits.choices.insert("Input_shape".into(), vec![1., 2., 4.]);
+    shared.use_limits(Some(limits.into()));
+    let guard = Some("or((Input_shape)=(2),(Input_shape)=(8))".to_owned());
+    let stack = "(if((Input_shape)=(2),1,0))+(1)";
+    assert_eq!(settled(&shared, &guard, stack), Some(2.));
+    assert_eq!(settled(&shared, &None, stack), None);
+    assert_eq!(settled(&shared, &guard, "Other"), None);
+    assert_eq!(settled(&Shared::default(), &guard, stack), None);
 }

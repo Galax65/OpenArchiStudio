@@ -1761,8 +1761,24 @@ fn primary_dimensions<'a>(m: &Model, f: &'a ObjectDefinition, fields: &[&'a Obje
             keys.push(p.name.as_str());
         }
     }
-    if !f.category.hosted() && keys.is_empty() && !names.iter().any(|name| dimension_parameter(f, m, name).is_some()) {
-        keys.extend(fields.iter().filter(|p| p.kind == Kind::Length).take(3).map(|p| p.name.as_str()));
+    if !f.category.hosted() && keys.is_empty() {
+        let dimensions = names.map(|name| nominal_dimension(f, m, name));
+        if dimensions.iter().all(Option::is_none) {
+            keys.extend(fields.iter().filter(|p| p.kind == Kind::Length).take(3).map(|p| p.name.as_str()));
+        } else if dimensions.iter().all(|p| p.is_some_and(|p| p.formula.is_some())) {
+            // A sloping part may project one length onto two axes. Keep
+            // the calculated sizes, but edit each visible driver once.
+            for p in dimensions.into_iter().flatten() {
+                let Some(formula) = &p.formula else { continue };
+                for name in openarchistudio_core::object::names(formula).unwrap_or_default() {
+                    if let Some(q) = fields.iter().find(|q| q.name == name && q.kind == Kind::Length)
+                        && !keys.contains(&q.name.as_str())
+                    {
+                        keys.push(q.name.as_str());
+                    }
+                }
+            }
+        }
     }
     keys
 }

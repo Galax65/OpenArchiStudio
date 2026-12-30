@@ -486,6 +486,7 @@ fn variants(
         let translate = |sections: &mut convert::Sections| {
             sections.counters.clear();
             sections.driven.clear();
+            sections.outputs = None;
             let mut script = (*data).clone();
             script.by_role.clone_from(&by_role);
             script.native.clone_from(&native);
@@ -511,7 +512,8 @@ fn variants(
                 translated = translate(&mut sections);
             }
         }
-        let (result, words, held) = translated;
+        let (mut result, words, held) = translated;
+        let mut outputs = sections.outputs.take();
         let inputs: BTreeMap<String, String> = result
             .definition
             .iter()
@@ -554,6 +556,9 @@ fn variants(
                     Some((name.clone(), size.or_else(|| own.input(scripts, name, kind))?))
                 })
                 .collect();
+            if outputs.as_ref().is_some_and(|o| !o.agrees(scripts, &values)) {
+                outputs = None;
+            }
             placed.extend(own.ids.iter().map(|id| (*id, values.clone())));
         };
         record(&first, &data);
@@ -596,6 +601,9 @@ fn variants(
             }
             !table.walls.is_empty()
         });
+        if let (Some(outputs), Some(def)) = (outputs, &mut result.definition) {
+            outputs.apply(def, &mut placed);
+        }
         // Whether all of its scripts is in it, or a part of them only.
         let whole = complete(&result);
         // The scripts may come another way to what is drawn already.

@@ -42,6 +42,26 @@ impl At {
         value.as_f64().or_else(|| self.eval(value.as_str()?))
     }
 
+    /// Follow the chosen material through local aliases. The same
+    /// active source parameter must carry the same attribute in both
+    /// drawings. Numeric results cannot stand in for attribute names.
+    fn attribute(&self, b: &Builder, text: &str) -> Option<String> {
+        use openarchistudio_oas::formula::{Node, parse, selected};
+        let mut key = text.to_owned();
+        for _ in 0..64 {
+            if b.named.contains_key(&key) {
+                return Some(key);
+            }
+            let source = b.shared.formula(&key)?;
+            let tree = parse(&source).ok()?;
+            let Node::Name(name) = selected(&source, &tree, &mut |k| self.0.get(k).copied().ok_or_else(String::new)).ok()? else {
+                return None;
+            };
+            key.clone_from(name);
+        }
+        None
+    }
+
     /// Resolve a guard before its array or contour. A conditional
     /// projection can leave a visible form with its ordinary mapping.
     /// Preserve all the coordinates of every active map.
@@ -84,7 +104,22 @@ fn items(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-impl Compare<'_> {
+impl<'a> Compare<'a> {
+    /// Compare the same placement. A common control must keep its value,
+    /// even if rounding a count or selecting a finish hides the change.
+    /// Additional inputs may have been constants in the first drawing.
+    fn placed(part: &Part, before: &'a Found, after: &'a Found) -> Option<Self> {
+        let old = At::placement(part, before)?;
+        let new = At::placement(part, after)?;
+        for p in items(&before.builder.data["parameters"]) {
+            let key = p["name"].as_str()?;
+            if old.0.get(key).zip(new.0.get(key)).is_some_and(|(x, y)| x != y) {
+                return None;
+            }
+        }
+        Some(Self { old, new, drafts: [&before.builder, &after.builder] })
+    }
+
     fn same_bindings(&self, text: &str) -> bool {
         let [a, b] = self.drafts;
         !text.contains(['[', ']'])
@@ -100,6 +135,12 @@ impl Compare<'_> {
     /// selector may receive different local names in the two drawings.
     fn same_attribute(&self, x: &str, y: &str) -> bool {
         let [a, b] = self.drafts;
+        if let Some(key) = self.old.attribute(a, x)
+            && self.new.attribute(b, y).as_ref() == Some(&key)
+            && self.same_bindings(&key)
+        {
+            return true;
+        }
         let (Some(left), Some(right)) = (a.shared.formula(x), b.shared.formula(y)) else { return false };
         if left != right || left.contains("Value_") {
             return false;
@@ -271,16 +312,18 @@ impl Compare<'_> {
 /// complete sequence of visible solids, cuts and marks at the placement.
 pub(super) fn same_rows(part: &Part, before: &Found, after: &Found) -> bool {
     let (a, b) = (&before.builder.data, &after.builder.data);
-    let (Some(old), Some(new)) = (At::placement(part, before), At::placement(part, after)) else { return false };
-    let check = Compare { old, new, drafts: [&before.builder, &after.builder] };
+    let Some(check) = Compare::placed(part, before, after) else {
+        return false;
+    };
     check.ordered(&a["forms"], &b["forms"], Compare::same_solid)
         && check.ordered(&a["symbols"], &b["symbols"], Compare::same)
         && check.same(&a["plan_forms"], &b["plan_forms"])
 }
 
 pub(super) fn same_geometry(part: &Part, before: &Found, after: &Found) -> bool {
-    let (Some(old), Some(new)) = (At::placement(part, before), At::placement(part, after)) else { return false };
-    let check = Compare { old, new, drafts: [&before.builder, &after.builder] };
+    let Some(check) = Compare::placed(part, before, after) else {
+        return false;
+    };
     let (a, b) = (&before.builder.data, &after.builder.data);
     let (left, right) = (items(&a["forms"]), items(&b["forms"]));
     left.len() == right.len()
@@ -295,10 +338,28 @@ pub(super) fn coverage(part: &Part, before: &Found, after: &Found) -> Option<Pro
     if !after.builder.ordered_plan && (old.len() <= new.len() || new.iter().all(|f| f.get("repeat").is_none())) {
         return None;
     }
-    let check = Compare { old: At::placement(part, before)?, new: At::placement(part, after)?, drafts: [&before.builder, &after.builder] };
+    let check = Compare::placed(part, before, after)?;
     check.same(&a["plan_forms"], &b["plan_forms"]).then_some(())?;
     check.ordered(&a["symbols"], &b["symbols"], Compare::same).then_some(())?;
     check.covers(old, new)
+}
+
+#[test]
+fn branch_search_placed_profile_tracks_the_selected_finish_through_aliases() {
+    let mut b = Builder::new();
+    b.shared.on = true;
+    for key in ["Input_trim", "Input_frame"] {
+        b.named.insert(key.into(), ("material", "Timber".into()));
+    }
+    let old = b.shared.named("if(Mode>1,Input_trim,Input_frame)".into(), 0).unwrap();
+    let new = b.shared.named(format!("if(Mode=3,Input_frame,{old})"), 0).unwrap();
+    let at = |n| At(BTreeMap::from([("Mode".to_owned(), n)]));
+    let compare = |n| Compare { old: at(n), new: at(n), drafts: [&b, &b] };
+    assert!(compare(2.).same_attribute("Input_trim", &new));
+    assert!(compare(1.).same_attribute("Input_frame", &new));
+    assert!(!compare(3.).same_attribute("Input_trim", &new));
+    assert!(!compare(1.).same_attribute("Input_trim", &new));
+    assert!(At(BTreeMap::new()).attribute(&b, &new).is_none());
 }
 
 #[test]

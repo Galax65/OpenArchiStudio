@@ -8,7 +8,7 @@ use super::Kind;
 use super::Node;
 use super::Val;
 use super::parse;
-use super::worked;
+use openarchistudio_oas::formula::selected;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 
@@ -26,32 +26,21 @@ pub(super) fn entry<'a>(
         Expr::Number(_) => return Err(FORM.into()),
         Expr::Formula(formula) => formula.as_str(),
     };
-    let mut node = match read.entry(formula).or_insert_with(|| parse(formula)) {
+    let node = match read.entry(formula).or_insert_with(|| parse(formula)) {
         Ok(node) => &*node,
         Err(why) => return Err(why.clone()),
     };
-    let number = |name: &str| match values.get(name) {
+    let mut number = |name: &str| match values.get(name) {
         Some(Val::Number(x)) => Ok(*x),
         _ => Err(format!("`{name}` isn't a number")),
     };
-    loop {
-        node = match node {
-            Node::Number(0.) => return Ok(String::new()),
-            Node::Name(name) => {
-                return match values.get(name) {
-                    Some(Val::Text(entry)) => Ok(entry.clone()),
-                    _ => Err(format!("`{name}` isn't what may be chosen here")),
-                };
-            }
-            Node::Call(f, args) if f.eq_ignore_ascii_case("if") => match args.as_slice() {
-                [test, one, other] => {
-                    let holds = worked(formula, test, &mut |name| number(name))? != 0.;
-                    if holds { one } else { other }
-                }
-                _ => return Err(FORM.into()),
-            },
-            _ => return Err(FORM.into()),
-        }
+    match selected(formula, node, &mut number)? {
+        Node::Number(0.) => Ok(String::new()),
+        Node::Name(name) => match values.get(name) {
+            Some(Val::Text(entry)) => Ok(entry.clone()),
+            _ => Err(format!("`{name}` isn't what may be chosen here")),
+        },
+        _ => Err(FORM.into()),
     }
 }
 

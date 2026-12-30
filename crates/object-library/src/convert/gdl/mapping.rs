@@ -12,6 +12,7 @@ pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<(
     if let Some(waiting) = &mut b.deferred_projection
         && let Some(guard) = b.guard.as_deref()
         && forms.iter().any(|f| f["visible"].as_str() != Some(guard))
+        && !cases::profile_choice(&b.shared, guard)
     {
         *waiting = true;
         return Err("a conditional mapping of a preceding body".into());
