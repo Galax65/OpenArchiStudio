@@ -16,6 +16,12 @@ The workspace is designed to feel familiar to architects who draw and document b
 
 ## Try it
 
+The `bimcraft` branch uses a pinned checkout of [BIMCraft](https://github.com/IPedrax/BIMCraft).
+Run `git submodule update --init --checkout` after switching to this branch or pulling a change to the pin.
+See the [integration guide](docs/bimcraft.md) for what the projects share and how to contribute changes.
+The [integration preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/bimcraft-latest)
+includes the compiled engine. Using the editor does not require Git or a separate BIMCraft installation.
+
 Install Rust 1.95 or newer, Cargo and a linker for your platform. On Linux, install `pkg-config` and the D-Bus development headers (`libdbus-1-dev` on Debian or Ubuntu). From the repository root, build the desktop and open the sample house.
 
 ```sh

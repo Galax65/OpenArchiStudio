@@ -42,6 +42,8 @@ jobs:
         name: ${{ fromJSON(inputs.macos_only && '["macOS"]' || '["Linux","Windows"]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       # The workspace's debug builds and test binaries filled the runner's disk on 2026-12-08 ("No space left on device").
       # These preinstalled SDKs are not used here.
@@ -166,6 +168,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Rust
         run: rustup update stable && rustup default stable
@@ -206,6 +210,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: shellcheck
         run: |

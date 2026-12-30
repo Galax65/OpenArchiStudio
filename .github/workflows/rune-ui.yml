@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'Cargo.toml'
+      - 'upstream/BIMCraft'
       - 'crates/ui-rune/**'
       - 'crates/archicad/**'
       - 'crates/core/**'
@@ -24,6 +25,7 @@ on:
   pull_request:
     paths:
       - 'Cargo.toml'
+      - 'upstream/BIMCraft'
       - 'crates/ui-rune/**'
       - '.github/workflows/rune-ui.yml'
   workflow_call:
@@ -72,6 +74,8 @@ jobs:
         working-directory: crates/ui-rune
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       # What Rune's README lists for a Linux build: the XKB and Wayland headers (winit's X11 and Wayland, layer-shell).
       - name: Linux libraries
@@ -128,6 +132,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Linux libraries
         run: |
           sudo apt-get update
@@ -156,6 +162,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Rust
         run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
@@ -182,6 +190,8 @@ jobs:
       TOWER_SETTLE: ${{ inputs.settle || '45' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/download-artifact@v4
         with:
           path: bins
@@ -271,6 +281,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Rust
         run: rustup toolchain install 1.99.1 --profile minimal
       - uses: Swatinem/rust-cache@v2
@@ -296,6 +308,8 @@ jobs:
       TOWER_SETTLE: ${{ inputs.settle || '45' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/download-artifact@v4
         with:
           path: bins

@@ -40,8 +40,10 @@ pub(crate) fn room_dxf() -> String {
             (31, "0"),
         ])
     };
-    let mut entities =
-        line(("0", "0"), ("10", "0")) + &line(("10", "0"), ("10", "6")) + &line(("10", "6"), ("0", "6")) + &line(("0", "6"), ("0", "0"));
+    let mut entities = line(("0", "0"), ("10", "0"))
+        + line(("10", "0"), ("10", "6")).as_str()
+        + line(("10", "6"), ("0", "6")).as_str()
+        + line(("0", "6"), ("0", "0")).as_str();
     entities +=
         &pairs(&[(0, "CIRCLE"), (100, "AcDbEntity"), (8, "COLS"), (100, "AcDbCircle"), (10, "5"), (20, "3"), (30, "0"), (40, "0.2")]);
     entities += &pairs(&[
@@ -57,7 +59,10 @@ pub(crate) fn room_dxf() -> String {
         (100, "AcDbText"),
     ]);
     let section = |name: &str, body: &str| format!("{}{body}{}", pairs(&[(0, "SECTION"), (2, name)]), pairs(&[(0, "ENDSEC")]));
-    section("HEADER", &header) + &section("TABLES", &table) + &section("ENTITIES", &entities) + &pairs(&[(0, "EOF")])
+    section("HEADER", &header)
+        + section("TABLES", &table).as_str()
+        + section("ENTITIES", &entities).as_str()
+        + pairs(&[(0, "EOF")]).as_str()
 }
 
 fn room_dwg() -> Vec<u8> {
@@ -239,7 +244,7 @@ fn contours_dxf() -> String {
         ])
     };
     let table = pairs(&[(0, "TABLE"), (2, "LAYER"), (70, "1")])
-        + &pairs(&[
+        + pairs(&[
             (0, "LAYER"),
             (100, "AcDbSymbolTableRecord"),
             (100, "AcDbLayerTableRecord"),
@@ -248,8 +253,9 @@ fn contours_dxf() -> String {
             (62, "3"),
             (6, "Continuous"),
         ])
-        + &pairs(&[(0, "ENDTAB")]);
-    let mut entities = lw("2881", "0") + &lw("2882", "1");
+        .as_str()
+        + pairs(&[(0, "ENDTAB")]).as_str();
+    let mut entities = lw("2881", "0") + lw("2882", "1").as_str();
     entities += &pairs(&[
         (0, "POLYLINE"),
         (100, "AcDbEntity"),
@@ -261,10 +267,13 @@ fn contours_dxf() -> String {
         (30, "0"),
         (70, "8"),
     ]);
-    entities += &(vertex("0", "2883") + &vertex("10", "2883.5"));
+    entities += &(vertex("0", "2883") + vertex("10", "2883.5").as_str());
     entities += &pairs(&[(0, "SEQEND"), (100, "AcDbEntity"), (8, "CONTOURS")]);
     let section = |name: &str, body: &str| format!("{}{body}{}", pairs(&[(0, "SECTION"), (2, name)]), pairs(&[(0, "ENDSEC")]));
-    section("HEADER", &header) + &section("TABLES", &table) + &section("ENTITIES", &entities) + &pairs(&[(0, "EOF")])
+    section("HEADER", &header)
+        + section("TABLES", &table).as_str()
+        + section("ENTITIES", &entities).as_str()
+        + pairs(&[(0, "EOF")]).as_str()
 }
 
 #[test]

@@ -3,8 +3,8 @@
 The lowest crate of [the core](../core/CLAUDE.md): what knows of no object and no building. Everything over it is built again when it
 changes, so keep it small and general.
 
-- `geom.rs`, `geom/`: plan geometry. The small functions everything uses (`point`, `rings`, `segments`) are apart from the algorithms: the
-  crates above build them into their own code, with their line numbers, so a line added over one builds those crates again.
+- `geom.rs`, `geom/`: BIMCraft's plan points, selection and intersections, extended with precise ring measurements, projected
+  depth and construction cuts. See the [integration notes](../../docs/bimcraft.md) before changing the engine pin.
   `curves.rs`: a line's shapes, split and joined. `skeleton.rs`: the straight skeleton (roofs by footprint).
   `triangulation.rs`: constrained Delaunay triangulation in plan, exact on a 0.01 mm grid (shaped floors' tops: [shape editing](../../docs/shape-editing.md)).
   `csg.rs`: solids cut from solids. `polyhedron.rs`, `polyhedron/`: a body of flat faces, made and edited (what a morph is). `walls.rs`: a wall's axis. `chain.rs`: joining lines end to end.

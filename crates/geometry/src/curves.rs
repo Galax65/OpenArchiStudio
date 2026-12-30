@@ -335,7 +335,7 @@ impl Curve {
     /// How long it is.
     pub fn length(&self) -> f64 {
         match self {
-            Curve::Poly { .. } => self.segments().iter().map(Axis::length).sum(),
+            Curve::Poly { .. } => self.segments().iter().map(|axis| axis.length()).sum(),
             Curve::Circle { radius, .. } => TAU * radius,
             _ => self.points().windows(2).map(|w| w[0].dist(w[1])).sum(),
         }
@@ -348,7 +348,7 @@ impl Curve {
         match self {
             Curve::Circle { centre, .. } | Curve::Ellipse { centre, .. } => out.push(*centre),
             Curve::Poly { .. } => {
-                for c in self.segments().iter().filter_map(Axis::centre) {
+                for c in self.segments().iter().filter_map(|axis| axis.centre()) {
                     if out.iter().all(|q| q.dist(c) > TOL) {
                         out.push(c);
                     }

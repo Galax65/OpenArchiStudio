@@ -15,9 +15,9 @@ workspace = true
 oracles = ["dep:openarchistudio-features"]
 
 [dependencies]
+bimcraft-core = { workspace = true }
 base64 = { workspace = true }
 openarchistudio-features = { workspace = true, optional = true }
-getrandom = { workspace = true }
 openarchistudio-i18n = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }

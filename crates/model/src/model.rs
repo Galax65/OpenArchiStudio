@@ -11931,7 +11931,7 @@ impl Model {
                     .segments()
                     .first()
                     .filter(|_| c.kind() == "arc")
-                    .and_then(walls::Axis::arc)
+                    .and_then(|axis| axis.arc())
                     .ok_or_else(|| format!("detail line {} is a {}; {what}", r.id, c.kind())),
             },
             Some(e) => Err(format!("{} {} isn't curved; {what}", e.category(), r.id)),

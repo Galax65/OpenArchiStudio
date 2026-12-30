@@ -100,6 +100,11 @@ const APART: [&str; 10] =
 /// Tests that read every manifest: who may reach the network, and what the crates are to `cargo verify`.
 const MANIFESTS: [&str; 3] = ["openarchistudio-update", "openarchistudio-geofetch", "openarchistudio-verify"];
 
+// A Git diff records an engine update as one gitlink, even when it changes the reader or the model.
+fn engine_input(path: &str) -> bool {
+    matches!(path, ".gitmodules" | "upstream/BIMCraft") || path.starts_with("upstream/BIMCraft/")
+}
+
 impl Workspace {
     pub fn read(root: &Path) -> Result<Self, String> {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -184,6 +189,9 @@ impl Workspace {
 
     /// What `file` stands for by where it is.
     fn what(&self, file: &str) -> Vec<What> {
+        if engine_input(file) {
+            return vec![What::Code("openarchistudio-geometry".into()), What::Code("openarchistudio-formats".into())];
+        }
         if file.ends_with(".md") {
             return vec![What::Docs];
         }
@@ -300,7 +308,7 @@ impl Workspace {
             });
             is.collect::<Vec<_>>().into_iter().chain(readers)
         });
-        reach.shipped = files.iter().any(|f| f.ends_with("Cargo.toml") || *f == "Cargo.lock");
+        reach.shipped = files.iter().any(|f| f.ends_with("Cargo.toml") || *f == "Cargo.lock" || engine_input(f));
         for what in whats {
             match what {
                 What::Nothing | What::Unknown => {}
@@ -473,6 +481,9 @@ mod tests {
         assert!(window.near.contains("openarchistudio-ui-egui") && !window.near.contains("openarchistudio"));
 
         let model = of("crates/model/src/model.rs");
+        let engine = of("upstream/BIMCraft");
+        assert!(engine.shipped && has(&engine, "geometry-lib") && has(&engine, "formats-lib"));
+        assert!(has(&engine, "archicad-lib") && has(&engine, "ui-egui-lib") && has(&engine, "cli-integration"));
         for over in ["model-lib", "drawing-lib", "core-lib", "core-tests-engine", "core-integration", "ui-egui-lib", "cli-integration"] {
             assert!(has(&model, over), "{over}");
         }

@@ -588,8 +588,8 @@ pub(super) fn read_dxf_file(s: &Session, path: &str) -> Result<(Vec<u8>, Vec<Str
         other => return Err(format!("{}: a .{other} file isn't a CAD drawing OpenArchiStudio reads; it reads DXF", full.display())),
     }
     let len = std::fs::metadata(&full).map_err(|e| format!("{}: {e}", full.display()))?.len();
-    if len > crate::dxf::MAX_BYTES as u64 {
-        return Err(format!("{} is too large ({len} bytes; up to {})", full.display(), crate::dxf::MAX_BYTES));
+    if let Some(reason) = crate::dxf::too_big(len) {
+        return Err(format!("{} {reason}", full.display()));
     }
     std::fs::read(&full).map(|bytes| (bytes, Vec::new())).map_err(|e| format!("{}: {e}", full.display()))
 }

@@ -1,0 +1,5 @@
+[submodule "bimcraft"]
+	path = upstream/BIMCraft
+	url = https://github.com/IPedrax/BIMCraft.git
+	branch = main
+	shallow = true

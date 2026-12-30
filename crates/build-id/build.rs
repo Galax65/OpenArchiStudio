@@ -41,6 +41,17 @@ const SOURCE_INPUTS: &[&str] = &[
     "tools/object-library/catalog",
     "tools/object-library/residential",
     "translations/project",
+    "upstream/BIMCraft/Cargo.toml",
+    "upstream/BIMCraft/assets",
+    "upstream/BIMCraft/crates/core/Cargo.toml",
+    "upstream/BIMCraft/crates/core/build.rs",
+    "upstream/BIMCraft/crates/core/assets",
+    "upstream/BIMCraft/crates/core/data",
+    "upstream/BIMCraft/crates/core/src",
+    "upstream/BIMCraft/crates/i18n/Cargo.toml",
+    "upstream/BIMCraft/crates/i18n/src",
+    "upstream/BIMCraft/translations/project",
+    "upstream/BIMCraft/translations/ru.json",
 ];
 
 fn main() -> Result<(), String> {
@@ -121,7 +132,9 @@ fn git_head(root: &Path) -> Option<String> {
 
 fn git_id(root: &Path, sha: String) -> Result<String, String> {
     let mut args = vec!["-c", "core.quotepath=true", "status", "--porcelain", "--untracked-files=normal", "--"];
-    args.extend_from_slice(SOURCE_INPUTS);
+    // The parent repository tracks one gitlink. The content hash above also works in archives.
+    args.extend(SOURCE_INPUTS.iter().copied().filter(|p| !p.starts_with("upstream/BIMCraft/")));
+    args.push("upstream/BIMCraft");
     let status = git(root, &args).ok_or("cannot check Git status for build identity")?;
     if status.is_empty() {
         return Ok(sha);

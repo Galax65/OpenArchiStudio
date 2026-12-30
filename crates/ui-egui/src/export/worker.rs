@@ -217,7 +217,7 @@ impl BimApp {
                 let mut status = said(&report, &job.folder);
                 // What wasn't made stays said, under it.
                 let failed = status.text.split_once('\n').map(|(_, rest)| format!("\n{rest}")).unwrap_or_default();
-                status.text = tf(msg!("Sent to {}."), &[&printer]) + &failed;
+                status.text = tf(msg!("Sent to {}."), &[&printer]) + failed.as_str();
                 status
             }
             Ok((_, Some(Err(why)))) => Status { text: tf(msg!("Couldn't print: {}"), &[&why]), error: true },

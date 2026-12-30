@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 # crates/ui-rune, the desktop being built beside egui, is a workspace of its own: Rune needs patched winit, wgpu-hal and naga, and
 # cargo applies a patch to every crate of a workspace. Nothing here depends on it (docs/areas/rune-ui.md).
-exclude = ["crates/ui-rune"]
+exclude = ["crates/ui-rune", "upstream/BIMCraft"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,8 @@ license = "MIT OR Apache-2.0"
 rust-version = "1.95"
 
 [workspace.dependencies]
+# The upstream workspace owns this dependency. The editor supplies its own file readers.
+bimcraft-core = { path = "upstream/BIMCraft/crates/core", default-features = false }
 # GUIDs: the system's random numbers.
 getrandom = "0.4"
 # The system's Trash, so a deleted script can be restored.

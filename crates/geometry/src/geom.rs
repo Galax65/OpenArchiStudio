@@ -1,21 +1,21 @@
-//! Plan geometry in millimetres: points, rings, and the planar faces that walls enclose.
-//!
-//! In files of a kind: the crates above build in the small functions here, and a line added over one builds them again. Keep what is used
-//! everywhere (`point`, `rings`, `segments`) apart from the algorithms that change.
+//! BIMCraft plan geometry in millimetres. Keep its point and selection types across the
+//! entire editor, including imported objects. Our ring measurements also work far from
+//! the project origin. The local cuts provide both sides of a construction joint.
+
+pub use bimcraft_core::geom::{
+    P2, SelectBox, Similarity, dist_to_segment, edge_grips, inner_point, line_intersection, micron, middle, move_edge, parallel,
+    param_on_segment, ray_hit, without_fins,
+};
 
 mod cut;
 mod faces;
-mod point;
 mod rings;
 mod segments;
-mod select;
 
 pub use cut::*;
 pub use faces::*;
-pub use point::*;
 pub use rings::*;
 pub use segments::*;
-pub use select::*;
 
 #[cfg(test)]
 mod tests {

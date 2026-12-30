@@ -16,6 +16,7 @@ laz = ["dep:laz"]
 oracles = ["openarchistudio-geometry/oracles"]
 
 [dependencies]
+bimcraft-core = { workspace = true }
 openarchistudio-geometry.workspace = true
 crs-definitions = { workspace = true }
 encoding_rs = { workspace = true }
