@@ -36,10 +36,18 @@ and CLI have no dependency on a second installation, a Git checkout or network a
 
 ## Updating the engine or sending a fix upstream
 
+To try an upstream commit on GitHub, run **CI** on the `bimcraft` branch with its full, reviewed
+BIMCraft commit SHA. The Linux, Windows and IFC jobs use that revision for this run alone.
+Leaving the field empty tests the pin. Neither option changes the branch or publishes a preview.
+
+```sh
+gh workflow run ci.yml --ref bimcraft -f bimcraft_revision="$(git -C upstream/BIMCraft rev-parse HEAD)"
+```
+
 1. Start a general fix on a topic branch **inside** `upstream/BIMCraft`, based on the pinned commit. Use a
    synthetic reproduction and the upstream tests. A commit there can be proposed to BIMCraft independently
    of the OpenArchiStudio application. Keep project-specific changes in the outer repository.
-2. To evaluate an upstream revision, fetch `main` inside the submodule and check out the chosen commit there.
+2. To evaluate an upstream revision locally, fetch `main` inside the submodule and check out the chosen commit there.
    Review the incoming source, manifest, build scripts and license changes. Record only a commit that a clean
    checkout can fetch from the configured upstream URL. Keep the two Cargo lockfiles in sync with its requirements.
 3. Use `cargo verify geometry formats` for the shared primitives, then `cargo verify` for application behavior.

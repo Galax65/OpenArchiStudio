@@ -15,6 +15,10 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      bimcraft_revision:
+        description: Optional full BIMCraft commit SHA to test without updating the branch
+        type: string
+        required: false
       verify_all:
         description: Run cargo verify all for the Linux test step
         type: boolean
@@ -44,6 +48,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          persist-credentials: false
+      - &try-engine
+        name: Try a BIMCraft revision
+        if: github.event_name == 'workflow_dispatch' && inputs.bimcraft_revision != ''
+        shell: bash
+        env:
+          REVISION: ${{ inputs.bimcraft_revision }}
+        working-directory: upstream/BIMCraft
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "Use a full lower-case commit SHA"; exit 1; }
+          git fetch --no-tags --depth=1 origin "$REVISION"
+          git checkout --detach "$REVISION"
 
       # The workspace's debug builds and test binaries filled the runner's disk on 2026-12-08 ("No space left on device").
       # These preinstalled SDKs are not used here.
@@ -170,6 +186,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          persist-credentials: false
+      - *try-engine
 
       - name: Rust
         run: rustup update stable && rustup default stable
@@ -212,6 +230,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          persist-credentials: false
+      - *try-engine
 
       - name: shellcheck
         run: |
