@@ -95,6 +95,7 @@ impl Part {
                 inputs.push(json!({"name":FINISH,"kind":"material","value":""}));
             }
         }
+        let hosted = matches!(definition["category"].as_str(), Some("door" | "window"));
         let sizes = match definition["category"].as_str() {
             Some("door") => &HOLE[..2],
             Some("window") => &HOLE,
@@ -103,7 +104,14 @@ impl Part {
         if let Some(inputs) = definition["parameters"].as_array_mut() {
             for &name in sizes {
                 if inputs.len() < openarchistudio_core::object::MAX_PARAMETERS && !inputs.iter().any(|input| input["name"] == name) {
-                    inputs.push(json!({"name":name,"kind":"length","value":0}));
+                    // A nominal length absent from the component script is
+                    // useful in a schedule, but editing it cannot move a face.
+                    // A hosted opening still uses these sizes to cut its wall.
+                    let mut field = json!({"name":name,"kind":"length","value":0});
+                    if !hosted {
+                        field["input"] = json!({"id":name,"locked":1});
+                    }
+                    inputs.push(field);
                 }
             }
         }
@@ -337,7 +345,13 @@ mod tests {
         let definition = objects.definition(taken.definition);
         assert_eq!(definition["name"], "Table");
         assert_eq!(definition["parameters"].as_array().unwrap().iter().filter(|input| input["name"] == "Height").count(), 1);
-        // Another size than the project's is another object.
+        let object = &objects.parts[taken.definition].object;
+        let states = object.input_states("Standard", &taken.values);
+        assert!(states["Height"].locked);
+        let change = |name: &str| object.check_input_edits("Standard", &taken.values, [(&name.to_owned(), &json!(850.))]);
+        assert!(change("Height").is_err());
+        assert!(change("Width").is_ok());
+        // A translation whose actual footprint disagrees cannot stand here.
         assert!(objects.take(2, &stand([-1100., 100., 200., 700.]), None, &finishes(&surfaces)).is_none());
         // What the project says nothing of is taken as it is.
         let mut objects = LibraryObjects::new(found(true), |_| None);

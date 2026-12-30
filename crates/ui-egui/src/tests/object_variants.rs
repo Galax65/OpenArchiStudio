@@ -386,6 +386,27 @@ object_place {"object":"local.divider","at":[3000,0]}"#,
 }
 
 #[test]
+fn placement_size_offers_the_working_lengths_alongside_a_locked_schedule_size() {
+    let mut h = wide(
+        r#"object {"name":"Post","library_id":"local.post","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","value":300,"input":{"id":"Width","locked":1}},{"name":"Foot","value":220},{"name":"Rise","value":850}],"forms":[{"profile":[[0,0],["Foot",0],["Foot","Foot"],[0,"Foot"]],"to":"Rise"}]}
+object_place {"object":"local.post","at":[0,0]}
+object_place {"object":"local.post","at":[3000,0]}"#,
+    );
+    let posts = ids(&h, "component");
+    h.state_mut().selection = vec![posts[0]];
+    h.run();
+    h.state_mut().placement_action(crate::objects::QuickAction::Size);
+    h.run();
+    type_role(&mut h, Role::SpinButton, "Foot", "260");
+    type_role(&mut h, Role::SpinButton, "Rise", "950");
+    press(&mut h, "OK");
+    for (id, dims) in [(posts[0], [300., 260., 950.]), (posts[1], [300., 220., 850.])] {
+        let values = element_json(&h.state().session.model, id);
+        assert_eq!(["Width", "Foot", "Rise"].map(|k| values["values"][k].as_f64().unwrap()), dims);
+    }
+}
+
+#[test]
 fn placement_size_in_3d_follows_furniture_roles_and_preserves_a_fixed_height() {
     let mut h = wide(
         r#"object {"name":"Hall bench","library_id":"local.bench","category":"generic","types":{"Base":{}},"parameters":[{"name":"Width","value":450,"instance":true,"input":{"id":"reach","role":"depth"}},{"name":"Depth","value":1100,"input":{"id":"span","role":"width"}},{"name":"Height","formula":"500"}],"forms":[{"profile":[[0,0],["Depth",0],["Depth","Width"],[0,"Width"]],"to":"Height"}]}

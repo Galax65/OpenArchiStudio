@@ -1863,10 +1863,37 @@ fn coordinate_overflow_unwinds_an_optional_row_before_combining_its_depths() {
     // The full translator can recover by replaying the two arms. Both
     // lines in an active row keep their extra offset and the other arm
     // has nothing to delete.
-    let replayed = run_in("GSYM", "2DSC", &changed).unwrap();
+    let replayed = run_in("GSYM", "2DSC", &format!("hotspot2 0,0,31\n{changed}")).unwrap();
     assert!(replayed.issues.is_empty(), "{:?}", replayed.issues);
+    assert_eq!(replayed.points, [json!({"at":["0","0"],"source_id":31})]);
     assert_eq!(replayed.symbols.len(), 24);
     assert_eq!(replayed.symbols.iter().filter(|mark| mark["line"][0][1] == "1000").count(), 16);
+}
+
+#[test]
+fn plan_points_replay_preserves_shared_anchors_and_guards_every_changed_location() {
+    let mut b = Builder::new();
+    b.input("Input_side", "yesno", json!(true)).unwrap();
+    let edge = |x: &str| json!({"at":[x,"0"],"source_id":8});
+    let common = json!({"at":["100","50"]});
+    let mut partial = false;
+    b.plan_points = snaps::replayed("Input_side", vec![edge("0"), common.clone()], vec![edge("50"), common.clone()], &mut partial).unwrap();
+    assert!(!partial);
+    assert_eq!(b.plan_points[0]["visible"], "Input_side");
+    assert_eq!(b.plan_points[1]["visible"], "not(Input_side)");
+    let retained = b.retained_plan_points();
+    assert_eq!(retained.len(), 2);
+    assert_eq!(retained[0]["source_id"], 8);
+    assert_eq!(retained[0]["at"][0], "if(Input_side,0,50)");
+    assert_eq!(retained[1], common);
+
+    // A branch may run out of optional marks, never out of half an ID pair.
+    let full = vec![common.clone(); openarchistudio_oas::MAX_LINE_POINTS];
+    let retained = snaps::replayed("Input_side", full.clone(), vec![edge("0")], &mut partial).unwrap();
+    assert!(partial);
+    assert_eq!(retained.len(), full.len());
+    assert_eq!(retained.last().unwrap()["source_id"], 8);
+    assert!(snaps::replayed("Input_side", vec![edge("1"); full.len()], vec![edge("0")], &mut partial).is_none());
 }
 
 #[test]

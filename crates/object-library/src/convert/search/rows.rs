@@ -42,6 +42,46 @@ impl At {
         value.as_f64().or_else(|| self.eval(value.as_str()?))
     }
 
+    /// The native array enumerates a Cartesian product in declaration
+    /// order, the first axis varying fastest. Check one position at a
+    /// time, never expanding past the original drawing's remaining forms.
+    fn grid(&self, rows: &Value, remaining: usize) -> Option<impl Iterator<Item = [f64; 3]>> {
+        let rows = items(rows);
+        if !(1..=3).contains(&rows.len()) {
+            return None;
+        }
+        let mut axes = [(1usize, [0.; 3]); 3];
+        let mut total = 1;
+        for (row, axis) in rows.iter().zip(&mut axes) {
+            let [n, x, y, z] = items(row) else { return None };
+            let count = self.number(n)?;
+            if !(1. ..=256.).contains(&count) || count.fract() != 0. {
+                return None;
+            }
+            // The spacing of an axis with only its seed is never read.
+            if count == 1. {
+                continue;
+            }
+            let step = [self.number(x)?, self.number(y)?, self.number(z)?];
+            total *= count as usize;
+            if total > remaining || step.iter().all(|v| v.abs() < 1e-8) {
+                return None;
+            }
+            *axis = (count as usize, step);
+        }
+        Some((0..total).map(move |mut index| {
+            let mut delta = [0.; 3];
+            for (count, step) in axes {
+                let position = (index % count) as f64;
+                index /= count;
+                for (value, by) in delta.iter_mut().zip(step) {
+                    *value += position * by;
+                }
+            }
+            delta
+        }))
+    }
+
     /// Follow the chosen material through local aliases. The same
     /// active source parameter must carry the same attribute in both
     /// drawings. Numeric results cannot stand in for attribute names.
@@ -268,7 +308,7 @@ impl<'a> Compare<'a> {
                 "transforms" => self.transforms(v, w, &by, false),
                 "texture_map" => self.texture(v, w, &by),
                 "material" => self.same(v, w),
-                "plane" | "allow_surface" | "group" => v == w,
+                "plane" | "allow_surface" | "no_volume" | "group" => v == w,
                 _ => false,
             }
         })
@@ -307,15 +347,10 @@ impl<'a> Compare<'a> {
         let mut prior = active.iter();
         for form in &self.new.active(new)? {
             if let Some(rows) = form.get("repeat") {
-                let [row] = items(rows) else { return None };
-                let [n, x, y, z] = items(row) else { return None };
-                let n = self.new.number(n)?;
-                let step = [self.new.number(x)?, self.new.number(y)?, self.new.number(z)?];
-                if !(1. ..=256.).contains(&n) || n.fract() != 0. || step.iter().all(|v| v.abs() < 1e-8) || form.get("profile").is_none() {
+                if form.get("profile").is_none() || form.get("void").is_some() {
                     return None;
                 }
-                for i in 0..n as usize {
-                    let by = step.map(|v| v * i as f64);
+                for by in self.new.grid(rows, prior.len())? {
                     check(prior.next()?, form, Some(by))?;
                 }
             } else {
@@ -473,6 +508,36 @@ fn opening_master_compact_rows_reject_a_changed_step_pivot_cut_or_plan() {
     assert!(equivalent(&part, &explicit, &row));
     explicit.builder.data["forms"][2][key]["points"][0][0] = json!(10);
     assert!(!equivalent(&part, &explicit, &row));
+    let (mut explicit, mut grid) = (draft(false), draft(true));
+    let pane = |x: i32, y: i32, z: i32| {
+        json!({"plane":"xz","from":y,"to":y+5,"no_volume":true,
+        "profile":[[x,z],[x+50,z],[x+50,z+70],[x,z+70]]})
+    };
+    let mut panes = vec![];
+    for y in [0, 20] {
+        for x in [0, 100, 200] {
+            for z in [0, 90] {
+                panes.push(pane(x, y, z));
+            }
+        }
+    }
+    explicit.builder.data["forms"] = json!(panes);
+    let mut seed = pane(0, 0, 0);
+    seed["repeat"] = json!([[2, 0, 0, 90], [3, 100, 0, 0], [2, 0, 20, 0]]);
+    grid.builder.data["forms"] = json!([seed]);
+    assert!(equivalent(&part, &explicit, &grid));
+    grid.builder.data["forms"][0]["no_volume"] = json!(false);
+    assert!(!equivalent(&part, &explicit, &grid));
+    grid.builder.data["forms"][0]["no_volume"] = json!(true);
+    for changed in [
+        json!([[3, 100, 0, 0], [2, 0, 0, 90], [2, 0, 20, 0]]),
+        json!([[2, 0, 0, 90], [3, 100, 0, 0], [2, 0, 19, 0]]),
+        json!([[2, 0, 0, 90], [3, 100, 0, 0], [2, 0, 20, 0], [1, 1, 1, 1]]),
+        json!([[2, 0, 0, 90], [4, 100, 0, 0], [2, 0, 20, 0]]),
+    ] {
+        grid.builder.data["forms"][0]["repeat"] = changed;
+        assert!(!equivalent(&part, &explicit, &grid));
+    }
     let mut renamed = draft(true);
     renamed.builder.named.get_mut("Input_dash").unwrap().1 = "Wide".into();
     assert!(!equivalent(&part, &fixed, &renamed));

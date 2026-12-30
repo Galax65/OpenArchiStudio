@@ -39,6 +39,55 @@ pub(super) fn plan_point(b: &Builder, frame: &Frame, rest: &str) -> Option<(Valu
     Some((point, extended || x_projected || y_projected))
 }
 
+/// A replay starts at the beginning of the plan. Keep an identical
+/// prefix and suffix once and qualify the middle with the same test as
+/// its geometry. Do not spend locals on optional points. ID conflicts
+/// and unsafe formulas still pass through the normal point selection.
+pub(super) fn replayed(test: &str, mut yes: Vec<Value>, mut no: Vec<Value>, partial: &mut bool) -> Option<Vec<Value>> {
+    let prefix = yes.iter().zip(&no).take_while(|(a, b)| a == b).count();
+    let tail = yes[prefix..].iter().rev().zip(no[prefix..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let mut excess = (yes.len() + no.len() - prefix - tail).saturating_sub(openarchistudio_oas::MAX_LINE_POINTS);
+    if excess > 0 {
+        // Keep shared points and whole ID groups ahead of optional
+        // anonymous marks, just as when reading a long ordinary plan.
+        *partial = true;
+        for list in [&mut no, &mut yes] {
+            let end = list.len() - tail;
+            for point in list[prefix..end].iter_mut().rev() {
+                if excess > 0 && point["source_id"].is_null() {
+                    *point = Value::Null;
+                    excess -= 1;
+                }
+            }
+            list.retain(|p| !p.is_null());
+        }
+        if excess > 0 {
+            return None;
+        }
+    }
+    let guard = |point: &mut Value, condition: &str| {
+        let expr = match point["visible"].as_str() {
+            Some(own) => format!("and({condition},{own})"),
+            None => condition.to_owned(),
+        };
+        point["visible"] = Value::String(limited(expr).ok()?);
+        Some(())
+    };
+    yes.truncate(yes.len() - tail);
+    for point in &mut yes[prefix..] {
+        guard(point, test)?;
+    }
+    let end = no.len() - tail;
+    if end > prefix {
+        let other = flow::negated(test);
+        for point in &mut no[prefix..end] {
+            guard(point, &other)?;
+        }
+    }
+    yes.extend(no.into_iter().skip(prefix));
+    Some(yes)
+}
+
 fn point_id(n: f64) -> Option<u32> {
     (n.fract() == 0. && (1.0..=f64::from(i32::MAX)).contains(&n)).then_some(n as u32)
 }

@@ -1827,7 +1827,17 @@ fn parameter_rows(ui: &mut Ui, m: &Model, f: &ObjectDefinition, d: &mut Dialog, 
                 && states.get(&p.name).is_none_or(|state| state.listed())
         })
         .collect();
-    let primary = primary_dimensions(m, f, &fields);
+    let mut primary = primary_dimensions(m, f, &fields);
+    // A schedule can list a fixed nominal size even though the part
+    // is adjustable by other lengths. Keep those controls within reach
+    // in the short dialog without moving them off their authored pages.
+    if d.quick_size && !f.category.hosted() && primary.iter().any(|key| states.get(*key).is_some_and(|s| s.locked)) {
+        for p in &fields {
+            if p.kind == Kind::Length && !primary.contains(&p.name.as_str()) && states.get(&p.name).is_none_or(|s| !s.locked) {
+                primary.push(&p.name);
+            }
+        }
+    }
     if dimensions {
         calculated_dimensions(ui, m, f, d, &primary);
     }

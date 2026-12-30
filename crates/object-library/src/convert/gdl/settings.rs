@@ -5,6 +5,21 @@ use super::*;
 /// How often one value may be set.
 const MOST: usize = 32;
 
+const UNKNOWN: &str = "UnassignedScalar_";
+
+/// A delegated parameter script can also compute unrelated settings.
+/// Do not assume that a missing scalar is zero. Keep each read independent,
+/// even across macro calls. Array cells, records and names with underscores
+/// (including host globals) keep their ordinary missing-input diagnostics.
+pub(super) fn unknown_scalar(b: &Builder, name: &str) -> Option<String> {
+    let n = b.size_unknowns.get()?;
+    if !name.bytes().all(|c| c.is_ascii_alphanumeric()) || matches!(name, "a" | "b" | "zzyzx") {
+        return None;
+    }
+    b.size_unknowns.set(Some(n.checked_add(1)?));
+    Some(format!("{UNKNOWN}{n}"))
+}
+
 /// For a bounded check of the parameter script when a particular input is edited.
 pub(super) const EDITING: &str = "\u{2}edited";
 
@@ -120,8 +135,15 @@ impl Context<'_> {
         b.vars.clone_from(vars);
         self.settings = Some(Settings::default());
         let origin = self.origins[0].clone();
+        let probe = b.opening && b.size_trial && scripts.by_role.get("VLSC").is_none_or(|s| s.trim().is_empty());
+        let prior = b.size_unknowns.replace(probe.then_some(0));
         // What it stops at is no loss to the drawing.
         let complete = self.run(b, entry, scripts, "VLSC", origin).is_ok();
+        if b.size_unknowns.replace(prior).is_some_and(|count| count > 0) {
+            // Require placement comparison of both drawings, including
+            // the active cuts, even for an equal number of output forms.
+            b.size_choices = true;
+        }
         if !complete && let Some(access) = &mut self.access {
             access.partial = true;
         }
@@ -374,6 +396,13 @@ impl Context<'_> {
         // including the failed prefixes, charged to one step budget.
         let mut set = self.assignments(b, entry, scripts, inputs, if delegated { 2 } else { 0 }, None);
         if delegated {
+            if b.size_choices {
+                let dimensions = set.iter().filter(|(key, _)| dimension(key) || matches!(key.as_str(), "a" | "b"));
+                let reads = b.shared.reads(dimensions.map(|(_, value)| value.as_str()).collect());
+                if reads.iter().any(|key| key.starts_with(UNKNOWN)) {
+                    return false;
+                }
+            }
             // A custom profile may drive A and B in the other direction. Only
             // accept a direct length assignment, confirmed at the placed size.
             // Equal numbers alone say nothing about the direction of the link.
@@ -563,6 +592,43 @@ fn opening_master_keeps_only_assignments_agreed_by_all_array_declarations() {
     assert!(trial("", 1).is_none());
     assert!(trial("if side then parameters inner = a - 0.13", 2).is_none());
     assert!(trial("if topPanel then unknown_statement", 2).is_none());
+}
+
+#[test]
+fn opening_master_unset_scalar_cannot_supply_a_dimension_or_its_guard() {
+    let run = |tail: &str| {
+        let part = Part { signature: "WSYM".into(), sizes_mm: [("A".into(), 900.)].into(), ..Part::default() };
+        let entry = Entry { path: "Panel.gsm".into(), part: Some(part), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.scalar("a", "length", 900.).unwrap();
+        scripts.scalar("ac_span", "length", 840.).unwrap();
+        scripts.by_role.insert("1DSC".into(), format!("spare = stray\nparameters ac_span = a - 0.06\n{tail}"));
+        let (catalog, loaded, mut issues) = (Catalog::default(), Loaded::default(), Vec::new());
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        let mut b = Builder::new();
+        b.shared.on = true;
+        b.size_trial = true;
+        b.opening = true;
+        b.input("Width", "length", json!(900)).unwrap();
+        let mut inputs = Variables::default();
+        inputs.insert("a".into(), "(Width / 1000)".into());
+        inputs.insert("ac_span".into(), "0.84".into());
+        let live = ctx.settle(&mut b, &entry, &scripts, &mut inputs);
+        assert!(b.size_choices);
+        assert!(b.size_unknowns.get().is_none());
+        let clean = b.unset.borrow().is_empty();
+        let reads = b.shared.reads(vec![&inputs["ac_span"]]);
+        assert!(!reads.iter().any(|s| s.starts_with(UNKNOWN)));
+        // A later drawing must still report its own missing inputs.
+        expr::rhs(&b, "stray").unwrap();
+        assert!(b.unset.borrow().contains("stray"));
+        live && clean && reads.contains("Width")
+    };
+    assert!(run("parameters label = spare + 1"));
+    assert!(!run("parameters ac_span = a - 0.06 + spare"));
+    assert!(!run("if a > 1 then parameters ac_span = a + spare"));
+    assert!(!run("if spare then parameters ac_span = a - 0.12"));
+    assert!(!run("parameters label = glob_unknown"));
 }
 
 #[test]

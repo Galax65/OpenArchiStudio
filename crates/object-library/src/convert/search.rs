@@ -889,6 +889,26 @@ fn expand(run: Run, mut found: Found, names: Vec<String>) -> Found {
     found
 }
 
+/// Use at most one final evaluation for a plan that could not fit
+/// during selection. Keep the winning inputs, including the pens chosen
+/// in a later pass, and discard any result that loses a working binding.
+pub(super) fn retry_plan(run: Run, found: Found, tried: &BTreeSet<String>) -> Found {
+    if found.attempt.stopped.contains(&true) || !found.builder.is_empty("forms") || found.held.is_subset(tried) {
+        return found;
+    }
+    let held = found.held.intersection(tried).cloned().collect();
+    if let Ok(next) = run(held)
+        && next.held.is_subset(&found.held)
+        && complete_replay(&found, &next)
+        && !smaller(&found.builder, &next.builder)
+        && !next.builder.used().is_disjoint(&found.held)
+    {
+        next
+    } else {
+        found
+    }
+}
+
 pub(super) fn complete_replay(candidate: &Found, actual: &Found) -> bool {
     !actual.attempt.stopped.contains(&true)
         && !exceeds_model(&actual.builder)
@@ -947,11 +967,13 @@ pub(super) fn keeps_plan(before: &Builder, after: &Builder) -> bool {
     let ids: std::collections::BTreeMap<_, _> = new.iter().filter_map(|p| Some((p["source_id"].as_u64()?, p))).collect();
     let mut plain = new.iter().filter(|p| p["source_id"].is_null());
     old.iter().all(|point| {
-        let other = match point["source_id"].as_u64() {
-            Some(id) => ids.get(&id).copied(),
-            None => plain.next(),
-        };
-        other.is_some_and(|p| keeps(point, p))
+        // A newly released switch can insert anonymous alternatives
+        // before a former snap. Match an ordered subsequence, never
+        // reusing a point or substituting one explicit ID for another.
+        match point["source_id"].as_u64() {
+            Some(id) => ids.get(&id).is_some_and(|p| keeps(point, p)),
+            None => plain.any(|p| keeps(point, p)),
+        }
     })
 }
 
@@ -3844,6 +3866,62 @@ mod tests {
         after.plan_points = before.plan_points.clone();
         after.size = super::super::MAX_DEFINITION;
         assert!(!keeps_views(&before, &after));
+    }
+
+    #[test]
+    fn branch_search_large_plan_replays_once_and_rejects_lost_controls() {
+        let run = |held: BTreeSet<String>, omit: bool| -> Result<Found> {
+            let mut builder = Builder::new();
+            builder.input("Input_span", "length", json!(200))?;
+            builder.data["symbols"] = json!([{"line":[["0","0"],["Input_span","0"]]}]);
+            if !held.contains("Input_side") {
+                builder.input("Input_side", "yesno", json!(true))?;
+                builder.data["symbols"][0]["visible"] = json!("Input_side");
+                if omit {
+                    builder.data["symbols"][0]["line"][1][0] = json!("200");
+                }
+            }
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let chosen = BTreeSet::from(["Input_fixed".into(), "Input_side".into()]);
+        let trial = BTreeSet::from(["Input_fixed".into(), "Input_pen".into()]);
+        for omit in [true, false] {
+            let count = std::cell::Cell::new(0);
+            let result = retry_plan(
+                &|held| {
+                    count.set(count.get() + 1);
+                    assert_eq!(held, BTreeSet::from(["Input_fixed".to_owned()]));
+                    run(held, omit)
+                },
+                run(chosen.clone(), false).unwrap(),
+                &trial,
+            );
+            assert_eq!(count.get(), 1);
+            assert_eq!(result.held.contains("Input_side"), omit);
+        }
+    }
+
+    #[test]
+    fn branch_search_snap_expansion_preserves_an_ordered_sequence_of_anonymous_controls() {
+        let plan = |names: &[&str]| {
+            let mut b = Builder::new();
+            for name in ["Input_x", "Input_y"] {
+                b.input(name, "length", json!(50)).unwrap();
+            }
+            b.projected_points.extend(names.iter().map(|name| json!({"at":[name,"0"]})));
+            b
+        };
+        let before = plan(&["Input_x", "Input_y"]);
+        assert_eq!(before.retained_plan_points().len(), 2);
+        assert!(keeps_plan(&before, &plan(&["0", "Input_x", "100", "Input_y"])));
+        assert!(!keeps_plan(&before, &plan(&["Input_y", "Input_x"])));
+        assert!(!keeps_plan(&before, &plan(&["Input_x", "Input_x"])));
+        assert!(!keeps_plan(&plan(&["Input_x", "Input_x"]), &plan(&["Input_x"])));
     }
 
     #[test]

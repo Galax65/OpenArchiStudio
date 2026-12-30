@@ -974,6 +974,9 @@ impl Context<'_> {
         let origin = self.origins[usize::from(role == "2DSC")].clone();
         let prior = b.needs.borrow().len();
         let Err(why) = self.run(b, entry, scripts, role, origin) else { return Ok(()) };
+        if role == "2DSC" && b.size > b.byte_limit {
+            b.plan_overflow = true;
+        }
         // Inheriting either of two coincident source edges can be harmless:
         // the script may read only the points, or draw both tags alike.
         // Compare both complete plans at this exact threshold. Never choose
@@ -982,6 +985,9 @@ impl Context<'_> {
             let stopped = self.drawn(b, marks);
             let stopped_size = b.size;
             let mut first: Option<Drawn> = None;
+            let mut points = None;
+            b.plan_points.clear();
+            b.projected_points.clear();
             let exclusion = b.edge_valid_if.take();
             for answer in [false, true] {
                 self.projection = before.clone();
@@ -992,6 +998,13 @@ impl Context<'_> {
                 b.edge_choice = None;
                 let seen = std::mem::take(&mut b.edge_seen);
                 let drawn = self.drawn(b, marks);
+                let snaps = (std::mem::take(&mut b.plan_points), std::mem::take(&mut b.projected_points));
+                if !answer {
+                    points = Some(snaps);
+                } else if points.as_ref() != Some(&snaps) {
+                    points = None;
+                    self.warn("hotspot2 requires mapping");
+                }
                 if let Some(prior) = &first
                     && result.is_ok()
                     && seen
@@ -1015,6 +1028,10 @@ impl Context<'_> {
                 first = Some(drawn);
             }
             self.redraw(b, first.ok_or("missing polygon plan")?);
+            if let Some((ordinary, projected)) = points {
+                b.plan_points = ordinary;
+                b.projected_points = projected;
+            }
             return Ok(());
         }
         // A probe to complete a contour does not also need to resolve
@@ -1037,15 +1054,13 @@ impl Context<'_> {
         let plan = role == "2DSC";
         let stopped_size = b.size;
         if plan {
-            // A new execution chooses the plan. No unconditional point from
-            // the abandoned execution may leak through either choice.
-            if !b.plan_points.is_empty() || !b.projected_points.is_empty() {
-                b.plan_points.clear();
-                b.projected_points.clear();
-                self.warn("hotspot2 requires mapping");
-            }
+            // Only completed executions may supply points. The abandoned
+            // prefix may have used a different transformation.
+            b.plan_points.clear();
+            b.projected_points.clear();
             b.size = base;
         }
+        let mut first_points = None;
         let mut sides = Vec::new();
         let mut common_stop = None;
         let mut ends = [None; 2];
@@ -1061,6 +1076,9 @@ impl Context<'_> {
             let retry = b.needs.borrow().len();
             let result = self.cases(b, entry, scripts, role, inputs, depth + 1);
             b.shared.answers.pop();
+            if plan && answer && result.is_ok() {
+                first_points = Some((std::mem::take(&mut b.plan_points), std::mem::take(&mut b.projected_points)));
+            }
             let own = self.drawn(b, marks);
             ends[usize::from(answer)] = b.loop_cases.as_ref().and_then(|trial| trial.before_contour);
             // A contour retry can sit inside the initial coordinate split.
@@ -1139,9 +1157,25 @@ impl Context<'_> {
         let lists = [joined, merge(b, &test, symbols, other_symbols)?];
         let projection = on.or(b, &test, off)?;
         if plan {
+            if let Some((points, extra)) = first_points {
+                let mut partial = false;
+                let ordinary = snaps::replayed(&test, points, std::mem::take(&mut b.plan_points), &mut partial);
+                let projected = snaps::replayed(&test, extra, std::mem::take(&mut b.projected_points), &mut partial);
+                if let (Some(ordinary), Some(projected)) = (ordinary, projected) {
+                    b.plan_points = ordinary;
+                    b.projected_points = projected;
+                } else {
+                    // The two lists can share an ID. Do not retain half a conflict.
+                    partial = true;
+                }
+                if partial {
+                    self.warn("hotspot2 requires mapping");
+                }
+            }
             // Include the new visibility conditions in the same mark budget.
             b.size = base + lists.iter().flatten().map(|item| item.to_string().len()).sum::<usize>();
             if b.size > b.byte_limit {
+                b.plan_overflow = true;
                 b.size = stopped_size;
                 self.redraw(b, stopped);
                 return Err("generated definition too large".into());
@@ -2471,7 +2505,6 @@ impl Context<'_> {
             && !self.dialog
             && !self.hosted
             && self.stack.len() == 1
-            && b.shared.answers.is_empty()
             && !b.in_pass
             && let Some((point, projected)) = plan_point(b, &frame, rest)
         {

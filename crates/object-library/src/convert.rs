@@ -353,6 +353,7 @@ fn read(
                 Ok(())
             };
             let sizing = placed && part.is_opening() && host::delegates_sizes(&scripts);
+            let large_plan = std::cell::OnceCell::new();
             let run = |held: BTreeSet<String>, probe: bool, require_both: bool, structure: Option<search::Structure>| {
                 let draw = |fixed: &BTreeSet<String>, compact| {
                     let (mut builder, mut notes) = (draft(fixed)?, Vec::new());
@@ -408,6 +409,19 @@ fn read(
                         (builder, attempt, notes) = (retry, view, messages);
                     }
                 }
+                // A failed nested plan replay restores the prefix and its
+                // size. Remember only the first rejected input set, never
+                // its marks, and never retry each branch at the full limit.
+                if !placed
+                    && like.is_none()
+                    && !probe
+                    && !require_both
+                    && builder.plan_overflow
+                    && builder.is_empty("forms")
+                    && attempt.stopped == [false, true]
+                {
+                    large_plan.get_or_init(|| held.clone());
+                }
                 Ok(search::Found { builder, attempt, notes, held })
             };
             let whole = draft(&BTreeSet::new())?;
@@ -433,6 +447,8 @@ fn read(
                 && search::complete_replay(&selected, &next)
             {
                 selected = next;
+            } else if let Some(trial) = large_plan.get() {
+                selected = search::retry_plan(&|held| run(held, false, true, None), selected, trial);
             }
             let arrays = placed
                 && !part.is_opening()
@@ -1677,6 +1693,8 @@ struct Builder {
     input_limit: usize,
     limit: usize,
     byte_limit: usize,
+    /// An alternative during a plan search exceeded the preview size.
+    plan_overflow: bool,
     size: usize,
     /// Dropped texture information must not discard the geometry of the same body.
     #[cfg(feature = "archicad")]
@@ -1703,6 +1721,9 @@ struct Builder {
     size_sources: [Option<String>; 2],
     /// One final attempt to derive the dimensions of a placed opening from a macro.
     size_trial: bool,
+    /// Independent unknown scalar reads while proving a delegated size.
+    #[cfg(feature = "archicad")]
+    size_unknowns: std::cell::Cell<Option<usize>>,
     /// The sizing pass had to prove that separate declarations agree.
     #[cfg(feature = "archicad")]
     size_choices: bool,
@@ -1749,6 +1770,7 @@ impl Builder {
             // with room left for the script that prepares and consumes it.
             limit: 3 * source::MAX_ARRAY_CELLS,
             byte_limit: MAX_DEFINITION,
+            plan_overflow: false,
             size: 0,
             #[cfg(feature = "archicad")]
             texture_issue: false,
@@ -1766,6 +1788,8 @@ impl Builder {
             pens: Default::default(),
             size_sources: Default::default(),
             size_trial: false,
+            #[cfg(feature = "archicad")]
+            size_unknowns: Default::default(),
             #[cfg(feature = "archicad")]
             size_choices: false,
             #[cfg(feature = "archicad")]

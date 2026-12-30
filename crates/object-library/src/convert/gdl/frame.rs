@@ -182,7 +182,11 @@ impl Frame {
                 }
                 done = false;
                 let tau = (dot(b, b) - dot(a, a)) / (2. * skew);
-                let t = if tau < 0. { -1. } else { 1. } / (tau.abs() + tau.hypot(1.));
+                // Normalising a cut direction can put equal column lengths on
+                // either side of the tie. Keep the positive root near 45 degrees
+                // so a replay uses the same principal scales and profile basis.
+                let t =
+                    if tau.abs() <= 1e-12 { tau.hypot(1.) - tau } else { (if tau < 0. { -1. } else { 1. }) / (tau.abs() + tau.hypot(1.)) };
                 let c = 1. / t.hypot(1.);
                 for m in [&mut columns, &mut turned] {
                     let (a, b) = (m[p], m[q]);
@@ -788,4 +792,21 @@ impl Frame {
 
 fn norm(v: [f64; 3]) -> f64 {
     v[0].hypot(v[1]).hypot(v[2])
+}
+
+#[test]
+fn opening_master_inclined_cuts_keep_their_basis_across_unit_roundoff() {
+    for sign in [-1., 1.] {
+        let basis = |length: f64| {
+            let mut frame = Frame::default();
+            frame.axes[2] = [sign * 0.6 * length, 0., 0.8 * length];
+            let work = frame.workable(false).unwrap();
+            assert_eq!(work.transforms.len(), 3);
+            norm(work.axes[0])
+        };
+        let base = basis(1.);
+        assert!((base - basis(1. - f64::EPSILON)).abs() < 1e-13);
+        assert!((base - basis(1. + f64::EPSILON)).abs() < 1e-13);
+        assert!((base - basis(1.2)).abs() > 1e-3);
+    }
 }

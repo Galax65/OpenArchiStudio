@@ -1110,6 +1110,9 @@ impl<'a> Parser<'a> {
                         return Ok("0".into());
                     }
                     self.unavailable(name, false);
+                    if let Some(local) = settings::unknown_scalar(self.b, name) {
+                        return Ok(local);
+                    }
                     self.b.unset.borrow_mut().insert(name.to_owned());
                     Ok("0".into())
                 }
