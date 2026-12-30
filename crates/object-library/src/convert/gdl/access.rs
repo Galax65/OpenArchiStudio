@@ -585,6 +585,20 @@ impl Access {
         let Some(params) = def.get_mut("parameters").and_then(Value::as_array_mut) else { return Vec::new() };
         // Empty names are list headings and separators, never missing inputs.
         self.fields.retain(|f| !f.name.is_empty());
+        // A drawing of the controls can distinguish two fields with the same
+        // text by their positions or icons. The editor reflows them into one
+        // column. Leave ambiguous captions to the parameter's own title.
+        let mut captions = BTreeMap::new();
+        let mut ambiguous = BTreeSet::new();
+        for field in &self.fields {
+            if field.caption.is_empty() {
+                continue;
+            }
+            let key = (field.page.id, &field.group, &field.caption);
+            if captions.insert(key, &field.name).is_some_and(|name| name != &field.name) {
+                ambiguous.insert(key);
+            }
+        }
         let mut fields = Inputs {
             // The wall thickness already became a local when the opening was hosted.
             available: b.data["parameters"]
@@ -634,7 +648,7 @@ impl Access {
                 standard = false;
                 let page = &field.page;
                 let mut control = json!({"page":page.id,"parent":page.parent,"title":page.title});
-                if !field.caption.is_empty() {
+                if !field.caption.is_empty() && (!field.direct || !ambiguous.contains(&(page.id, &field.group, &field.caption))) {
                     control["caption"] = json!(field.caption);
                 }
                 if let Some(tip) = field.tooltip.as_ref().filter(|tip| !tip.is_empty()) {
@@ -1146,6 +1160,28 @@ mod tests {
         assert_eq!(lift["controls"][1]["order"], 3);
         assert_eq!(field("Input_gap")["controls"][0]["order"], 2);
         assert_eq!(field("Input_gap")["controls"][0]["title"], "Edges");
+    }
+
+    #[test]
+    fn input_panels_use_distinct_parameter_titles_when_a_caption_repeats_in_one_group() {
+        let result = panels(
+            "ui_page 1,0,'Panel'
+\n             ui_outfield 'Count',0,0,48,18
+ui_infield 'reach',50,0,50,18
+\n             ui_outfield 'Count',0,30,48,18
+ui_infield 'lift',50,30,50,18
+\n             ui_page 2,0,'Edge'
+ui_outfield 'Count',0,0,48,18
+ui_infield 'gap',50,0,50,18",
+        );
+        let def = result.definition.unwrap();
+        let fields = def["parameters"].as_array().unwrap();
+        let row = |name: &str| &fields.iter().find(|p| p["name"] == name).unwrap()["input"]["controls"][0];
+        for name in ["Input_reach", "Input_lift"] {
+            assert_eq!(row(name)["page"], 1);
+            assert!(row(name)["caption"].is_null());
+        }
+        assert_eq!(row("Input_gap")["caption"], "Count");
     }
 
     #[test]
