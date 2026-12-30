@@ -351,6 +351,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xaf5e42b03c166c41b030050e538b85e0 => "tread",
         0x81aed3bfc0d25f4dbadaa005458c7c3e => "riser",
         0x9db37a3173e252488ab31223970e418f => "stair-member",
+        0x2c9a6ee2c3664a43974d2f92f7ff5cd5 => "stair-slab",
         0xf1312736815df449b6a196fb6801128b => "stair-plate",
         0xbe1d4f9e62936f459b2f6abb72028bbc => "marker",
         0x3da3fc2b38bde349bf6d52ac8b850b9f => "part",

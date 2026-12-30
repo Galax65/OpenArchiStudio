@@ -1260,7 +1260,11 @@ impl<'a> Project<'a> {
     }
     fn stair(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let count = self.db.many(v, "riser").len();
-        require((4..=256).contains(&count) && count.is_multiple_of(2) && count == self.db.many(v, "tread").len(), "stair runs")?;
+        let treads = self.db.many(v, "tread").len();
+        if count == treads + 1 {
+            return stair_components::sketch::import(self, id, floor);
+        }
+        require((4..=256).contains(&count) && count.is_multiple_of(2) && count == treads, "stair runs")?;
         let n = count / 2;
         let [dx, dy] = v.point(9903)?;
         let (width, step) = (v.mm(10031)?, v.mm(2620)?);

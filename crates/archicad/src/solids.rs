@@ -13,10 +13,42 @@ type Point = [f64; 3];
 /// Of an edge's flags, the one a hard edge has: without it the faces beside it are shaded as one surface.
 const HARD: usize = 0x40000;
 
-/// What the end of a morph's record says, counted back from its last byte.
-const MATERIAL: usize = 312;
-const UNCUT_PEN: usize = 285;
-const SURFACE: usize = 193;
+/// Geometry IDs precede the settings, and a variable number of references
+/// follow them. The face surfaces belong to the separate body record.
+struct Settings {
+    material: usize,
+    surface: Option<usize>,
+    pen: Option<u8>,
+}
+
+impl Settings {
+    fn read(v: Data<'_>) -> Result<Self> {
+        let map = 115 + 2 * v.int(106)? + 96;
+        let kind = v.short(map)?;
+        let counted = matches!(kind, 1 | 3) && v.short(map + 2)? == 2 && v.short(map + 4)? == 2;
+        let at = if counted {
+            let skip = |pos| -> Result<usize> {
+                let count = v.int(pos)?;
+                require(count <= (v.0.len() - pos - 4) / 16, "morph geometry IDs")?;
+                Ok(pos + 4 + 16 * count)
+            };
+            let next = skip(skip(map + 6)?)?;
+            require(
+                v.int(next)? == v.int(map + 6)? + 1 && v.int(next + 4)? == 1 && v.bytes(next + 11, 6)? == [2, 0, 2, 0, 1, 0],
+                "morph attribute table",
+            )?;
+            next + 17
+        } else {
+            // The fixed-tail layout has no such pair of tables.
+            v.0.len().checked_sub(312).ok_or("morph settings")?
+        };
+        let material = v.int(at)?;
+        let pen = u8::try_from(v.short(at + 27)?).ok().filter(|p| *p > 0);
+        let surface = if !counted || v.byte(at + 116)? == 1 { Some(v.int(at + 119)?) } else { None };
+        require(material != 0 || (counted && kind == 1 && surface.is_none()), "unknown building material")?;
+        Ok(Self { material, surface, pen })
+    }
+}
 
 /// The longest set of flags between a body's faces and their surfaces.
 const FLAGS: usize = 1 << 16;
@@ -172,26 +204,32 @@ fn surfaces(body: Data<'_>, from: usize, count: usize) -> Vec<usize> {
 
 impl Project<'_> {
     pub(super) fn solid(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
-        let from_end = |back: usize| v.0.len().checked_sub(back).ok_or("morph settings");
-        let base = self.base(v, from_end(MATERIAL)?)?;
-        let own = v.int(from_end(SURFACE)?)?;
-        let surface = self.finish(own)?.to_owned();
-        let material = match self.building_names.get(&base) {
-            Some(name) => name.clone(),
-            None => self.finish(self.materials[&base])?.to_owned(),
+        let Settings { material: base, surface: own, pen } = Settings::read(v)?;
+        let surface = own.map(|i| self.finish(i).map(str::to_owned)).transpose()?;
+        let material = if base == 0 {
+            String::new()
+        } else if let Some(name) = self.building_names.get(&base) {
+            name.clone()
+        } else {
+            self.finish(*self.materials.get(&base).ok_or("unknown building material")?)?.to_owned()
         };
         let solid = Solid::decode(self.db.one(v, "body")?, v)?;
+        if base == 0 {
+            require(
+                solid.surfaces.len() == solid.faces.len() && solid.surfaces.iter().all(|i| self.surfaces.contains_key(i)),
+                "incomplete surface-only morph",
+            )?;
+        }
         if solid.surfaces.is_empty() {
             self.report.partial(id, "the surfaces of a morph's faces");
         }
         let angle = solid.angle;
-        let (at, offset, body) = solid.body(|s| (s != own).then(|| self.surfaces.get(&s).cloned()).flatten())?;
+        let (at, offset, body) = solid.body(|s| (Some(s) != own).then(|| self.surfaces.get(&s).cloned()).flatten())?;
         let level = native_guid(self.levels[&floor].source);
-        let made = Morph { level, offset, at, angle, body: body.into(), material, surface: Some(surface), ..Morph::default() };
+        let made = Morph { level, offset, at, angle, body: body.into(), material, surface, ..Morph::default() };
         let reply = json!({"id": self.session.model_mut().insert(openarchistudio_core::model::Element::Morph(made))});
         identify(&mut self.session, &reply, id)?;
         // Every one observed is shown by its outline alone, in its uncut pen.
-        let pen = v.short(from_end(UNCUT_PEN)?).ok().and_then(|p| u8::try_from(p).ok()).filter(|p| *p > 0);
         let symbol = PlanSymbol { display: Representation::Outlines, pen, ..Default::default() };
         self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol);
         Ok(())
@@ -214,6 +252,38 @@ mod tests {
             r.extend(v.to_le_bytes());
         }
         r
+    }
+
+    #[test]
+    fn morph_attributes_follow_both_id_tables_independently_of_trailing_links() {
+        let mut v = stands(0.);
+        let map = v.len();
+        v.extend([3, 0, 2, 0, 2, 0]);
+        put(&mut v, 4);
+        v.extend([0; 4 * 16]);
+        put(&mut v, 2);
+        v.extend([0; 2 * 16]);
+        put(&mut v, 5);
+        put(&mut v, 1);
+        v.extend([0, 0, 0, 2, 0, 2, 0, 1, 0]);
+        let at = v.len();
+        v.resize(at + 200, 0);
+        v[at] = 17;
+        v[at + 27] = 87;
+        v[at + 114..at + 119].copy_from_slice(&[3, 0, 1, 1, 0]);
+        v[at + 119] = 23;
+        for _ in 0..4 {
+            let settings = Settings::read(Data(&v)).unwrap();
+            assert_eq!((settings.material, settings.surface, settings.pen), (17, Some(23), Some(87)));
+            v.extend([42; 33]);
+        }
+        v[at] = 0;
+        assert!(Settings::read(Data(&v)).is_err());
+        v[map] = 1;
+        v[at + 116] = 0;
+        assert_eq!(Settings::read(Data(&v)).unwrap().surface, None);
+        v[map + 6..map + 10].fill(255);
+        assert!(Settings::read(Data(&v)).is_err());
     }
 
     /// A block 2 by 1 m, 1 m high, with a hole through its top and bottom, in metres; its first upright edge is soft, and its

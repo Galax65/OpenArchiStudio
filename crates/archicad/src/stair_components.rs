@@ -1,7 +1,9 @@
-//! Straight flights with a pair of side stringers. Prototypes have real
+//! Placed stair components. Prototypes have real
 //! dimensions too: only use placed components which agree with the flight.
 use super::{Data, Id, Params, Project, Records, Result, Session, construct, json, require};
 use openarchistudio_core::model::{Construction, StairType};
+
+pub(super) mod sketch;
 
 const TREADS: Id = 0x4f505257f29fb34bbbd8e819208d5716;
 const RISERS: Id = 0x69132d601918044db1f2e80a6719fe3a;
@@ -160,7 +162,11 @@ impl Flight {
 }
 
 fn insert(s: &mut Session, t: &StairType) -> Result<String> {
-    let stem = format!("Side stringers {} x {} mm", t.stringer_width, t.stringer_depth);
+    let stem = if t.monolithic() {
+        format!("Monolithic stair {} mm", t.waist)
+    } else {
+        format!("Side stringers {} x {} mm", t.stringer_width, t.stringer_depth)
+    };
     let mut name = stem.clone();
     let mut i = 1;
     while let Some(old) = s.model.types.stair.get(&name) {
@@ -175,6 +181,7 @@ fn insert(s: &mut Session, t: &StairType) -> Result<String> {
         "type",
         &json!({
             "category":"stair","name":name,"construction":t.construction,"end_tread":t.end_tread,
+            "waist":t.waist,"tread_cover":t.tread_cover,"riser_cover":t.riser_cover,
             "stringer_width":t.stringer_width,"stringer_depth":t.stringer_depth,
             "tread_thickness":t.tread_thickness,"riser_thickness":t.riser_thickness,"nosing":t.nosing
         }),
