@@ -398,6 +398,58 @@ fn looks_that_are_the_same_share_a_name_and_others_are_numbered() {
     assert_eq!(types.len(), 3);
 }
 
+/// Soft line breaks can split a token in a narrow cell. Keep authored
+/// spaces, line breaks and punctuation between complete fields. Unknown
+/// tokens leave the original text intact for the import report.
+fn master_fields(text: &str) -> Option<String> {
+    if text.contains(['{', '}']) || !text.contains('<') {
+        return None;
+    }
+    let mut value = String::new();
+    let mut tail = text;
+    while let Some((prefix, field)) = tail.split_once('<') {
+        let (key, rest) = field.split_once('>')?;
+        let parameter = match key.replace(['\n', '\r'], "").as_str() {
+            "LAYOUTNAME" => "Sheet Name",
+            "LAYOUTID" => "Sheet Number",
+            "DRAWINGSCALE" => "Scale",
+            "PROJECTNAME" => "Project Name",
+            "PROJECTNUMBER" => "Project Number",
+            "PROJECTSTATUS" => "Project Status",
+            "CONTACTCOMPANY" => "Organization Name",
+            "CONTACTFULLNAME" => "Author",
+            "CLIENTCOMPANY" => "Client Name",
+            "SITEFULLADDRESS" => "Project Address",
+            "LAYOUTNUMBER" => "Sheet Index",
+            "SHORTDATE" => "Sheet Issue Date",
+            "LONGDATE" => "Long Date",
+            "MONTHNUMBER" => "Month Number",
+            "SUBSETNAME" => "Sheet Subset",
+            "SUBSETID" => "Sheet Subset ID",
+            _ => return None,
+        };
+        value.push_str(prefix);
+        value.push('{');
+        value.push_str(parameter);
+        value.push('}');
+        tail = rest;
+    }
+    value.push_str(tail);
+    Some(value)
+}
+
+#[test]
+fn master_fields_preserve_literal_separators_and_only_join_inside_tokens() {
+    assert_eq!(master_fields("<PROJECT\nNUMBER>/<SUBSETID>").as_deref(), Some("{Project Number}/{Sheet Subset ID}"));
+    assert_eq!(
+        master_fields("Issue <MON\r\nTHNUMBER>\n\n<LAYOUTID>. <LAYOUTNAME>").as_deref(),
+        Some("Issue {Month Number}\n\n{Sheet Number}. {Sheet Name}")
+    );
+    for fixed in ["Plain", "<UNKNOWN>-<LAYOUTID>", "<LAYOUTID", "{Notes}<LAYOUTID>"] {
+        assert!(master_fields(fixed).is_none());
+    }
+}
+
 impl Project<'_> {
     /// The lettering of `t`, which is its own: a text of the file has no type to be of.
     fn lettering(&mut self, t: &TextBox) -> Result<TextType> {
@@ -450,30 +502,15 @@ impl Project<'_> {
         let (sin, cos) = t.angle.sin_cos();
         let P2(x, y) = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let mut label = json!({"at":[x,y],"height":t.size,"angle":t.angle.to_degrees(),"align":(["left","center","right"][t.justify]),"valign":"middle","text_type":name,"value":t.text});
-        // Soft wraps in narrow title fields may split even a single token.
-        let token = t.text.trim().replace(['\n', '\r'], "");
-        let parameter = match token.as_str() {
-            "<LAYOUTNAME>" => Some("Sheet Name"),
-            "<LAYOUTID>" => Some("Sheet Number"),
-            "<DRAWINGSCALE>" => Some("Scale"),
-            "<PROJECTNAME>" => Some("Project Name"),
-            "<PROJECTNUMBER>" => Some("Project Number"),
-            "<PROJECTSTATUS>" => Some("Project Status"),
-            "<CONTACTCOMPANY>" => Some("Organization Name"),
-            "<CLIENTCOMPANY>" => Some("Client Name"),
-            "<SITEFULLADDRESS>" => Some("Project Address"),
-            "<LAYOUTNUMBER>" => Some("Sheet Index"),
-            "<SHORTDATE>" => Some("Sheet Issue Date"),
-            "<LONGDATE>" => Some("Long Date"),
-            "<SUBSETNAME>" => Some("Sheet Subset"),
-            _ => None,
-        };
-        if token == "<LAYOUTID>. <LAYOUTNAME>" {
-            label["value"] = json!("");
-            label["parts"] = json!([{"parameter":"Sheet Number","suffix":". ","sample":""},{"parameter":"Sheet Name","sample":""}]);
-        } else if let Some(parameter) = parameter {
-            label["value"] = json!("");
-            label["parts"] = json!([{"parameter":parameter,"sample":""}]);
+        if let Some(value) = master_fields(t.text.trim()) {
+            // Parts insert a space between adjacent parameters. Retain
+            // the expression for labels with a tight separator instead.
+            if let Some(parts) = openarchistudio_core::object::Label::parts_of(&value) {
+                label["value"] = json!("");
+                label["parts"] = json!(parts);
+            } else {
+                label["value"] = json!(value);
+            }
         } else if t.text.contains('<') {
             self.report.partial(id, "unresolved master field");
         } else {

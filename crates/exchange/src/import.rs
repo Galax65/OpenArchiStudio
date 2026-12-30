@@ -3633,7 +3633,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             types,
             &base,
             same,
-            ColumnType { sides: None, material: String::new(), width: w, depth: d, round, profile: profile.clone() },
+            ColumnType { steps: Vec::new(), sides: None, material: String::new(), width: w, depth: d, round, profile: profile.clone() },
         );
         let level = level_for(id, z0);
         let (top_level, height) = if footing { (None, z1 - z0) } else { topped(level, z0, z1) };

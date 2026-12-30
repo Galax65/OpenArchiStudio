@@ -1796,9 +1796,15 @@ pub(crate) fn column_heights(m: &Model, e: &Element, col: &crate::model::Column)
     (lo, hi)
 }
 
-/// An attached column's solid: its outline cut where what it stands on or follows changes plane, each part from the one to the
-/// other. None for one attached to nothing, which is a plain slab.
+/// Stepped columns use one prism per section. For an attached column the
+/// outline is cut where its support or upper bound changes plane.
 pub fn column_prisms(m: &Model, e: &Element) -> Vec<Prism> {
+    if let Some(tiers) = m.column_tiers(e) {
+        return tiers
+            .into_iter()
+            .map(|(ring, lo, hi)| Prism { ring, bottom: Plane::flat(lo), top: Plane::flat(hi), curve: None, section_skin: None })
+            .collect();
+    }
     let Some(col) = e.column().filter(|c| c.attach_base.is_some() || c.attach_top.is_some()) else { return Vec::new() };
     let (base, top) = column_bounds(m, col);
     // A tube's pieces round its hole, as an unattached one's are.
@@ -2081,6 +2087,9 @@ pub fn column_after_contacts(m: &Model, id: Id, e: &Element, index: Option<&Inde
             continue;
         }
         let mut parts = body.take().unwrap_or_else(|| {
+            if m.column_type(e).is_some_and(|t| !t.steps.is_empty()) {
+                return column_prisms(m, e);
+            }
             vec![Prism {
                 ring: m.column_outline(e),
                 bottom: Plane::flat(m.column_own_base(col)),
@@ -3685,6 +3694,12 @@ impl Model {
 fn cut_joins(m: &Model, host: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>, purpose: Purpose) -> Vec<Prism> {
     for id in cuts_with_columns(m, host, &w.solid_cuts, &w.contacts, index) {
         if !matches!(purpose, Purpose::Takeoff { envelopes: true, .. }) && shaped_cutter(m, id) {
+            continue;
+        }
+        if let Some(tiers) = m.elements.get(id).and_then(|e| m.column_tiers(e)) {
+            for (ring, lo, hi) in tiers {
+                parts = subtract_prism(parts, &ring, Plane::flat(lo), Plane::flat(hi));
+            }
             continue;
         }
         let Some((ring, lo, hi)) = cutter(m, id) else { continue };

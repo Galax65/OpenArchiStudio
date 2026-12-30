@@ -98,6 +98,7 @@ pub(crate) fn load_table(s: &mut Session, p: &Value) -> R {
         edition,
         source,
         item_ids: BTreeMap::new(),
+        ifc_classes: BTreeMap::new(),
         items: read.items,
     };
     // Its id and GUID come with the library's next sync.

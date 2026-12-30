@@ -440,6 +440,10 @@ pub struct Table {
     /// in this case means a root, even when another code is a prefix.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub item_ids: BTreeMap<String, Guid>,
+    /// Product classes supplied by the source translator for individual codes.
+    /// The binding chooses the code per placement, independently of its variant.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ifc_classes: BTreeMap<String, crate::object::IfcClass>,
     pub items: Vec<Item>,
 }
 
@@ -510,6 +514,12 @@ impl Table {
                 return Err(format!("{who} has `{}` twice", i.code));
             }
         }
+        for (code, mapping) in &self.ifc_classes {
+            if !seen.contains(code.as_str()) {
+                return Err(format!("{who} has no code `{code}` for its IFC mapping"));
+            }
+            mapping.check().map_err(|why| format!("{who}, code `{code}`: {why}"))?;
+        }
         Ok(())
     }
 }
@@ -556,6 +566,20 @@ pub struct Classification {
 }
 
 impl Classification {
+    /// Use the current assignment. Two systems that disagree cannot pick a
+    /// class for the component, regardless of the order of the bindings.
+    pub fn ifc_class(&self, params: &BTreeMap<String, Value>) -> Option<&crate::object::IfcClass> {
+        let mut matches = self.bindings.iter().filter_map(|b| {
+            if b.form != Form::Code {
+                return None;
+            }
+            let code = params.get(&b.parameter)?.as_str()?;
+            self.tables.get(&b.table)?.ifc_classes.get(code)
+        });
+        let first = matches.next()?;
+        matches.all(|m| m == first).then_some(first)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tables.is_empty() && self.bindings.is_empty()
     }

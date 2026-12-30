@@ -711,7 +711,7 @@ impl Drawing {
             v.extend(order.iter().filter_map(|&i| tail.get_mut(i.checked_sub(from)?).and_then(Option::take)));
         }
         let solid = |i: &usize| {
-            self.parts.get(*i) == Some(&Part::Pattern)
+            self.parts.get(*i).is_some_and(|p| p.is_pattern())
                 && matches!(self.pens.get(*i), Some(None))
                 && matches!(self.prims.get(*i), Some(Prim::Fill { .. }))
         };
@@ -986,7 +986,7 @@ impl Drawing {
             .flat_map(|(i, p)| matches!(p, Prim::Text { .. }).then_some((i, p)).into_iter().chain(p.paint().iter().map(move |p| (i, p))));
         for (order, prim) in prims {
             if !surfaces
-                && self.parts.get(order).is_some_and(|part| matches!(part, Part::Pattern | Part::Text))
+                && self.parts.get(order).is_some_and(|part| part.is_pattern() || *part == Part::Text)
                 && !matches!(prim, Prim::Text { .. })
             {
                 continue;
@@ -1162,6 +1162,14 @@ fn cut_outlines(m: &Model, elements: &[(Id, &Element)], z: f64, look: &Look, ind
             // Its outline at the cut plane: its ends as what it joins there has them, a slanted one where it has leant to, an
             // edited profile's only where that reaches the plane.
             Element::Wall(w) if m.spans(w, z) => walls::plan_cut(m, id, index, z).into_iter().map(|o| (id, o)).collect(),
+            _ if m.column_type(e).is_some_and(|t| !t.steps.is_empty()) => {
+                let (lo, hi) = m.column_span(e);
+                if lo <= z && z < hi && !walls::column_after_contacts(m, id, e, index).is_some_and(|p| p.is_empty()) {
+                    vec![(id, m.column_outline_at(e, z))]
+                } else {
+                    Vec::new()
+                }
+            }
             _ => stands(m, id, e, index)
                 .filter(|(_, bottom, top)| *bottom <= z && z < *top)
                 .map(|(outline, ..)| (id, outline))
@@ -5528,13 +5536,15 @@ pub mod stage {
 
     pub(crate) const CUT_FILL: u16 = 14;
 
-    pub(crate) const CUT_EDGE: u16 = 15;
+    // Every material background reaches the centre of the cut contour.
+    // Paint the layers first so the entire weight of the outline survives.
+    pub(crate) const LAYER: u16 = 15;
 
-    pub(crate) const HOLE: u16 = 16;
+    pub(crate) const CUT_EDGE: u16 = 16;
 
-    pub(crate) const CURTAIN_CUT: u16 = 17;
+    pub(crate) const HOLE: u16 = 17;
 
-    pub(crate) const LAYER: u16 = 18;
+    pub(crate) const CURTAIN_CUT: u16 = 18;
 
     /// The framed walls' members, over every wall's layers.
     pub(crate) const MEMBERS: u16 = 19;
@@ -6149,35 +6159,6 @@ pub(crate) fn plan_raw(
             d.fill(&pieces, POCHE);
         }
     }
-    let mut edges = cut_edges(&outlines, 1.0 / d.view.scale, &drawn);
-    d.stage(stage::CUT_EDGE);
-    for (id, runs) in edges.iter_mut().filter(|(id, _)| drawn(*id)) {
-        d.drawing(Some(*id));
-        if let Some(gaps) = gaps.get(id) {
-            let holes: Vec<_> = gaps.iter().map(Vec::as_slice).collect();
-            *runs = runs.iter().flat_map(|run| lines_outside_columns(run, &holes)).collect();
-        }
-        d.owner = Some(*id);
-        for run in runs {
-            ink_cut(&mut d, run);
-        }
-    }
-    d.stage(stage::HOLE);
-    for (id, _) in outlines.iter().filter(|(id, _)| drawn(*id)) {
-        let holes = m.elements.get(*id).map(|e| m.column_holes(e)).unwrap_or_default();
-        d.drawing(Some(*id));
-        if !holes.is_empty() {
-            d.owner = Some(*id);
-            for hole in &holes {
-                d.line(hole, Pen::HEAVY, INK, true);
-            }
-        }
-    }
-    d.stage(stage::CURTAIN_CUT);
-    for wall in &curtains {
-        d.drawing(Some(wall.0));
-        curtain_plan(&mut d, m, &look, wall, &range, false);
-    }
     // A compound wall's layers: each its material's cut pattern where it's wide enough to hold it,
     // else lighter where it isn't the wall's structure; a thin line between each two. A column the plan cuts stands in the wall's
     // way: its poche is solid, so the layers stop at its outline.
@@ -6244,6 +6225,35 @@ pub(crate) fn plan_raw(
             framed_walls
         },
     );
+    let mut edges = cut_edges(&outlines, 1.0 / d.view.scale, &drawn);
+    d.stage(stage::CUT_EDGE);
+    for (id, runs) in edges.iter_mut().filter(|(id, _)| drawn(*id)) {
+        d.drawing(Some(*id));
+        if let Some(gaps) = gaps.get(id) {
+            let holes: Vec<_> = gaps.iter().map(Vec::as_slice).collect();
+            *runs = runs.iter().flat_map(|run| lines_outside_columns(run, &holes)).collect();
+        }
+        d.owner = Some(*id);
+        for run in runs {
+            ink_cut(&mut d, run);
+        }
+    }
+    d.stage(stage::HOLE);
+    for (id, _) in outlines.iter().filter(|(id, _)| drawn(*id)) {
+        let holes = m.elements.get(*id).map(|e| m.column_holes(e)).unwrap_or_default();
+        d.drawing(Some(*id));
+        if !holes.is_empty() {
+            d.owner = Some(*id);
+            for hole in &holes {
+                d.line(hole, Pen::HEAVY, INK, true);
+            }
+        }
+    }
+    d.stage(stage::CURTAIN_CUT);
+    for wall in &curtains {
+        d.drawing(Some(wall.0));
+        curtain_plan(&mut d, m, &look, wall, &range, false);
+    }
     d.stage(stage::MEMBERS);
     for (id, f, layer) in framed_walls.iter().flatten() {
         d.drawing(Some(*id));
@@ -7474,6 +7484,14 @@ fn cut_layer(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, room
     cut_layer_at(d, m, layer, ring, u, room, ring.first().copied().unwrap_or_default());
 }
 
+/// Wall hatches can have an instance pen, independently of the pens
+/// assigned to the building material, wall contour and other walls.
+pub(crate) fn wall_cut_pen(m: &Model, owner: Option<Id>) -> Option<u8> {
+    let id = owner?;
+    let Element::Wall(_) = m.elements.get(id)? else { return None };
+    m.plan_symbol(id)?.fill_pen
+}
+
 fn cut_layer_at(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, room: f64, origin: P2) {
     let over = pattern_style(d, true);
     // The paper's pixels: the layer as wide on it, and the pattern's lines as far apart, however near the view is.
@@ -7512,14 +7530,13 @@ fn cut_layer_at(d: &mut Drawing, m: &Model, layer: &Layer, ring: &[P2], u: P2, r
         }
         let saved = d.part;
         if b.background != 0 && over.as_ref().is_none_or(|s| s.background.is_none()) {
-            if b.background > 0 {
-                d.part = Part::IndexedPen(b.background as u8);
-            }
+            d.part = Part::Hatch { cut: true, background: true, pen: b.background.max(0) as u8 };
             d.fill(&[ring.to_vec()], PAPER);
         }
         let at = d.parts.len();
         fill_pattern(d, m, p, &[ring.to_vec()], &[ring.to_vec()], ink, along);
-        d.parts[at..].fill(Part::IndexedPen(b.foreground));
+        let pen = wall_cut_pen(m, d.owner).unwrap_or(b.foreground);
+        d.parts[at..].fill(Part::Hatch { cut: true, background: false, pen });
         d.part = saved;
         return;
     }
@@ -7590,9 +7607,9 @@ pub(crate) fn cap_fill(
     let (mut base, mut strokes) = (None, Vec::new());
     for (prim, part) in d.prims.iter().zip(&d.parts) {
         match prim {
-            Prim::Fill { color, .. } if *part == Part::Pattern => base = Some(*color),
+            Prim::Fill { color, .. } if part.is_pattern() => base = Some(*color),
             // An image fill: its colour on average, a section box's cap being of one colour.
-            Prim::Image { rgba, .. } if *part == Part::Pattern => base = average(rgba).or(base),
+            Prim::Image { rgba, .. } if part.is_pattern() => base = average(rgba).or(base),
             Prim::Line { pts, color, .. } => {
                 strokes.extend(pts.windows(2).filter_map(|w| Some(([view.mm(*w.first()?), view.mm(*w.get(1)?)], *color))))
             }
@@ -9347,10 +9364,13 @@ fn pattern_style(d: &Drawing, cut: bool) -> Option<crate::graphics::Style> {
 /// The overridden layers, clipped to the same pieces as the original surface. Whether its foreground replaces the material's.
 fn override_patterns(d: &mut Drawing, m: &Model, pieces: &[Vec<P2>], cut: bool, placed: (P2, f64)) -> bool {
     let Some(s) = pattern_style(d, cut) else { return false };
-    for layer in [&s.background, &s.foreground].into_iter().flatten() {
+    for (background, layer) in [(true, &s.background), (false, &s.foreground)] {
+        let Some(layer) = layer else { continue };
         let Some(p) = layer.pattern.as_ref().and_then(|n| m.fill_patterns.get(n)) else { continue };
         let [r, g, b] = layer.color;
+        let at = d.parts.len();
         fill_pattern(d, m, p, pieces, pieces, Rgb(r, g, b), placed);
+        d.parts[at..].fill(Part::Hatch { cut, background, pen: 0 });
     }
     s.foreground.is_some()
 }
@@ -9538,9 +9558,7 @@ fn lines_at(m: &Model, key: Id, id: Id, at: P2, reach: f64, pattern: bool) -> Ve
     let q = view.px(at);
     let near = |a: (f32, f32), b: (f32, f32)| geom::dist_to_segment(P2(f64::from(q.0), f64::from(q.1)), pt(a), pt(b));
     let mut out: Vec<_> = (d.prims.iter().zip(&d.owners).zip(&d.parts))
-        .filter(|((_, o), part)| {
-            **o == Some(id) && if pattern { **part == Part::Pattern } else { !matches!(part, Part::Text | Part::Pattern) }
-        })
+        .filter(|((_, o), part)| **o == Some(id) && if pattern { part.is_pattern() } else { **part != Part::Text && !part.is_pattern() })
         .flat_map(|((p, _), _)| match p {
             Prim::Line { pts, closed, .. } => segments(pts, *closed),
             _ => Vec::new(),
@@ -9600,7 +9618,7 @@ fn linework(d: &mut Drawing, m: &Model, items: &[crate::graphics::Linework]) {
     let (owners, parts, pens) = (std::mem::take(&mut d.owners), std::mem::take(&mut d.parts), std::mem::take(&mut d.pens));
     for ((((prim, owner), part), pen), sub) in prims.into_iter().zip(owners).zip(parts).zip(pens).zip(subs) {
         d.sub = sub;
-        let mine = owner.and_then(|id| edges.get(&id)).filter(|_| !matches!(part, Part::Text | Part::Pattern));
+        let mine = owner.and_then(|id| edges.get(&id)).filter(|_| part != Part::Text && !part.is_pattern());
         let (Some(mine), Prim::Line { .. }) = (mine, &prim) else {
             keep(d, prim, owner, part, pen);
             continue;
@@ -11286,6 +11304,128 @@ fn paint(pm: &mut Pixmap, d: &Drawing, t: Transform, clip: Option<&tiny_skia::Ma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wall_cut_pen_and_hatch_layers_follow_the_view_palette_separately() {
+        use crate::fills::{FillPattern, HatchLine, Target};
+        use crate::graphic_overrides::{Combination, Ink, Rule, Scope};
+        use crate::pen_sets::Set;
+        let mut m = Model::new("Studio");
+        let level = m.levels()[0].0;
+        let key = m.guid(level);
+        let wall = serde_json::from_value(serde_json::json!({
+            "type":m.types.wall.keys().next().unwrap(),"level":key,
+            "start":[0,0],"end":[1200,0],"height":2400
+        }))
+        .unwrap();
+        let id = m.insert(Element::Wall(wall));
+        let owner = m.guid(id);
+        let view = View { angle: 0., scale: 1., cx: 40., cy: 30., width: 100, height: 90 };
+        let ring = vec![P2(0., 0.), P2(80., 0.), P2(80., 60.), P2(0., 60.)];
+        m.fill_patterns.insert("! Clear".into(), FillPattern { coverage: Some(0.), ..Default::default() });
+        m.fill_patterns
+            .insert("Parallel".into(), FillPattern { target: Target::Model, lines: vec![HatchLine::simple(0., 8.)], ..Default::default() });
+        let mut material = m.materials.values().next().unwrap().clone();
+        material.building = Some(crate::model::BuildingMaterial { foreground: 8, background: 7, ..Default::default() });
+        material.cut_pattern = Some("Parallel".into());
+        m.materials.insert("Stone".into(), material);
+        let layer = Layer { material: "Stone".into(), thickness: 60., ..Default::default() };
+        let draw = |m: &Model| {
+            let mut d = Drawing::new(view);
+            d.own(Some(id));
+            cut_layer(&mut d, m, &layer, &ring, P2(1., 0.), 60.);
+            d.parts
+        };
+        let original = draw(&m);
+        assert!(original.contains(&Part::Hatch { cut: true, background: false, pen: 8 }));
+        m.project_layers.symbols.entry(owner).or_default().fill_pen = Some(11);
+        let changed = draw(&m);
+        assert!(changed.contains(&Part::Hatch { cut: true, background: false, pen: 11 }));
+        assert!(changed.contains(&Part::Hatch { cut: true, background: true, pen: 7 }));
+        let only_cut = Scope { cut: true, cover: false, drafting: false };
+        let rule = Rule {
+            name: "New work".into(),
+            pen: Some(Ink::Pen(1)),
+            color_only: true,
+            pattern: Some("Parallel".into()),
+            pattern_scope: only_cut.clone(),
+            foreground: Some(Ink::Pen(2)),
+            foreground_scope: only_cut.clone(),
+            background: Some(Ink::Pen(3)),
+            background_scope: only_cut,
+            ..Default::default()
+        };
+        let book = &mut m.project_layers.overrides;
+        book.catalogue.rules.insert(1, rule);
+        book.catalogue.combinations.insert(1, Combination { name: "Review".into(), rules: vec![1], ..Default::default() });
+        book.assigned.insert(key, 1);
+        let mut d = Drawing::new(view);
+        d.own(Some(id));
+        for n in [1, 2] {
+            let mut set = Set::new(format!("Set {n}"));
+            set.pens[1].rgb = [n, 25, 30];
+            set.pens[2].rgb = [40, n, 90];
+            let mm = 0.18 * f64::from(n);
+            set.pens[10].mm = mm;
+            m.pen_sets.sets.insert(u32::from(n), set.into());
+            m.pen_sets.assigned.insert(key, u32::from(n));
+            if n == 1 {
+                d.pattern_styles = crate::graphics::Look::of(&m, level).pattern_styles().into();
+                assert!(override_patterns(&mut d, &m, std::slice::from_ref(&ring), true, (P2(0., 0.), 0.)));
+            }
+            d.apply_set(&m, m.pen_set(key), false);
+            d.apply_graphics(&m, key);
+            assert!(d.prims.iter().any(|p| matches!(p,Prim::Fill{color:Rgb(40,v,90),alpha:255,..} if *v==n)));
+            assert!(
+                d.prims.iter().any(
+                    |p| matches!(p,Prim::Line{color:Rgb(v,25,30),width,..} if *v==n && (*width-mm as f32*d.paper_density()).abs()<1e-5)
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn wall_cut_pen_outlines_the_opaque_layers_at_its_full_weight() {
+        let mut m = Model::new("Studio");
+        let level = m.levels()[0].0;
+        let mut material = m.materials.values().next().unwrap().clone();
+        material.building = Some(crate::model::BuildingMaterial { foreground: 8, background: 11, ..Default::default() });
+        m.fill_patterns.insert(
+            "Stripes".into(),
+            crate::fills::FillPattern { lines: vec![crate::fills::HatchLine::simple(0., 2.)], ..Default::default() },
+        );
+        material.cut_pattern = Some("Stripes".into());
+        m.materials.insert("Stone".into(), material);
+        m.types.wall.insert(
+            "Single".into(),
+            crate::model::WallType {
+                thickness: 240.,
+                layers: vec![Layer { material: "Stone".into(), thickness: 240., ..Default::default() }],
+                wall_section: None,
+                curtain: None,
+                framing: None,
+            },
+        );
+        let wall = serde_json::from_value(serde_json::json!({
+            "type":"Single","level":m.guid(level),"start":[0,0],"end":[2500,0],"height":2900
+        }))
+        .unwrap();
+        let id = m.insert(Element::Wall(wall));
+        let d = plan(&m, level, 640, 240);
+        let edge = d
+            .parts
+            .iter()
+            .enumerate()
+            .position(|(i, part)| d.owners[i] == Some(id) && *part == Part::Cut && matches!(d.prims[i], Prim::Line { .. }))
+            .unwrap();
+        let background = d
+            .parts
+            .iter()
+            .enumerate()
+            .rposition(|(i, part)| d.owners[i] == Some(id) && matches!(part, Part::Hatch { background: true, pen: 11, .. }))
+            .unwrap();
+        assert!(background < edge);
+    }
 
     #[test]
     fn floor_plan_cover_is_independent_of_the_section_pen() {

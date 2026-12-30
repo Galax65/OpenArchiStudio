@@ -5546,11 +5546,17 @@ pub struct ShellType {
     pub layers: Vec<Layer>,
 }
 
+mod column_steps;
+pub use column_steps::{ColumnStep, MAX_COLUMN_STEPS};
+
 /// A column type: `width` by `depth`, or round, `width` across. A structural column's may have a steel section in that
 /// box (`profiles.rs`), its width along the column's angle.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ColumnType {
+    /// Ordered section changes above the rectangular base section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ColumnStep>,
     /// Chord count used consistently in the plan, solids, cuts and takeoff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sides: Option<u16>,
@@ -7131,11 +7137,11 @@ impl Model {
         }
         m.types.column.insert(
             "Rectangular 400 x 400".into(),
-            ColumnType { sides: None, material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None },
+            ColumnType { steps: Vec::new(), sides: None, material: String::new(), width: 400.0, depth: 400.0, round: false, profile: None },
         );
         m.types.column.insert(
             "Round 300".into(),
-            ColumnType { sides: None, material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None },
+            ColumnType { steps: Vec::new(), sides: None, material: String::new(), width: 300.0, depth: 300.0, round: true, profile: None },
         );
         // The structure's: concrete columns, footings, beams and strip footings.
         for (n, w, d, round) in [
@@ -7143,14 +7149,16 @@ impl Model {
             ("Concrete 200 x 500", 200.0, 500.0, false),
             ("Concrete Round 400", 400.0, 400.0, true),
         ] {
-            m.types
-                .structural_column
-                .insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: d, round, profile: None });
+            m.types.structural_column.insert(
+                n.into(),
+                ColumnType { steps: Vec::new(), sides: None, material: String::new(), width: w, depth: d, round, profile: None },
+            );
         }
         for (n, w) in [("Footing 1200 x 1200", 1200.0), ("Footing 1500 x 1500", 1500.0)] {
-            m.types
-                .footing
-                .insert(n.into(), ColumnType { sides: None, material: String::new(), width: w, depth: w, round: false, profile: None });
+            m.types.footing.insert(
+                n.into(),
+                ColumnType { steps: Vec::new(), sides: None, material: String::new(), width: w, depth: w, round: false, profile: None },
+            );
         }
         let run = |width, depth, round, material: &str| RunType {
             width,
@@ -8631,7 +8639,7 @@ impl Model {
         ids.into_iter()
             .filter_map(|id| self.elements.get(id))
             .filter(|e| matches!(e, Element::Column(c) | Element::StructuralColumn(c) if c.room_bounding && self.column_spans(e, z)))
-            .map(|e| self.column_outline(e))
+            .map(|e| self.column_outline_at(e, z))
             .filter(|o| o.len() >= 3)
             .collect()
     }
@@ -10487,15 +10495,18 @@ impl Model {
     }
 
     // Never follow an attachment back into the floor being evaluated.
-    fn column_cutter(&self, g: Guid) -> Option<(Vec<P2>, f64, f64)> {
+    fn column_cutters(&self, g: Guid) -> Option<Vec<(Vec<P2>, f64, f64)>> {
         let e = self.elements.get(g)?;
         let c = e.column()?;
         if c.attach_top.is_some() || c.attach_base.is_some() || self.column_type(e)?.profile.is_some() {
             return None;
         }
         let (lo, hi) = (self.column_own_base(c), self.column_own_top(c));
+        if let Some(tiers) = self.column_tiers(e) {
+            return Some(tiers);
+        }
         let ring = self.column_outline(e);
-        (ring.len() >= 3 && hi > lo).then_some((ring, lo, hi))
+        (ring.len() >= 3 && hi > lo).then_some(vec![(ring, lo, hi)])
     }
 
     /// Through columns meeting the current slab footprint, including ones whose axis falls outside it.
@@ -10510,10 +10521,14 @@ impl Model {
         for g in self.floor_operators(id, f, index) {
             let Some(e) = self.elements.get(g) else { continue };
             let Some(c) = e.column() else { continue };
-            let Some((ring, lo, hi)) = self.column_cutter(g) else { continue };
-            if !ring.iter().all(|&p| lo <= top.at(p) - depth + 1e-5 && hi >= top.at(p) - 1e-5) {
+            let Some((ring, _, _)) = self
+                .column_cutters(g)
+                .into_iter()
+                .flatten()
+                .find(|(ring, lo, hi)| ring.iter().all(|&p| *lo <= top.at(p) - depth + 1e-5 && *hi >= top.at(p) - 1e-5))
+            else {
                 continue;
-            }
+            };
             let crosses = |outline: &[P2]| {
                 geom::ring_edges(outline).any(|(a, b)| geom::ring_edges(&ring).any(|(p, q)| geom::crossing(a, b, p, q).is_some()))
             };
@@ -10849,8 +10864,7 @@ impl Model {
         }
         let top = self.floor_top(f);
         let mut cuts = Vec::new();
-        for g in self.floor_operators(id, f, index) {
-            let Some((ring, lo, hi)) = self.column_cutter(g) else { continue };
+        for (ring, lo, hi) in self.floor_operators(id, f, index).filter_map(|g| self.column_cutters(g)).flatten() {
             if ring.iter().all(|&p| lo <= top.at(p) - depth + 1e-5 && hi >= top.at(p) - 1e-5)
                 || ring.iter().all(|&p| hi <= top.at(p) - depth + 1e-5)
                 || ring.iter().all(|&p| lo >= top.at(p) - 1e-5)
@@ -11024,8 +11038,7 @@ impl Model {
             let sides = t.sides.unwrap_or(24).clamp(8, 256);
             return (0..sides).map(|i| col.at + heading(f64::from(i) * 360. / f64::from(sides)) * (t.width / 2.0)).collect();
         }
-        let (u, w, d) = (heading(col.angle), t.width / 2.0, t.depth / 2.0);
-        [(-w, -d), (w, -d), (w, d), (-w, d)].into_iter().map(|(a, c)| col.at + u * a + u.perp() * c).collect()
+        col.rectangle(t.width, t.depth)
     }
 
     /// A steel column's hole in plan (a tube's, a pipe's): none for another.
@@ -11397,7 +11410,8 @@ impl Model {
         let (Some(c), Some(t)) = (e.column(), self.column_type(e)) else {
             return Err(format!("{} {} has no type to measure", e.category(), id));
         };
-        let (u, w, d) = (heading(c.angle), t.width / 2.0, t.depth / 2.0);
+        let (width, depth) = self.column_reference_section(e).map_or((t.width, t.depth), |(_, _, w, d)| (w, d));
+        let (u, w, d) = (heading(c.angle), width / 2.0, depth / 2.0);
         let v = u.perp();
         if t.round {
             return match face {
@@ -13565,6 +13579,7 @@ impl Model {
                 if t.sides.is_some_and(|n| !t.round || !(8..=256).contains(&n)) {
                     return Err(format!("{cat} type `{n}`: sides must be 8 to 256 on a round section"));
                 }
+                t.check_steps(cat).map_err(|why| format!("{cat} type `{n}`: {why}"))?;
                 if let Some(p) = &t.profile {
                     if cat != "structural column" {
                         return Err(format!("{cat} type `{n}`: a steel section is a structural column's or a beam's, not a {cat}'s"));
@@ -15538,6 +15553,10 @@ impl Model {
                     _ => &self.types.column,
                 };
                 known(&who, &col.type_name, types)?;
+                let ty = &types[&col.type_name];
+                if !ty.steps.is_empty() && (col.attach_top.is_some() || col.attach_base.is_some() || col.imported.is_some()) {
+                    return Err(format!("{who}: stepped columns need a vertical axis with level ends and no imported body"));
+                }
                 level_ok(col.level)?;
                 point(&who, col.at)?;
                 coord(&format!("{who} angle"), col.angle)?;
@@ -15558,6 +15577,9 @@ impl Model {
                     }
                 }
                 let (bottom, top) = self.column_span(e);
+                if !ty.steps.is_empty() && ty.sections(bottom, top).any(|(lo, hi, _, _)| hi <= lo + TOL) {
+                    return Err(format!("{who}: column sections must each have a positive height"));
+                }
                 if top <= bottom + TOL {
                     return Err(format!(
                         "{who}: its top ({top:.0} mm) must be above its base ({bottom:.0} mm); raise its top constraint, or attach it to something over its base"

@@ -1398,7 +1398,7 @@ pub(crate) fn paint_with_pens(
         Prim::Line { width, .. } => Some(if thin { 0.0 } else { width * at.k }),
         _ => None,
     };
-    let pen = crate::motion::Pen { width, pattern: part == render::Part::Pattern };
+    let pen = crate::motion::Pen { width, pattern: part.is_pattern() };
     let mut out = |shape| put(shape, pen);
     let color = |c: Rgb| if at.paper { Color32::from_rgb(c.0, c.1, c.2) } else { color(c) };
     if owner.is_some() && owner == at.hide {

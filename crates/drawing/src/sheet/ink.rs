@@ -95,6 +95,7 @@ fn part_code(part: Part) -> [u8; 2] {
         Part::Paper => [6, 0],
         Part::PaperPen(pen) => [7, pen],
         Part::Picture => [8, 0],
+        Part::Hatch { cut, background, pen } => [9 + 2 * u8::from(cut) + u8::from(background), pen],
     }
 }
 
@@ -109,6 +110,7 @@ fn read_part(pair: [u8; 2]) -> io::Result<Part> {
         [6, 0] => Part::Paper,
         [7, p] => Part::PaperPen(p),
         [8, 0] => Part::Picture,
+        [role @ 9..=12, pen] => Part::Hatch { cut: role >= 11, background: role == 10 || role == 12, pen },
         _ => return Err(invalid()),
     })
 }
@@ -738,6 +740,19 @@ mod tests {
         let [Prim::Image { source: Some(a), .. }, Prim::Image { source: Some(b), .. }] = &reopened.prims[6..8] else { panic!() };
         assert!(Arc::ptr_eq(&a.data, &b.data));
         assert_eq!(encode(&reopened).unwrap(), saved);
+    }
+
+    #[test]
+    fn drawing_ink_preserves_hatch_layers_and_cut_pens() {
+        let mut original = sample(vec![fill(), line(), fill(), line()]);
+        original.parts = vec![
+            Part::Hatch { cut: true, background: false, pen: 0 },
+            Part::Hatch { cut: false, background: false, pen: 13 },
+            Part::Hatch { cut: true, background: true, pen: 17 },
+            Part::Hatch { cut: false, background: true, pen: 0 },
+        ];
+        let reopened = decode(&encode(&original).unwrap()).unwrap();
+        assert_eq!(original.parts, reopened.parts);
     }
 
     #[test]

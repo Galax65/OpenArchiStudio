@@ -483,6 +483,7 @@ fn hostile_parameters_for_every_kind_of_host_are_refused_or_made_never_a_crash()
     s.model_mut().types.footing.insert(
         "Round 1000".into(),
         openarchistudio_core::model::ColumnType {
+            steps: Vec::new(),
             sides: None,
             material: String::new(),
             width: 1000.0,
@@ -907,6 +908,7 @@ fn a_round_footing_gets_a_mesh_whose_bars_stop_at_its_circle() {
     s.model_mut().types.footing.insert(
         "Round 1000".into(),
         openarchistudio_core::model::ColumnType {
+            steps: Vec::new(),
             sides: None,
             material: String::new(),
             width: 1000.0,

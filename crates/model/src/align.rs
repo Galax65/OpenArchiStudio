@@ -50,8 +50,15 @@ pub(crate) fn element_lines(m: &Model, e: &Element) -> Vec<Line> {
     match e {
         Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => {
             let Some(t) = m.column_type(e) else { return Vec::new() };
-            let mut out = if t.round { Vec::new() } else { path(&m.column_outline(e), true) };
-            out.extend(axes(c.at, c.angle, t.width.max(t.depth) / 2.0));
+            let (width, depth) = m.column_reference_section(e).map_or((t.width, t.depth), |(_, _, w, d)| (w, d));
+            let mut out = if t.round {
+                Vec::new()
+            } else if t.steps.is_empty() {
+                path(&m.column_outline(e), true)
+            } else {
+                path(&c.rectangle(width, depth), true)
+            };
+            out.extend(axes(c.at, c.angle, width.max(depth) / 2.0));
             out
         }
         crate::model::run_arm!(r) => {

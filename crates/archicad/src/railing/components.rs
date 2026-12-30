@@ -10,6 +10,8 @@ use openarchistudio_core::{
 };
 use std::collections::HashSet;
 
+pub(crate) mod panels;
+
 const POINT_TOLERANCE: f64 = 0.001;
 
 // These are relation tags, not classes. A template with the same cross
@@ -190,7 +192,7 @@ fn native_type(s: &Session, row: Row, line: Vec<(P2, f64)>, height: f64) -> Resu
 }
 
 fn insert(s: &mut Session, t: &RailingType) -> Result<String> {
-    let stem = format!("Railing with posts {} mm", t.height);
+    let stem = if t.panel.is_some() { format!("Panel railing {} mm", t.height) } else { format!("Railing with posts {} mm", t.height) };
     let mut name = stem.clone();
     let mut i = 1;
     while let Some(old) = s.model.types.railing.get(&name) {
@@ -200,11 +202,12 @@ fn insert(s: &mut Session, t: &RailingType) -> Result<String> {
         i += 1;
         name = format!("{stem} ({i})");
     }
-    construct(
-        s,
-        "type",
-        &json!({"category":"railing","name":name,"height":t.height,"rails":t.rails,"posts":t.posts,"transition":t.transition}),
-    )?;
+    let mut spec = json!({"category":"railing","name":name,"height":t.height,"rails":t.rails,"posts":t.posts,"transition":t.transition});
+    if let Some(panel) = &t.panel {
+        spec["spacing"] = json!(t.spacing);
+        spec["panel"] = json!(panel);
+    }
+    construct(s, "type", &spec)?;
     Ok(name)
 }
 

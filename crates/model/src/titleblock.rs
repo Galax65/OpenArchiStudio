@@ -72,6 +72,10 @@ pub const AUTO: &[(&str, &str)] = &[
     ("DATE", "today's date, as the project's language writes dates"),
     ("SHEET_INDEX", "the sheet's place among the project's sheets, by number, from 1 (two digits)"),
     ("SHEET_COUNT", "how many sheets the project has (two digits)"),
+    ("SHEET_SUBSET", "the sheet's immediate subset name"),
+    ("SHEET_SUBSET_ID", "the identifier of the sheet's immediate subset"),
+    ("MONTH_NUMBER", "the current month (two digits)"),
+    ("DATE_LONG", "today's date written out"),
     ("REVISION", "the latest revision of the revision clouds on the sheet and on the views placed on it"),
     // The project's information (`project_info`, `crate::project_info::TITLE_KEYS`).
     ("CLIENT", "the project information's client"),
@@ -795,6 +799,7 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
         Element::DetailLine(l) if l.cloud.is_some() && views.contains(&l.view) => l.revision.as_deref(),
         _ => None,
     }));
+    let subset = m.browser.folders(crate::browser::Tree::Sheets).into_iter().find(|f| f.items.contains(&crate::browser::Item::View(guid)));
     for (k, v) in [
         ("PROJECT", m.name.clone()),
         ("SHEET_NAME", sheet.name.clone()),
@@ -803,14 +808,9 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
         ("PAPER", crate::model::paper_name(&sheet.size)),
         ("DATE", today(m.language)),
         ("DATE_LONG", long_date(m.language)),
-        (
-            "SHEET_SUBSET",
-            m.browser
-                .folders(crate::browser::Tree::Sheets)
-                .into_iter()
-                .find(|f| f.items.contains(&crate::browser::Item::View(guid)))
-                .map_or_else(String::new, |f| f.name.clone()),
-        ),
+        ("SHEET_SUBSET", subset.map_or_else(String::new, |f| f.name.clone())),
+        ("SHEET_SUBSET_ID", subset.and_then(|f| f.subset.as_ref()?.custom_id.clone()).unwrap_or_default()),
+        ("MONTH_NUMBER", format!("{:02}", current_date().1)),
         ("SHEET_INDEX", format!("{index:02}")),
         ("SHEET_COUNT", format!("{:02}", numbers.len())),
         ("REVISION", revision.unwrap_or_default().to_string()),

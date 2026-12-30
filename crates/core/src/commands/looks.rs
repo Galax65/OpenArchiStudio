@@ -514,13 +514,16 @@ pub(super) fn project_layers(s: &mut Session, p: &Value) -> R {
             let morph = matches!(e, Element::Morph(_));
             let object = morph || matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_));
             let shell = matches!(e, Element::Shell(_));
+            let wall = matches!(e, Element::Wall(_));
             let home = s.model.plan_home(id, view);
             if !object
                 && !v.is_null()
                 && (home.is_none()
-                    || v.as_object().is_none_or(|f| f.is_empty() || f.keys().any(|k| k != "stories" && !(shell && k == "display"))))
+                    || v.as_object().is_none_or(|f| {
+                        f.is_empty() || f.keys().any(|k| k != "stories" && !(shell && k == "display") && !(wall && k == "fill_pen"))
+                    }))
             {
-                return Err(bad(c, "choose an element on a story and set its stories, or a shell and set its display too"));
+                return Err(bad(c, "set stories on an element with a home story, display on a shell, or fill_pen on a wall"));
             }
             if let Some(display) = v.get("display").and_then(Value::as_str)
                 && let Some(why) = match display {
@@ -786,13 +789,9 @@ pub(super) fn perspective(s: &mut Session, p: &Value) -> R {
     let lens = num(c, p, "lens")?.or(was.map(|w| w.lens)).unwrap_or(view3d::LENS);
     let v = match view {
         Some(v) => v,
-        None => {
-            let mut view = View3D::default_view();
-            if on {
-                view.graphics = Graphics::for_camera(None);
-            }
-            s.model_mut().insert(Element::View3D(view))
-        }
+        // The implicit {3D} view is already visible. Materializing it to
+        // change its projection must not alter category visibility or fit.
+        None => s.model_mut().insert(Element::View3D(View3D::default_view())),
     };
     let set = Perspective { lens, on };
     if let Some(Element::View3D(v3)) = s.model_mut().elements.get_mut(v) {

@@ -130,6 +130,40 @@ fn project_parameters_for_sheets_and_title_blocks_are_lettered_by_the_labels_tha
     assert!(e.contains("sheet"), "{e}");
 }
 
+#[test]
+fn sheet_subset_fields_follow_the_identifier_without_inserting_spaces() {
+    let mut s = Session::new();
+    run(&mut s, "browser_organization", json!({"mode":"folders"}));
+    run(&mut s, "browser_folder", json!({"tree":"sheets","name":"Details"}));
+    let folder = s.model.browser.sheets.folders[0].guid;
+    run(&mut s, "layout_settings", json!({"folder":folder,"subset":{"custom_id":"D4"}}));
+    run(&mut s, "project_info", json!({"number":"Q17"}));
+    run(
+        &mut s,
+        "object",
+        json!({
+            "name":"Issue", "category":"title_block", "types":{"A3":{}},
+            "parameters":[
+              {"name":"Sheet Width","kind":"length","value":420},
+              {"name":"Sheet Height","kind":"length","value":297}
+            ],
+            "symbols":[{"text":{"at":[10,20],"height":3,"value":"{Project Number}/{Sheet Subset ID}"}},
+                       {"text":{"at":[10,30],"height":3,"value":"{Sheet Subset}"}}]
+        }),
+    );
+    let sheet = run(&mut s, "sheet", json!({"number":"S-1","subset":"Details","title_block":"Issue: A3"}))["id"].as_u64().unwrap();
+    let says = |s: &Session, expected: &str| {
+        let words = lettered(s, sheet);
+        assert!(words.iter().any(|w| w == expected), "{words:?}");
+        assert!(words.iter().any(|w| w == "Details"));
+    };
+    says(&s, "Q17/D4");
+    run(&mut s, "layout_settings", json!({"folder":folder,"subset":{"custom_id":"X2"}}));
+    says(&s, "Q17/X2");
+    run(&mut s, "undo", json!({}));
+    says(&s, "Q17/D4");
+}
+
 /// A sheet with the Default Title Block, to look at: run with `OPENARCHISTUDIO_SHEET_DUMP` a folder.
 #[test]
 fn a_sheet_with_the_default_title_block_to_look_at() {

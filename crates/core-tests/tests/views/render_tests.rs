@@ -9,6 +9,25 @@ use openarchistudio_core::pen::Pen;
 use openarchistudio_core::render::*;
 use openarchistudio_core::view3d;
 
+#[test]
+fn wall_cut_pen_changes_only_the_chosen_wall_and_undo_restores_the_material() {
+    use serde_json::json;
+    let mut s = Session::new();
+    let pair = s.execute("wall", &json!({"points":[[0,0],[1500,0],[1500,1800]]})).unwrap();
+    let one = pair["ids"][0].as_u64().unwrap();
+    let other = pair["ids"][1].as_u64().unwrap();
+    let pen = |s: &Session, id: Id| s.model.plan_symbol(id).and_then(|v| v.fill_pen);
+    s.execute("layers", &json!({"ids":[one],"symbol":{"stories":"home","fill_pen":29}})).unwrap();
+    assert_eq!((pen(&s, one), pen(&s, other)), (Some(29), None));
+    s.execute("layers", &json!({"ids":[one],"symbol":{"fill_pen":null}})).unwrap();
+    assert_eq!(pen(&s, one), None);
+    assert_eq!(s.model.plan_symbol(one).unwrap().stories, openarchistudio_core::project_layers::Stories::Home);
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(pen(&s, one), Some(29));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!((pen(&s, one), pen(&s, other)), (None, None));
+}
+
 /// A plan drawn near its view shows what the whole plan shows there, pixel for pixel, and leaves out what lies far off:
 /// the sample house, and a row of rooms with doors, a floor and a tag 60 m east of it, seen from each, zoomed in and out.
 #[test]

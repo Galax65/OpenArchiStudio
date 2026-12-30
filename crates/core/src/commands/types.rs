@@ -19,6 +19,9 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
         return Err(bad(c, "a steel section is for a structural column's or a beam's type"));
     }
     let need = |what: &str| bad(c, format!("a new {cat} type needs `{what}`"));
+    if p.get("steps").is_some() && cat != "column" {
+        return Err(bad(c, "section changes are for rectangular columns"));
+    }
     let m = s.model_mut();
     let t = match cat.as_str() {
         "wall" => {
@@ -181,8 +184,14 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
                 Some(v) => Some(serde_json::from_value::<u16>(v.clone()).map_err(|_| bad(c, "sides must be an integer"))?),
                 None => old.as_ref().and_then(|t| t.sides).filter(|_| round),
             };
+            let steps = match p.get("steps") {
+                None => old.as_ref().map(|t| t.steps.clone()).unwrap_or_default(),
+                Some(Value::Null) => Vec::new(),
+                Some(v) => serde_json::from_value(v.clone()).map_err(|why| bad(c, format!("column steps: {why}")))?,
+            };
             let material = string(c, p, "material")?.or(old.map(|t| t.material)).unwrap_or_default();
-            let t = ColumnType { width, depth, round, sides, profile, material };
+            let t = ColumnType { width, depth, round, sides, profile, material, steps };
+            t.check_steps(&cat).map_err(|why| bad(c, why))?;
             types.insert(name.clone(), t.clone());
             json!(t)
         }

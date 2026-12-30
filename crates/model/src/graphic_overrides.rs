@@ -324,6 +324,9 @@ pub(crate) fn styles(m: &Model, key: Guid, mut add: impl FnMut(Id, Override, boo
     if rules.is_empty() && !extra {
         return;
     }
+    // Uniform patterns include empty and translucent fills. The paper
+    // under a hatch and a forced solid cut must both be fully opaque.
+    let solid = m.fill_patterns.iter().find(|(_, p)| p.is_solid() && p.opacity() == 255).map(|(n, _)| n);
     for (&id, e) in m.elements.iter() {
         let mut out = Override::default();
         let mut hide = false;
@@ -346,10 +349,7 @@ pub(crate) fn styles(m: &Model, key: Guid, mut add: impl FnMut(Id, Override, boo
                 let pattern = r.pattern.as_ref().filter(|_| r.pattern_scope.applies(cut, drafting));
                 if let Some(ink) = background {
                     let color = ink.rgb(m, key, e);
-                    style.background = Some(PatternFill {
-                        pattern: color.and_then(|_| m.fill_patterns.iter().find(|(_, p)| p.is_solid()).map(|(n, _)| n.clone())),
-                        color: color.unwrap_or([255; 3]),
-                    });
+                    style.background = Some(PatternFill { pattern: color.and_then(|_| solid.cloned()), color: color.unwrap_or([255; 3]) });
                     if room || pattern.is_none() {
                         style.no_fill = Some(color.is_none());
                         style.fill = color;
@@ -399,8 +399,7 @@ pub(crate) fn styles(m: &Model, key: Guid, mut add: impl FnMut(Id, Override, boo
                 let color = out.cut.foreground.as_ref().map(|f| f.color).or(out.cut.color).unwrap_or([0; 3]);
                 out.cut.no_fill = Some(false);
                 out.cut.fill = Some(color);
-                out.cut.foreground =
-                    Some(PatternFill { color, pattern: m.fill_patterns.iter().find(|(_, p)| p.is_solid()).map(|(n, _)| n.clone()) });
+                out.cut.foreground = Some(PatternFill { color, pattern: solid.cloned() });
             }
         }
         if hide || out != Override::default() {

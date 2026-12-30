@@ -4,9 +4,32 @@
 use super::{Data, Id, Result, Session, construct, json, require};
 
 mod components;
-pub(super) use components::component_type;
+pub(super) use components::{component_type, panels};
 
-const LIST: Id = 0x0d60448f1720d848aa573802cf7e9cc0;
+pub(super) const NODES: Id = 0x00b2cffacf79a7419b7a77fc2893d38c;
+pub(super) const LIST: Id = 0x0d60448f1720d848aa573802cf7e9cc0;
+
+// Relations can precede their prototype, with other relations in between.
+// Keep only the one contiguous list in the declared order. The other link
+// belongs to the prototype and must not enter the path.
+pub(super) fn placements<'a>(owner: Data<'_>, tag: Id, ids: &'a [Id]) -> Result<&'a [Id]> {
+    let count = ids.len().checked_sub(1).filter(|n| *n > 0).ok_or("missing railing members")?;
+    let mut positions = owner.0.windows(16).enumerate().filter(|(_, s)| *s == tag.to_be_bytes());
+    let (at, _) = positions.next().ok_or("missing railing relation")?;
+    require(at > 0 && positions.next().is_none(), "ambiguous railing relation")?;
+    let start = match owner.byte(at - 1)? {
+        0x11 if count == 1 => at + 16,
+        1 if owner.int(at + 16)? == count => at + 20,
+        _ => return Err("inconsistent railing member count".into()),
+    };
+    let first = owner.id(start)?;
+    let skip = usize::from(ids[0] != first);
+    let list = &ids[skip..skip + count];
+    for (i, &id) in list.iter().enumerate() {
+        require(owner.id(start + i * 16)? == id, "unordered railing members")?;
+    }
+    Ok(list)
+}
 
 fn segment_fields(v: Data<'_>) -> Result<usize> {
     require(v.short(55)? == 3 && v.id(59)? == v.id(0)? && v.short(75)? == 7, "railing segment version table")?;
@@ -30,18 +53,9 @@ fn height(v: Data<'_>) -> Result<f64> {
 }
 
 pub(super) fn uniform_height<'a>(owner: Data<'_>, nodes: usize, ids: &[Id], record: impl Fn(Id) -> Data<'a>) -> Result<f64> {
-    let (&prototype, segments) = ids.split_first().ok_or("no railing segments")?;
     require(nodes >= 2 && ids.len() == nodes, "inconsistent railing segment count")?;
-    let at = owner.0.windows(16).position(|a| a == prototype.to_be_bytes()).ok_or("missing segment prototype")? + 16;
-    require(owner.id(at + 1)? == LIST, "unknown railing segment list")?;
-    let start = match owner.byte(at)? {
-        0x11 if segments.len() == 1 => at + 17,
-        1 if owner.int(at + 17)? == segments.len() => at + 21,
-        _ => return Err("inconsistent railing segment list".into()),
-    };
     let mut common = None;
-    for (i, &id) in segments.iter().enumerate() {
-        require(owner.id(start + i * 16)? == id, "unordered railing segments")?;
+    for &id in placements(owner, LIST, ids)? {
         let value = height(record(id))?;
         require(common.is_none_or(|h| h == value), "varying segment heights")?;
         common = Some(value);
@@ -113,6 +127,20 @@ mod tests {
         assert!(uniform_height(Data(&chain), 3, &[1, 3, 2], rows).is_err());
         assert!(uniform_height(Data(&chain), 2, &[1, 2, 3], rows).is_err());
         assert!(uniform_height(Data(&owner(&[0, 1, 2])), 3, &[0, 1, 2], rows).is_err());
+    }
+
+    #[test]
+    fn railing_segment_links_are_independent_of_prototype_order() {
+        let mut bytes = owner(&[90, 8, 3]);
+        bytes.splice(16..16, [0x99; 33]);
+        assert_eq!(placements(Data(&bytes), LIST, &[90, 8, 3]).unwrap(), &[8, 3]);
+        let mut reversed = bytes.split_off(16);
+        reversed.extend(bytes);
+        assert_eq!(placements(Data(&reversed), LIST, &[8, 3, 90]).unwrap(), &[8, 3]);
+        assert!(placements(Data(&reversed), LIST, &[3, 8, 90]).is_err());
+        let mut repeated = reversed.clone();
+        repeated.extend(reversed);
+        assert!(placements(Data(&repeated), LIST, &[8, 3, 90]).is_err());
     }
 
     #[test]

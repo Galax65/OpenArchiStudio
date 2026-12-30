@@ -861,9 +861,11 @@ fn new_camera_levels_follow_the_source_and_keep_their_own_visibility() {
     s.execute("graphics", &json!({"view":first,"show":["levels"]})).unwrap();
     s.execute("camera", &json!({"view":first,"lens":42.})).unwrap();
     assert!(visible(&s, first));
+    assert!(Look::of_3d(&s.model).shows(level));
     let main = s.execute("perspective", &json!({})).unwrap()["view"].as_u64().unwrap();
-    assert!(!visible(&s, main));
-    s.execute("graphics", &json!({"view":main,"show":["level"]})).unwrap();
+    assert!(visible(&s, main));
+    s.execute("perspective", &json!({"on":false})).unwrap();
+    assert!(visible(&s, main));
     let inherited = make(&mut s);
     assert!(visible(&s, inherited));
     s.execute("graphics", &json!({"view":main,"hide":["level"]})).unwrap();

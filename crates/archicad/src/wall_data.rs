@@ -385,6 +385,16 @@ impl<'a> Section<'a> {
         Ok(Self { at, polygon, reversed, thickness, height, top, material, composite, profile: structure == 3, fields })
     }
 
+    /// The two pens follow the building material and are enabled independently.
+    /// A disabled foreground keeps the last index stored in the file.
+    pub fn cut_pen(&self, v: Data<'_>) -> Option<u8> {
+        let at = self.fields + 219;
+        if v.byte(at).ok()? != 1 {
+            return None;
+        }
+        u8::try_from(v.short(at + 1).ok()?).ok().filter(|n| *n != 0)
+    }
+
     pub fn location(&self, v: Data<'_>) -> Result<&'static str> {
         let pos = if v.short(47)? == 131 { self.fields + 239 } else { after_links(v, self.fields + 240)? + 1 };
         Ok(match v.byte(pos)? {
@@ -420,6 +430,16 @@ fn straight_wall_with_edge_records_retains_its_axis_and_material() {
     let section = Section::read(Data(&wall), None, &composites).unwrap();
     assert!(!section.polygon && !section.reversed && section.top.is_none());
     assert_eq!((section.thickness, section.height, section.material), (65., 1550., 17));
+    wall[s + 220] = 37;
+    wall[s + 222] = 1;
+    wall[s + 223] = 21;
+    assert_eq!(section.cut_pen(Data(&wall)), None);
+    wall[s + 219] = 1;
+    assert_eq!(section.cut_pen(Data(&wall)), Some(37));
+    wall[s + 220] = 0;
+    assert_eq!(section.cut_pen(Data(&wall)), None);
+    wall[s + 221] = 1;
+    assert_eq!(section.cut_pen(Data(&wall)), None);
     wall[s + 205] = 0;
     assert!(Section::read(Data(&wall), None, &composites).is_err());
 }

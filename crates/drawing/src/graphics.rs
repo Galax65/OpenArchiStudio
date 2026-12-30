@@ -22,12 +22,12 @@ pub fn dress(look: &Look, d: &mut Drawing) {
         for prim in prim.paint_mut() {
             match prim {
                 Prim::Line { color, dash, .. } => {
-                    if *part != Part::Pattern
+                    if !part.is_pattern()
                         && let Some([r, g, b]) = style.color
                     {
                         *color = Rgb(r, g, b);
                     }
-                    if !matches!(part, Part::Text | Part::Pattern) {
+                    if *part != Part::Text && !part.is_pattern() {
                         if let Some(p) = style.weight {
                             *pen = Some(p);
                         }
@@ -49,7 +49,7 @@ pub fn dress(look: &Look, d: &mut Drawing) {
                         {
                             *pen = Some(p);
                         }
-                    } else if *part != Part::Pattern
+                    } else if !part.is_pattern()
                         && let Some([r, g, b]) = style.fill
                     {
                         *color = Rgb(r, g, b);

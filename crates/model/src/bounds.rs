@@ -52,7 +52,7 @@ impl Key {
         if let Some(c) = e.column() {
             key.levels = [m.elements.revision(c.level), c.top_level.and_then(|id| m.elements.revision(id))];
             key.shape = m.column_type(e).map_or(Shape::Missing, |t| Shape::Column {
-                dimensions: [t.width.to_bits(), t.depth.to_bits()],
+                dimensions: t.envelope().map(f64::to_bits),
                 round: t.round,
                 profile: t.profile.as_ref().map(|p| p.geometry_key()),
             });
@@ -209,7 +209,9 @@ pub fn primitive(m: &Model, id: Id) -> Bounds {
         let (lo, hi) = m.column_span(e);
         // Match the slab's sums, including cancellation and overflow in its rise.
         let top = lo + (hi - lo);
-        return padded(m.column_outline(e).into_iter().flat_map(|p| [[p.0, p.1, lo], [p.0, p.1, top]]));
+        let [w, d] = t.envelope();
+        let ring = if t.steps.is_empty() { m.column_outline(e) } else { c.rectangle(w, d) };
+        return padded(ring.into_iter().flat_map(|p| [[p.0, p.1, lo], [p.0, p.1, top]]));
     }
     if e.run().is_some() {
         let Some(g) = m.run_geom(e) else { return Bounds::Unknown };
@@ -292,7 +294,7 @@ mod tests {
         for round in [false, true] {
             m.types.column.insert(
                 "Probe".into(),
-                ColumnType { sides: None, material: String::new(), width: 600.0, depth: 250.0, round, profile: None },
+                ColumnType { steps: Vec::new(), sides: None, material: String::new(), width: 600.0, depth: 250.0, round, profile: None },
             );
             for angle in [0.0, 17.0, 90.0, -225.0] {
                 for at in [P2(0.0, 0.0), P2(1e9, -1e9)] {

@@ -4,6 +4,8 @@ use super::*;
 use openarchistudio_core::classification::{Binding, Form, Item, MAX_CODE, MAX_ITEMS, MAX_TABLES, Table};
 use openarchistudio_core::model::{Classification, MAX_TEXT, PARAMETER_CATEGORIES, ProjectParameter};
 
+mod ifc;
+
 const PARENT: [u8; 16] = 0x4e24798dbb352f4181482b4a8839159au128.to_be_bytes();
 const ASSIGNED: [u8; 16] = 0x2d0334958dda444cb42b6363688cafc6u128.to_be_bytes();
 
@@ -80,6 +82,7 @@ impl Project<'_> {
             }
             unvisited.insert(id);
         }
+        let mut classes = ifc::classes(db);
         let mut lookup = HashMap::new();
         for &id in db.ids("classification-system") {
             self.progress.check()?;
@@ -127,6 +130,9 @@ impl Project<'_> {
                         continue;
                     }
                     table.item_ids.insert(item.code.clone(), native_guid(child));
+                    if let Some(class) = classes.remove(&child) {
+                        table.ifc_classes.insert(item.code.clone(), class);
+                    }
                     lookup.insert(child, (name.clone(), item.code.clone()));
                     queue.push((child, Some(item.code.clone())));
                     table.items.push(item);

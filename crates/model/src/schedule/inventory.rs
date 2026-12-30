@@ -371,6 +371,9 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
             if let Some(t) = m.column_type(e) {
                 j["width"] = json!(t.width);
                 j["depth"] = json!(t.depth);
+                if !t.steps.is_empty() {
+                    j["steps"] = json!(t.steps);
+                }
             }
             j["inclination"] = json!(90.);
         }

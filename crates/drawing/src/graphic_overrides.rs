@@ -34,7 +34,7 @@ impl Drawing {
                 continue;
             }
             let drafting = matches!(e, Element::FilledRegion(_));
-            let cut = matches!(part, Part::Cut);
+            let cut = matches!(part, Part::Cut | Part::Hatch { cut: true, .. });
             for &r in &selected {
                 if r.hide_contours
                     && r.contour_scope.applies(cut, drafting)
@@ -45,12 +45,28 @@ impl Drawing {
                     *p = Prim::Fill { alpha: 0, rings: Vec::new(), color: Rgb(0, 0, 0) };
                     break;
                 }
-                if matches!(part, Part::Pattern) {
+                if part.is_pattern() {
+                    let background = matches!(part, Part::Hatch { background: true, .. });
+                    let (ink, scope) = if background { (r.background, &r.background_scope) } else { (r.foreground, &r.foreground_scope) };
                     if !drafting
-                        && let Some(ink) = r.foreground.filter(|_| r.foreground_scope.applies(cut, drafting))
+                        && scope.applies(cut, drafting)
+                        && let Some(ink) = ink
                         && let Some(rgb) = ink.rgb(m, key, e)
                     {
-                        recolour(p, rgb, None)
+                        // A replacement pattern has no original strokes. A colour-only
+                        // override still uses the wall's cut fill pen for their width.
+                        let pen = if r.color_only && matches!(part, Part::Hatch { cut: true, background: false, pen: 0 }) {
+                            crate::render::wall_cut_pen(m, owner)
+                        } else if !r.color_only
+                            && matches!(part, Part::Hatch { .. })
+                            && let Ink::Pen(n) = ink
+                        {
+                            u8::try_from(n).ok()
+                        } else {
+                            None
+                        };
+                        let width = pen.and_then(|n| m.pens_of(m.pen_set(key)).entry(n)).map(|p| p.mm as f32 * k);
+                        recolour(p, rgb, width)
                     }
                     continue;
                 }

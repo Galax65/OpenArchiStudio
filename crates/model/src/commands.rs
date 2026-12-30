@@ -542,6 +542,9 @@ pub(crate) fn element_fields_of(m: &Model, id: Id, rooms: &crate::rooms::Rooms, 
                 extra.insert("width".into(), json!(t.width));
                 extra.insert("depth".into(), json!(t.depth));
                 extra.insert("round".into(), json!(t.round));
+                if !t.steps.is_empty() {
+                    extra.insert("steps".into(), json!(t.steps));
+                }
                 if let Some(pr) = &t.profile {
                     steel_take_off(&mut extra, pr, (t.width, t.depth), top - bottom, true);
                 }

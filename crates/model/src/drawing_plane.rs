@@ -108,7 +108,17 @@ fn model_reference(m: &Model, s: &Section, r: &Reference, e: &Element) -> Result
     let u = (s.end - s.start).unit();
     let along = |q: P2| (q - s.start).dot(u);
     let what = format!("{} {}", e.category(), m.shown(r.id));
-    let (outline, (bottom, top)) = extent(m, r.id, e).ok_or_else(|| format!("{what} has no shape to measure in this view"))?;
+    let (mut outline, (mut bottom, mut top)) = extent(m, r.id, e).ok_or_else(|| format!("{what} has no shape to measure in this view"))?;
+    if let Some((lo, hi, _, _)) = m.column_reference_section(e) {
+        match r.face {
+            Face::Top => outline = m.column_outline_at(e, top),
+            Face::Bottom | Face::Centre | Face::Across => {}
+            _ => {
+                bottom = lo;
+                top = hi;
+            }
+        }
+    }
     let xs: Vec<f64> = outline.iter().map(|q| along(*q)).collect();
     let (x0, x1) = (xs.iter().copied().fold(f64::INFINITY, f64::min), xs.iter().copied().fold(f64::NEG_INFINITY, f64::max));
     if !(x0.is_finite() && x1.is_finite() && bottom.is_finite() && top.is_finite()) {

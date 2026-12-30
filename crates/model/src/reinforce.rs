@@ -625,6 +625,9 @@ pub fn bars(m: &Model, host: &Element, p: &Value) -> Result<Made, String> {
         }
         Element::Column(col) | Element::StructuralColumn(col) => {
             let t = m.column_type(host).ok_or("reinforce: the column has no type")?;
+            if !t.steps.is_empty() {
+                return Err("reinforce: automatic column bars need a constant section".into());
+            }
             let (bottom, top) = m.column_span(host);
             let f = column_frame(m, col, bottom);
             let bars = column(&f, top - bottom, (t.width, t.depth), t.round, &x, a)?;

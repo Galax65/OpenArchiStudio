@@ -197,6 +197,16 @@ pub fn preview(m: &Model, id: Id, handle: Handle, to: P2, z: f64) -> Vec<Vec<P3>
             let (lo, hi) = m.column_span(e);
             let (lo, hi) = mid(lo, hi);
             let by = if handle == Handle::Place { to - c.at } else { P2(0.0, 0.0) };
+            if let Some(ty) = m.column_type(e).filter(|ty| !ty.steps.is_empty()) {
+                let mut rings = Vec::new();
+                for (low, high, w, d) in ty.sections(lo, hi) {
+                    let ring = c.rectangle(w, d);
+                    for z in [low, high] {
+                        rings.push(ring.iter().map(|q| [q.0 + by.0, q.1 + by.1, z]).collect());
+                    }
+                }
+                return rings;
+            }
             let ring = m.column_outline(e);
             [lo, hi].iter().map(|h| ring.iter().map(|q| [q.0 + by.0, q.1 + by.1, *h]).collect()).collect()
         }

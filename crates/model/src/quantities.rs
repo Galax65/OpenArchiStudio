@@ -87,6 +87,10 @@ impl Index {
             match e {
                 // A steel column's outline is not convex, and a beam is not cut by it as it is by concrete.
                 Element::Column(_) | Element::StructuralColumn(_) if m.column_type(e).is_some_and(|t| t.profile.is_none()) => {
+                    if let Some(tiers) = m.column_tiers(e) {
+                        columns.extend(tiers.into_iter().map(|(ring, lo, hi)| Member { reach: reach(&ring), span: (lo, hi), ring }));
+                        continue;
+                    }
                     let ring = m.column_outline(e);
                     if ring.len() >= 3 {
                         columns.push(Member { reach: reach(&ring), span: m.column_span(e), ring });
@@ -264,6 +268,16 @@ fn column_take(m: &Model, ix: &Index, id: Id, e: &Element) -> Option<Take> {
             .sum::<f64>()
             / 1e6;
         return Some(Take { volume_m3, formwork_m2, ..Take::default() });
+    }
+    if !t.steps.is_empty() {
+        let at = e.column()?.at;
+        let mut take = Take::default();
+        for (lo, hi, w, d) in t.sections(bottom, top) {
+            let length = (hi - lo - held_by_floors(m, ix, id, at, lo, hi)).max(0.);
+            take.volume_m3 += w * d * length / 1e9;
+            take.formwork_m2 += 2. * (w + d) * length / 1e6;
+        }
+        return Some(take);
     }
     let held = match e {
         Element::Footing(_) => 0.0,

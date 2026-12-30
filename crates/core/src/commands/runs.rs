@@ -60,7 +60,7 @@ pub(super) fn from_catalogue(s: &mut Session, p: &Value, category: &str) {
     } else {
         m.types.structural_column.insert(
             name.to_string(),
-            ColumnType { sides: None, material: String::new(), width, depth, round: false, profile: Some(profile) },
+            ColumnType { steps: Vec::new(), sides: None, material: String::new(), width, depth, round: false, profile: Some(profile) },
         );
     }
 }

@@ -10528,6 +10528,7 @@ msgid "Fill Background Pen"
 msgstr ""
 
 #: crates/ui-egui/src/graphic_overrides.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Fill Foreground Pen"
 msgstr ""
 
@@ -11626,6 +11627,7 @@ msgstr "Fréquence (cycles par segment)"
 #: crates/ui-egui/src/codes.rs
 #: crates/ui-egui/src/coordinates.rs
 #: crates/ui-egui/src/export/mod.rs
+#: crates/ui-egui/src/properties.rs
 msgid "From"
 msgstr "De"
 

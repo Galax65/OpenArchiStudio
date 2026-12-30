@@ -1712,6 +1712,7 @@ pub(crate) struct TypeDialog {
     /// A run type's section: whether it is round (then it has a diameter and no depth) and what it is made of ("" for nothing).
     /// A curtain panel's or a mullion's too, which is never round.
     shape: Option<(bool, String)>,
+    column_steps: Option<Vec<openarchistudio_core::model::ColumnStep>>,
     /// A room type's own: its rooms' floor and ceiling, and their colour on plans.
     pub(crate) room: Option<RoomRows>,
     /// A framing type's own: its spacing, plates, openings, joins, material and stock.
@@ -2300,6 +2301,43 @@ fn header_editor(ui: &mut Ui, rows: &mut Vec<HeaderRow>, units: Units) {
 const ROOM_FINISHES: &str = msg!("Floor and Ceiling");
 const GRAPHICS: &str = msg!("Graphics");
 
+fn column_sections(ui: &mut egui::Ui, draft: &mut Option<Vec<openarchistudio_core::model::ColumnStep>>, width: f64, depth: f64) {
+    use openarchistudio_core::model::{ColumnStep, MAX_COLUMN_STEPS};
+    let mut drop_at = None;
+    egui::Grid::new("column-steps").num_columns(4).show(ui, |ui| {
+        let start = ui.label(format!("{} (% {})", t("From"), t("Height")));
+        let w = ui.label(t("Width"));
+        let d = ui.label(t("Depth"));
+        let rows = draft.as_ref().map_or(0, Vec::len);
+        if ui.add_enabled(rows < MAX_COLUMN_STEPS, Button::new(t("Add")).small()).clicked() {
+            let steps = draft.get_or_insert_with(Vec::new);
+            let last = steps.last().copied().unwrap_or(ColumnStep { from: 0., width, depth });
+            steps.push(ColumnStep { from: (last.from + 1.) * 0.5, ..last });
+        }
+        ui.end_row();
+        for (i, s) in draft.iter_mut().flatten().enumerate() {
+            let mut percent = s.from * 100.;
+            if ui
+                .add(egui::DragValue::new(&mut percent).speed(0.1).range(0.001..=99.999).max_decimals(3).suffix(" %"))
+                .labelled_by(start.id)
+                .changed()
+            {
+                s.from = percent / 100.;
+            }
+            for (dim, label) in [(&mut s.width, w.id), (&mut s.depth, d.id)] {
+                ui.add(egui::DragValue::new(dim).speed(1.).range(0.001..=1e6).max_decimals(3).suffix(" mm")).labelled_by(label);
+            }
+            if ui.small_button(t("Delete")).clicked() {
+                drop_at = Some(i)
+            }
+            ui.end_row();
+        }
+    });
+    if let (Some(i), Some(steps)) = (drop_at, draft) {
+        steps.remove(i);
+    }
+}
+
 impl TypeDialog {
     pub(crate) fn new(m: &Model, category: &'static str, name: String, elements: Vec<Id>, show_units: bool) -> TypeDialog {
         let (fields, layers) = (TypeDialog::fields(m, category, &name, show_units), TypeDialog::layers(m, category, &name));
@@ -2330,6 +2368,11 @@ impl TypeDialog {
             show_units,
             auto_rotation,
             tangent_arcs: (category == "floor").then(|| m.types.floor.get(&name).is_some_and(|t| t.tangent_arcs)),
+            column_steps: (category == "column")
+                .then(|| m.types.column.get(&name))
+                .flatten()
+                .filter(|t| !t.steps.is_empty())
+                .map(|t| t.steps.clone()),
             name,
             elements,
             fields,
@@ -2504,6 +2547,9 @@ impl TypeDialog {
                 p["round"] = json!(round);
             }
             p["material"] = json!(material);
+        }
+        if let Some(steps) = &self.column_steps {
+            p["steps"] = json!(steps);
         }
         if let Some(room) = &self.room {
             room.params(&mut p, units)?;
@@ -2944,6 +2990,7 @@ impl BimApp {
                 let rows: Vec<Row> = rows.iter().copied().filter(|r| !(titled && matches!(r.3, PaperSize | PaperOrientation))).collect();
                 self.parameters(ui, &model, &ids, &rows);
                 if let Subject::Element(id) = subject {
+                    self.wall_hatch_pen(ui, &model, id);
                     self.wall_top_cuts(ui, &model, id);
                     self.stair_turns(ui, &model, id);
                     self.stair_flights(ui, &model, id);
@@ -3174,6 +3221,26 @@ impl BimApp {
         });
         if let Some((hand, facing)) = pick {
             self.run("flip", json!({"ids": ids, "hand": hand, "facing": facing}));
+        }
+    }
+
+    fn wall_hatch_pen(&mut self, ui: &mut Ui, model: &Model, id: Id) {
+        let Some(wall) = model.wall(id) else { return };
+        let Some(view) = self.layer_view() else { return };
+        let saved = model.plan_symbol(id).and_then(|s| s.fill_pen);
+        if saved.is_none()
+            && !model
+                .type_layers("wall", &wall.type_name)
+                .iter()
+                .any(|layer| model.materials.get(&layer.material).is_some_and(|m| m.building.is_some() && m.cut_pattern.is_some()))
+        {
+            return;
+        }
+        let name = t(msg!("Fill Foreground Pen"));
+        let label = ui.label(name).id;
+        let mut number = saved.unwrap_or_default();
+        if crate::pen_palette::pen_field_u8(ui, model.pens(self.layer_id()), name, Some(label), &mut number, &[crate::dimtypes::INHERIT]) {
+            self.run("layers", json!({"view":view,"ids":[id],"symbol":{"fill_pen":(number!=0).then_some(number)}}));
         }
     }
 
@@ -5572,9 +5639,14 @@ impl BimApp {
                             ("Dimensions", Some((_, material)), Some(section)) if d.category=="beam" => {
                                 tb.full(|ui|section.show_beam(ui,&model,material));
                             }
-                            ("Dimensions", Some((round, _)), _) if !part => tb.check(t("Round"), round),
+                        ("Dimensions", Some((round, _)), _) if !part && d.column_steps.as_ref().is_none_or(Vec::is_empty) => tb.check(t("Round"), round),
                             ("Materials and Finishes", Some((_, material)), _) => tb.pick(t("Material"), material, &materials),
                             _ => {}
+                        }
+                        if g=="Dimensions" && d.category=="column" && !round
+                            && let Some(base)=model.types.column.get(&d.name)
+                        {
+                            tb.full(|ui|column_sections(ui,&mut d.column_steps,base.width,base.depth));
                         }
                         if let Some(room) = &mut d.room {
                             room.rows(tb, g, &model);

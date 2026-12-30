@@ -2410,6 +2410,19 @@ pub struct IfcClass {
 pub const MAX_IFC_NAME: usize = 64;
 
 impl IfcClass {
+    /// IFC4 occurrence attributes for a remembered or assigned class.
+    pub fn product(&self) -> (Cow<'static, str>, Cow<'static, str>, Option<Cow<'static, str>>) {
+        let object = self.object_type.clone().map(Cow::Owned);
+        match crate::ifc::classes::class(&self.class) {
+            Some(c) if c.3.is_empty() => (c.0.into(), "".into(), object),
+            Some(c) => {
+                let p = self.predefined.as_deref().filter(|p| crate::ifc::classes::takes(c, p)).unwrap_or("NOTDEFINED");
+                (c.0.into(), format!(".{p}.").into(), object)
+            }
+            None => ("IFCBUILDINGELEMENTPROXY".into(), ".USERDEFINED.".into(), Some(object.unwrap_or_else(|| self.class.clone().into()))),
+        }
+    }
+
     /// As IFC writes it: the class and the predefined type in capitals, whatever case they were typed in.
     pub fn written(mut self) -> IfcClass {
         self.class = self.class.trim().to_ascii_uppercase();
@@ -3275,15 +3288,7 @@ impl ObjectDefinition {
     /// none defined; nothing for a class with none); a proxy that names it, for a class IFC4 doesn't have.
     pub fn ifc(&self) -> (Cow<'static, str>, Cow<'static, str>, Option<Cow<'static, str>>) {
         if let Some(m) = self.remembered() {
-            let object = m.object_type.clone().map(Cow::Owned);
-            return match crate::ifc::classes::class(&m.class) {
-                Some(c) if c.3.is_empty() => (c.0.into(), "".into(), object),
-                Some(c) => {
-                    let p = m.predefined.as_deref().filter(|p| crate::ifc::classes::takes(c, p)).unwrap_or("NOTDEFINED");
-                    (c.0.into(), format!(".{p}.").into(), object)
-                }
-                None => ("IFCBUILDINGELEMENTPROXY".into(), ".USERDEFINED.".into(), Some(object.unwrap_or_else(|| m.class.clone().into()))),
-            };
+            return m.product();
         }
         let (class, predefined, object) = self.category.ifc();
         let kind = self.kind.as_deref().and_then(|k| self.category.kinds().iter().find(|(n, _)| *n == k)).map(|(_, t)| *t);

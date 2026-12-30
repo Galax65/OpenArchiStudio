@@ -2289,6 +2289,16 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 // Its section is its type's, which the type's material profile set holds too.
                 let section = Section::new(t.width, t.depth, t.round).with_profile(t.profile.as_ref());
                 let shape = w.shape_or(m, id, at, &[], |w| {
+                    if !t.steps.is_empty() {
+                        let solids = t
+                            .sections(bottom, top)
+                            .map(|(lo, hi, width, depth)| {
+                                let profile = w.section_profile(Section::new(width, depth, false));
+                                (profile, lo - bottom, hi - lo)
+                            })
+                            .collect::<Vec<_>>();
+                        return w.bodies(&solids, &[], None);
+                    }
                     let profile = w.section_profile(section.clone());
                     w.body(profile, 0.0, top - bottom, &[])
                 });
@@ -2320,6 +2330,23 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                         ("NetVolume", "VOLUME", net_of(id, e).unwrap_or(volume)),
                     ];
                     w.quantities(ent, "Qto_FootingBaseQuantities", &values, id);
+                } else if !t.steps.is_empty() {
+                    // There is no single material profile or cross-section
+                    // area that describes every height of this occurrence.
+                    w.typed("IFCCOLUMNTYPE", ".COLUMN.", &col.type_name, ent);
+                    let mut volume = 0.;
+                    let mut outer = 0.;
+                    for (lo, hi, width, depth) in t.sections(bottom, top) {
+                        volume += width * depth * (hi - lo) / 1e9;
+                        outer += 2. * (width + depth) * (hi - lo) / 1e6;
+                    }
+                    let values = [
+                        ("Length", "LENGTH", top - bottom),
+                        ("OuterSurfaceArea", "AREA", outer),
+                        ("GrossVolume", "VOLUME", volume),
+                        ("NetVolume", "VOLUME", net_of(id, e).unwrap_or(volume)),
+                    ];
+                    w.quantities(ent, "Qto_ColumnBaseQuantities", &values, id);
                 } else {
                     w.typed_member("IFCCOLUMNTYPE", ".COLUMN.", &col.type_name, (section, String::new()), 5, ent);
                     let values = member_quantities(t.width, t.depth, t.round, top - bottom, t.profile.as_ref(), net_of(id, e));
@@ -2532,7 +2559,14 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let mut made_of = Vec::new();
                 let shape = w.object_shape(m, id, at, &pieces, &mut made_of);
                 // A door's or a window's object is placed in a wall, never as a component.
-                let (entity, kind, object_type) = f.ifc();
+                // A library component with neither a native product class nor
+                // an explicit IFC class can inherit one from its placement.
+                let assigned = if f.category == crate::object::Category::Generic && f.remembered().is_none() {
+                    m.classification.ifc_class(&cp.params)
+                } else {
+                    None
+                };
+                let (entity, kind, object_type) = assigned.map_or_else(|| f.ifc(), |mapping| mapping.product());
                 let label = format!("{}:{}", cp.object, cp.type_name);
                 let name = s(&label);
                 let object = object_type.map_or_else(|| name.clone(), |o| s(&o));
@@ -2560,7 +2594,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let omniclass = f.omniclass.as_ref().map(|o| (o.number.clone(), o.title.clone()));
                 // Its type object, of the class it is written as, where IFC4 has one: with its object's kind's predefined type,
                 // or the one it remembers but `USERDEFINED` (which a type object would have to say), else none defined.
-                let says = f.kind.is_some() || f.remembered().is_some();
+                let says = assigned.is_some() || f.kind.is_some() || f.remembered().is_some();
                 let type_kind = if kind.is_empty() || says && kind != ".USERDEFINED." { &kind } else { ".NOTDEFINED." };
                 if let Some(attributes) = class.and_then(|c| c.2) {
                     let (before, after) = classes::around(attributes);

@@ -42,6 +42,13 @@ pub enum Part {
     Cut,
     Text,
     Pattern,
+    /// A model hatch keeps the layer and scope whose ink the view overrides.
+    /// A nonzero index selects the source pen before the override.
+    Hatch {
+        cut: bool,
+        background: bool,
+        pen: u8,
+    },
     /// Stroke-like pattern graphics: filled dots and font outlines take line colour overrides.
     LinePattern,
     /// A marker or projection stroke with its own index, including on a placed drawing.
@@ -56,6 +63,10 @@ pub enum Part {
 }
 
 impl Part {
+    pub fn is_pattern(self) -> bool {
+        matches!(self, Self::Pattern | Self::Hatch { .. })
+    }
+
     /// Whether this part's lines turn their corners mitred, square as a cut wall's corner: all but lettering, whose strokes
     /// turn round, so a V's point doesn't stick out.
     pub fn mitred(self) -> bool {

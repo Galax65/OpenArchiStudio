@@ -81,6 +81,7 @@ impl Params {
             }
             let value = match code {
                 0 | 9 | 10 | 11 | 13 => v.int(at - 8)? as f64,
+                16 if kind == "part" && matches!(key.as_str(), "bmatpanel" | "bmatpost" | "bmatrail") => v.int(at - 8)? as f64,
                 // Plain openings store explicit empty text attributes, unlike
                 // a missing frame attribute or a non-empty frame name.
                 15 if matches!(key.as_str(), "gs_window_frame" | "gs_window_sash" | "gs_door_frame" | "gs_door_panel") => {

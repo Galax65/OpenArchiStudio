@@ -12,7 +12,8 @@ impl Drawing {
         let given = !m.pen_sets.sets.contains_key(&key);
         let set = m.pen_sets.sets.get(&key).unwrap_or_else(|| standard());
         let book = &m.pen_sets;
-        let indexed = |p: &crate::render::Part| matches!(p, crate::render::Part::IndexedPen(_) | crate::render::Part::PaperPen(_));
+        use crate::render::Part;
+        let indexed = |p: &Part| matches!(p, Part::IndexedPen(_) | Part::PaperPen(_) | Part::Hatch { pen: 1.., .. });
         if given && book.numbers.is_empty() && book.outlines.is_empty() && !self.parts.iter().any(indexed) {
             return;
         }
@@ -40,8 +41,7 @@ impl Drawing {
             if viewport || self.parts.get(i) == Some(&crate::render::Part::Paper) {
                 continue;
             }
-            use crate::render::Part;
-            if let Some(Part::IndexedPen(index) | Part::PaperPen(index)) = self.parts.get(i) {
+            if let Some(Part::IndexedPen(index) | Part::PaperPen(index) | Part::Hatch { pen: index, .. }) = self.parts.get(i) {
                 if let Some(pen) = set.entry(*index).filter(|_| !given || text) {
                     apply(p, pen, k, true);
                 }
@@ -49,7 +49,7 @@ impl Drawing {
             }
             // An unnumbered stroke still belongs to the line style, including
             // any custom RGB, scale-dependent weight or graphic override.
-            let index = if matches!(p, Prim::Line { .. }) && !matches!(self.parts.get(i), Some(crate::render::Part::Pattern)) {
+            let index = if matches!(p, Prim::Line { .. }) && !self.parts.get(i).is_some_and(|part| part.is_pattern()) {
                 boundary.or(number)
             } else {
                 number

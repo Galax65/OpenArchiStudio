@@ -16,6 +16,7 @@ pub use library::source_report;
 mod catalogues;
 mod categories;
 mod classifications;
+mod columns;
 mod objects;
 mod openings;
 mod overrides;
@@ -932,7 +933,9 @@ impl<'a> Project<'a> {
         let mut finishes = Vec::new();
         let mut hosting = None;
         let mut wall_section = None;
+        let mut wall_cut_pen = None;
         let mut beam_section = None;
+        let mut column_steps = Vec::new();
         let mut composite = None;
         let mut reversed = false;
         let mut roof_shape = None;
@@ -940,6 +943,7 @@ impl<'a> Project<'a> {
             "wall" => {
                 let wall = wall_data::Section::read(v, Some((&self.levels, floor)), &self.composites)?;
                 let at = wall.at;
+                wall_cut_pen = wall.cut_pen(v);
                 let [x, y, u, w] = v.point(at)?;
                 let mut t = wall.thickness;
                 require((x - u).hypot(y - w) > 0.001, "wall length")?;
@@ -1061,7 +1065,17 @@ impl<'a> Project<'a> {
             }
             "column" | "beam" => {
                 let col = kind == "column";
-                let segment_id = db.link(v, if col { "colseg" } else { "beamseg" })?;
+                let segments = db.many(v, if col { "colseg" } else { "beamseg" });
+                let stack = if col && (segments.len() > 1 || v.int(113).is_ok_and(|n| n > 1)) {
+                    Some(columns::read(db, v, &segments).inspect_err(|reason| self.report.partial(id, reason))?)
+                } else {
+                    None
+                };
+                let segment_id = match segments.as_slice() {
+                    [id] => *id,
+                    [first, ..] if stack.is_some() => *first,
+                    _ => return Err(format!("ambiguous or missing {} link", if col { "colseg" } else { "beamseg" })),
+                };
                 let segment = db.get(segment_id);
                 let [mut x, mut y, mut z, mut u, mut w, mut h] = v.point(if col { 119 } else { 123 })?;
                 let (base, dimensions) = if !col && segment.id(240).is_ok_and(|link| db.is(link, "beam-section")) {
@@ -1093,6 +1107,11 @@ impl<'a> Project<'a> {
                 if col {
                     require(x == u && y == w, "sloping column")?;
                     p = json!({"level":level,"at":[x,y],"height":h-z,"base_offset":z});
+                    if let Some(stack) = stack {
+                        p["height"] = json!(stack.top - z);
+                        p["angle"] = json!(stack.angle);
+                        column_steps = stack.steps;
+                    }
                 } else {
                     let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
                     let justify = if circular || beam_section.is_some() { "centre" } else { "top" };
@@ -1139,11 +1158,17 @@ impl<'a> Project<'a> {
             (_, _, Some(profile)) => {
                 (format!("beam section {base} {:?}", profile.outline), profile.name.clone().unwrap_or_else(|| format!("{mat} {size}")))
             }
+            _ if !column_steps.is_empty() => {
+                (format!("column {size} {base} {column_steps:?}"), format!("{mat} {size} × {}", column_steps.len() + 1))
+            }
             _ => (format!("{kind} {section}{size} {base}"), format!("{mat} {section}{size}")),
         };
         let name = self.type_name(kind, &what, &title);
         if !self.types.contains_key(&what) {
             let mut ty = json!({"category":kind,"name":name});
+            if !column_steps.is_empty() {
+                ty["steps"] = json!(column_steps);
+            }
             if kind == "floor" {
                 ty["tangent_arcs"] = json!(true);
             }
@@ -1195,6 +1220,9 @@ impl<'a> Project<'a> {
             identify(&mut self.session, &reply, id)?;
         }
         if kind == "wall" {
+            if let Some(pen) = wall_cut_pen {
+                self.session.model_mut().project_layers.symbols.entry(native_guid(id)).or_default().fill_pen = Some(pen);
+            }
             let at = wall_start(v)?;
             let [x, y, u, w] = v.point(at)?;
             self.walls.insert(
@@ -1298,13 +1326,9 @@ impl<'a> Project<'a> {
     fn railing(&mut self, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
         let mut path = Vec::new();
         let mut offsets = Vec::new();
-        // The prototype node precedes the counted list of actual nodes.
         let nodes = self.db.many(v, "railing-node");
-        let list = nodes.get(1..).filter(|s| s.len() >= 2).ok_or("missing railing nodes")?;
-        let at = v.0.windows(16).position(|a| a == list[0].to_be_bytes()).ok_or("missing node list")?;
-        require(at >= 4 && v.int(at - 4)? == list.len(), "inconsistent railing node count")?;
-        for (i, &node) in list.iter().enumerate() {
-            require(v.id(at + i * 16)? == node, "unordered railing nodes")?;
+        let list = railing::placements(v, railing::NODES, &nodes)?;
+        for &node in list {
             let key = self.db.link(self.db.get(node), "railing-point")?;
             let [x, y, z] = self.db.get(key).point(49)?;
             path.push([x, y]);
@@ -1313,9 +1337,17 @@ impl<'a> Project<'a> {
         require(path.len() >= 2, "missing railing path")?;
         let mut params = json!({"level":native_guid(self.levels[&floor].source),"path":path,"node_offsets":offsets});
         let ids = self.db.many(v, "railing-segment");
+        let mut edits = Vec::new();
         let reason = match railing::uniform_height(v, path.len(), &ids, |key| self.db.get(key)) {
             Ok(h) => {
-                if let Some(name) = railing::component_type(self, list, &ids[1..], &path, &offsets, h)? {
+                let segments = railing::placements(v, railing::LIST, &ids)?;
+                let level = self.levels[&floor].elevation;
+                let line = path.iter().zip(&offsets).map(|(&[x, y], &z)| (openarchistudio_core::geom::P2(x, y), z + level)).collect();
+                if let Some(row) = railing::panels::import(self, list, segments, line, h)? {
+                    params["type"] = json!(row.name);
+                    edits = row.edits;
+                    row.note
+                } else if let Some(name) = railing::component_type(self, list, segments, &path, &offsets, h)? {
                     params["type"] = json!(name);
                     "original reference line, segment height, rail sections and upright pattern; simplified joints, finishes and vertical connections"
                 } else {
@@ -1326,6 +1358,13 @@ impl<'a> Project<'a> {
             Err(_) => "original reference line with standard height, posts and handrails",
         };
         let reply = construct(&mut self.session, "railing", &params)?;
+        if !edits.is_empty() {
+            let key = reply["ids"][0].as_u64().ok_or("missing railing")?;
+            let Some(openarchistudio_core::model::Element::Railing(rail)) = self.session.model_mut().elements.get_mut(key) else {
+                return Err("missing railing".into());
+            };
+            rail.parts = edits;
+        }
         identify(&mut self.session, &reply, id)?;
         self.report.partial(id, reason);
         Ok(())

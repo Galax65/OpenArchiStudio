@@ -180,7 +180,7 @@ pub fn restyle(m: &Model, u: &Underlay, raw: Drawing, view: View) -> Drawing {
         if u.hide_annotation && (text || annotation(owner)) {
             continue;
         }
-        let pattern = matches!(part, Part::Pattern | Part::LinePattern);
+        let pattern = part.is_pattern() || matches!(part, Part::LinePattern);
         let prim = match prim {
             Prim::Text { frame, layout, mut fallback } => {
                 for p in &mut fallback {

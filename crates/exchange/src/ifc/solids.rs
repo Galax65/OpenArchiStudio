@@ -59,7 +59,11 @@ impl Step {
     }
 
     pub(super) fn finished(&mut self, m: &Model, id: Id, at: u64, extra: &[u64], materials: Option<&mut Vec<u64>>) -> Option<Shape> {
-        if !m.solid_target(id) {
+        if !m.solid_target(id)
+            && !m.elements.get(id).is_some_and(|e| {
+                m.column_type(e).is_some_and(|t| !t.steps.is_empty()) && walls::column_after_contacts(m, id, e, None).is_some()
+            })
+        {
             return None;
         }
         let frame = *self.frames.get(&at)?;
