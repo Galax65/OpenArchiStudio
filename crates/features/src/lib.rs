@@ -1,4 +1,5 @@
 //! No code: `Cargo.toml` says why this crate is here.
+use ahash as _;
 use brotli_decompressor as _;
 use bytemuck as _;
 use either as _;
@@ -18,3 +19,4 @@ use tiny_skia as _;
 use tiny_skia_path as _;
 #[cfg(windows)]
 use windows_sys as _;
+use zerocopy as _;
