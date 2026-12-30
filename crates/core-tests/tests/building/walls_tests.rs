@@ -349,6 +349,73 @@ fn faces_and_layers_lie_where_the_location_line_puts_them() {
 }
 
 #[test]
+fn wall_reference_offset_keeps_the_axis_and_joins_the_shifted_faces() {
+    let s = session(r#"wall {"points":[[-4000,0],[0,0],[0,3000]],"location":"exterior-finish","reference_offset":60,"height":2500}"#);
+    let a = s.model.wall(100002).unwrap();
+    let b = s.model.wall(100003).unwrap();
+    assert_eq!((a.end, b.start), (P2(0., 0.), P2(0., 0.)));
+    assert_eq!(faces(&s.model, a), (60., -140.));
+    assert_eq!(joined(&s.model, 100002, true).0, [100003]);
+    for (id, end) in [(100002, true), (100003, false)] {
+        let edge = cap(&s.model, id, end);
+        for p in [P2(-60., 60.), P2(140., -140.)] {
+            assert!(edge.iter().any(|q| near(p, *q)), "{edge:?}");
+        }
+    }
+    // At the mitre both walls extend 40 mm on their physical centre lines.
+    let volume: f64 = [100002, 100003].map(|id| s.model.volume(id).unwrap()).into_iter().sum();
+    assert!((volume - 7080. * 200. * 2500.).abs() < 0.1);
+    let mut m = (*s.model).clone();
+    let layer = m.project_layer(100002);
+    m.project_layers.catalogue.combinations.entry(7).or_default().set_intersection_group(layer, 0);
+    let index = Index::new(&m);
+    assert!(joined_at(&m, 100002, true, Some(&index)));
+    assert!(!joined_at(&m, 100002, true, Some(&index.for_layers(7))));
+}
+
+#[test]
+fn wall_reference_offset_moves_a_layered_host_and_its_window_as_one() {
+    let mut s = session(
+        r#"type {"category":"wall","name":"Panel","layers":[{"function":"finish","thickness":30},{"function":"structure","thickness":180},{"function":"finish","thickness":10}]}
+wall {"type":"Panel","location":"exterior-core","points":[[0,0],[4300,0]],"height":2800}
+window {"wall":100002,"offset":1750}"#,
+    );
+    let frame = |s: &Session| {
+        let Some(Element::Window(o)) = s.model.elements.get(100003) else { panic!("missing window") };
+        assert_eq!(o.host, s.model.guid(100002));
+        s.model.opening_frame(o).unwrap().0
+    };
+    let net = s.model.volume(100002).unwrap();
+    assert!(net < 4300. * 220. * 2800.);
+    assert!(near(frame(&s), P2(1750., -80.)));
+    s.script(r#"modify {"id":100002,"reference_offset":-45}"#).unwrap();
+    let wall = s.model.wall(100002).unwrap();
+    assert_eq!(wall.start, P2(0., 0.));
+    assert_eq!(boundaries(&s.model, wall), [-15., -45., -225., -235.]);
+    assert_eq!(core_faces(&s.model, wall), Some((-45., -225.)));
+    assert!(near(frame(&s), P2(1750., -125.)));
+    assert!((s.model.volume(100002).unwrap() - net).abs() < 0.1);
+    s.script(r#"modify {"id":100002,"reference_offset":15,"keep":"body"}"#).unwrap();
+    assert_eq!(s.model.wall(100002).unwrap().start, P2(0., -60.));
+    assert!(near(frame(&s), P2(1750., -125.)));
+    s.script("undo").unwrap();
+    assert_eq!(s.model.wall(100002).unwrap().reference_offset, -45.);
+    s.script("undo").unwrap();
+    assert!(near(frame(&s), P2(1750., -80.)));
+}
+
+#[test]
+fn wall_reference_offset_preserves_an_arcs_curvature_and_rejects_an_inverted_face() {
+    let mut s = session(r#"wall {"points":[[0,0],[4000,0]],"arc":180,"reference_offset":250}"#);
+    let wall = s.model.wall(100002).unwrap();
+    assert_eq!(wall.axis().radius(), Some(2000.));
+    let ring = PI * 1750. * 200.;
+    assert!((geom::area(&outline(&s.model, 100002)).abs() - ring).abs() < 0.005 * ring);
+    assert!(s.execute("modify", &serde_json::json!({"id":100002,"reference_offset":1901})).is_err());
+    assert_eq!(s.model.wall(100002).unwrap().reference_offset, 250.);
+}
+
+#[test]
 fn walls_put_on_other_location_lines_keep_their_corner() {
     // An L of 200 mm walls on their centre lines, mitred where they meet.
     let mut s = session(

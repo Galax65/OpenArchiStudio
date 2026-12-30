@@ -225,6 +225,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xe23fda6f758e3f4eb8c0d0c4777e5d4d => "layer",
         0x078cd82d1a67eb4a94f13b18279b5d63 => "layer-combination",
         0xc00e9f19182f2e49801d10870b49baae => "window-state",
+        0x6b1d08b99ba07547a0f5dede27838248 => "window-frame",
         0x623bfe0d0da5434fb05cc99ed9f5aeed => "schedule-db",
         0x0a5253b81fb0b440ad9c8e855cb09a72 => "saved-view",
         0xb5c95d947a054447be31aeafc88d4820 => "view-folder",
@@ -233,6 +234,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x5d4695626aca5a4381be315664f94477 => "projection-3d",
         0xd9b366b174d4d148a084a9c5454305c2 => "view-projection",
         0x80df59a3a428e14c8c811d5b82d5e2e3 => "project-settings",
+        0x9ab53efdf761924b9e49177ebc1e407f => "project-location",
         0xba3a19419ca44a47a747092239f8f5b6 => "sheet-index",
         0x43a3cddaf0476845b4e6303a08b519a2 => "index-definition",
         0xfdeb065080f11a4386598bb3e65075dd => "document-3d",
@@ -607,6 +609,82 @@ fn dimension_sources_keep_the_projection_for_a_missing_vertex_only_with_both_lin
 }
 
 #[test]
+fn working_layer_switches_follow_the_complete_model_window_and_reject_ambiguous_states() {
+    let mut db = Records::default();
+    let key = |n| Id::from_be_bytes([n; 16]);
+    let mut add = |n, kind, mut bytes: Vec<u8>, links: &[u8]| {
+        bytes.extend(links.iter().flat_map(|&id| key(id).to_be_bytes()));
+        db.groups.entry(kind).or_default().push(key(n));
+        db.objects.insert(key(n), (kind, bytes));
+    };
+    let text = |offset, value: &str| {
+        let mut bytes = vec![0; offset];
+        bytes.extend((value.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes
+    };
+    add(1, "database", text(49, "Ground"), &[]);
+    add(2, "story", text(64, "Ground"), &[1]);
+    add(3, "storeys", text(62, "Ground"), &[]);
+    for (id, name, hidden) in [(7, "Frame", 1), (8, "Notes", 0)] {
+        let mut v = text(55, name);
+        v.extend([0; 39]);
+        v[71] = id;
+        v[75] = hidden;
+        v[104] = 4;
+        add(id, "layer", v, &[]);
+    }
+    let mut state = vec![0; 67];
+    state[39] = 2;
+    state[47..49].copy_from_slice(&0xffff_u16.to_le_bytes());
+    add(10, "window-state", state, &[11, 12]);
+    let mut frame = vec![0; 46];
+    frame[39] = 1;
+    frame[44] = 9;
+    add(11, "window-frame", frame, &[10]);
+    add(12, "view-source", Vec::new(), &[10, 13]);
+    add(13, "view-options", Vec::new(), &[12, 14, 15]);
+    let mut projection = vec![0; 91];
+    projection[39] = 8;
+    projection[90] = 1;
+    add(14, "view-projection", projection, &[13]);
+    add(15, "view-layers", text(53, ""), &[13, 16]);
+    let mut layers = vec![0; 132];
+    layers[100] = 2;
+    layers[106] = 7;
+    layers[111] = 1;
+    layers[112] = 1;
+    layers[113] = 6;
+    layers[119] = 8;
+    layers[123] = 1;
+    layers[126] = 1;
+    add(16, "layer-combination", layers, &[15]);
+
+    let switches = |db: &Records| {
+        let progress = Progress::new();
+        let mut project = super::Project::new(db, &progress).unwrap();
+        let (_, current) = project.project_layers().unwrap();
+        let m = project.session.model_mut();
+        super::layers::working_view(m, current, &[]).unwrap();
+        m.layer_state(m.default_3d().unwrap()).unwrap().clone()
+    };
+    let model = switches(&db);
+    assert_eq!(model.hidden, [20].into());
+    assert_eq!(model.locked, [19].into());
+    assert_eq!(model.wireframe, [19].into());
+    assert_eq!(model.intersection_group(19), 6);
+    // The active plan hides the opposite layer. It is the fallback
+    // for other window kinds, repeated layer keys and malformed bytes.
+    for (id, at, value) in [(11, 44, 1), (16, 119, 7), (16, 123, 2), (16, 100, 1)] {
+        let old = std::mem::replace(&mut db.objects.get_mut(&key(id)).unwrap().1[at], value);
+        let plan = switches(&db);
+        assert_eq!(plan.hidden, [19].into());
+        assert_eq!(plan.intersection_group(19), 4);
+        db.objects.get_mut(&key(id)).unwrap().1[at] = old;
+    }
+}
+
+#[test]
 fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projection() {
     use openarchistudio_core::model::Element;
 
@@ -919,6 +997,7 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     wall[at + 40] = 1;
     number(&mut wall, at + 77, 0.275);
     number(&mut wall, at + 85, 0.275);
+    number(&mut wall, at + 93, -0.035);
     number(&mut wall, at + 145, -0.05);
     number(&mut wall, at + 161, 0.1);
     wall[at + 209] = 2;
@@ -951,7 +1030,8 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let layers = &model.types.wall[&wall.type_name].layers;
     assert_eq!(layers.iter().map(|l| l.thickness).collect::<Vec<_>>(), [25., 75., 175.]);
     assert_eq!(layers[2].material, "Skin 23");
-    assert_eq!(openarchistudio_core::walls::faces(model, wall), (100., -175.));
+    assert_eq!(wall.reference_offset, -35.);
+    assert_eq!(openarchistudio_core::walls::faces(model, wall), (65., -210.));
     let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
     let context = hosts.placed(&db, key(8), key(9), "door");
     assert_eq!(context["wall_thickness_mm"], 275.);

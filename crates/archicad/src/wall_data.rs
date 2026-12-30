@@ -335,6 +335,7 @@ pub(super) struct Section<'a> {
     pub at: usize,
     pub polygon: bool,
     pub reversed: bool,
+    pub reference_offset: f64,
     pub thickness: f64,
     pub height: f64,
     pub top: Option<(Id, f64)>,
@@ -382,7 +383,11 @@ impl<'a> Section<'a> {
         };
         require(material <= 65535, "wall structure")?;
         let reversed = !polygon && v.int(at + 40)? == 1;
-        Ok(Self { at, polygon, reversed, thickness, height, top, material, composite, profile: structure == 3, fields })
+        // The signed shift following the two thicknesses is relative to the
+        // outward normal. Reversing the axis already puts that normal on the left.
+        // Polygon coordinates are themselves relative to the drawn line.
+        let reference_offset = if polygon { 0. } else { v.mm(at + 93)? };
+        Ok(Self { at, polygon, reversed, reference_offset, thickness, height, top, material, composite, profile: structure == 3, fields })
     }
 
     /// The two pens follow the building material and are enabled independently.

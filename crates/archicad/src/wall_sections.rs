@@ -43,6 +43,22 @@ pub(super) fn read(db: &Records, wall: Data<'_>, materials: &HashMap<usize, Stri
     Ok(section)
 }
 
+/// Native profiles span the wall's two faces and start at its base. Retain the
+/// source profile's actual registration relative to its insertion point. When
+/// modifiers have changed the span, their anchor is not known.
+pub(super) fn placement(profile: &Section, thickness: f64, height: f64) -> (&'static str, P2) {
+    let (lo, hi) = profile.bounds();
+    let (line, x) = if lo.0.abs() < 0.001 {
+        ("interior-finish", lo.0)
+    } else if hi.0.abs() < 0.001 {
+        ("exterior-finish", hi.0)
+    } else {
+        ("centre", (lo.0 + hi.0) / 2.)
+    };
+    let matches = (hi.0 - lo.0 - thickness).abs() < 0.001 && (hi.1 - lo.1 - height).abs() < 0.001;
+    (line, if matches { P2(x, lo.1) } else { P2(0., 0.) })
+}
+
 pub(super) struct BeamSection {
     pub name: Option<String>,
     pub material: usize,
@@ -149,6 +165,29 @@ mod tests {
     use crate::{Model, Session, construct};
     use openarchistudio_core::runs;
     use serde_json::json;
+
+    #[test]
+    fn wall_reference_offset_uses_the_unmodified_sections_insertion_point() {
+        let outline = vec![P2(-130., -40.), P2(50., -40.), P2(50., 80.), P2(-100., 80.), P2(-130., 25.)];
+        let section = Section { name: "Cornice".into(), skins: vec![Skin { outline, material: None }] };
+        let (location, shift) = placement(&section, 180., 120.);
+        assert_eq!((location, shift), ("centre", P2(-40., -40.)));
+        assert_eq!(placement(&section, 190., 120.).1, P2(0., 0.));
+        let mut s = Session::new();
+        construct(&mut s, "type", &json!({"category":"wall","name":"Cornice","thickness":180.,"wall_section":section})).unwrap();
+        let reply = construct(
+            &mut s,
+            "wall",
+            &json!({
+                "type":"Cornice","points":[[0,0],[2300,0]],"location":location,
+                "height":120.,"reference_offset":shift.0,"base_offset":300.+shift.1
+            }),
+        )
+        .unwrap();
+        let wall = s.model.wall(reply["ids"][0].as_u64().unwrap()).unwrap();
+        assert_eq!(openarchistudio_core::walls::faces(&s.model, wall), (50., -130.));
+        assert_eq!((s.model.own_base(wall), s.model.own_top(wall)), (260., 380.));
+    }
 
     fn shelf() -> Vec<u8> {
         let mut bytes = vec![0u8; 1000];

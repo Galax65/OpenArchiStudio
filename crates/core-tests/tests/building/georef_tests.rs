@@ -53,6 +53,7 @@ fn expected() -> Georeference {
         vertical_datum: Some("Imbituba".into()),
         map_projection: Some("UTM".into()),
         map_zone: Some("23S".into()),
+        origin_wgs84: None,
         eastings: 333_780_500.0,
         northings: 7_394_820_250.0,
         height: 760_000.0,
@@ -77,6 +78,27 @@ fn an_ifc_map_conversion_comes_in_as_the_projects_georeference() {
     let i = ifc(located(CONVERSION, [0.0, 0.0, 0.0]).as_bytes(), "x").unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(i.model.georeference.clone().map(rounded), Some(expected()));
     i.model.check().unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[test]
+fn a_local_site_locates_only_its_origin_without_inventing_a_map_projection() {
+    use openarchistudio_core::coordinates::Frame;
+    let mut m = Session::new();
+    let g = Georeference { origin_wgs84: Some([-12.75, 34.25]), height: 12500., rotation: 30., ..Default::default() };
+    m.model_mut().set_site(g.clone());
+    let f = m.model.frames();
+    let origin = [-12.75, 34.25, 12500.];
+    assert_eq!(f.convert([0.; 3], Frame::Internal, Frame::Wgs84).unwrap(), origin);
+    assert_eq!(f.convert(origin, Frame::Wgs84, Frame::Internal).unwrap(), [0.; 3]);
+    assert!(f.convert([2., 0., 0.], Frame::Internal, Frame::Wgs84).is_err());
+    assert!(f.convert([-13., 34.25, 0.], Frame::Wgs84, Frame::Internal).is_err());
+    let out = openarchistudio_core::ifc::export(&m.model);
+    assert!(!out.contains("IFCMAPCONVERSION"));
+    let site = out.lines().find(|line| line.contains("=IFCSITE(")).unwrap();
+    assert!(site.contains("(34,15,0,0),(-12,-45,0,0),12500."), "{site}");
+    let saved = serde_json::to_value(&g).unwrap();
+    assert_eq!(serde_json::from_value::<Georeference>(saved).unwrap(), g);
+    assert!(Georeference { origin_wgs84: Some([0., 190.]), ..g }.check().is_err());
 }
 
 #[test]

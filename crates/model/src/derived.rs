@@ -280,12 +280,14 @@ fn tiles_of(b: [f64; 4]) -> Option<[i64; 4]> {
     ((t[2] - t[0] + 1).saturating_mul(t[3] - t[1] + 1) <= MAX_TILES).then_some(t)
 }
 
-/// A wall's location line's box: its ends', or an arc's circle's.
+/// A broad-phase box for the drawn axis and the selected line, including an arc's circle.
 pub fn axis_box(w: &crate::model::Wall) -> [f64; 4] {
-    match w.axis().arc() {
+    let [x0, y0, x1, y1] = match w.axis().arc() {
         Some((c, r, _, _)) => [c.0 - r, c.1 - r, c.0 + r, c.1 + r],
         None => [w.start.0.min(w.end.0), w.start.1.min(w.end.1), w.start.0.max(w.end.0), w.start.1.max(w.end.1)],
-    }
+    };
+    let d = w.reference_offset.abs();
+    [x0 - d, y0 - d, x1 + d, y1 + d]
 }
 
 impl Lookup {

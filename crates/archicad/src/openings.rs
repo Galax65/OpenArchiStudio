@@ -172,6 +172,34 @@ pub(super) fn framed(v: Data<'_>) -> Result<bool> {
     Ok(v.byte(116)? & THICKNESS_IS_PARAMETER != 0)
 }
 
+/// A frame with a declared thickness already accounts for the opposite reveal
+/// in its script. A surface-mounted assembly without that thickness builds
+/// inward from the reference face. Bare cuts (including one-sided recesses)
+/// still open to the side of the opening.
+fn library_facing(v: Data<'_>, reversed: bool, definition: &Value) -> Result<bool> {
+    let mounted = !framed(v)? && definition["forms"].as_array().is_some_and(|forms| forms.iter().any(|form| form["void"] != true));
+    let side = v.byte(if mounted { 120 } else { 119 })?;
+    Ok((side == 0) ^ reversed)
+}
+
+#[test]
+fn surface_mounted_openings_follow_the_reference_face_and_keep_the_cut_side_for_niches() {
+    let body = json!({"forms":[{"void":true}, {"from":5,"to":65}]});
+    let recess = json!({"forms":[{"void":true}]});
+    for side in [0, 1] {
+        let mut bytes = [0; 121];
+        bytes[119] = side;
+        bytes[120] = 1 - side;
+        for reversed in [false, true] {
+            bytes[116] = 0;
+            assert_eq!(library_facing(Data(&bytes), reversed, &body).unwrap(), (side == 1) ^ reversed);
+            assert_eq!(library_facing(Data(&bytes), reversed, &recess).unwrap(), (side == 0) ^ reversed);
+            bytes[116] = 32;
+            assert_eq!(library_facing(Data(&bytes), reversed, &body).unwrap(), (side == 0) ^ reversed);
+        }
+    }
+}
+
 /// A frame or swing pen is a fallback for an opening without library ink.
 /// Setting a placement pen would override every PEN expression in the plan,
 /// including subsequent edits to the inputs that drive those expressions.
@@ -232,8 +260,8 @@ impl Project<'_> {
         let attributes = super::library_objects::Attributes { surfaces: &self.surfaces, lines: &self.line_types, fills: &self.fill_names };
         if let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &attributes) {
             item["flip_hand"] = json!(v.byte(118)? != 0);
-            item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
             let definition = self.library.definition(taken.definition);
+            item["flip_facing"] = json!(library_facing(v, host.reversed, definition)?);
             self.session.model_mut().project_layers.symbols.insert(native_guid(id), library_symbol(definition, pen));
             let part = library::main_guid(self.db.one(v, "part")?);
             let command = if window { "window" } else { "door" };

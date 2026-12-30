@@ -205,6 +205,7 @@ pub(super) fn dormer(s: &mut Session, p: &Value) -> R {
             arc: 0.0,
             location: Location::Centre,
             trim_top: false,
+            reference_offset: 0.,
             top_cuts: Vec::new(),
             contacts: Vec::new(),
             solid_cuts: Vec::new(),

@@ -239,7 +239,7 @@ pub fn layer_slab(m: &Model, id: Id, k: usize, [lo, hi]: [P3; 2]) -> Option<Piec
     let reach = (P2(hi[0], hi[1]).dist(P2(lo[0], lo[1])) + thick).min(axis.radius().unwrap_or(f64::INFINITY));
     // A line across it at height `z`, kept on its own side of an arc's centre.
     let line = |off: f64, z: f64| {
-        let off = off * wide + lean(m, w, z);
+        let off = (off - w.reference_offset) * wide + w.reference_offset + lean(m, w, z);
         let off = match axis.arc() {
             Some((_, r, _, sweep)) if sweep > 0.0 => off.min(r - 1.0),
             Some((_, r, _, _)) => off.max(1.0 - r),

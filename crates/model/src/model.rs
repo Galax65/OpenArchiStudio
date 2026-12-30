@@ -361,6 +361,9 @@ pub struct Wall {
     pub arc: f64,
     #[serde(default, skip_serializing_if = "is_centre")]
     pub location: Location,
+    /// Signed plan distance from the drawn axis to the selected line, positive to the left, in mm.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reference_offset: f64,
     /// With a top attachment, trim to its exterior without increasing the height.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trim_top: bool,
@@ -6040,6 +6043,10 @@ pub struct Georeference {
     pub map_projection: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map_zone: Option<String>,
+    /// Longitude and latitude in degrees at the internal origin, if the
+    /// source located that point without supplying a projected grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_wgs84: Option<[f64; 2]>,
     /// The map point of the project's origin, mm: its eastings, northings and height.
     #[serde(default)]
     pub eastings: f64,
@@ -6085,6 +6092,11 @@ impl Georeference {
             if !(v.is_finite() && v.abs() <= MAX_MAP) {
                 return Err(format!("`{what}` must be a finite length within {MAX_MAP} mm of the map's origin, not {v}"));
             }
+        }
+        if let Some([lon, lat]) = self.origin_wgs84
+            && (!(-180.0..=180.0).contains(&lon) || !(-90.0..=90.0).contains(&lat))
+        {
+            return Err("the geographic origin needs a longitude and latitude in degrees".into());
         }
         if !(self.rotation.is_finite() && self.rotation.abs() <= 360.0) {
             return Err(format!("`rotation` is degrees, -360 to 360, not {}", self.rotation));
@@ -14449,6 +14461,19 @@ impl Model {
                     boundary(&who, &walls::footprint(w))?;
                 }
                 coord(&format!("{who} base_offset"), w.base_offset)?;
+                coord(&format!("{who} reference_offset"), w.reference_offset)?;
+                if w.reference_offset != 0. {
+                    if !w.plan_profile.is_empty() || w.panel_of.is_some() || self.types.wall[&w.type_name].curtain.is_some() {
+                        return Err(format!("{who}: reference_offset needs a wall without a plan profile or curtain system"));
+                    }
+                    if let Some((c, r, _, sweep)) = w.axis().arc() {
+                        let (outer, inner) = walls::faces(self, w);
+                        let radii = [outer, inner].map(|d| r - sweep.signum() * d);
+                        if radii.iter().any(|radius| *radius <= TOL || c.0.abs().max(c.1.abs()) + radius > MAX_COORD) {
+                            return Err(format!("{who}: reference_offset puts a wall face across the arc centre or outside the model"));
+                        }
+                    }
+                }
                 // An arc within reach: all of its circle inside the model's limits.
                 let axis = w.axis();
                 let reach = axis.centre().zip(axis.radius()).is_none_or(|(c, r)| c.0.abs().max(c.1.abs()) + r <= MAX_COORD);
@@ -17281,6 +17306,7 @@ mod tests {
             arc: 0.0,
             location: Location::Centre,
             trim_top: false,
+            reference_offset: 0.,
             top_cuts: Vec::new(),
             contacts: Vec::new(),
             solid_cuts: Vec::new(),

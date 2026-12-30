@@ -180,7 +180,7 @@ impl Index {
             && self.thicknesses == other.thicknesses
     }
 
-    /// The thickest wall's thickness, 0 with none.
+    /// The greatest wall thickness or distance from the axis to a face, 0 with none.
     fn thickest(&self) -> f64 {
         self.thicknesses.keys().next_back().map_or(0.0, |b| f64::from_bits(*b))
     }
@@ -224,7 +224,7 @@ impl Index {
                     Arc::make_mut(&mut self.attached).insert(id);
                 }
                 let (ext, int) = super::faces(m, w);
-                let thick = Some(ext - int).filter(|t| t.is_finite() && *t >= 0.0);
+                let thick = Some((ext - int).max(ext.abs()).max(int.abs())).filter(|t| t.is_finite() && *t >= 0.0);
                 if let Some(t) = thick {
                     *self.thicknesses.entry(t.to_bits()).or_default() += 1;
                 }

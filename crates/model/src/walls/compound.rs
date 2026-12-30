@@ -26,6 +26,7 @@ fn corner_layers<'a>(m: &'a Model, a: &Arm, reach: f64) -> Option<&'a [Layer; 3]
         || layers.iter().any(|l| l.material.is_empty() || l.thickness <= 0.0 || l.variable)
         || w.arc != 0.0
         || w.location != Location::Centre
+        || w.reference_offset != 0.
         || w.attach_base.is_some()
         || w.attach_top.is_some()
         || w.start.dist(w.end) <= 2.0 * reach

@@ -78,6 +78,30 @@ mod tests {
     }
 
     #[test]
+    fn wall_reference_offset_survives_ifc_and_native_reopen_on_straight_and_curved_walls() {
+        let mut s = Session::new();
+        s.script(
+            r#"wall {"points":[[0,0],[3600,0]],"location":"exterior-finish","reference_offset":75}
+wall {"points":[[0,5000],[3600,5000]],"location":"centre","arc":-45,"reference_offset":-65}"#,
+        )
+        .unwrap();
+        let text = export(&mut s);
+        assert_eq!(text.matches("'ReferenceOffset'").count(), 2);
+        let mut read = open_ifc(&text);
+        for (guid, expected) in walls(&s) {
+            let Some(Element::Wall(actual)) = read.model.elements.get(guid) else { panic!("missing wall") };
+            assert_eq!(actual.reference_offset, expected.reference_offset);
+            assert_eq!(actual.location, expected.location);
+            assert!(actual.start.dist(expected.start) < 0.002 && actual.end.dist(expected.end) < 0.002);
+            assert!((actual.arc - expected.arc).abs() < 0.00001);
+            let (left, right) = openarchistudio_core::walls::faces(&read.model, actual);
+            let (a, b) = openarchistudio_core::walls::faces(&s.model, &expected);
+            assert!((left - a).abs() < 0.02 && (right - b).abs() < 0.02);
+        }
+        assert_eq!(walls(&read), walls(&reopen(&mut read, "arch")));
+    }
+
+    #[test]
     fn floor_attachments_keep_their_guids_after_ifc_and_native_reopen() {
         let mut s = Session::new();
         s.script(

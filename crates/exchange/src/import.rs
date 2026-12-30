@@ -1820,6 +1820,7 @@ fn georeference(r: &Reader, ids: &[u64]) -> Option<crate::model::Georeference> {
         vertical_datum: label(3),
         map_projection: label(4),
         map_zone: label(5),
+        origin_wgs84: None,
         eastings: real(a(2))? * map + scale * (cos * dx - sin * dy),
         northings: real(a(3))? * map + scale * (sin * dx + cos * dy),
         height: real(a(4)).unwrap_or(0.0) * map + w[2],
@@ -1970,6 +1971,7 @@ fn highest(pts: &[P3]) -> P3 {
 #[derive(Clone, Copy, Default)]
 struct WallProps<'a> {
     location: Option<Location>,
+    reference_offset: f64,
     attach_top: Option<&'a str>,
     attach_base: Option<&'a str>,
 }
@@ -2706,7 +2708,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         .flatten()
         .collect();
 
-    // A wall's authored location line and attachment GlobalIds. Unknown or non-text values do not replace geometry.
+    // A wall's authored location line, its signed length offset and attachment GlobalIds.
     let mut wall_props: HashMap<u64, WallProps<'_>> = HashMap::new();
     for rel in named(&["IFCRELDEFINESBYPROPERTIES"]).into_iter().filter_map(e) {
         let Some(set) =
@@ -2717,6 +2719,13 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         // Fixed-size borrowed fields prevent unknown-property count from multiplying the target fan-out.
         let mut said = WallProps::default();
         for p in refs(set.args.get(4)).into_iter().filter_map(e).filter(|p| p.name == "IFCPROPERTYSINGLEVALUE") {
+            if text(p.args.first()) == Some("ReferenceOffset")
+                && let Some(V::Typed(t, v)) = p.args.get(2)
+                && t == "IFCLENGTHMEASURE"
+                && let Some(d) = real(Some(v)).map(|d| d * mm).filter(|d| d.is_finite())
+            {
+                said.reference_offset = d;
+            }
             let Some(value) = text(p.args.get(2)) else { continue };
             match text(p.args.first()) {
                 Some("Location") => said.location = Location::from_name(value),
@@ -2969,6 +2978,8 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             top_offset: 0.0,
             arc: w.arc,
             location: w.location.unwrap_or_default(),
+            // Without the original axis we have already centred the line on the body.
+            reference_offset: w.location.and_then(|_| wall_props.get(&w.ifc)).map_or(0., |p| p.reference_offset),
             trim_top: false,
             top_cuts: Vec::new(),
             contacts: Vec::new(),

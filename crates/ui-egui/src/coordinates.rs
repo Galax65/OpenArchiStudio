@@ -141,8 +141,12 @@ impl CoordinatesDialog {
             .collect();
         let active = rows.iter().position(|r| r.name == co.active).unwrap_or(0);
         let here = m.frames().location();
-        let lat_lon =
-            m.site().map().and_then(|i| crs::to_wgs84(i.code, here.east, here.north).ok()).map_or([0.0; 2], |(lon, lat)| [lat, lon]);
+        let lat_lon = m
+            .site()
+            .map()
+            .and_then(|i| crs::to_wgs84(i.code, here.east, here.north).ok())
+            .or_else(|| m.site().origin_wgs84.filter(|_| m.site().crs.is_empty()).map(|[lon, lat]| (lon, lat)))
+            .map_or([0.0; 2], |(lon, lat)| [lat, lon]);
         CoordinatesDialog {
             tab: 0,
             rows,

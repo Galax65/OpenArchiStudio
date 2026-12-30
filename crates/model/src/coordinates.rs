@@ -51,6 +51,7 @@ pub static NONE: Georeference = Georeference {
     vertical_datum: None,
     map_projection: None,
     map_zone: None,
+    origin_wgs84: None,
     eastings: 0.0,
     northings: 0.0,
     height: 0.0,
@@ -314,13 +315,16 @@ impl Frames<'_> {
         })
     }
 
-    /// `p` from frame `from` to frame `to`; WGS84 needs a map system.
+    /// `p` from frame `from` to frame `to`. Without a map system
+    /// only the explicitly located origin can be converted to WGS84.
     pub fn convert(&self, p: P3, from: Frame, to: Frame) -> Result<P3, String> {
         let b = self.co.base;
+        let origin = self.site.origin_wgs84.filter(|_| self.site.crs.is_empty());
         let internal = match from {
             Frame::Internal => p,
             Frame::Base => [p[0] + b[0], p[1] + b[1], p[2] + b[2]],
             Frame::Shared => self.to_internal(p),
+            Frame::Wgs84 if origin == Some([p[0], p[1]]) => [0., 0., p[2] - self.site.height],
             Frame::Wgs84 => {
                 let (e, n) = crate::crs::from_wgs84(self.code()?, p[0], p[1])?;
                 self.to_internal([e, n, p[2]])
@@ -332,6 +336,12 @@ impl Frames<'_> {
             Frame::Shared => self.to_shared(internal),
             Frame::Wgs84 => {
                 let q = self.to_shared(internal);
+                if let Some([lon, lat]) = origin
+                    && internal[0] == 0.
+                    && internal[1] == 0.
+                {
+                    return Ok([lon, lat, q[2]]);
+                }
                 let (lon, lat) = crate::crs::to_wgs84(self.code()?, q[0], q[1])?;
                 [lon, lat, q[2]]
             }

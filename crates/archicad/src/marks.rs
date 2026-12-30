@@ -25,6 +25,7 @@ fn link_equal_runs(m: &mut Model, pair: &BTreeSet<(Guid, Guid)>, nodes: usize, o
     if a.type_name != b.type_name
         || a.level != b.level
         || a.location != b.location
+        || a.reference_offset != b.reference_offset
         || a.start != b.start
         || a.end != b.end
         || m.own_base(a) != m.own_base(b)
@@ -126,6 +127,7 @@ fn link_crossings(m: &mut Model, pairs: &BTreeSet<(u128, [Guid; 2])>, triples: &
     let plain = |g: Guid| {
         let w = m.wall(g)?;
         (w.location == Location::Centre
+            && w.reference_offset == 0.
             && w.takeoff_order.is_some()
             && w.join
             && !w.trim_top
@@ -331,7 +333,7 @@ impl Project<'_> {
             if !(2..=4).contains(&walls.len()) {
                 continue;
             }
-            if walls.iter().all(|&id| m.wall(native_guid(id)).is_some_and(|w| w.location == Location::Centre)) {
+            if walls.iter().all(|&id| m.wall(native_guid(id)).is_some_and(|w| w.location == Location::Centre && w.reference_offset == 0.)) {
                 match walls.as_slice() {
                     [a, b] => {
                         crossings.insert((node, [native_guid(*a), native_guid(*b)]));
@@ -377,6 +379,7 @@ impl Project<'_> {
                     && w.trim_top
                     && w.level == op.level
                     && w.location == op.location
+                    && w.reference_offset == op.reference_offset
                     && w.start.dist(op.start) < 0.001
                     && w.end.dist(op.end) < 0.001
                     && m.own_top(w) > m.own_top(op);
@@ -838,6 +841,36 @@ mod tests {
                 assert_eq!((q.areas.net, q.volume), (ordinary.areas.net, ordinary.volume));
             }
         }
+    }
+
+    #[test]
+    fn polygon_wall_takes_a_sloping_beam_by_its_drawn_outline_and_material_priority() {
+        let mut s = Session::new();
+        s.execute("material", &json!({"name":"Finish","color":"#9d9688"})).unwrap();
+        for (name, priority) in [("Block", 350), ("Lintel", 410)] {
+            s.execute("material", &json!({"name":name,"building":{"finish":"Finish","priority":priority,"foreground":1}})).unwrap();
+        }
+        let layers = json!([{"function":"structure","thickness":400,"material":"Block"}]);
+        s.execute("type", &json!({"category":"wall","name":"Panel","layers":layers})).unwrap();
+        s.execute("type", &json!({"category":"beam","name":"Rail","width":160,"depth":200,"material":"Lintel"})).unwrap();
+        let panel = json!({"type":"Panel","points":[[0,0],[4000,0]],"height":3000,"location":"exterior-finish",
+            "plan_profile":[[0,800],[1,800],[1,1200],[0,1200]],"exterior_edges":[1]});
+        let id = s.execute("wall", &panel).unwrap()["ids"][0].as_u64().unwrap();
+        let whole = s.model.quantities(id).unwrap();
+        assert!(!s.model.wall(id).unwrap().join);
+        let beam = json!({"type":"Rail","points":[[1000,800],[3000,800]],"offset":600,"end_offset":2100,"justify":"centre"});
+        s.execute("beam", &beam).unwrap();
+        let check = |s: &Session, missing: f64| {
+            let q = s.model.quantities(id).unwrap();
+            assert!((whole.areas.net - q.areas.net - missing).abs() < 0.01);
+            assert!((whole.volume - q.volume - missing * 80.).abs() < 0.1);
+        };
+        // The beam runs 2500 mm in elevation. Half its width is inside the wall.
+        check(&s, 2500. * 200.);
+        s.execute("material", &json!({"name":"Lintel","building":{"finish":"Finish","priority":320,"foreground":1}})).unwrap();
+        check(&s, 0.);
+        s.execute("undo", &json!({})).unwrap();
+        check(&s, 2500. * 200.);
     }
 
     fn wall_with_deck(boundary: &[[i32; 2]], offset: i32) -> (Session, u64) {
@@ -1540,6 +1573,50 @@ mod tests {
         let (mut s, base, cap) = profile_cap(1);
         link_profile_caps(s.model_mut(), &BTreeSet::from([(base, cap)]), &BTreeSet::new());
         assert!(s.model.wall(cap).unwrap().contacts.is_empty());
+    }
+
+    #[test]
+    fn ordered_corner_takeoff_ends_a_return_on_the_side_of_a_linked_through_run() {
+        for reverse in [false, true] {
+            let mut s = Session::new();
+            s.execute("type", &json!({"category":"wall","name":"Panel","layers":[{"function":"structure","thickness":120}]})).unwrap();
+            // A linked pair meets a shorter return one thickness in from its
+            // lower end. A second return meets the opposite end at the node.
+            let [owner, hidden, strip, cap] = [3, 2, 1, 4].map(|order| {
+                let mut points = match order {
+                    1 => [[0, 120], [1500, 120]],
+                    4 => [[0, 900], [1500, 900]],
+                    _ => [[0, 900], [0, 0]],
+                };
+                if reverse {
+                    points.reverse();
+                }
+                // Both returns run below their reference line. With the cap
+                // above it the outside corner would extend the run by 120.
+                let side = if matches!(order, 1 | 4) != reverse { "exterior-finish" } else { "interior-finish" };
+                let height = if order == 1 { 1800 } else { 2400 };
+                let args = json!({"type":"Panel","points":points,"height":height,"location":side,"takeoff_order":[1,order]});
+                let id = s.execute("wall", &args).unwrap()["ids"][0].as_u64().unwrap();
+                s.model.guid(id)
+            });
+            let pair = BTreeSet::from([(owner, hidden)]);
+            assert!(link_equal_runs(s.model_mut(), &pair, 2, owner, hidden));
+            s.model_mut().resolve();
+            s.model.check().unwrap();
+            let [a, b, c, d] = [owner, hidden, strip, cap].map(|g| s.model.elements.id(g).unwrap());
+            let check = |s: &Session| {
+                for (id, length, height) in [(a, 900., 2400.), (b, 0., 2400.), (c, 1380., 1800.), (d, 1380., 2400.)] {
+                    let q = s.model.quantities(id).unwrap();
+                    assert!((q.areas.net - length * height).abs() < 0.01, "{id} area {}", q.areas.net);
+                    assert!((q.volume - length * height * 120.).abs() < 0.01, "{id} volume {}", q.volume);
+                }
+            };
+            check(&s);
+            s.execute("modify", &json!({"id":b,"join":false})).unwrap();
+            assert_eq!(s.model.volume(b), Some(900. * 2400. * 120.));
+            s.execute("undo", &json!({})).unwrap();
+            check(&s);
+        }
     }
 
     #[test]

@@ -87,7 +87,7 @@ pub(super) fn limit(m: &Model, w: &Wall) -> Bound {
     let u = delta.unit();
     let v = u.perp();
     let world = |x: f64, y: f64| u * x + v * y;
-    let pad = (m.thickness(w) * 16.).max(1000.);
+    let pad = (m.thickness(w) * 16.).max(1000.) + w.reference_offset.abs();
     let start = w.start - u * pad;
     let end = w.end + u * pad;
     let side = v * pad;

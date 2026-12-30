@@ -171,6 +171,7 @@ fn relevant(e: &Value, key: &str) -> bool {
         (Some(_), "revision") => !e["cloud"].is_null(),
         // A wall's Top Offset is from its top constraint: an unconnected wall stands `height` tall and has none.
         (_, "top_offset") => !e["top_level"].is_null(),
+        (_, "reference_offset") => e["plan_profile"].is_null() && e["panel_of"].is_null(),
         // Opening Area is for an object that cuts its host, or a door's or a window's rectangle.
         (_, "values.Opening Area") => !e["values"]["Opening Area"].is_null(),
         // An extrusion roof takes its pitch from its profile, not the footprint's slope.
@@ -210,6 +211,7 @@ fn rows(category: &str) -> &'static [Row] {
     match category {
         "wall" => &[
             (msg!("Constraints"), "location", msg!("Location Line"), LocationLine),
+            ("Constraints", "reference_offset", msg!("Location Line Offset"), Length),
             ("Constraints", "level", msg!("Base Constraint"), Level),
             ("Constraints", "base_offset", msg!("Base Offset"), Length),
             ("Constraints", "attach_base", msg!("Base is Attached"), Attached),

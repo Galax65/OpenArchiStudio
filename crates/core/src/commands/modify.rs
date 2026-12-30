@@ -15,6 +15,7 @@ pub(super) const PLACED_BY: &[&str] = &[
     "elevation",
     "extent",
     "location",
+    "reference_offset",
     "arc",
     "angle",
     "mirrored",
@@ -592,13 +593,17 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
         // A wall put on another of its lines keeps its line where it is, and moves across it, as its joins keep their
         // corners (`walls::ends_meet`); with `keep: body` the wall stays where it is and its line moves across it instead.
         if let (Element::Wall(old), Element::Wall(w)) = (e, &mut e2)
-            && old.location != w.location
+            && (old.location != w.location || old.reference_offset != w.reference_offset)
             && fields.get("keep").and_then(Value::as_str) == Some("body")
             && !fields.contains_key("start")
             && !fields.contains_key("end")
         {
-            let (before, after) = (walls::faces(m, &Wall { location: old.location, ..w.clone() }).0, walls::faces(m, w).0);
+            let original = Wall { location: old.location, reference_offset: old.reference_offset, ..w.clone() };
+            let (before, after) = (walls::faces(m, &original).0, walls::faces(m, w).0);
             let axis = w.axis();
+            if axis.arc().is_some_and(|(_, r, _, sweep)| r - sweep.signum() * (before - after) <= 0.) {
+                return Err(bad(c, format!("wall {id}: its new line would cross the centre of its arc")));
+            }
             let length = axis.length();
             (w.start, w.end) = (micron(axis.at(0.0, before - after)), micron(axis.at(length, before - after)));
             // Along an arc, its doors' and windows' offsets grow or shrink with it.

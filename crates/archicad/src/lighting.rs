@@ -11,6 +11,61 @@ use std::collections::BTreeMap;
 
 type Colour = [u8; 3];
 
+/// The project location starts with a local date and time, then longitude
+/// and latitude in degrees. Its north is measured from the drawing's +X.
+/// Keep the project coordinates local. No projected map system is implied.
+pub(super) fn site(v: Data<'_>) -> Option<openarchistudio_core::model::Georeference> {
+    use openarchistudio_core::model::Georeference;
+    // The later layout drops the inner frame before the place block.
+    let at = match v.short(110).ok()? {
+        4 if v.short(112).ok()? == 1 && v.int(114).ok()? == 119 => 119,
+        5 => 113,
+        _ => return None,
+    };
+    if v.byte(at - 1).ok()? != 0 || v.0.len() < at + 119 {
+        return None;
+    }
+    let origin = [v.number(at + 12).ok()?, v.number(at + 20).ok()?];
+    let north = v.number(at + 46).ok()?;
+    if north.abs() > 360. {
+        return None;
+    }
+    let site = Georeference {
+        origin_wgs84: Some(origin),
+        height: v.mm(at + 30).ok()?,
+        rotation: (270. - north).rem_euclid(360.) - 180.,
+        ..Default::default()
+    };
+    site.check().ok()?;
+    Some(site)
+}
+
+#[test]
+fn project_location_preserves_the_local_origin_and_turns_north_from_the_drawing_axis() {
+    let mut bytes = [0; 238];
+    bytes[110..118].copy_from_slice(&[4, 0, 1, 0, 119, 0, 0, 0]);
+    for (offset, number) in [(131, -12.75_f64), (139, 34.25), (149, -3.25), (165, 225.)] {
+        bytes[offset..offset + 8].copy_from_slice(&number.to_le_bytes());
+    }
+    let loc = site(Data(&bytes)).unwrap();
+    assert!(loc.crs.is_empty());
+    assert_eq!(loc.origin_wgs84, Some([-12.75, 34.25]));
+    assert_eq!((loc.height, loc.rotation), (-3250., -135.));
+    let mut unframed = bytes;
+    unframed[110] = 5;
+    unframed.copy_within(118.., 112);
+    assert_eq!(site(Data(&unframed[..232])), Some(loc));
+    assert!(site(Data(&unframed[..231])).is_none());
+    assert!(site(Data(&bytes[..172])).is_none());
+    for (offset, number) in [(131, 181_f64), (139, -91.), (149, f64::NAN), (165, f64::INFINITY)] {
+        let mut bad = bytes;
+        bad[offset..offset + 8].copy_from_slice(&number.to_le_bytes());
+        assert!(site(Data(&bad)).is_none());
+    }
+    bytes[110] = 0;
+    assert!(site(Data(&bytes)).is_none());
+}
+
 /// The project stores both light sources together after the solar position.
 /// A saved view may have a different sun direction, but shares these sources.
 pub(super) fn daylight(v: Data<'_>) -> Option<Daylight> {

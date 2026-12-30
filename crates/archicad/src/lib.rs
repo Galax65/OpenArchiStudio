@@ -722,6 +722,16 @@ impl<'a> Project<'a> {
         );
         let (pictures, mut placed, tiles) = self.fill_attributes(source)?;
         self.attributes(pictures)?;
+        let locations = db.ids("project-location");
+        if let Some(&id) = locations.first() {
+            if locations.len() == 1
+                && let Some(site) = lighting::site(db.get(id))
+            {
+                self.session.model_mut().set_site(site);
+            } else {
+                self.report.partial(id, "unrecognized or ambiguous project location");
+            }
+        }
         let settings = db.ids("project-settings");
         if let Some(&id) = settings.first() {
             if settings.len() == 1
@@ -933,6 +943,7 @@ impl<'a> Project<'a> {
         let mut finishes = Vec::new();
         let mut hosting = None;
         let mut wall_section = None;
+        let mut wall_base = 0.;
         let mut wall_cut_pen = None;
         let mut beam_section = None;
         let mut column_steps = Vec::new();
@@ -980,28 +991,25 @@ impl<'a> Project<'a> {
                         Err(_) => self.report.partial(id, "profiled wall approximated by rectangular section"),
                     }
                 }
-                p["location"] = json!(wall.location(v)?);
+                let mut location = wall.location(v)?;
+                let mut origin = openarchistudio_core::geom::P2(0., 0.);
                 p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
                 if let Some(profile) = &wall_section {
-                    let (lo, hi) = profile.bounds();
-                    p["location"] = json!(if lo.0.abs() < 0.001 {
-                        "interior-finish"
-                    } else if hi.0.abs() < 0.001 {
-                        "exterior-finish"
-                    } else {
-                        "centre"
-                    });
+                    (location, origin) = wall_sections::placement(profile, wall.thickness, wall.height);
                 }
                 if let Some(axis) = &hosting {
                     p["points"] = json!(axis.ends);
-                    p["location"] = json!("centre");
+                    location = "centre";
                 }
+                p["location"] = json!(location);
+                p["reference_offset"] = json!(round(wall.reference_offset + origin.0));
                 p["height"] = json!(wall.height);
                 if let Some((upper, offset)) = wall.top {
                     p["top_level"] = json!(native_guid(upper));
-                    p["top_offset"] = json!(offset);
+                    p["top_offset"] = json!(round(offset + origin.1));
                 }
-                p["base_offset"] = json!(v.mm(at + 161)?);
+                wall_base = round(v.mm(at + 161)? + origin.1);
+                p["base_offset"] = json!(wall_base);
                 let base = wall.material;
                 let mut surfaces = [*self.materials.get(&base).ok_or("unknown building material")?; 3];
                 if let Some(c) = wall.composite {
@@ -1240,7 +1248,7 @@ impl<'a> Project<'a> {
                     offsets: hosting.map(|axis| axis.offsets).unwrap_or_default(),
                     surface: self.materials[&base],
                     reversed,
-                    base_offset: v.mm(at + 161)?,
+                    base_offset: wall_base,
                 },
             );
         }

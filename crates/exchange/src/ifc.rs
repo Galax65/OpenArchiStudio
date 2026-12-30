@@ -1878,9 +1878,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     // The site's latitude, longitude and elevation, where its map system is known: of the file's origin, or of the internal one
     // in map coordinates.
     let frames = m.frames();
-    let geo = map
-        .as_ref()
-        .and_then(|_| frames.convert(from.unwrap_or([0.0; 3]), crate::coordinates::Frame::Internal, crate::coordinates::Frame::Wgs84).ok());
+    let geo = frames.convert(from.unwrap_or([0.0; 3]), crate::coordinates::Frame::Internal, crate::coordinates::Frame::Wgs84).ok();
     let (lat, lon, elevation) = match (geo, from) {
         (Some(w), Some(o)) => (compound(w[1]), compound(w[0]), real(g.to_shared(o)[2])),
         (Some(w), None) => (compound(w[1]), compound(w[0]), real(0.0)),
@@ -2063,6 +2061,9 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 ));
                 contained.entry(wl.level).or_default().push(ent);
                 let mut props = vec![w.text_property("Location", None, wl.location.name())];
+                if wl.reference_offset != 0. {
+                    props.push(w.typed_property("ReferenceOffset", "IFCLENGTHMEASURE", &real(wl.reference_offset)));
+                }
                 for (name, to) in [("AttachTop", wl.attach_top), ("AttachBase", wl.attach_base)] {
                     if let Some(to) = to.and_then(|g| m.elements.id(g)) {
                         let global = w.guid(ELEMENT, to);

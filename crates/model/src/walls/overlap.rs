@@ -22,6 +22,7 @@ fn plain(w: &Wall) -> bool {
     w.join
         && w.takeoff_order.is_some()
         && w.location == Location::ExteriorFinish
+        && w.reference_offset == 0.
         && w.arc == 0.
         && w.slant == 0.
         && w.panel_of.is_none()

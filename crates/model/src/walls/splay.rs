@@ -21,11 +21,12 @@ fn direction(w: &Wall) -> P2 {
 pub(super) fn takeoff(m: &Model, id: Id) -> Option<Purpose> {
     let w = m.wall(id)?;
     let group = w.takeoff_order?[0];
-    if w.location != Location::ExteriorFinish || !w.join || w.arc != 0. || w.slant != 0. || w.panel_of.is_some() {
+    if w.location != Location::ExteriorFinish || w.reference_offset != 0. || !w.join || w.arc != 0. || w.slant != 0. || w.panel_of.is_some()
+    {
         return None;
     }
     let short = |o: &Wall| o.start.dist(o.end) + TOL < m.thickness(o);
-    let same = |o: &Wall| o.takeoff_order.is_some_and(|rank| rank[0] == group) && o.level == w.level;
+    let same = |o: &Wall| o.takeoff_order.is_some_and(|rank| rank[0] == group) && o.level == w.level && o.reference_offset == 0.;
     let (lo, hi) = (m.base_z(w), m.top_z(w));
     let near = |o: &Wall, margin| m.lookup().walls_near_at(&[(axis_box(o), lo, hi)], margin);
     // Each long wall meets the two short reference lines. Starting on
@@ -41,7 +42,7 @@ pub(super) fn takeoff(m: &Model, id: Id) -> Option<Purpose> {
         }
         turn
     };
-    if seed.arc != 0. || seed.slant != 0. || seed.location != Location::ExteriorFinish {
+    if seed.arc != 0. || seed.slant != 0. || seed.location != Location::ExteriorFinish || seed.reference_offset != 0. {
         return None;
     }
     let span = seed.start.dist(seed.end);
@@ -128,6 +129,7 @@ pub(super) fn takeoff(m: &Model, id: Id) -> Option<Purpose> {
             || o.slant != 0.
             || o.panel_of.is_some()
             || o.location != Location::ExteriorFinish
+            || o.reference_offset != 0.
             || !o.profile.is_empty()
             || !o.plan_profile.is_empty()
             || o.takeoff_order.is_none()

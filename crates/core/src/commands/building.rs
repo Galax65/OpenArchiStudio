@@ -66,6 +66,7 @@ pub(super) fn wall(s: &mut Session, p: &Value) -> R {
     let height = height.unwrap_or(DEFAULT_HEIGHT);
     let arc = num(c, p, "arc")?.unwrap_or(0.0);
     let slant = num(c, p, "slant")?.unwrap_or(0.0);
+    let reference_offset = num(c, p, "reference_offset")?.unwrap_or(0.);
     let location = match string(c, p, "location")? {
         Some(n) => Location::from_name(&n).ok_or_else(|| bad(c, location_names(&n)))?,
         // A curtain wall stands on a face, as it has no centre of its own to speak of.
@@ -129,6 +130,7 @@ pub(super) fn wall(s: &mut Session, p: &Value) -> R {
                 top_offset,
                 arc,
                 location,
+                reference_offset,
                 trim_top,
                 top_cuts: top_cuts.clone(),
                 contacts: Vec::new(),

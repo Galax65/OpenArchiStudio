@@ -848,7 +848,7 @@ pub static ALL: &[Command] = &[
     edit(
         "wall",
         msg!("Wall"),
-        "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
+        "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, reference_offset?, attach_top?, \
          attach_base?, trim_top?, top_cuts?, room_bounding?, room_area?, plan_profile?, exterior_edges?, takeoff_order?} `takeoff_order` is [group, position]. \
          For ordered square corners count the overlap towards the thicker wall, breaking ties by earlier group then position. \
          On an upright straight basic wall, top_cuts accepts up to 16 planes {height, along, across, range?}. Each limits height above the base to \n         height + along*x + across*y, with x measured from the start and y to the left, in mm. Optional range [nx,ny,lo,hi] limits the cut to \n         lo <= nx*x + ny*y <= hi with unit direction [nx,ny]. Use modify with top_cuts:[] to remove them. \n         With trim_top, cut at the outer surface of a roof, floor or \
@@ -857,7 +857,7 @@ pub static ALL: &[Command] = &[
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \
          its right). `slant`: degrees its faces lean from upright about its location line at its base, \
          toward its exterior positive, up to 60 either way; a curtain wall's grid leans with it. `location`: the line \
-         of it the points are on: centre (the default), core-centre, exterior-finish, \
+         positioned `reference_offset` mm to the left of the points (default 0, negative to the right): centre (the default), core-centre, exterior-finish, \
          interior-finish, exterior-core or interior-core; its exterior side is to the left of its start to its end, so walls \
          drawn clockwise face out. `attach_top`, `attach_base`: a roof or floor its top follows from below, or its base stands \
          on. `room_bounding`: false for a wall rooms run past (a low wall, a balustrade); true, the default, bounds them. \

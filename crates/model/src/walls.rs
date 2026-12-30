@@ -141,7 +141,7 @@ pub fn depth(thickness: f64, layers: &[Layer], loc: Location) -> f64 {
 /// its exterior face to its interior one.
 pub fn boundaries(m: &Model, w: &Wall) -> Vec<f64> {
     let Some(t) = m.types.wall.get(&w.type_name) else { return vec![0.0, 0.0] };
-    let ext = depth(t.thickness, &t.layers, w.location);
+    let ext = depth(t.thickness, &t.layers, w.location) + w.reference_offset;
     let mut out = vec![ext];
     let mut at = ext;
     for l in &t.layers {
@@ -157,7 +157,7 @@ pub fn boundaries(m: &Model, w: &Wall) -> Vec<f64> {
 /// A wall's exterior and interior faces: how far to the left of its location line they lie.
 pub fn faces(m: &Model, w: &Wall) -> (f64, f64) {
     let t = m.thickness(w);
-    let ext = m.types.wall.get(&w.type_name).map_or(t / 2.0, |ty| depth(t, &ty.layers, w.location));
+    let ext = m.types.wall.get(&w.type_name).map_or(t / 2.0, |ty| depth(t, &ty.layers, w.location)) + w.reference_offset;
     (ext, ext - t)
 }
 
@@ -182,7 +182,8 @@ pub fn faces_at(m: &Model, w: &Wall, z: Option<f64>) -> (f64, f64) {
     match z {
         Some(z) if w.slant != 0.0 && w.slant.is_finite() => {
             let wide = 1.0 / w.slant.clamp(-MAX_SLANT, MAX_SLANT).to_radians().cos();
-            let d = lean(m, w, z);
+            // Only the thickness widens. The line's offset is a plan distance.
+            let d = lean(m, w, z) + w.reference_offset * (1. - wide);
             (ext * wide + d, int * wide + d)
         }
         _ => (ext, int),
@@ -290,7 +291,7 @@ pub fn core_faces(m: &Model, w: &Wall) -> Option<(f64, f64)> {
         at += l.thickness;
     }
     let (c0, c1) = core?;
-    let ext = depth(t.thickness, &t.layers, w.location);
+    let ext = depth(t.thickness, &t.layers, w.location) + w.reference_offset;
     Some((ext - c0, ext - c1))
 }
 
@@ -548,7 +549,7 @@ fn arms(
         None => {
             let thickest = m.types.wall.values().map(|t| t.thickness).filter(|t| t.is_finite()).fold(0.0, f64::max);
             let at = ([node.0, node.1, node.0, node.1], m.base_z(w), m.top_z(w));
-            let near = m.lookup().walls_near_at(&[at], thickest + 1.0);
+            let near = m.lookup().walls_near_at(&[at], w.reference_offset.abs() + thickest + 1.0);
             Box::new(near.into_iter().filter_map(|id| Some((id, m.wall(id)?))))
         }
     };
@@ -712,6 +713,7 @@ fn square_pair(m: &Model, a: &Wall, b: &Wall) -> bool {
             && w.join
             && w.panel_of.is_none()
             && w.location == Location::ExteriorFinish
+            && w.reference_offset == 0.
             && w.plan_profile.is_empty()
             && w.profile.is_empty()
             && m.types.wall.get(&w.type_name).is_some_and(|t| t.wall_section.is_none())
@@ -812,7 +814,12 @@ fn end_geometry(m: &Model, id: Id, at_end: bool, index: Option<&Index>, keep: &i
     let apart = !through
         && arms.iter().any(|a| {
             a.id != id
-                && m.wall(a.id).is_some_and(|o| o.location != w.location || (if a.at_end { o.end } else { o.start }).dist(node) > TOL)
+                && m.wall(a.id).is_some_and(|o| {
+                    o.location != w.location
+                        || o.reference_offset != 0.
+                        || w.reference_offset != 0.
+                        || (if a.at_end { o.end } else { o.start }).dist(node) > TOL
+                })
         });
     let hub = if leaning || apart {
         let reach = 3.0 * (top_lean + limit);
@@ -1991,9 +1998,15 @@ pub(crate) fn support_prism(m: &Model, id: Id) -> Option<Vec<[[f64; 3]; 3]>> {
     Some(crate::view3d::box_triangles(&points))
 }
 
+// A polygon has drawn ends, so it opts out of automatic end mitres.
+// Its body still participates in layer and material priority contacts.
+fn joins_as_solid(w: &Wall) -> bool {
+    w.panel_of.is_none() && (w.join || !w.plan_profile.is_empty())
+}
+
 fn joins_automatically(e: &Element) -> bool {
     match e {
-        Element::Wall(w) => w.panel_of.is_none() && (w.join || !w.plan_profile.is_empty()),
+        Element::Wall(w) => joins_as_solid(w),
         Element::Floor(_) => true,
         Element::Beam(r) => r.join && r.imported.is_none(),
         Element::Column(c) | Element::StructuralColumn(c) => c.attach_base.is_none() && c.attach_top.is_none(),
@@ -2003,7 +2016,7 @@ fn joins_automatically(e: &Element) -> bool {
 
 fn centred_pair(w: &Wall, other: &Wall) -> bool {
     matches!((w.takeoff_order, other.takeoff_order), (Some([a, _]), Some([b, _])) if a == b)
-        && [w, other].iter().all(|a| a.location == Location::Centre && a.arc == 0. && a.plan_profile.is_empty())
+        && [w, other].iter().all(|a| a.location == Location::Centre && a.reference_offset == 0. && a.arc == 0. && a.plan_profile.is_empty())
         && (w.type_name != other.type_name || (w.end - w.start).unit().dot((other.end - other.start).unit()).abs() < 1e-8)
 }
 
@@ -2131,7 +2144,12 @@ pub fn column_after_contacts(m: &Model, id: Id, e: &Element, index: Option<&Inde
 pub(crate) fn beam_precedes(m: &Model, wall: Id, beam: Id, index: Option<&Index>) -> bool {
     let Some(w) = m.wall(wall) else { return false };
     let Some(e @ Element::Beam(r)) = m.elements.get(beam) else { return false };
-    if !r.join || !w.join || w.panel_of.is_some() || !m.layers_join(index.map_or(0, |i| i.combination), wall, beam) {
+    if !r.join || !joins_as_solid(w) || !m.layers_join(index.map_or(0, |i| i.combination), wall, beam) {
+        return false;
+    }
+    // At a drawn polygon keep to native straight sweeps (including slopes).
+    // An imported mesh or a segmented arc has no single sweep to intersect.
+    if !w.join && (r.rise != 0. || r.plan_arc != 0. || r.imported.is_some()) {
         return false;
     }
     let [skin] = m.type_layers("wall", &w.type_name) else { return false };
@@ -2253,10 +2271,11 @@ pub(crate) fn floor_seats(
 /// A later solid operation must not feed back into the automatic join.
 pub(crate) fn beam_seats(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
     let Some(w) = m.wall(id) else { return Vec::new() };
-    if !w.join || w.panel_of.is_some() || m.type_layers("wall", &w.type_name).len() != 1 {
+    if !joins_as_solid(w) || m.type_layers("wall", &w.type_name).len() != 1 {
         return Vec::new();
     }
-    let Some(b) = reach(m, w) else { return Vec::new() };
+    let bounds = if w.plan_profile.is_empty() { reach(m, w) } else { plan_box(footprint(w).into_iter()) };
+    let Some(b) = bounds else { return Vec::new() };
     let (lo, hi) = (m.base_z(w), m.top_z(w));
     let nearby = match index {
         Some(i) => i.runs_near_box(b, 0., lo, hi),
@@ -2626,7 +2645,7 @@ fn reference_segments_meet(w: &Wall, other: &Wall) -> bool {
 // the run's first place in the corner order is still the earlier of
 // the two. Keep the current arm when measuring it. Editing either
 // wall out of coincidence restores both arms.
-fn merge_linked_arm(m: &Model, arms: &mut Vec<Arm>, plain: impl Fn(&Wall) -> bool) -> Option<[u32; 2]> {
+fn merge_linked_arm(m: &Model, arms: &mut Vec<Arm>, rank: &mut [u32; 2], plain: impl Fn(&Wall) -> bool) -> Option<MeasuredEnd> {
     if arms.len() != 3 || arms.iter().any(|a| a.through || a.butts) {
         return None;
     }
@@ -2639,7 +2658,7 @@ fn merge_linked_arm(m: &Model, arms: &mut Vec<Arm>, plain: impl Fn(&Wall) -> boo
     let c = &arms[3 - i - j];
     let z = m.wall(c.id)?;
     let node = |w: &Wall, arm: &Arm| if arm.at_end { w.end } else { w.start };
-    if a.way.dot(c.way).abs() >= 1e-6 || node(x, a).dist(node(z, c)) > TOL || !plain(z) || z.takeoff_order.is_none() {
+    if a.way.dot(c.way).abs() >= 1e-6 || !plain(z) || z.takeoff_order.is_none() {
         return None;
     }
     let (first, second) = (x.takeoff_order?, y.takeoff_order?);
@@ -2661,9 +2680,41 @@ fn merge_linked_arm(m: &Model, arms: &mut Vec<Arm>, plain: impl Fn(&Wall) -> boo
         return None;
     }
     let mine = a.mine || b.mine;
+    if node(x, a).dist(node(z, c)) > TOL {
+        // The return ends on the shared reference line. If that line
+        // continues exactly to the far face of the return, the two runs
+        // form a tee. Assign the common rectangle to the through run and
+        // stop the return at its side. A bevel would charge half to each.
+        const EPS: f64 = 0.001;
+        let shift = node(z, c) - node(x, a);
+        let (near, far) = along_arm(a, c);
+        let (lo, hi) = along_arm(c, a);
+        if (shift - a.way * c.thick).length() > EPS
+            || near.abs() > EPS
+            || (far - c.thick).abs() > EPS
+            || lo.abs() > EPS
+            || (hi - a.thick).abs() > EPS
+            || x.start.dist(x.end) <= c.thick + TOL
+            || z.start.dist(z.end) <= a.thick + TOL
+            || x.type_name != z.type_name
+            || z.level != x.level
+            || x.contacts.len() + y.contacts.len() != 1
+            || !z.contacts.is_empty()
+            || [(x, a), (y, b), (z, c)].iter().any(|(w, arm)| {
+                let guid = m.guid(arm.id);
+                !w.solid_cuts.is_empty() || !w.top_cuts.is_empty() || m.solid_operations.contains_key(&guid) || has_inserts(m, guid)
+            })
+        {
+            return None;
+        }
+        return Some(if mine { MeasuredEnd::new(m, z, 0.) } else { MeasuredEnd::new(m, x, hi) });
+    }
     let remove = if a.mine || (!b.mine && first <= second) { j } else { i };
     arms.remove(remove);
-    mine.then_some(first.min(second))
+    if mine {
+        *rank = first.min(second);
+    }
+    None
 }
 
 /// A low strip can keep the broad run square where the return would
@@ -2892,6 +2943,11 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
     let w = m.wall(id)?;
     let mut rank = w.takeoff_order?;
     let (mut arms, _) = arms(m, id, end, None, &|_| true, true, None);
+    // The ordered square and lap rules measure distances from an unshifted
+    // finish or centre line. Use the actual mitre on both sides of any other joint.
+    if arms.iter().any(|a| m.wall(a.id).is_some_and(|o| o.reference_offset != 0.)) {
+        return None;
+    }
     let plain = |wall: &Wall| {
         wall.arc == 0.
             && wall.slant == 0.
@@ -2960,8 +3016,8 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
             return Some(MeasuredEnd::new(m, w, 0.));
         }
     }
-    if let Some(position) = merge_linked_arm(m, &mut arms, plain) {
-        rank = position;
+    if let Some(cap) = merge_linked_arm(m, &mut arms, &mut rank, plain) {
+        return Some(cap);
     }
     if !end && arms.len() == 3 && flush_starts(m, &arms, plain) {
         arms.retain(|a| !a.at_end);
@@ -3456,14 +3512,7 @@ fn enclosed_band(m: &Model, id: Id, outer: Id, index: Option<&Index>) -> Option<
 /// coincide or end at the same two stations. Use the construction
 /// envelope before openings so that a reveal is not filled back in.
 fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
-    if w.arc != 0.
-        || w.slant != 0.
-        || w.panel_of.is_some()
-        || (!w.join && w.plan_profile.is_empty())
-        || w.attach_base.is_some()
-        || w.attach_top.is_some()
-        || !w.profile.is_empty()
-    {
+    if w.arc != 0. || w.slant != 0. || !joins_as_solid(w) || w.attach_base.is_some() || w.attach_top.is_some() || !w.profile.is_empty() {
         return parts;
     }
     let [skin] = m.type_layers("wall", &w.type_name) else { return parts };
@@ -3598,7 +3647,7 @@ impl WallPriorities {
 /// the wall's remaining prisms, preserving doorheads and the portions
 /// above and below intermediate slabs.
 fn slab_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<&Index>) -> Vec<Prism> {
-    if w.panel_of.is_some() || (!w.join && w.plan_profile.is_empty()) {
+    if !joins_as_solid(w) {
         return parts;
     }
     let priorities = WallPriorities::new(m, w);

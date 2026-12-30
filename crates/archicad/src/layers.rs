@@ -17,11 +17,51 @@ fn working_layer(v: Data<'_>, index: usize, target: u32, current: &mut Combinati
     require(flags & !17 == 0, "unsupported working layer flags")
 }
 
+/// Switching to the 3D window restores that window's last settings.
+/// It has no drawing database. Check both the database discriminator
+/// and the window frame: plans can carry the very same camera.
+/// A custom window need not link back to a Navigator projection.
+fn model_window_layers(db: &Records) -> Option<Id> {
+    let mut windows = db.ids("window-state").iter().copied().filter(|&id| db.get(id).short(47) == Ok(0xffff));
+    let id = windows.next()?;
+    let state = db.get(id);
+    if windows.next().is_some() || !matches!(state.short(39).ok()?, 2 | 3) || state.id(51).ok()? != 0 {
+        return None;
+    }
+    let frame = db.one(state, "window-frame").ok()?;
+    if frame.short(39).ok()? != 1 || frame.short(44).ok()? != 9 || db.link(frame, "window-state").ok()? != id {
+        return None;
+    }
+    let source = db.one(state, "view-source").ok()?;
+    if db.link(source, "window-state").ok()? != id || !db.many(source, "saved-view").is_empty() {
+        return None;
+    }
+    match db.many(source, "view-source").as_slice() {
+        [] => {}
+        [origin] => {
+            db.one(db.get(*origin), "projection-3d").ok()?;
+        }
+        _ => return None,
+    }
+    let options = db.one(source, "view-options").ok()?;
+    let projection = db.one(options, "view-projection").ok()?;
+    if !matches!(projection.short(39).ok()?, 8 | 9) || projection.byte(90).ok()? > 1 {
+        return None;
+    }
+    let layers = db.one(options, "view-layers").ok()?;
+    let key = db.link(layers, "layer-combination").ok()?;
+    (layers.text(53).ok()? == db.get(key).text(59).ok()?).then_some(key)
+}
+
 /// The unfiltered combination stays available for inspection. Give the
 /// working view its own switches even if a named combination happens to
 /// match. Append this view last to preserve the ids of imported items.
 pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[Id]) -> Result<()> {
-    if current.hidden.is_empty() && current.wireframe.is_empty() && current.locked.is_empty() {
+    if current.hidden.is_empty()
+        && current.wireframe.is_empty()
+        && current.locked.is_empty()
+        && current.intersection_groups == m.project_layers.catalogue.combinations[&0].intersection_groups
+    {
         return Ok(());
     }
     let existing = m.default_3d();
@@ -30,7 +70,6 @@ pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[
     }
     let table = &mut m.project_layers.catalogue.combinations;
     let key = table.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
-    current.intersection_groups.clone_from(&table[&0].intersection_groups);
     current.name = "{3D}".to_owned();
     current.custom = true;
     table.insert(key, current);
@@ -146,6 +185,8 @@ impl Project<'_> {
         let mut names = HashMap::new();
         let mut custom = HashMap::new();
         let mut tables = HashMap::new();
+        current.intersection_groups.clone_from(&c.combinations[&0].intersection_groups);
+        let window = model_window_layers(db);
         let mut combinations = db.ids("layer-combination").to_vec();
         // Resolve named attributes first. Local snapshots have neither a
         // public name nor an attribute index and refer to a single view.
@@ -196,16 +237,22 @@ impl Project<'_> {
                 v.bytes(start, count.checked_mul(13).ok_or("layer list overflow")?)?;
                 let mut combo = Combination::default();
                 let mut partial = false;
+                let mut covered = HashSet::new();
                 for i in 0..count {
                     let p = start + 13 * i;
                     let Some(&k) = keys.get(&(v.int(p)? as u32)) else {
                         partial = true;
                         continue;
                     };
-                    if v.byte(p + 4)? == 1 {
+                    let hidden = v.byte(p + 4)?;
+                    let locked = v.byte(p + 5)?;
+                    if window == Some(id) && hidden <= 1 && locked <= 1 {
+                        covered.insert(k);
+                    }
+                    if hidden == 1 {
                         combo.hidden.insert(k);
                     }
-                    if v.byte(p + 5)? == 1 {
+                    if locked == 1 {
                         combo.locked.insert(k);
                     }
                     match v.byte(p + 6)? {
@@ -217,18 +264,24 @@ impl Project<'_> {
                     }
                     combo.set_intersection_group(k, v.int(p + 7)? as u32);
                 }
-                Ok((name, key, combo, partial, local, owner, table))
+                // Never combine a stale or partial snapshot with the active
+                // plan's switches. Each project layer must appear once.
+                let working = !partial && count != 0 && covered.len() == count && count == db.ids("layer").len();
+                Ok((name, key, combo, partial, local, owner, table, working))
             };
             match parse() {
-                Ok((name, key, mut combo, partial, local, owner, table)) if !c.combinations.contains_key(&key) => {
+                Ok((name, key, mut combo, partial, local, owner, table, working)) if !c.combinations.contains_key(&key) => {
+                    if working {
+                        current = combo.clone();
+                    }
                     if let Some(view) = owner {
                         custom.insert(view, key);
                     } else if let Some((scheme, _)) = table {
                         tables.insert(scheme, key);
-                    } else if local {
-                        self.report.partial(id, "layer snapshot without a public view");
-                    } else {
+                    } else if !local {
                         names.insert(name.clone(), key);
+                    } else if !working {
+                        self.report.partial(id, "layer snapshot without a public view");
                     }
                     // A snapshot is one view's switches, with nothing to choose it by.
                     combo.custom = local;
