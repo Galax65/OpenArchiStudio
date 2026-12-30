@@ -557,6 +557,15 @@ fn drawing_polygon(v: Data<'_>, frame: [P2; 2], n: usize) -> Result<Vec<P2>> {
     Ok(polygon)
 }
 
+/// Where a plan's drawing stands on its sheet: the middle of its frame, the part of the model in it and its outline.
+pub(super) fn plan_frame(v: Data<'_>, scale: f64) -> Result<(P2, [P2; 2], Vec<P2>)> {
+    let frame = pair(v, 145)?;
+    let [x, y] = v.point(120)?;
+    require(v.int(181)? == 0, "unsupported drawing arcs")?;
+    let polygon = drawing_polygon(v, frame, v.int(177)?)?;
+    Ok(((frame[0] + frame[1]) * 0.5, frame.map(|p| (p - P2(x, y)) * scale), polygon))
+}
+
 #[test]
 fn plan_frames_use_the_actual_outline_instead_of_the_corner_count() {
     let frame = [P2(-1000., 0.), P2(1000., 500.)];

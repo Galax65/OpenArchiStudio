@@ -1053,6 +1053,77 @@ fn saved_sections_use_the_depth_line_and_split_stepped_sheet_frames() {
 }
 
 #[test]
+fn a_storey_placed_by_name_on_several_sheets_keeps_each_frame() {
+    use openarchistudio_core::{
+        geom::P2,
+        model::{Element, Sheet},
+    };
+
+    let mut db = Records::default();
+    let key = |n| Id::from_be_bytes([n; 16]);
+    let mut add = |n, kind, mut bytes: Vec<u8>, links: &[u8]| {
+        bytes.extend(links.iter().flat_map(|&id| key(id).to_be_bytes()));
+        db.groups.entry(kind).or_default().push(key(n));
+        db.objects.insert(key(n), (kind, bytes));
+    };
+    let text = |offset, value: &str| {
+        let mut bytes = vec![0; offset];
+        bytes.extend((value.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes
+    };
+    add(1, "database", text(49, "Ground"), &[]);
+    add(2, "story", text(64, "Ground"), &[1]);
+    add(3, "storeys", text(62, "Ground"), &[]);
+    // 120 by 80 mm of paper at 1:100. The project origin is at (100, 80) mm.
+    let mut drawing = vec![0; 205];
+    for (at, v) in [(120, 0.1), (128, 0.08), (145, 0.08), (153, 0.06), (161, 0.2), (169, 0.14)] {
+        drawing[at..at + 8].copy_from_slice(&f64::to_le_bytes(v));
+    }
+    drawing[177] = 5;
+    drawing[185] = 1;
+    for v in [0.08, 0.06, 0.08, 0.14, 0.2, 0.14, 0.2, 0.06, 0.08, 0.06] {
+        drawing.extend(f64::to_le_bytes(v));
+    }
+    let mut unreadable = drawing.clone();
+    unreadable[181] = 4;
+    for (n, bytes) in [(10, drawing.clone()), (12, drawing), (14, unreadable)] {
+        add(n, "drawing", bytes, &[]);
+        add(n + 1, "drawref", Vec::new(), &[n]);
+    }
+    let progress = Progress::new();
+    let mut project = super::Project::new(&db, &progress).unwrap();
+    for (n, number) in [(20, "01"), (21, "02"), (22, "03")] {
+        let sheet = Sheet { name: "Study".into(), number: number.into(), size: "A3".into(), ..Sheet::default() };
+        project.add_paper_element(key(n), Element::Sheet(sheet)).unwrap();
+    }
+    project.place_named(key(20), key(11), "Ground", [100., 80.], 100).unwrap();
+    let repeated = project.place_named(key(21), key(13), "Ground", [100., 80.], 100);
+    // A frame that cannot be read costs this drawing alone, never the project.
+    let lost = project.place_named(key(22), key(15), "Ground", [100., 80.], 100);
+    let m = &project.session.model;
+    m.check().unwrap();
+    repeated.unwrap();
+    assert!(lost.unwrap_err().contains("drawing arcs"));
+    let placed = |n| {
+        let sheet = super::native_guid(key(n));
+        m.elements
+            .values()
+            .filter_map(|e| match e {
+                Element::Viewport(v) if v.sheet == sheet => Some(v),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let (first, second) = (placed(20), placed(21));
+    assert_eq!((first.len(), second.len(), placed(22).len()), (1, 1, 0));
+    assert_eq!((first[0].at, first[0].crop), (P2(100., 80.), None));
+    assert_eq!((second[0].view, second[0].at, second[0].scale), (first[0].view, P2(140., 100.), 100.));
+    let [a, b] = second[0].crop.unwrap();
+    assert!((a - P2(-2000., -2000.)).length() < 0.001 && (b - P2(10000., 6000.)).length() < 0.001, "{a:?} {b:?}");
+}
+
+#[test]
 fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let mut db = Records::default();
     let key = |n| Id::from_be_bytes([n; 16]);

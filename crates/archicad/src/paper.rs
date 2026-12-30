@@ -378,8 +378,9 @@ impl Project<'_> {
                     }
                     views.insert(name.clone());
                 }
-                if let Err(e) = construct(&mut self.session, "place", &json!({"sheet":native_guid(id),"view":name,"at":at,"scale":scale})) {
-                    self.report.partial(key, &e);
+                if let Err(e) = self.place_named(id, key, &name, at, scale) {
+                    self.progress.check()?;
+                    self.report.skip("drawing", db.link(db.get(key), "drawing").unwrap_or(key), &e);
                     skipped += 1;
                 }
             }
@@ -415,5 +416,33 @@ impl Project<'_> {
             }
         }
         Ok(())
+    }
+
+    /// A drawing whose source is not among the saved views, on the view of its name. A whole view goes on one sheet, so
+    /// each further drawing of a plan shows the frame it was saved with. The element is checked here: an error in
+    /// the final check would reject the project for one drawing.
+    pub(super) fn place_named(&mut self, sheet: Id, key: Id, name: &str, at: [f64; 2], scale: u32) -> Result<()> {
+        use openarchistudio_core::model::Element;
+        let m = &self.session.model;
+        let view = m.view_named(name).ok_or("missing named view")?;
+        let guid = m.guid(view);
+        let mut place = json!({"sheet":native_guid(sheet),"view":name,"at":at,"scale":scale});
+        if m.elements.values().any(|e| matches!(e, Element::Viewport(v) if v.view == guid && v.crop.is_none())) {
+            require(
+                matches!(m.elements.get(view), Some(Element::Level(_) | Element::PlanView(_))),
+                "the view is on another sheet and only a plan can be repeated",
+            )?;
+            let drawing = self.db.one(self.db.get(key), "drawing")?;
+            let (centre, crop, polygon) = views::plan_frame(drawing, f64::from(scale))?;
+            place["at"] = json!(centre);
+            place["crop"] = json!(crop);
+            place["polygon"] = json!(polygon);
+        }
+        let reply = construct(&mut self.session, "place", &place)?;
+        let id = reply["id"].as_u64().ok_or("PLN: no created element")?;
+        let m = self.session.model_mut();
+        m.check_import_element(id).inspect_err(|_| {
+            m.elements.remove(id);
+        })
     }
 }
