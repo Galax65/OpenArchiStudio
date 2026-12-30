@@ -387,10 +387,12 @@ fn library_window_anchor_keeps_the_first_click_if_the_new_position_is_blocked() 
     let to = h.state().screen3([grab[0] + 1300., grab[1], grab[2] + 250.]);
     click_at(&mut h, from);
     assert!(h.state().orbit.placement_drag_active());
-    click_at(&mut h, blocked);
+    // A second click may arrive before the idle preview is built.
+    // Deliver the actual events without waiting for background repaints.
+    deliver(&mut h, vec![Event::PointerMoved(blocked), button(blocked, true), button(blocked, false)]);
     assert!(h.state().orbit.placement_drag_active() && h.state().status.error);
     assert!(Arc::ptr_eq(&base, &h.state().session.model));
-    click_at(&mut h, to);
+    deliver(&mut h, vec![Event::PointerMoved(to), button(to, true), button(to, false)]);
     assert!(!h.state().orbit.placement_drag_active());
     let moved = opening(&h.state().session.model, id);
     assert!((moved.offset - 3300.).abs() < 2. && (moved.sill - 1150.).abs() < 2., "{moved:?}");
@@ -415,7 +417,7 @@ fn menu_move_uses_the_isolated_view_for_preview_and_the_project_for_commit() {
     deliver(&mut h, vec![Event::PointerMoved(to)]);
     assert!(h.state().orbit.placement_drag_active());
     assert!(Arc::ptr_eq(&base, &h.state().session.model));
-    click_at(&mut h, to);
+    deliver(&mut h, vec![button(to, true), button(to, false)]);
     assert!(!h.state().orbit.placement_drag_active());
     let moved = opening(&h.state().session.model, id);
     assert!((moved.offset - 2800.).abs() < 2. && (moved.sill - 1050.).abs() < 2., "{moved:?}");

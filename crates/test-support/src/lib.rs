@@ -16,7 +16,10 @@ pub fn at_once<T: Copy + Sync>(cases: impl IntoIterator<Item = T>, run: impl Fn(
 pub fn for_each(count: usize, run: &(dyn Fn(usize) + Sync)) {
     // The verifier budgets Rayon's pool per test process. Leave processors free under plain Cargo too.
     let available = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(4).max(1));
-    let workers = count.min(available).min(rayon::current_num_threads());
+    // The verifier already reserved processors and set both limits for
+    // this process. Reserving four again leaves small runners serial.
+    let budget = std::env::var("P_THREADS").ok().and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0).unwrap_or(available);
+    let workers = count.min(budget).min(rayon::current_num_threads());
     if workers <= 1 {
         return (0..count).for_each(run);
     }

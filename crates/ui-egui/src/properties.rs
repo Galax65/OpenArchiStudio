@@ -4825,7 +4825,7 @@ impl BimApp {
             let control = access.controls.get(&p.name);
             let range = access.ranges.get(&p.name).copied().unwrap_or_else(|| p.input_range(None));
             let title = control.and_then(|c| c.label()).unwrap_or_else(|| parameter_title(p));
-            let title = if title == p.name { values.aliases.get(&p.name).map_or(title, |name| t(name)) } else { title };
+            let title = if title == p.name { t(values.aliases.get(&p.name).copied().unwrap_or(title)) } else { title };
             let name = if values.overridden.contains(&p.name) && !access.locked.contains(&p.name) {
                 ui.horizontal(|ui| {
                     if ui.small_button("↶").on_hover_text(t(msg!("Restore inherited value"))).clicked() {

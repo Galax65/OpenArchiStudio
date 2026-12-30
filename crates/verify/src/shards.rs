@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// No process of tests runs longer than this: one that does hangs.
+/// Default deadline for one process of tests.
 const LIMIT: Duration = Duration::from_secs(1800);
 /// The most tests without a result a report names.
 const LISTED: usize = 30;
@@ -333,12 +333,16 @@ fn process(names: &[String], log: &Path, program: &Path, folder: &Path, threads:
     let start = Instant::now();
     let mut watched = Watched::default();
     let pause = Duration::from_millis(20);
+    // This one test drives every command with the entire input corpus.
+    // With only one or two workers the complete sweep can exceed the
+    // ordinary batch deadline even on an otherwise idle machine.
+    let limit = if threads <= 2 && names.iter().any(|name| name.ends_with(SWEEP)) { LIMIT * 3 } else { LIMIT };
     let (status, late) = loop {
         if let Some(status) = child.try_wait()? {
             break (status, false);
         }
         // One started while the others were being stopped is not among them yet.
-        let late = start.elapsed() > LIMIT;
+        let late = start.elapsed() > limit;
         if late || place.stopped() || place.blind(&mut watched, pause) {
             place.end(child.id());
             // It may have ended by now.
@@ -348,7 +352,7 @@ fn process(names: &[String], log: &Path, program: &Path, folder: &Path, threads:
         std::thread::sleep(pause);
     };
     place.remove(child.id());
-    let how = if late { format!("stopped after {} minutes", LIMIT.as_secs() / 60) } else { status.to_string() };
+    let how = if late { format!("stopped after {} minutes", limit.as_secs() / 60) } else { status.to_string() };
     Ok(Ended { text: String::from_utf8_lossy(&std::fs::read(log)?).into_owned(), ok: status.success(), how })
 }
 

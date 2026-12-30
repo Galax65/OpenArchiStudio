@@ -134,30 +134,40 @@ pub(super) fn build(s: &mut Shape, segments: usize, frame: &str, seat: &str, bac
 mod tests {
     use super::*;
     use crate::{Compatibility, ObjectDefinitions, Progress, Session};
-    use std::collections::BTreeMap;
 
     #[test]
     fn folding_chair_keeps_the_pivot_and_seat_live_across_sizes() {
         let mut definitions = ObjectDefinitions::default();
         let source = openarchistudio_core::ids::Guid::new().to_string();
-        for width in [460, 510] {
+        for (i, width) in [460, 510].into_iter().enumerate() {
             let mut s = Shape {
                 source: Some(source.clone()),
                 dims: json!({"Width":width,"Height":860,"Depth":480,"SeatHeight":455}),
                 ..Default::default()
             };
             build(&mut s, 24, "", "", "");
-            definitions.register("furniture", "Folding chair", s, None);
+            let id = 0x9189895a05c04d468ef3400000000001 + i as u128;
+            definitions.register("furniture", "Folding chair", s, Some((id, json!({"at":[i*1000,0]}))));
         }
         let mut session = Session::new();
-        definitions.install(&mut session, &Progress::new(), &mut Compatibility::default()).unwrap();
+        let mut report = Compatibility::default();
+        definitions.install(&mut session, &Progress::new(), &mut report).unwrap();
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
         session.model_mut().resolve();
         crate::sync_attributes(session.model_mut());
         let obj = session.model.objects.get("Folding chair").unwrap();
         assert!(obj.allows_overrides());
-        for (size, width) in [("460 x 480 x 860", 460.), ("510 x 480 x 860", 510.)] {
+        assert_eq!(obj.types.len(), 1);
+        let ids = session.model.rare("component");
+        assert_eq!(ids.len(), 2);
+        for (&id, width) in ids.iter().zip([460., 510.]) {
+            let item = session.model.elements.get(id).unwrap();
+            let (_, variant) = item.object_ref().unwrap();
+            assert_eq!(variant, "Standard");
+            let mut local = item.params().cloned().unwrap_or_default();
             for seat in [430., 455., 500.] {
-                let values = obj.values(size, &BTreeMap::from([("SeatHeight".into(), json!(seat))])).unwrap();
+                local.insert("SeatHeight".into(), json!(seat));
+                let values = obj.values(variant, &local).unwrap();
                 let pieces = obj.pieces(&values).unwrap();
                 assert_eq!(pieces.len(), 10);
                 for piece in &pieces {

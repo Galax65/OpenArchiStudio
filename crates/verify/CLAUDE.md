@@ -35,7 +35,8 @@ it is, with the measurements, in [the build's architecture](../../docs/build-arc
 - `shards.rs`: one test at a time in each process. **Each test that was chosen ends with a result it said itself, or the run fails**: a
   process that can't start, that crashes, ends as if all were well, says all passed and exits badly, or runs over its time (`LIMIT`) is reported with the test
   that was running and its log, and the tests that hadn't begun go to another process. The property campaigns, sweeps and drawing tests also share out their own work, and
-  take a token for each of those threads (`P_THREADS`, `RAYON_NUM_THREADS`). Timings in `target/verify/<program>.times.json` put the
+  take a token for each of those threads (`P_THREADS`, `RAYON_NUM_THREADS`). The full hostile parameter sweep has a 90-minute
+  deadline when the runner can assign at most two workers. Other batches keep the 30-minute deadline. Timings in `target/verify/<program>.times.json` put the
   longest tests first. Without `all` or a name, the core's tests that took more than a minute (`LONG`) when they last passed are left
   out and counted. One that never ended is run again. A filter selects tests before the runner copies any binary.
 
