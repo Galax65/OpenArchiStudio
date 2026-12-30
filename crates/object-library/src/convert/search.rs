@@ -400,16 +400,22 @@ pub(super) fn varying_inputs(
     found: &mut Found,
     whole: &Builder,
     changed: &BTreeSet<String>,
+    part: &crate::Part,
 ) -> BTreeSet<String> {
     let mut recovered = BTreeSet::new();
     if found.attempt.stopped.contains(&true) || !found.builder.has_geometry() || found.held.is_disjoint(changed) {
         return recovered;
     }
     let mut groups = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+    let mut angles = BTreeSet::new();
     for p in whole.data["parameters"].as_array().into_iter().flatten() {
         let Some(key) = p["name"].as_str().filter(|key| found.held.contains(*key) && changed.contains(*key)) else { continue };
         let rank = match p["kind"].as_str() {
             Some("length") if MAIN_SIZES.contains(&key) => 0,
+            Some("angle") if part.is_opening() => {
+                angles.insert(key.to_owned());
+                1
+            }
             Some("length" | "number" | "angle") => 1,
             Some("integer" | "yesno") => 2,
             _ => continue,
@@ -458,13 +464,10 @@ pub(super) fn varying_inputs(
             left = left.saturating_sub(replay.builder.steps);
             next = replay;
         }
-        if next.attempt.stopped.contains(&true) {
-            continue;
-        }
         // A group can include an unused companion (e.g. the setting of
         // a second leaf). Check the actual dependencies and replay with
         // all the unused companions fixed again before sharing a result.
-        if release.len() > 1 {
+        if !next.attempt.stopped.contains(&true) && release.len() > 1 {
             let used = next.builder.used();
             if !used.is_superset(&release) && !used.is_disjoint(&release) && left >= found.builder.steps {
                 release.retain(|name| used.contains(name));
@@ -473,6 +476,26 @@ pub(super) fn varying_inputs(
                 left = left.saturating_sub(replay.builder.steps);
                 next = replay;
             }
+        }
+        // A reveal can stop the cut twice, first on its direction and
+        // then on a depth. The leaf angles may still be independent.
+        // Spend at most one remaining replay on those angles and require
+        // the same geometry in both drawings at the placed settings.
+        let angles_only = next.attempt.stopped.contains(&true);
+        if angles_only {
+            if left < found.builder.steps || release.is_disjoint(&angles) {
+                continue;
+            }
+            let blocked = next.builder.structural();
+            let count = release.len();
+            release.retain(|key| angles.contains(key) && !blocked.contains(key));
+            if release.is_empty() || release.len() == count {
+                continue;
+            }
+            let held = found.held.difference(&release).cloned().collect();
+            let Ok(replay) = run(held, left) else { break };
+            left = left.saturating_sub(replay.builder.steps);
+            next = replay;
         }
         let (a, b) = (&found.builder, &next.builder);
         if next.attempt.depth != found.attempt.depth
@@ -484,6 +507,7 @@ pub(super) fn varying_inputs(
             || !keeps_plan(a, b)
             || !b.used().is_superset(&release)
             || !keeps_view_controls(a, b)
+            || angles_only && !rows::same_geometry(part, found, &next)
         {
             continue;
         }
@@ -491,6 +515,53 @@ pub(super) fn varying_inputs(
         *found = next;
     }
     recovered
+}
+
+/// Retry companions of a placed array only after the row counts and
+/// profile heights have been selected. No candidate can hold an earlier
+/// control, change the placed geometry or replace a missing view.
+pub(super) fn row_profiles(
+    run: &dyn Fn(BTreeSet<String>, usize) -> Result<Found>,
+    found: &mut Found,
+    part: &crate::Part,
+    names: Vec<String>,
+) -> BTreeSet<String> {
+    let mut left = found.builder.limit;
+    let mut restored = BTreeSet::new();
+    if found.attempt.stopped.contains(&true) || host_cuts(&found.builder) == 0 {
+        return restored;
+    }
+    for key in names.into_iter().take(2) {
+        if !found.held.contains(&key) {
+            continue;
+        }
+        if left < found.builder.steps {
+            break;
+        }
+        let mut held = found.held.clone();
+        held.remove(&key);
+        let Ok(next) = run(held, left) else { break };
+        left = left.saturating_sub(next.builder.steps);
+        let (a, b) = (&found.builder, &next.builder);
+        if !compatible_opening(found, &next)
+            || next.attempt.depth != found.attempt.depth
+            || next.attempt.dialog != found.attempt.dialog
+            || next.attempt.stored != found.attempt.stored
+            || next.notes != found.notes
+            || a.size_sources != b.size_sources
+            || a.plan_valid_if != b.plan_valid_if
+            || a.edge_valid_if != b.edge_valid_if
+            || a.shared.limits.as_ref().is_some_and(|prior| b.shared.limits.as_ref().is_none_or(|next| !next.covers(prior, &a.used())))
+            || !preserves(a, b, &BTreeSet::from([key.clone()]))
+            || !keeps_view_controls(a, b)
+            || !rows::same_rows(part, found, &next)
+        {
+            continue;
+        }
+        restored.insert(key);
+        *found = next;
+    }
+    restored
 }
 
 /// A control can survive in the model yet disappear from the plan or vice
@@ -549,16 +620,17 @@ fn compatible_opening(found: &Found, next: &Found) -> bool {
         && !exceeds_model(b)
 }
 
-/// An opening that was translated with fixed profile dimensions may delegate
-/// its settings to a macro. Try the final controls once with those settings.
-/// A library conversion and intermediate probes never pay for this replay.
+/// Replay the final controls for a placed opening or a size-driven array.
+/// Unused dimensions can be held by the search or supplied to a macro
+/// without reaching the drawing. A missing dimension cannot be restored.
 pub(super) fn follow_sizes(run: Run, found: Found, part: &crate::Part) -> Found {
     if found.attempt.stopped.contains(&true) || found.builder.is_empty("forms") {
         return found;
     }
     let before = found.builder.used();
     let sizes: &[&str] = if part.is_opening() { &["Width", "Height"] } else { &["Width", "Height", "Depth"] };
-    if sizes.iter().all(|&name| before.contains(name)) {
+    let needs_size = |name: &str| sizes.contains(&name) && !before.contains(name);
+    if !found.held.iter().any(|name| needs_size(name)) && found.builder.inputs(needs_size).is_empty() {
         return found;
     }
     let held = found.held.iter().filter(|name| !sizes.contains(&name.as_str())).cloned().collect();
@@ -3070,7 +3142,7 @@ mod tests {
                 }
                 Ok(next)
             };
-            let recovered = varying_inputs(&run, &mut found, &whole, &changed);
+            let recovered = varying_inputs(&run, &mut found, &whole, &changed, &crate::Part::default());
             assert!(recovered.contains("Width"));
             assert_eq!(recovered.contains("Input_count"), fault == 0);
             assert_eq!(found.held.contains("Input_count"), fault != 0);
@@ -3106,9 +3178,63 @@ mod tests {
         let whole = run(BTreeSet::new(), 30).unwrap().builder;
         for limit in [20, 30] {
             let mut found = run(changed.clone(), limit).unwrap();
-            let recovered = varying_inputs(&run, &mut found, &whole, &changed);
+            let recovered = varying_inputs(&run, &mut found, &whole, &changed, &crate::Part::default());
             assert_eq!(recovered.contains("Input_span"), limit == 30);
             assert!(found.held.contains("Input_pitch") && found.held.contains("Input_spare"));
+        }
+    }
+
+    #[test]
+    fn branch_search_placed_varying_checks_leaf_angles_against_both_views_after_blocked_cuts() {
+        let part = crate::Part { signature: "DSYM".into(), ..crate::Part::default() };
+        let changed = BTreeSet::from(["Input_rake", "Input_depth", "Input_swing", "Input_arc"].map(str::to_owned));
+        let angles = BTreeSet::from(["Input_swing", "Input_arc"].map(str::to_owned));
+        let draw = |held: BTreeSet<String>, left: usize| -> Result<Found> {
+            let mut builder = Builder::new();
+            builder.limit = left;
+            builder.steps = 10;
+            builder.input("Width", "length", json!(850))?;
+            for key in changed.difference(&held) {
+                builder.input(key, if key == "Input_depth" { "length" } else { "angle" }, json!(35))?;
+            }
+            let blocked = ["Input_rake", "Input_depth"].into_iter().find(|key| !held.contains(*key));
+            if let Some(key) = blocked {
+                builder.need(key);
+            }
+            let at = |key: &str| if held.contains(key) { json!(35) } else { json!(key) };
+            builder.data["forms"] = json!([{"angle":at("Input_swing"),"to":"Width"}]);
+            builder.data["symbols"] = json!([{"angle":at("Input_arc"),"radius":"Width"}]);
+            Ok(Found {
+                builder,
+                attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [blocked.is_some(); 2] },
+                notes: Vec::new(),
+                held,
+            })
+        };
+        let whole = draw(BTreeSet::new(), 30).unwrap().builder;
+        for fault in 0..5 {
+            let mut found = draw(changed.clone(), if fault == 1 { 29 } else { 30 }).unwrap();
+            let run = |held: BTreeSet<String>, left| {
+                assert!(left >= 10);
+                let mut next = draw(held, left)?;
+                if !next.attempt.stopped.contains(&true) {
+                    assert_eq!(left, 10);
+                    match fault {
+                        2 => next.builder.data["forms"][0]["angle"] = json!("Input_swing + 1"),
+                        3 => next.builder.data["symbols"][0]["angle"] = json!("Input_arc - 1"),
+                        4 => next.builder.data["symbols"][0]["radius"] = json!(850),
+                        _ => {}
+                    }
+                }
+                Ok(next)
+            };
+            let recovered = varying_inputs(&run, &mut found, &whole, &changed, &part);
+            if fault == 0 {
+                assert_eq!(recovered, angles);
+            } else {
+                assert!(recovered.is_empty());
+                assert_eq!(found.held, changed);
+            }
         }
     }
 
@@ -3140,8 +3266,68 @@ mod tests {
         };
         let whole = run(BTreeSet::new(), 20).unwrap().builder;
         let mut found = run(changed.clone(), 20).unwrap();
-        assert_eq!(varying_inputs(&run, &mut found, &whole, &changed), BTreeSet::from(["Input_rows".to_owned()]));
+        assert_eq!(varying_inputs(&run, &mut found, &whole, &changed, &crate::Part::default()), BTreeSet::from(["Input_rows".to_owned()]));
         assert_eq!(found.held, BTreeSet::from(["Input_cols".to_owned()]));
+    }
+
+    #[test]
+    fn branch_search_placed_profile_replays_both_views_and_preserves_existing_rows() {
+        let names = ["Input_web", "Input_flange"].map(str::to_owned);
+        for fault in ["", "pitch", "control", "cut", "plan", "surface", "extra", "stopped", "range"] {
+            let run = |held: BTreeSet<String>, left: usize| {
+                let mut builder = Builder::new();
+                builder.limit = left;
+                builder.steps = 10;
+                builder.input("Input_rows", "integer", json!(3))?;
+                builder.input("Input_rail", "length", json!(120))?;
+                let mut limits = crate::convert::InputLimits::default();
+                if held.contains("Input_flange") || fault != "range" {
+                    limits.expressions.insert(("Input_rail".into(), "max_expr"));
+                }
+                builder.shared.use_limits(Some(limits.into()));
+                let depth = if held.contains("Input_web") {
+                    json!(18)
+                } else {
+                    builder.input("Input_web", "length", json!(18))?;
+                    json!("Input_web")
+                };
+                builder.data["forms"] = json!([
+                    {"from":0,"to":depth,"repeat":[["Input_rows",0,0,"Input_rail"]]},
+                    {"cuts":"host","void":true,"from":0,"to":48}
+                ]);
+                builder.data["symbols"] = json!([{"line":[[0,0],["Input_rows","Input_rail"]]}]);
+                let mut stopped = [false; 2];
+                if !held.contains("Input_flange") {
+                    builder.input("Input_flange", "length", json!(4))?;
+                    let first = &mut builder.data["forms"][0];
+                    first["from"] = json!("Input_flange-4");
+                    first["allow_surface"] = json!(true);
+                    match fault {
+                        "pitch" => first["repeat"][0][3] = json!("Input_rail+1"),
+                        "control" => first["repeat"][0][0] = json!(3),
+                        "cut" => builder.data["forms"][1]["to"] = json!(47),
+                        "plan" => builder.data["symbols"][0]["line"][0][0] = json!(1),
+                        "surface" => first["from"] = json!(18),
+                        "extra" => builder.data["forms"].as_array_mut().unwrap().push(json!({"to":9})),
+                        "stopped" => stopped[1] = true,
+                        _ => {}
+                    }
+                }
+                Ok(Found {
+                    builder,
+                    held,
+                    attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped },
+                    notes: vec![],
+                })
+            };
+            let mut selected = run(BTreeSet::from(names.clone()), 24).unwrap();
+            let recovered = row_profiles(&run, &mut selected, &crate::Part::default(), names.to_vec());
+            assert!(recovered.contains("Input_web"));
+            assert_eq!(recovered.contains("Input_flange"), fault.is_empty(), "{fault}");
+            assert!(selected.builder.used().contains("Input_rows"));
+            assert!(selected.builder.used().contains("Input_rail"));
+            assert!(selected.builder.used().contains("Input_web"));
+        }
     }
 
     #[test]

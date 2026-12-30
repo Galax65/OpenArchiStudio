@@ -89,6 +89,9 @@ pub(super) struct Sections {
     /// of editable inputs. The bounds themselves are never inherited.
     #[cfg(feature = "archicad")]
     prove_bounds: bool,
+    /// Names only. A second placement must establish its own VALUES again.
+    #[cfg(feature = "archicad")]
+    profiles: BTreeSet<String>,
 }
 
 #[cfg(feature = "archicad")]
@@ -281,18 +284,22 @@ fn read(
                 }
                 Ok(builder)
             };
-            let opening_bounds = |builder: &mut Builder, held: &BTreeSet<String>| -> Result<()> {
+            let opening_bounds = |builder: &mut Builder, held: &BTreeSet<String>, profiles: &BTreeSet<String>| -> Result<()> {
                 let mut probe = draft(held)?;
-                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
+                // Replay the selected placement's sizing settings exactly
+                // as the dialog will. A lost bound must reject the new field.
+                probe.size_trial = !profiles.is_empty() && builder.size_trial;
+                let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, !profiles.is_empty());
                 let mut settings = builder.data.clone();
                 dress(&mut settings, &scripts, dimensions(part), &lists);
                 let mut limits = InputLimits::read(&settings);
-                // Use only the static ranges emitted on the opening's
-                // two dimensions and the minima of its integer fields.
-                // A formula evaluated at today's size is not a bound.
                 limits.choices.clear();
-                limits.bounds.retain(|name, _| {
-                    matches!(name.as_str(), "Width / 1000" | "Height / 1000") || name.starts_with("Input_") && !name.contains(' ')
+                // A formula evaluated at today's size is not a bound. The
+                // section may have its own explicit, open-ended lower bound.
+                limits.bounds.retain(|name, span| {
+                    matches!(name.as_str(), "Width / 1000" | "Height / 1000")
+                        || name.starts_with("Input_") && !name.contains(' ')
+                        || *span == (0., f64::INFINITY) && name.strip_suffix(" / 1000").is_some_and(|s| profiles.contains(s))
                 });
                 if !limits.bounds.is_empty() {
                     builder.shared.use_limits(Some(std::rc::Rc::new(limits)));
@@ -319,7 +326,7 @@ fn read(
                     }
                     builder.require_both = require_both;
                     if _sections.prove_bounds && like == Some(fixed) {
-                        opening_bounds(&mut builder, fixed)?;
+                        opening_bounds(&mut builder, fixed, &_sections.profiles)?;
                     }
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok::<_, String>((builder, attempt, notes))
@@ -502,9 +509,17 @@ fn read(
             let setback = placed && part.opening.as_ref().is_some_and(|o| o.reveal_mm.is_some()) && newly_fixed(host::REVEAL);
             if (rows || nominal || setback || !_sections.varying.is_empty()) && selected.builder.shared.limits.is_none() {
                 let mut differing = std::mem::take(&mut _sections.varying);
+                let mut profiles = BTreeSet::new();
                 if rows && let Ok(mut probe) = draft(&selected.held) {
                     let (lists, _) = gdl::lists::told(catalog, &loaded, entry, &scripts, &mut probe, false);
                     for (name, list) in lists {
+                        if part.is_opening()
+                            && list.range == Some([Some(0.), None])
+                            && list.expressions == [None, None]
+                            && scripts.fields.get(&name).is_some_and(|&(kind, value)| kind == "length" && value > 0.)
+                        {
+                            profiles.insert(name.clone());
+                        }
                         if let Some([Some(min), _]) = list.range
                             && matches!(min, 0. | 1.)
                             && scripts.fields.get(&name).is_some_and(|&(kind, value)| kind == "integer" && (min..=256.).contains(&value))
@@ -533,7 +548,7 @@ fn read(
                 let compact = selected.builder.lettering.compact;
                 let size_trial = selected.builder.size_trial;
                 let intersections = selected.builder.defer_intersections;
-                let retry = |held: BTreeSet<String>, steps: usize| {
+                let retry = |held: BTreeSet<String>, steps: usize, active: &BTreeSet<String>| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = size_trial;
                     builder.defer_intersections = intersections;
@@ -544,12 +559,19 @@ fn read(
                     // Count settings can select a branch of a profile whose
                     // direction depends on the opening's allowed dimensions.
                     if (rows || nominal || setback) && part.is_opening() {
-                        opening_bounds(&mut builder, &held)?;
+                        opening_bounds(&mut builder, &held, active)?;
                     }
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held })
                 };
-                _sections.recovered = search::varying_inputs(&retry, &mut selected, &whole, &changed);
+                _sections.recovered =
+                    search::varying_inputs(&|held, steps| retry(held, steps, &BTreeSet::new()), &mut selected, &whole, &changed, part);
+                if !profiles.is_empty() && !_sections.recovered.is_empty() && _sections.profiles.is_empty() {
+                    let names = loaded.row_profiles(&selected.builder, &_sections.recovered, &profiles);
+                    let active = names.iter().filter(|name| selected.held.contains(*name)).cloned().collect();
+                    _sections.profiles = search::row_profiles(&|held, steps| retry(held, steps, &active), &mut selected, part, names);
+                    _sections.recovered.extend(_sections.profiles.iter().cloned());
+                }
                 _sections.prove_bounds = !_sections.recovered.is_empty() && selected.builder.shared.limits.is_some();
             }
             // Extra axes must never compete with a shape for the size budget
@@ -739,6 +761,7 @@ fn read(
             if !hole && !builder.has_geometry() && !held.is_empty() {
                 selection = Some(evidence.report(&held));
             }
+            let profile_limits = builder.shared.limits.clone().filter(|_| !_sections.profiles.is_empty()).map(|s| (s, builder.used()));
             let mut def = if hole { builder.empty_or_not()? } else { builder.finish()? };
             selection = evidence.describe(&held, &mut issues);
             if count == 0 && !held.is_empty() {
@@ -774,6 +797,11 @@ fn read(
                 return Err(format!("object exceeds the model limit of {MAX_INPUTS} parameters"));
             }
             dress(&mut def, &scripts, dimensions(part), &lists);
+            if let Some((limits, used)) = profile_limits
+                && !InputLimits::read(&def).covers(&limits, &used)
+            {
+                return Err("unavailable row constraints".into());
+            }
             for (name, test) in plan_valid_if {
                 let field = def["parameters"]
                     .as_array_mut()
@@ -989,17 +1017,35 @@ fn limit(about: &mut Value, list: &gdl::lists::List, input: &Value) {
 #[cfg(feature = "archicad")]
 #[derive(Default)]
 struct InputLimits {
+    /// Dynamic bounds delivered to the editor. They are never used as
+    /// unconditional bounds during symbolic translation.
+    expressions: BTreeSet<(String, &'static str)>,
     choices: BTreeMap<String, Vec<f64>>,
     bounds: BTreeMap<String, (f64, f64)>,
 }
 
 #[cfg(feature = "archicad")]
 impl InputLimits {
+    /// A replay can add dependencies to a range but must still express both
+    /// ends. A constant bound used in a proof stays exact.
+    fn covers(&self, prior: &Self, active: &BTreeSet<String>) -> bool {
+        prior.expressions.iter().all(|item| !active.contains(&item.0) || self.expressions.contains(item))
+            && prior
+                .bounds
+                .iter()
+                .all(|(k, span)| !active.contains(k.strip_suffix(" / 1000").unwrap_or(k)) || self.bounds.get(k) == Some(span))
+    }
+
     fn read(settings: &Value) -> Self {
         let mut limits = Self::default();
         for field in settings["parameters"].as_array().into_iter().flatten() {
             let Some(name) = field["name"].as_str() else { continue };
             let input = &field["input"];
+            for key in ["min_expr", "max_expr"] {
+                if input[key].is_string() {
+                    limits.expressions.insert((name.to_owned(), key));
+                }
+            }
             if field["kind"] == "integer"
                 && let Some(items) = input["choices"].as_array().filter(|v| (1..=16).contains(&v.len()))
                 && let Some(values) = items.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()

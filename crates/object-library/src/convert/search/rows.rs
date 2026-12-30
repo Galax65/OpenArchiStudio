@@ -105,10 +105,26 @@ impl Compare<'_> {
         }
     }
 
+    fn same_solid(&self, x: &Value, y: &Value) -> bool {
+        if x.get("allow_surface").is_none() && y["allow_surface"] == true {
+            // A variable extrusion can become a surface at zero thickness.
+            // This flag has no effect on a solid at the placed settings.
+            let Some((lo, hi)) = self.old.number(&x["from"]).zip(self.old.number(&x["to"])) else { return false };
+            if (hi - lo).abs() <= 1e-6 {
+                return false;
+            }
+            let mut old = x.clone();
+            old["allow_surface"] = Value::Bool(true);
+            self.same(&old, y)
+        } else {
+            self.same(x, y)
+        }
+    }
+
     /// A moving intersection may add copies belonging only to other
     /// size intervals. Require all active marks in their original order.
     /// The two drafts need not use the same local names for their guards.
-    fn ordered_symbols(&self, before: &Value, after: &Value) -> bool {
+    fn ordered(&self, before: &Value, after: &Value, compare: fn(&Self, &Value, &Value) -> bool) -> bool {
         fn active(at: &At, symbols: &Value) -> Option<Vec<Value>> {
             let mut take = Vec::new();
             for symbol in symbols.as_array()? {
@@ -121,7 +137,7 @@ impl Compare<'_> {
             Some(take)
         }
         let (Some(a), Some(b)) = (active(&self.old, before), active(&self.new, after)) else { return false };
-        a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| self.same(a, b))
+        a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| compare(self, a, b))
     }
 
     /// A translated shape has the same axes and angles, with every pivot
@@ -230,27 +246,24 @@ impl Compare<'_> {
     }
 }
 
+/// A new profile can expose new, inactive alternatives. Compare the
+/// complete sequence of visible solids, cuts and marks at the placement.
+pub(super) fn same_rows(part: &Part, before: &Found, after: &Found) -> bool {
+    let (a, b) = (&before.builder.data, &after.builder.data);
+    let (Some(old), Some(new)) = (At::placement(part, before), At::placement(part, after)) else { return false };
+    let check = Compare { old, new, drafts: [&before.builder, &after.builder] };
+    check.ordered(&a["forms"], &b["forms"], Compare::same_solid)
+        && check.ordered(&a["symbols"], &b["symbols"], Compare::same)
+        && check.same(&a["plan_forms"], &b["plan_forms"])
+}
+
 pub(super) fn same_geometry(part: &Part, before: &Found, after: &Found) -> bool {
     let (Some(old), Some(new)) = (At::placement(part, before), At::placement(part, after)) else { return false };
     let check = Compare { old, new, drafts: [&before.builder, &after.builder] };
     let (a, b) = (&before.builder.data, &after.builder.data);
     let (left, right) = (items(&a["forms"]), items(&b["forms"]));
     left.len() == right.len()
-        && left.iter().zip(right).all(|(x, y)| {
-            if x.get("allow_surface").is_none() && y["allow_surface"] == true {
-                // A variable extrusion can become a surface at zero thickness.
-                // This flag has no effect on a solid at the placed settings.
-                let Some((lo, hi)) = check.old.number(&x["from"]).zip(check.old.number(&x["to"])) else { return false };
-                if (hi - lo).abs() <= 1e-6 {
-                    return false;
-                }
-                let mut old = x.clone();
-                old["allow_surface"] = Value::Bool(true);
-                check.same(&old, y)
-            } else {
-                check.same(x, y)
-            }
-        })
+        && left.iter().zip(right).all(|(x, y)| check.same_solid(x, y))
         && check.same(&a["symbols"], &b["symbols"])
         && check.same(&a["plan_forms"], &b["plan_forms"])
 }
@@ -271,7 +284,7 @@ pub(super) fn equivalent(part: &Part, before: &Found, after: &Found) -> bool {
     let check = Compare { old: old_at, new: new_at, drafts: [&before.builder, &after.builder] };
     check.covers(old, new).is_some()
         && check.same(&a["plan_forms"], &b["plan_forms"])
-        && if ordered { check.ordered_symbols(&a["symbols"], &b["symbols"]) } else { check.same(&a["symbols"], &b["symbols"]) }
+        && if ordered { check.ordered(&a["symbols"], &b["symbols"], Compare::same) } else { check.same(&a["symbols"], &b["symbols"]) }
 }
 
 #[test]

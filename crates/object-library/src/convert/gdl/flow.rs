@@ -187,6 +187,21 @@ pub(in crate::convert) struct Loaded {
     pub(super) settled: std::cell::RefCell<Option<std::collections::BTreeSet<String>>>,
 }
 
+/// Repeating the same limit on an already clamped value is idempotent.
+/// Preserve the original comparison exactly, including its tolerance.
+fn repeated_clamp(shared: &Shared, test: &str, bound: &str, value: &str) -> bool {
+    let Some((current, op, limit)) = algebra::sides(test) else { return false };
+    if current != value || limit != bound || !matches!(op, "<" | ">" | "<=" | ">=") {
+        return false;
+    }
+    let inner = shared.formula(value);
+    let Some(body) = inner.as_deref().unwrap_or(value).strip_prefix("if(").and_then(|s| s.strip_suffix(')')) else { return false };
+    let Ok(args) = arguments(body) else { return false };
+    let [condition, then, other] = args.as_slice() else { return false };
+    let Some((raw, cmp, to)) = algebra::sides(condition) else { return false };
+    *then == bound && raw == *other && cmp == op && to == bound
+}
+
 impl Loaded {
     /// Keep only the bounded map keyed by the exact source. In particular
     /// a parameter script's result, the paths visited and their names all
@@ -222,6 +237,59 @@ impl Loaded {
         }
         names.retain(|name| name.strip_prefix("Input_").and_then(|key| hits.get(key)).is_some_and(|count| *count > 1));
         names
+    }
+
+    /// Look for a section size used in a product with a
+    /// restored row count. The companion size may be governed by the
+    /// same access rule. Neither hint alone can admit an input.
+    pub(in crate::convert) fn row_profiles(&self, b: &Builder, restored: &BTreeSet<String>, names: &BTreeSet<String>) -> Vec<String> {
+        let counts: BTreeSet<_> = b.data["parameters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["kind"] == "integer")
+            .filter_map(|p| p["name"].as_str())
+            .filter(|name| restored.contains(*name))
+            .filter_map(|name| name.strip_prefix("Input_"))
+            .collect();
+        if counts.is_empty() || names.is_empty() {
+            return Vec::new();
+        }
+        let mut rank: BTreeMap<String, usize> = BTreeMap::new();
+        let mut pairs = BTreeSet::new();
+        for ((_, role), program) in self.programs.borrow().iter() {
+            if role != "VLSC" {
+                continue;
+            }
+            for (_, line) in program.lines.iter() {
+                if line.contains('*') {
+                    let line = line.to_lowercase();
+                    if words(&line).any(|s| counts.contains(s)) {
+                        for key in words(&line).filter(|k| names.contains(*k)) {
+                            *rank.entry(key.to_owned()).or_default() += 1;
+                        }
+                    }
+                }
+                if pairs.len() < 128 && line.contains(',') && matches!(op(line).as_ref(), "lock" | "hideparameter") {
+                    let line = line.to_lowercase();
+                    let mut sizes = words(&line).filter(|s| names.contains(*s));
+                    if let (Some(a), Some(b), None) = (sizes.next(), sizes.next(), sizes.next()) {
+                        pairs.insert((a.to_owned(), b.to_owned()));
+                    }
+                }
+            }
+        }
+        let mut secondary = BTreeSet::new();
+        for (a, b) in pairs {
+            if rank.contains_key(&a) && !rank.contains_key(&b) {
+                secondary.insert(b);
+            } else if rank.contains_key(&b) && !rank.contains_key(&a) {
+                secondary.insert(a);
+            }
+        }
+        let mut found: Vec<_> = rank.keys().chain(&secondary).collect();
+        found.sort_by_key(|k| std::cmp::Reverse(rank.get(*k).copied().unwrap_or_default()));
+        found.into_iter().map(|k| format!("Input_{k}")).collect()
     }
 
     /// A direct sum or difference from the wall datum in a cutting
@@ -1572,7 +1640,10 @@ impl Variables {
                 (Some(_), Some(_)) if key.starts_with("array:") || key.starts_with("string:") => {
                     return Err("conditional text or array declaration".into());
                 }
-                (Some(a), Some(b)) => self.insert(key.clone(), shared.keep(format!("if({test},{a},{b})"))?),
+                (Some(a), Some(b)) => {
+                    let value = if repeated_clamp(shared, test, a, b) { b.clone() } else { shared.keep(format!("if({test},{a},{b})"))? };
+                    self.insert(key.clone(), value);
+                }
                 // An absent number or text definition ID is zero.
                 (Some(a), None) if plain(key, a) => self.insert(key.clone(), shared.keep(format!("if({test},{a},0)"))?),
                 (None, Some(b)) if plain(key, b) => self.insert(key.clone(), shared.keep(format!("if({test},0,{b})"))?),
@@ -3154,4 +3225,28 @@ fn conditional_columns_refuse_a_populated_growing_table_or_a_different_rank() {
         let error = b.vars.join_branches(&b.shared, "Flip", Changes::new(), changed).unwrap_err();
         assert_eq!(error, "conditional text or array declaration");
     }
+}
+
+#[test]
+fn branch_search_placed_profile_keeps_a_repeated_size_limit_in_one_expression() {
+    let shared = Shared { on: true, ..Shared::default() };
+    let first = shared.named("if((Span)<(Minimum),Minimum,Span)".to_owned(), 0).unwrap();
+    let test = format!("({first})<(Minimum)");
+    assert!(repeated_clamp(&shared, &test, "Minimum", &first));
+    assert!(!repeated_clamp(&shared, &test, "Other", &first));
+    assert!(!repeated_clamp(&shared, &format!("({first})>(Minimum)"), "Minimum", &first));
+    assert!(!repeated_clamp(&shared, "(Other)<(Minimum)", "Minimum", &first));
+}
+
+#[test]
+fn branch_search_placed_profile_ranks_only_settings_of_recovered_counts() {
+    let source = "allowance = (bars-1)*rail\nlock 'rail','flange'\nspan=(tiers+1)*unrelated";
+    let loaded = Loaded::default();
+    loaded.program("Frame.gsm", "VLSC", source).unwrap();
+    let mut b = Builder::new();
+    b.input("Input_bars", "integer", json!(6)).unwrap();
+    b.input("Input_tiers", "integer", json!(2)).unwrap();
+    let names = BTreeSet::from(["rail".into(), "flange".into(), "unrelated".into()]);
+    let found = loaded.row_profiles(&b, &BTreeSet::from(["Input_bars".to_owned()]), &names);
+    assert_eq!(found, ["Input_rail", "Input_flange"]);
 }
