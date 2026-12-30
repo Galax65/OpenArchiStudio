@@ -330,6 +330,7 @@ mod tests {
                             id,
                             Element::Pipe(Run {
                                 rise: 0.0,
+                                plan_arc: 0.0,
                                 tangent_segments: None,
                                 contacts: Vec::new(),
                                 solid_cuts: Vec::new(),

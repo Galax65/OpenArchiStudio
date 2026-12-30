@@ -214,8 +214,14 @@ impl Maker<'_> {
         if let Some(index) = self.index.filter(|_| self.sc.sort.is_empty()) {
             return index.get(&a.id).cmp(&index.get(&b.id));
         }
-        for ((_, down), (x, y)) in self.sort.iter().zip(a.keys.iter().zip(&b.keys)) {
-            let o = x.order(y);
+        for ((name, down), (x, y)) in self.sort.iter().zip(a.keys.iter().zip(&b.keys)) {
+            let o = if *name == "Level" && self.sc.sheet_index.as_ref().is_some_and(|i| i.groups_levels(self.sc)) {
+                let elevation =
+                    |id: Id| self.m.elements.get(id).and_then(|e| self.m.level_of(e)).map_or(0., |level| self.m.elevation(level));
+                elevation(a.id).total_cmp(&elevation(b.id)).then_with(|| x.order(y))
+            } else {
+                x.order(y)
+            };
             if o != Ordering::Equal {
                 return if *down { o.reverse() } else { o };
             }

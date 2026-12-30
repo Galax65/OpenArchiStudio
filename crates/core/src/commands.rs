@@ -1714,7 +1714,7 @@ pub static ALL: &[Command] = &[
     edit(
         "beam",
         ui_msg!("Beam"),
-        "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, rise?, justify?: top|centre|bottom, system?} signed rise in mm for a single vertical arc, zero for straight. A beam for each \
+        "{points: [[x,y],…], closed?, type?, level?, offset?, end_offset?, rise?, plan_arc?, justify?: top|centre|bottom, system?} signed rise in mm for a vertical arc or plan_arc in degrees counter-clockwise for a single level round beam (up to 180 degrees). A beam for each \
          segment of the points: its section the type's (category beam: `width` across, `depth` deep, or round), its `justify` \
          line (top by default) `offset` mm over the level at its start (0: at the level, so it hangs below) and `end_offset` at \
          its end (the same: level), for a single segment; `system` names the system it belongs to. It slopes up to 75°",

@@ -2687,9 +2687,12 @@ impl Justify {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
-    /// Signed rise of the vertical circular arc, normal to the chord. Zero is straight.
+    /// Signed rise of the vertical circular arc, normal to the chord.
     #[serde(default)]
     pub rise: f64,
+    /// Sweep of a level beam in plan, degrees counter-clockwise. Excludes a vertical rise.
+    #[serde(default)]
+    pub plan_arc: f64,
     /// Tangent panel layout of a curved sweep, in divisions per full turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_segments: Option<u16>,
@@ -4269,6 +4272,7 @@ impl Element {
     pub fn params(&self) -> Option<&BTreeMap<String, serde_json::Value>> {
         match self {
             Element::Wall(Wall { params, .. })
+            | Element::FilledRegion(FilledRegion { params, .. })
             | Element::Floor(Floor { params, .. })
             | Element::Ceiling(Ceiling { params, .. })
             | Element::Roof(Roof { params, .. })
@@ -4299,6 +4303,7 @@ impl Element {
     pub fn params_mut(&mut self) -> Option<&mut BTreeMap<String, serde_json::Value>> {
         match self {
             Element::Wall(Wall { params, .. })
+            | Element::FilledRegion(FilledRegion { params, .. })
             | Element::Floor(Floor { params, .. })
             | Element::Ceiling(Ceiling { params, .. })
             | Element::Roof(Roof { params, .. })
@@ -5801,8 +5806,9 @@ pub struct Classification {
 pub const MAX_PROJECT_PARAMETERS: usize = 4096;
 
 /// The categories project parameters are for.
-pub const PARAMETER_CATEGORIES: [&str; 36] = [
+pub const PARAMETER_CATEGORIES: [&str; 37] = [
     "wall",
+    "region",
     "floor",
     "ceiling",
     "roof",
@@ -11357,6 +11363,10 @@ impl Model {
             Element::Room(r) => Some(r.point),
             Element::NorthArrow(n) => Some(n.at),
             Element::PropertyLine(pl) => Some(geom::centroid(&pl.points)),
+            run_arm!(r) if r.plan_arc != 0. => {
+                let axis = r.plan_axis();
+                Some(axis.at(axis.length() / 2., 0.))
+            }
             run_arm!(r) => middle(r.start, r.end),
             Element::Stair(s) => Some(s.start),
             Element::Ramp(r) => Some(r.start),
@@ -15621,6 +15631,20 @@ impl Model {
                     return Err(format!("{who}: tangent panels need a curved beam and 12 to 256 divisions per turn"));
                 }
                 let geometry = crate::runs::Geom::of(self, r, t);
+                if r.plan_arc != 0. {
+                    if !matches!(e, Element::Beam(_))
+                        || r.imported.is_some()
+                        || !t.round
+                        || t.profile.is_some()
+                        || r.rise != 0.
+                        || r.end_offset.is_some_and(|z| z != r.offset)
+                    {
+                        return Err(format!("{who}: a plan arc requires a level round beam without a vertical rise"));
+                    }
+                    if !(1e-6..=180.).contains(&r.plan_arc.abs()) || r.plan_axis().radius().is_none_or(|v| v <= t.width / 2. + TOL) {
+                        return Err(format!("{who}: the plan arc must fit the section and turn at most 180 degrees"));
+                    }
+                }
                 if r.rise != 0.0 {
                     if !matches!(e, Element::Beam(_)) || r.imported.is_some() || t.profile.is_some() {
                         return Err(format!("{who}: an arc requires a native rectangular or round beam"));

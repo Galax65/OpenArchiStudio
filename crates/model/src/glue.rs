@@ -16,7 +16,7 @@ use crate::model::Wall;
 /// Whether `r` lies flat: not upright, and with no `end_offset` to slope it — a footing sloping end to end has no
 /// flat top to meet a wall with.
 pub(crate) fn level(r: &Run) -> bool {
-    r.start.dist(r.end) > TOL && r.end_offset.is_none_or(|e| (e - r.offset).abs() <= TOL)
+    r.plan_arc == 0. && r.start.dist(r.end) > TOL && r.end_offset.is_none_or(|e| (e - r.offset).abs() <= TOL)
 }
 
 /// The height of the top of run `r`'s section, of type `type_name` in `category` of `m`.

@@ -93,6 +93,9 @@ fn footing_frame(m: &Model, col: &Column, bottom: f64) -> Frame {
 /// The frame of beam `host` (its centre line's start, along it, across it and up), over its level; none for what has no type.
 pub(crate) fn beam_frame(m: &Model, host: &Element) -> Option<Located> {
     let g = m.run_geom(host)?;
+    if g.in_plan {
+        return None;
+    }
     let along = unit(sub(g.b, g.a));
     let across = unit([-along[1], along[0], 0.0]);
     let up = crate::view3d::cross(along, across);

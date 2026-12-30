@@ -1310,6 +1310,10 @@ impl Step {
     /// A body: `profile` swept `depth` along the z axis of placement `at`, which aims it anywhere.
     fn body_along(&mut self, profile: u64, at: u64, depth: f64) -> u64 {
         let solid = self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{at},#{},{})", self.z, real(depth)));
+        self.swept_body(solid)
+    }
+
+    fn swept_body(&mut self, solid: u64) -> u64 {
         let rep = self.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',(#{solid}))", self.body));
         self.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))
     }
@@ -2436,6 +2440,19 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                     } else {
                         w.rectangle(P2(0.0, 0.0), P2(g.width, g.depth))
                     };
+                    if g.in_plan
+                        && let Some((_, radius, _, sweep)) = r.plan_axis().arc()
+                    {
+                        // The profile's local X is vertical, Y points right.
+                        // Revolve about the vertical through the centre in that frame.
+                        let t = r.plan_axis().tangent(0.);
+                        let position = w.aim([t.0, t.1, 0.], [0., 0., 1.]);
+                        let centre = w.add(format!("IFCCARTESIANPOINT((0.,{},0.))", real(-sweep.signum() * radius)));
+                        let up = w.add(format!("IFCDIRECTION(({},0.,0.))", real(sweep.signum())));
+                        let axis = w.add(format!("IFCAXIS1PLACEMENT(#{centre},#{up})"));
+                        let solid = w.add(format!("IFCREVOLVEDAREASOLID(#{profile},#{position},#{axis},{})", ratio(sweep.abs())));
+                        return w.swept_body(solid);
+                    }
                     let axis = crate::view3d::unit(crate::view3d::sub(g.b, g.a));
                     let across = if g.vertical() { [1.0, 0.0, 0.0] } else { crate::view3d::unit([-axis[1], axis[0], 0.0]) };
                     let along = w.aim(axis, across);

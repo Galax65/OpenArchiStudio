@@ -175,7 +175,10 @@ fn relevant(e: &Value, key: &str) -> bool {
         (_, "values.Opening Area") => !e["values"]["Opening Area"].is_null(),
         // An extrusion roof takes its pitch from its profile, not the footprint's slope.
         (_, "slope") => e["extrusion"].is_null(),
-        (_, "rise") => e["category"] == "beam" && e["imported"].is_null(),
+        (_, "rise") => e["category"] == "beam" && e["imported"].is_null() && e["plan_arc"].as_f64().unwrap_or_default() == 0.,
+        (_, "plan_arc") => {
+            e["category"] == "beam" && e["round"] == true && e["imported"].is_null() && e["rise"].as_f64().unwrap_or_default() == 0.
+        }
         // A shell's length is an extruded one's, its angle a revolved one's; the edge's angle is a custom one's.
         (_, "sweep.turn") => !e["sweep"]["turn"].is_null(),
         (_, "edge_angle") if e["category"] == "shell" => e["edge"] == "custom",
@@ -534,6 +537,7 @@ fn rows(category: &str) -> &'static [Row] {
             ("Constraints", "offset", msg!("Start Level Offset"), Length),
             ("Constraints", "end_offset", msg!("End Level Offset"), Limit(msg!("Same as start"))),
             ("Constraints", "rise", msg!("Vertical Arc Rise"), Length),
+            ("Constraints", "plan_arc", msg!("Sweep Angle"), Angle),
             ("Constraints", "justify", msg!("Z Justification"), Justification),
             ("Dimensions", "length", "Length", LengthShown),
             ("Identity Data", "system", "System", Text),
@@ -6511,7 +6515,9 @@ impl BimApp {
                                 schedule::Kind::YesNo => f.value.is_boolean(),
                                 _ => f.value.is_number(),
                             };
-                            if !matches!(op, Op::HasValue | Op::HasNoValue) && !fits {
+                            if matches!(op, Op::HasValue | Op::HasNoValue) && f.value.is_array() {
+                                f.value = Value::Null;
+                            } else if !matches!(op, Op::HasValue | Op::HasNoValue) && !fits {
                                 f.value = blank(kind);
                             }
                             edited = true;
@@ -6522,6 +6528,56 @@ impl BimApp {
                 match (f.op, kind) {
                     (Op::HasValue | Op::HasNoValue, _) => {
                         ui.label("");
+                    }
+                    (Op::Equals, schedule::Kind::Text) => {
+                        // Alternatives refer to one field and stay within
+                        // one filter. Separate inputs preserve punctuation.
+                        let choices = match &mut f.value {
+                            Value::Array(values) => values.as_mut_slice(),
+                            value => std::slice::from_mut(value),
+                        };
+                        let n = choices.len();
+                        let mut remove = None;
+                        let mut add = false;
+                        ui.vertical(|ui| {
+                            for (j, value) in choices.iter_mut().enumerate() {
+                                ui.horizontal(|ui| {
+                                    if j > 0 {
+                                        ui.label("∨");
+                                    }
+                                    let field = if j == 0 { format!("filter.{i}") } else { format!("filter.{i}.{j}") };
+                                    let size = vec2(116., ui.spacing().interact_size.y);
+                                    if let Some(typed) =
+                                        ui.allocate_ui(size, |ui| self.field(ui, key, &field, text(value), caption.id, "")).inner
+                                    {
+                                        *value = json!(typed.trim());
+                                        edited = true;
+                                    }
+                                    if n > 1 && ui.small_button("−").on_hover_text(t("Remove")).clicked() {
+                                        remove = Some(j);
+                                    }
+                                    if j + 1 == n && n < schedule::MAX_FIELDS && ui.small_button("+ ∨").on_hover_text(t("Add")).clicked()
+                                    {
+                                        add = true;
+                                    }
+                                });
+                            }
+                        });
+                        if let Some(j) = remove
+                            && let Value::Array(values) = &mut f.value
+                        {
+                            values.remove(j);
+                            if values.len() == 1 {
+                                f.value = values.remove(0);
+                            }
+                            edited = true;
+                        } else if add {
+                            match &mut f.value {
+                                Value::Array(values) => values.push(json!("")),
+                                value => *value = Value::Array(vec![value.take(), json!("")]),
+                            }
+                            edited = true;
+                        }
                     }
                     (_, schedule::Kind::YesNo) => {
                         let now = if f.value.as_bool().unwrap_or(true) { "Yes" } else { "No" };

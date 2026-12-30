@@ -82,6 +82,18 @@ impl<'a> Criteria<'a> {
     pub fn flag(&self, at: usize) -> Result<usize> {
         self.data.byte(at + if self.header == 0 { 50 } else { 58 })
     }
+
+    pub fn id_contains(&self, at: usize) -> Result<(Filter, usize)> {
+        let b = self.data;
+        const CODE: Id = 0x4f5a48b0a8f79847a06a8efa6ec97e59;
+        let p = at + 26;
+        require(b.id(at)? == CODE && b.bytes(at + 16, 10)? == [2, 0, 2, 0, 0, 0, 0, 0, 1, 0], "unsupported schedule conditions")?;
+        let value = b.text(p)?;
+        let op = p + 2 * b.int(p)?;
+        require(!value.is_empty() && b.bytes(op + 4, 10)? == [0, 0, 1, 0, 0, 0, 0, 0, 1, 0], "unsupported element ID operator")?;
+        let next = op + 2 * b.int(op + 14)? + 226 + self.extra;
+        Ok((Filter { field: ELEMENT_ID.into(), op: Op::Contains, value: value.into() }, next))
+    }
 }
 
 pub(super) fn schemes(db: &Records) -> BTreeMap<Id, Data<'_>> {
@@ -116,21 +128,9 @@ fn column(key: Id) -> Result<&'static str> {
 
 fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fields::Columns) -> Result<Element> {
     let c = Criteria::new(b)?;
-    const CODE: Id = 0x4f5a48b0a8f79847a06a8efa6ec97e59;
     let first = 153 + 2 * b.int(81)?;
-    let p = first + c.stride + 26;
-    require(
-        b.int(first - 13)? == 3
-            && c.element(first)? == 0.
-            && b.id(p - 26)? == CODE
-            && b.bytes(p - 10, 10)? == [2, 0, 2, 0, 0, 0, 0, 0, 1, 0],
-        "unsupported schedule conditions",
-    )?;
-    let value = b.text(p)?;
-    let op = p + 2 * b.int(p)?;
-    require(!value.is_empty() && b.bytes(op + 4, 10)? == [0, 0, 1, 0, 0, 0, 0, 0, 1, 0], "unsupported element ID operator")?;
-    let q = op + 2 * b.int(op + 14)?;
-    let last = q + 226 + c.extra;
+    require(b.int(first - 13)? == 3 && c.element(first)? == 0., "unsupported schedule conditions")?;
+    let (filter, last) = c.id_contains(first + c.stride)?;
     let of = match c.element(last)? {
         8. => "floor",
         6. => "component",
@@ -138,12 +138,7 @@ fn read(m: &Model, item: &SourceReport, b: Data<'_>, columns: &super::report_fie
     };
     let title = last + c.stride + 1234 + c.header;
     require(title == columns.title_at, "inconsistent schedule title")?;
-    let mut sc = Schedule {
-        name: item.name.clone(),
-        of: of.into(),
-        filters: vec![Filter { field: ELEMENT_ID.into(), op: Op::Contains, value: value.into() }],
-        ..Default::default()
-    };
+    let mut sc = Schedule { name: item.name.clone(), of: of.into(), filters: vec![filter], ..Default::default() };
     for (key, field) in &columns.fields {
         let name = column(*key)?;
         let total = field.total && !matches!(name, ELEMENT_ID | "All Surfaces");

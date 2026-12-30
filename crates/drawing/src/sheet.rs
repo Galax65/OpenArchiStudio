@@ -664,6 +664,8 @@ fn folding_marks(d: &mut Drawing, m: &Model, id: impl Key, paper: P2) {
 pub struct Table {
     pub headings: Vec<String>,
     pub rows: Vec<Vec<String>>,
+    /// Full-width level headings in a room list on paper.
+    level_rows: std::collections::BTreeSet<usize>,
     widths: Vec<f32>,
     previews: Vec<Option<Id>>,
     pub totals: bool,
@@ -673,13 +675,15 @@ pub fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
     let empty = schedule::Table { columns: Vec::new(), rows: Vec::new(), ids: Vec::new(), totals: None };
     let kept = schedule::table_kept(m, view, sc).ok();
     let t = kept.as_deref().unwrap_or(&empty);
-    let said = |i: usize, c: &schedule::Column, v: &serde_json::Value| {
+    let grouped = sc.sheet_index.as_ref().is_some_and(|index| index.groups_levels(sc));
+    let quantity = sc.sheet_index.as_ref().is_some_and(|index| index.single_quantity(sc));
+    let said = |i: usize, c: &schedule::Column, v: &serde_json::Value, total: bool| {
         let s = schedule::shown_field(
             schedule::Show {
                 units: m.units,
                 display: &m.display,
                 decimals: m.decimals,
-                show_units: sc.sheet_index.is_none(),
+                show_units: sc.sheet_index.is_none() || grouped && total,
                 signs: m.signs.clone(),
                 rounding: m.rounding,
             },
@@ -687,13 +691,34 @@ pub fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
             v,
             sc.fields.get(i),
         );
-        if v.is_boolean() { m.language.word(&s).to_string() } else { s }
+        if v.is_boolean() {
+            m.language.word(&s).to_string()
+        } else if (quantity || grouped && c.kind == schedule::Kind::Area) && m.display.decimal_style.decimal() == ',' {
+            s.replace('.', ",")
+        } else {
+            s
+        }
     };
-    let mut rows: Vec<Vec<String>> =
-        t.rows.iter().map(|r| r.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect()).collect();
+    let mut rows = Vec::with_capacity(t.rows.len());
+    let mut level_rows = std::collections::BTreeSet::new();
+    let mut previous = None;
+    for r in &t.rows {
+        let mut cells: Vec<_> = r.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v, false)).collect();
+        if grouped && !cells.is_empty() {
+            let level = std::mem::take(&mut cells[0]);
+            if previous.as_ref() != Some(&level) {
+                level_rows.insert(rows.len());
+                let mut header = vec![String::new(); cells.len()];
+                header[0] = level.clone();
+                rows.push(header);
+                previous = Some(level);
+            }
+        }
+        rows.push(cells);
+    }
     if let Some(totals) = &t.totals {
-        let mut row: Vec<String> = totals.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v)).collect();
-        if let Some(first) = row.first_mut().filter(|f| f.is_empty()) {
+        let mut row: Vec<String> = totals.iter().zip(&t.columns).enumerate().map(|(i, (v, c))| said(i, c, v, true)).collect();
+        if !grouped && let Some(first) = row.first_mut().filter(|f| f.is_empty()) {
             *first = m.language.word("Total").to_string();
         }
         rows.push(row);
@@ -701,14 +726,7 @@ pub fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
     let headings: Vec<String> = t
         .columns
         .iter()
-        .map(|c| {
-            schedule::heading_shown(
-                m.units,
-                &m.display,
-                sc.sheet_index.is_none(),
-                &schedule::Column { heading: m.language.word(&c.heading).to_string(), kind: c.kind },
-            )
-        })
+        .map(|c| if sc.sheet_index.is_some() { c.heading.clone() } else { m.language.word(&c.heading).to_string() })
         .collect();
     let widths = (0..headings.len())
         .map(|i| {
@@ -717,11 +735,12 @@ pub fn table_of(m: &Model, view: Option<Id>, sc: &Schedule) -> Table {
         })
         .collect();
     let previews = if sc.fields.iter().any(|f| f.formula.is_none() && schedule::is_preview(&f.name)) {
-        t.ids.iter().map(|ids| ids.first().copied()).collect()
+        let mut ids = t.ids.iter();
+        (0..rows.len()).map(|i| if level_rows.contains(&i) { None } else { ids.next()?.first().copied() }).collect()
     } else {
         Vec::new()
     };
-    Table { headings, rows, widths, previews, totals: t.totals.is_some() }
+    Table { headings, rows, level_rows, widths, previews, totals: t.totals.is_some() }
 }
 
 impl Table {
@@ -756,7 +775,8 @@ fn sheet_index(
     // a millimetre changes which row should start the next column.
     let width = ((hi.0 - lo.0) * DENSITY) as f32;
     let across = ((width + 0.5) / table_width).floor().max(1.) as usize;
-    let per_column = (((hi.1 - lo.1 - title_row) / index.row + 1e-8).floor() as usize).saturating_sub(1).max(1);
+    let per_column =
+        (((hi.1 - lo.1 - title_row) / index.row + 1e-8).floor() as usize).saturating_sub(usize::from(!index.omit_title)).max(1);
     let title_row = title_row as f32 * k;
     // A wider crop reveals unused paper. It must not move any existing
     // column. The template's gutter is 2 mm, limited by available space.
@@ -766,15 +786,29 @@ fn sheet_index(
     let style = |size| crate::text::TextType { font: index.font.clone(), size: size * cap, ..Default::default() };
     let body = style(index.size);
     let title = style(index.title_size.unwrap_or(index.size));
-    let write = |d: &mut Drawing, style: &crate::text::TextType, text: &str, cx: f32, cy: f32, room: f32| {
+    let write = |d: &mut Drawing, style: &crate::text::TextType, text: &str, x: f32, cy: f32, room: f32, align: table::Align| {
         let layout = crate::text::layout(style, text, &[]);
-        let k = k.min((room - 2.).max(1.) / (layout.width as f32).max(0.01));
+        let inset = k.min(room * 0.1);
+        let k = k.min((room - 2. * inset).max(1.) / (layout.width as f32).max(0.01));
         // A cell can use the font's ascent and descent for centring. Keep
         // the interval between baselines when the heading spans lines.
         let offset = style.size / cap * baseline - layout.size - 0.5 * (layout.height - 1.3 * layout.size);
-        let at = (cx - k * layout.width as f32 * 0.5, cy + k * offset as f32);
+        let spare = room - k * layout.width as f32;
+        let dx = match align {
+            table::Align::Left => inset,
+            table::Align::Center => spare * 0.5,
+            table::Align::Right => spare - inset,
+        };
+        let at = (x + dx, cy + k * offset as f32);
         render::lettering(d, &layout, render::NoteFrame { at, k, angle: 0. }, ink);
     };
+    if index.single_quantity(sc) {
+        if let Some(value) = t.rows.first().and_then(|row| row.first()) {
+            let align = index.alignment.first().map_or(table::Align::Left, |pair| pair[1]);
+            write(d, &body, value, x, y + row / 2., table_width, align);
+        }
+        return;
+    }
     if t.rows.len() > across.saturating_mul(per_column) {
         d.notes.push(format!("{}: sheet index exceeds its drawing frame", sc.name));
     }
@@ -784,27 +818,44 @@ fn sheet_index(
             d.stroke(vec![(left, top), (left + table_width, top)], Pen::FINE, ink, None, false);
         };
         rule(d, y);
-        write(d, &title, &index.title, left + table_width * 0.5, y + 0.5 * title_row, table_width);
-        let top = y + title_row;
-        rule(d, top);
+        let head = if index.omit_title { y } else { y + title_row };
+        let head_height = if index.omit_title { title_row } else { row };
+        if !index.omit_title {
+            write(d, &title, &index.title, left, y + 0.5 * title_row, table_width, table::Align::Center);
+            rule(d, head);
+        }
+        let top = head + head_height;
+        let bottom = top + chunk.len() as f32 * row;
         if index.column_rules {
-            let bottom = top + (chunk.len() + 1) as f32 * row;
-            let mut start = left;
-            for (j, width) in columns.iter().enumerate() {
-                let from = if j == 0 { y } else { top };
-                d.stroke(vec![(start, from), (start, bottom)], Pen::FINE, ink, None, false);
-                start += width;
+            for edge in [left, left + table_width] {
+                d.stroke(vec![(edge, y), (edge, bottom)], Pen::FINE, ink, None, false);
             }
-            d.stroke(vec![(start, y), (start, bottom)], Pen::FINE, ink, None, false);
         }
         for (r, cells) in std::iter::once(&t.headings).chain(chunk.iter()).enumerate() {
-            let cy = top + (r as f32 + 0.5) * row;
+            let n = i * per_column + r;
+            let (y0, y1) = if r == 0 { (head, top) } else { (top + (r - 1) as f32 * row, top + r as f32 * row) };
+            let cy = (y0 + y1) * 0.5;
+            if r > 0 && t.level_rows.contains(&(n - 1)) {
+                write(d, &body, &cells[0], left, cy, table_width, table::Align::Left);
+                rule(d, y1);
+                continue;
+            }
+            let style = if r == 0 && index.omit_title { &title } else { &body };
             let mut start = left;
-            for (text, &width) in cells.iter().zip(&columns) {
-                write(d, &body, text, start + 0.5 * width, cy, width);
+            for (j, (text, &width)) in cells.iter().zip(&columns).enumerate() {
+                if j != 0 && index.column_rules {
+                    d.stroke(vec![(start, y0), (start, y1)], Pen::FINE, ink, None, false);
+                }
+                let align = index.alignment.get(j).map_or(table::Align::Center, |a| a[usize::from(r != 0)]);
+                write(d, style, text, start, cy, width, align);
                 start += width;
             }
-            rule(d, top + (r + 1) as f32 * row);
+            // Inside a subtable the first column spans all detail rows.
+            if r > 0 && !t.level_rows.is_empty() && r < chunk.len() && !t.level_rows.contains(&n) && !(t.totals && n + 1 == t.rows.len()) {
+                d.stroke(vec![(left + columns[0], y1), (left + table_width, y1)], Pen::FINE, ink, None, false);
+            } else {
+                rule(d, y1);
+            }
         }
     }
 }

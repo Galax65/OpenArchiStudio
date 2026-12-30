@@ -1357,7 +1357,12 @@ pub fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion, with: 
         }
         Element::Column(col) | Element::StructuralColumn(col) | Element::Footing(col) => (col.at, col.angle) = turned(f, col.at, col.angle),
         // A run keeps its heights at its ends; its section is the same either way round.
-        crate::model::run_arm!(r) => (r.start, r.end) = (f(r.start), f(r.end)),
+        crate::model::run_arm!(r) => {
+            (r.start, r.end) = (f(r.start), f(r.end));
+            if mo.mirror && r.plan_arc != 0. {
+                r.plan_arc = -r.plan_arc;
+            }
+        }
         Element::Shell(sh) => {
             let (at, angle) = turned(f, sh.at, sh.angle);
             sh.stand(at, angle, mo.mirror);

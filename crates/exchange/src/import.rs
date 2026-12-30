@@ -3708,6 +3708,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let found = run_in(&pts, along);
         let geom = found.as_ref().map(|f| crate::runs::Geom {
             half_angle: 0.0,
+            in_plan: false,
             tangent_segments: None,
             a: f.start,
             b: f.end,
@@ -3755,6 +3756,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
         let justify = run_props.get(&id).and_then(|(j, _)| *j).unwrap_or(Justify::Centre);
         let g = crate::runs::Geom {
             half_angle: 0.0,
+            in_plan: false,
             tangent_segments: None,
             a: found.start,
             b: found.end,
@@ -3778,6 +3780,7 @@ fn from_file(file: &File, name: &str, seed: u64, budget: &Budget) -> Result<Impo
             .unwrap_or_default();
         let run = Run {
             rise: 0.0,
+            plan_arc: 0.0,
             tangent_segments: None,
             contacts: Vec::new(),
             solid_cuts: Vec::new(),

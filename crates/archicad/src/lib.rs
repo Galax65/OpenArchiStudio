@@ -816,7 +816,7 @@ impl<'a> Project<'a> {
                 self.report.skip("arc", id, "unresolved drawing or curve");
             }
         }
-        let schedule_layers = self.project_layers()?;
+        let (schedule_layers, working_layers) = self.project_layers()?;
         self.selection_groups()?;
         self.classifications()?;
         self.project_properties()?;
@@ -827,7 +827,7 @@ impl<'a> Project<'a> {
         let pairs = self.wall_joins()?;
         self.solid_joins(&pairs)?;
         self.settle_layers();
-        Ok(())
+        layers::working_view(self.session.model_mut(), working_layers, settings)
     }
     fn attributes(&mut self, mut pictures: hatch::SurfacePictures) -> Result<()> {
         for role in ["surface", "building"] {
@@ -1078,6 +1078,7 @@ impl<'a> Project<'a> {
                 };
                 let segment = db.get(segment_id);
                 let [mut x, mut y, mut z, mut u, mut w, mut h] = v.point(if col { 119 } else { 123 })?;
+                let mut plan_arc = 0.;
                 let (base, dimensions) = if !col && segment.id(240).is_ok_and(|link| db.is(link, "beam-section")) {
                     use openarchistudio_core::geom::P2;
                     require(v.short(821)? == 0 && (z - h).abs() < 0.001, "curved or sloping profiled beam")?;
@@ -1096,7 +1097,9 @@ impl<'a> Project<'a> {
                 } else {
                     let profile = if let Ok(circle) = db.one(segment, "circle-profile") {
                         require((circle.mm(79)? - circle.mm(87)?).abs() < 0.001, "elliptical section")?;
-                        require(col || v.short(821)? == 0, "curved circular beam")?;
+                        if !col {
+                            plan_arc = wall_sections::round_beam_turn(v, circle.mm(79)?)?;
+                        }
                         circular = true;
                         circle
                     } else {
@@ -1116,6 +1119,9 @@ impl<'a> Project<'a> {
                     let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
                     let justify = if circular || beam_section.is_some() { "centre" } else { "top" };
                     p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":justify});
+                    if plan_arc != 0. {
+                        p["plan_arc"] = json!(plan_arc);
+                    }
                     if rise != 0. {
                         let chord = (u - x).hypot(w - y).hypot(h - z);
                         let radius = chord * chord / (8. * rise.abs()) + rise.abs() / 2.;

@@ -5721,6 +5721,7 @@ mod tests {
         // A pipe 200 across along east at 500 up, from x = 0 to 4000, and a section 2000 along it, level and then at 45°.
         let g = Geom {
             half_angle: 0.0,
+            in_plan: false,
             tangent_segments: None,
             a: [0.0, 0.0, 500.0],
             b: [4000.0, 0.0, 500.0],

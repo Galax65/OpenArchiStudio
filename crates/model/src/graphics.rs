@@ -802,11 +802,10 @@ fn is_zero_layer(id: &u32) -> bool {
 }
 
 impl Graphics {
-    /// A new camera starts without datum lines unless a source view
-    /// provides their visibility. Keep an ordinary editable category
-    /// setting, independent of the source after the camera is made.
+    /// Start a camera with the working view's layer selection and datum
+    /// visibility. Either view can select another combination independently.
     pub fn for_camera(source: Option<&Graphics>) -> Graphics {
-        let mut g = Graphics::default();
+        let mut g = Graphics { layer_combination: source.map_or(0, |s| s.layer_combination), ..Graphics::default() };
         if source.is_none_or(|s| !s.shows_in_3d("level")) {
             g.categories.entry("level".into()).or_default().hidden = true;
         }

@@ -61,6 +61,11 @@ pub(crate) fn element_lines(m: &Model, e: &Element) -> Vec<Line> {
             out.extend(axes(c.at, c.angle, width.max(depth) / 2.0));
             out
         }
+        crate::model::run_arm!(r) if r.plan_arc != 0. => {
+            let Some(g) = m.run_geom(e) else { return Vec::new() };
+            let axis = r.plan_axis();
+            [0., axis.length()].map(|s| (axis.at(s, -g.width / 2.), axis.at(s, g.width / 2.))).to_vec()
+        }
         crate::model::run_arm!(r) => {
             let mut out = m.run_geom(e).map_or_else(Vec::new, |g| {
                 if g.vertical() && g.round { axes(r.start, 0.0, g.width / 2.0) } else { path(&g.footprint(), true) }

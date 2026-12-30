@@ -107,6 +107,10 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
     let offset = num(c, p, "offset")?.unwrap_or(0.0);
     let end_offset = num(c, p, "end_offset")?;
     let rise = num(c, p, "rise")?.unwrap_or_default();
+    let plan_arc = num(c, p, "plan_arc")?.unwrap_or_default();
+    if plan_arc != 0. && (category != "beam" || pts.len() != 2 || rise != 0. || end_offset.is_some_and(|z| z != offset)) {
+        return Err(bad(c, "plan_arc requires one level beam without a vertical rise"));
+    }
     if rise != 0.0 && (category != "beam" || pts.len() != 2) {
         return Err(bad(c, "rise requires one beam with two points"));
     }
@@ -134,6 +138,7 @@ pub fn runs_of(m: &Model, p: &Value, category: &str) -> Result<Vec<Element>, Str
                 category,
                 crate::model::Run {
                     rise,
+                    plan_arc,
                     tangent_segments,
                     contacts: Vec::new(),
                     solid_cuts: Vec::new(),

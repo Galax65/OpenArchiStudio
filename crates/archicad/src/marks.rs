@@ -10,6 +10,10 @@ mod solid;
 
 pub(super) const ELEMENT_ID: &str = "Element ID";
 
+pub(super) fn element_id(v: super::Data<'_>, pos: usize) -> Option<String> {
+    v.text(pos).ok().filter(|s| s.chars().count() <= MAX_TEXT && !s.chars().any(char::is_control))
+}
+
 // A pair-only junction resolves which of two identical runs owns
 // their common body. A third arm at either end cannot decide this:
 // its place in a multi-way junction describes the turn instead.
@@ -240,8 +244,7 @@ impl Project<'_> {
             for &id in db.ids(role) {
                 self.progress.check()?;
                 let Some(e) = m.elements.get_mut(native_guid(id)) else { continue };
-                let Some(mark) = db.get(id).text(pos).ok().filter(|s| s.chars().count() <= MAX_TEXT && !s.chars().any(char::is_control))
-                else {
+                let Some(mark) = element_id(db.get(id), pos) else {
                     self.report.partial(id, "unreadable element ID");
                     continue;
                 };
@@ -259,6 +262,11 @@ impl Project<'_> {
                     self.report.partial(id, "element ID without instance parameters");
                 }
             }
+        }
+        // Drawing planes are available only after reading saved views.
+        // Make the field available to their schemes before placing the fills.
+        if !db.ids("hatch").is_empty() {
+            categories.insert("region".to_owned());
         }
         if !categories.is_empty() {
             m.parameters.insert(ELEMENT_ID.into(), ProjectParameter { categories: categories.into_iter().collect(), ..Default::default() });

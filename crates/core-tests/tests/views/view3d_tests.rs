@@ -848,6 +848,21 @@ fn dist(a: P3, b: P3) -> f64 {
 }
 
 #[test]
+fn new_camera_layers_follow_the_working_view_and_can_switch_independently() {
+    use serde_json::json;
+    let mut s = Session::new();
+    s.execute("layers", &json!({"view":"{3D}","combination":1})).unwrap();
+    let camera = s.execute("camera", &json!({"eye":[-4200.,-2300.,1500.],"target":[0.,0.,700.]})).unwrap()["id"].as_u64().unwrap();
+    let main = s.model.default_3d().unwrap();
+    assert_eq!(s.model.layer_combination(camera), 1);
+    s.execute("layers", &json!({"view":main,"combination":0})).unwrap();
+    assert_eq!(s.model.layer_combination(camera), 1);
+    s.execute("layers", &json!({"view":camera,"combination":2})).unwrap();
+    assert_eq!(s.model.layer_combination(main), 0);
+    assert_eq!(s.model.layer_combination(camera), 2);
+}
+
+#[test]
 fn new_camera_levels_follow_the_source_and_keep_their_own_visibility() {
     use serde_json::json;
     let mut s = Session::new();

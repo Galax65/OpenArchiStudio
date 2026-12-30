@@ -1,6 +1,59 @@
 //! AC27 project layers, layer combinations and the view-specific visibility they drive.
 use super::*;
+use openarchistudio_core::model::{Element, View3D};
 use openarchistudio_core::project_layers::{Combination, Layer};
+
+/// The attribute header holds the working switches separately from
+/// named layer combinations and the snapshots on individual views.
+/// Keep unrecognised bits out of the model, in particular ownership.
+fn working_layer(v: Data<'_>, index: usize, target: u32, current: &mut Combination) -> Result<()> {
+    let flags = v.short(index + 4)?;
+    if flags & 1 != 0 {
+        current.hidden.insert(target);
+    }
+    if flags & 16 != 0 {
+        current.wireframe.insert(target);
+    }
+    require(flags & !17 == 0, "unsupported working layer flags")
+}
+
+/// The unfiltered combination stays available for inspection. Give the
+/// working view its own switches even if a named combination happens to
+/// match. Append this view last to preserve the ids of imported items.
+pub(super) fn working_view(m: &mut Model, mut current: Combination, settings: &[Id]) -> Result<()> {
+    if current.hidden.is_empty() && current.wireframe.is_empty() && current.locked.is_empty() {
+        return Ok(());
+    }
+    let existing = m.default_3d();
+    if existing.is_some_and(|id| m.layer_combination(id) != 0) {
+        return Ok(());
+    }
+    let table = &mut m.project_layers.catalogue.combinations;
+    let key = table.keys().next_back().copied().unwrap_or_default().checked_add(1).ok_or("combination overflow")?;
+    current.intersection_groups.clone_from(&table[&0].intersection_groups);
+    current.name = "{3D}".to_owned();
+    current.custom = true;
+    table.insert(key, current);
+    if let Some(id) = existing {
+        if let Some(Element::View3D(view)) = m.elements.get_mut(id) {
+            view.graphics.layer_combination = key;
+        }
+    } else {
+        let mut view = View3D::default_view();
+        view.graphics = openarchistudio_core::graphics::Graphics::for_camera(None);
+        view.graphics.layer_combination = key;
+        let element = Element::View3D(view);
+        if let &[source] = settings
+            && m.elements.get(native_guid(source)).is_none()
+        {
+            let id = m.fresh_id();
+            m.elements.insert_as(id, native_guid(source), element)?;
+        } else {
+            m.insert(element);
+        }
+    }
+    Ok(())
+}
 
 fn attribute(v: Data<'_>, at: usize) -> Result<(String, u32, usize)> {
     let name = v.text(at)?;
@@ -8,6 +61,35 @@ fn attribute(v: Data<'_>, at: usize) -> Result<(String, u32, usize)> {
     let key = u32::try_from(v.int(index)?).map_err(|_| "layer index")?;
     require(key > 0, "invalid attribute index")?;
     Ok((name, key, index))
+}
+
+#[test]
+fn working_layer_switches_seed_only_the_model_view_and_keep_the_all_layers_choice() {
+    use openarchistudio_core::project_layers::Layer;
+    let mut m = Model::new("Site");
+    let mut combo = Combination::default();
+    let c = &mut m.project_layers.catalogue;
+    for (key, flags) in [(12, 1), (13, 16), (14, 17), (15, 0)] {
+        c.layers.insert(key, Layer { name: format!("Group {key}"), folder: String::new() });
+        let mut bytes = [0; 19];
+        bytes[17] = flags;
+        working_layer(Data(&bytes), 13, key, &mut combo).unwrap();
+    }
+    let all = c.combinations[&0].clone();
+    assert!(working_layer(Data(&[0; 8]), 3, 12, &mut combo).is_err());
+    let source = 0x40321a5ba7334c2b83d713889cb275f1;
+    working_view(&mut m, combo, &[source]).unwrap();
+    let view = m.default_3d().unwrap();
+    assert_eq!(m.guid(view), native_guid(source));
+    let state = m.layer_state(view).unwrap();
+    assert!(state.custom);
+    assert_eq!(state.hidden, [12, 14].into());
+    assert_eq!(state.wireframe, [13, 14].into());
+    assert_eq!(m.project_layers.catalogue.combinations[&0], all);
+    assert!(m.project_layers.catalogue.combinations[&0].hidden.is_empty());
+    let (saved, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(saved.layer_state(saved.default_3d().unwrap()), Some(state));
 }
 
 fn unique(mut name: String, used: &mut HashSet<String>) -> String {
@@ -21,7 +103,8 @@ fn unique(mut name: String, used: &mut HashSet<String>) -> String {
 }
 
 impl Project<'_> {
-    pub(super) fn project_layers(&mut self) -> Result<HashMap<Id, u32>> {
+    pub(super) fn project_layers(&mut self) -> Result<(HashMap<Id, u32>, Combination)> {
+        let mut current = Combination::default();
         let db = self.db;
         let m = self.session.model_mut();
         let c = &mut m.project_layers.catalogue;
@@ -49,6 +132,9 @@ impl Project<'_> {
             }
             // The product's always available layer has a control character as its stored name.
             let name = if name.trim().is_empty() || name.chars().any(char::is_control) { format!("Layer {key}") } else { name };
+            if let Err(why) = working_layer(db.get(id), index, target, &mut current) {
+                self.report.partial(id, &why);
+            }
             if let Ok(group) = db.get(id).int(index + 33)
                 && let Some(base) = c.combinations.get_mut(&0)
             {
@@ -284,7 +370,7 @@ impl Project<'_> {
                 }
             }
         }
-        Ok(tables)
+        Ok((tables, current))
     }
 
     /// Where a new element goes: on the layer that most of its kind are on in the file, in place of the standard one the file hasn't.

@@ -677,6 +677,18 @@ impl<'a> Scene<'a> {
                             .extend(outline.iter().zip(outline.iter().cycle().skip(1)).map(|(a, b)| ((*a + *b) * 0.5, Kind::Midpoint, of)));
                     }
                 }
+                crate::model::run_arm!(r) if r.level == level && r.plan_arc != 0. => {
+                    let axis = r.plan_axis();
+                    let [lo, hi] = axis.extent();
+                    let h = m.run_geom(e).map_or(0., |g| g.width / 2.);
+                    if near(&[lo - P2(h, h), hi + P2(h, h)]) {
+                        for offset in [0., h, -h] {
+                            let a = axis.at(0., offset);
+                            let b = axis.at(axis.length(), offset);
+                            s.curve(&Curve::arc(a, b, r.plan_arc), p, window, of);
+                        }
+                    }
+                }
                 crate::model::run_arm!(r)
                     if r.level == level && {
                         // Its body may reach `width` past its line: a mitred corner lies there.

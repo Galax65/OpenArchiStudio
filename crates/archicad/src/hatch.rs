@@ -855,6 +855,20 @@ impl Project<'_> {
                         "foreground_pen":a.foreground,"background_pen":a.background,"border_pen":border,"overlay":true});
                     let reply = construct(&mut self.session, "filled_region", &args)?;
                     identify(&mut self.session, &reply, id)?;
+                    if let Some(mark) = super::marks::element_id(self.db.get(id), 106) {
+                        if !mark.is_empty() {
+                            let params = self
+                                .session
+                                .model_mut()
+                                .elements
+                                .get_mut(native_guid(id))
+                                .and_then(|e| e.params_mut())
+                                .ok_or("missing filled region")?;
+                            params.insert(super::marks::ELEMENT_ID.into(), mark.into());
+                        }
+                    } else {
+                        self.report.partial(id, "unreadable element ID");
+                    }
                 }
                 self.report.partial(
                     id,

@@ -627,6 +627,7 @@ pub(super) fn filled_region(s: &mut Session, p: &Value) -> R {
     };
     let ceiling = ceiling_param(c, m, p, view)?;
     let r = FilledRegion {
+        params: Default::default(),
         overlay: flag(c, p, "overlay")?,
         foreground_pen: shaped(c, p, "foreground_pen", "pen 1–255")?,
         background_pen: shaped(c, p, "background_pen", "pen 1–255")?,

@@ -54,6 +54,25 @@ pub(super) fn page_format(
 ) -> Result<SheetIndex> {
     let (title, body, column_rules) = cells(v, columns.title_at, v.short(43)? == 131)?;
     let widths = columns.headings.iter().map(|&p| v.number(p + 12 + 2 * v.int(p)?)).collect::<Result<Vec<_>>>()?;
+    let mut alignment = Vec::new();
+    let mut omit_title = false;
+    if v.short(43)? == 130 {
+        use openarchistudio_core::table::Align;
+        let align = |n| match n {
+            1 => Align::Left,
+            3 => Align::Right,
+            _ => Align::Center,
+        };
+        // Each heading, including the root, has its own visibility bit.
+        // Do not collapse the root if that would also suppress the labels.
+        let end = |at| -> Result<usize> { Ok(at + 4 + 2 * v.int(at)?) };
+        omit_title = v.short(end(columns.title_at)? + 72)? == 1;
+        for &heading in &columns.headings {
+            let at = end(heading)?;
+            omit_title &= v.short(at + 72)? == 0;
+            alignment.push([align(v.short(at + 42)?), align(v.short(at + 40)?)]);
+        }
+    }
     Ok(SheetIndex {
         title: columns.title.clone(),
         metrics: content::cell_metrics(&body.font),
@@ -63,6 +82,9 @@ pub(super) fn page_format(
         title_row: (title.row != body.row).then_some(title.row),
         title_size: (title.size != body.size).then_some(title.size),
         column_rules,
+        alignment,
+        omit_title,
+        level_headings: false,
         widths,
         sheets,
         folder: None,
@@ -201,6 +223,11 @@ mod tests {
             let off = heading + text(&mut b, heading, label);
             b[off + 12..off + 20].copy_from_slice(&width.to_le_bytes());
             let p = off + header;
+            if !current && custom {
+                b[p - 68] = u8::from(i == 0);
+                b[p - 100] = 1;
+                b[p - 98] = 2;
+            }
             let size = (if current { 215 } else { 217 }) + text(&mut b, p, name);
             b[p - 22..p - 20].copy_from_slice(&[4, tag]);
             number(&mut b, p - 20, size);
@@ -237,6 +264,11 @@ mod tests {
             assert_eq!(format.title_row, Some(12.));
             assert_eq!(format.row, 7.);
             assert_eq!(format.column_rules, custom);
+            assert_eq!(format.omit_title, !current && custom);
+            if format.omit_title {
+                use openarchistudio_core::table::Align;
+                assert_eq!(format.alignment, [[Align::Center, Align::Left]; 3]);
+            }
             assert_eq!(format.widths, if custom { vec![18., 62., 24.] } else { vec![18., 62.] });
             let sc = Schedule { name: "Register".into(), of: "sheet".into(), fields, sheet_index: Some(format), ..Default::default() };
             if let Some(name) = notes {

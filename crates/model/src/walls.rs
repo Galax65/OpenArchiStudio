@@ -2183,7 +2183,7 @@ pub(crate) fn floor_seats(
     let mut out = Vec::new();
     for beam in nearby {
         let Some(e @ Element::Beam(r)) = m.elements.get(beam) else { continue };
-        if !r.join || r.rise != 0. || !m.layers_join(index.map_or(0, |i| i.combination), id, beam) {
+        if !r.join || r.rise != 0. || r.plan_arc != 0. || !m.layers_join(index.map_or(0, |i| i.combination), id, beam) {
             continue;
         }
         let Some(t) = m.run_type(e) else { continue };

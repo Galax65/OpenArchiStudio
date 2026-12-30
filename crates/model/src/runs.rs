@@ -103,9 +103,17 @@ pub struct Geom {
     pub width: f64,
     pub depth: f64,
     pub round: bool,
-    /// Signed half of the vertical arc's central angle, radians.
+    /// Signed half of the arc's central angle, radians.
     pub half_angle: f64,
+    /// A plan arc turns about vertical. Otherwise it bends in elevation.
+    pub in_plan: bool,
     pub tangent_segments: Option<u16>,
+}
+
+impl Run {
+    pub fn plan_axis(&self) -> walls::Axis {
+        walls::Axis::new(self.start, self.end, self.plan_arc)
+    }
 }
 
 impl Geom {
@@ -121,7 +129,8 @@ impl Geom {
             width: t.width,
             depth,
             round: t.round,
-            half_angle: 0.0,
+            half_angle: r.plan_arc.to_radians() / 2.,
+            in_plan: r.plan_arc != 0.,
             tangent_segments: r.tangent_segments,
         };
         if r.rise != 0.0 && !g.vertical() {
@@ -146,7 +155,7 @@ impl Geom {
 
     /// Along the centre line: its true length.
     fn chord(&self) -> f64 {
-        self.plan_length().hypot(self.b[2] - self.a[2])
+        self.plan_chord().hypot(self.b[2] - self.a[2])
     }
 
     pub fn length(&self) -> f64 {
@@ -159,12 +168,17 @@ impl Geom {
     /// The frame at the crown. The chord itself can be sloping.
     fn basis(&self) -> [P3; 3] {
         let d = unit(sub(self.b, self.a));
+        if self.in_plan {
+            // A positive sweep puts the crown to the right of the chord.
+            let vertical = [0., 0., 1.];
+            return [d, vertical, cross(d, vertical)];
+        }
         let n = self.along().perp();
         let side = [n.0, n.1, 0.0];
         [d, side, cross(d, side)]
     }
 
-    /// A signed circular arc in the vertical plane. Compute the normal
+    /// A signed circular arc in its own plane. Compute the normal
     /// displacement from the chord, without subtracting two large radii.
     fn station(&self, t: f64) -> [P3; 3] {
         let [d, side, up] = self.basis();
@@ -205,17 +219,22 @@ impl Geom {
         self.arc_parts(usize::MAX).pop().unwrap_or_default()
     }
 
-    /// Short closed spans let a trim intersecting a narrow strip of a
-    /// vaulted wall skip all the other panels of the beam.
-    pub(crate) fn arc_parts(&self, span: usize) -> Vec<(Vec<[P3; 3]>, usize)> {
+    fn arc_steps(&self) -> usize {
         let h = self.half_angle;
         let radius = (self.chord() / (2.0 * h.sin())).abs() + self.depth / 2.0;
         // Limit chord error to 0.2 mm and include the crown exactly.
         let step = (8.0 * 0.2 / radius).sqrt().min(0.08);
+        2 * (h.abs() / step).ceil().clamp(1.0, 512.0) as usize
+    }
+
+    /// Short closed spans let a trim intersecting a narrow strip of a
+    /// vaulted wall skip all the other panels of the beam.
+    pub(crate) fn arc_parts(&self, span: usize) -> Vec<(Vec<[P3; 3]>, usize)> {
+        let h = self.half_angle;
         let panels = self.panel_frames();
         let count = match &panels {
             Some(frames) => frames.len() - 1,
-            None => 2 * (h.abs() / step).ceil().clamp(1.0, 512.0) as usize,
+            None => self.arc_steps(),
         };
         let section = if self.round {
             (0..SIDES).map(|k| heading(360.0 * k as f64 / SIDES as f64) * (self.width / 2.0)).collect::<Vec<_>>()
@@ -292,17 +311,21 @@ impl Geom {
 
     /// Its length in plan.
     pub fn plan_length(&self) -> f64 {
+        if self.in_plan { self.length() } else { self.plan_chord() }
+    }
+
+    fn plan_chord(&self) -> f64 {
         P2(self.b[0] - self.a[0], self.b[1] - self.a[1]).dist(P2(0.0, 0.0))
     }
 
     /// Whether it stands upright: its ends one over the other in plan.
     pub fn vertical(&self) -> bool {
-        self.plan_length() <= TOL
+        self.plan_chord() <= TOL
     }
 
     /// Half the section's depth, taken straight up: more than half of it, square to the line, where the line slopes.
     pub fn half(&self) -> f64 {
-        let plan = self.plan_length();
+        let plan = self.plan_chord();
         if plan > TOL { self.depth / 2.0 * self.chord() / plan } else { 0.0 }
     }
 
@@ -315,6 +338,18 @@ impl Geom {
     /// along east and `depth` along north, or round.
     pub fn footprint(&self) -> Vec<P2> {
         let (a, b) = (P2(self.a[0], self.a[1]), P2(self.b[0], self.b[1]));
+        if self.in_plan && self.half_angle != 0. {
+            let n = self.arc_steps();
+            let mut ring = vec![P2(0., 0.); 2 * (n + 1)];
+            for i in 0..=n {
+                let [at, _, right] = self.station(self.half_angle * (2. * i as f64 / n as f64 - 1.));
+                let p = P2(at[0], at[1]);
+                let off = P2(right[0], right[1]) * (self.width / 2.);
+                ring[i] = p + off;
+                ring[2 * n + 1 - i] = p - off;
+            }
+            return ring;
+        }
         if !self.vertical() {
             let n = self.along().perp() * (self.width / 2.0);
             return vec![a - n, b - n, b + n, a + n];
@@ -434,7 +469,7 @@ fn overlapped(a: (f64, f64), b: (f64, f64)) -> bool {
 /// Whether a run lies flat along the plan — from the run itself, what [`joinable`] says of its worked-out
 /// geometry: upright it would be a column's stance and `end_offset` would make it slope.
 pub fn flat(r: &Run) -> bool {
-    r.rise == 0.0 && r.start.dist(r.end) > TOL && (r.end_offset.unwrap_or(r.offset) - r.offset).abs() <= TOL
+    r.rise == 0.0 && r.plan_arc == 0.0 && r.start.dist(r.end) > TOL && (r.end_offset.unwrap_or(r.offset) - r.offset).abs() <= TOL
 }
 
 /// Whether `g` lies flat along the plan: upright it is a column's section, and with an `end_offset` its heights
@@ -904,6 +939,7 @@ mod tests {
     fn run(level: crate::model::Guid, a: P2, b: P2, offset: f64, end_offset: Option<f64>, justify: Justify) -> Run {
         Run {
             rise: 0.0,
+            plan_arc: 0.0,
             tangent_segments: None,
             contacts: Vec::new(),
             solid_cuts: Vec::new(),

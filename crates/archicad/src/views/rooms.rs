@@ -170,9 +170,17 @@ impl Zones {
     }
 
     pub(super) fn schedule(&self, project: &mut Project<'_>, id: Id, source: &SourceView, scheme: Data<'_>) -> Result<()> {
+        let columns = report_fields::read(scheme)?;
+        if columns.fields.len() == 1 {
+            let sc = quantity(scheme, &columns, &source.name, &self.categories)?;
+            require(sc.of == "region" || self.count > 0, "no imported rooms")?;
+            openarchistudio_core::schedule::check(&project.session.model, &sc)?;
+            project.add_paper_element(id, Element::Schedule(sc))?;
+            project.report.partial(id, "live quantity of resolved elements with partial page styling");
+            return Ok(());
+        }
         require(self.count > 0, "no imported rooms")?;
         let filters = room_filters(scheme, &self.categories)?;
-        let columns = report_fields::read(scheme)?;
         require(columns.fields.len() == 3, "unsupported room list columns")?;
         let mut fields = Vec::new();
         let mut sort = Vec::new();
@@ -193,7 +201,10 @@ impl Zones {
                 sort.push(Sort { field: name.into(), descending: false });
             }
         }
-        let format = index::page_format(scheme, &columns, Vec::new())?;
+        let mut format = index::page_format(scheme, &columns, Vec::new())?;
+        format.level_headings = sort.first().is_some_and(|s| s.field == "Level")
+            && grouped_levels(scheme, columns.end, fields[2].total, &project.session.model).unwrap_or(false);
+        let grouped = format.level_headings;
         let schedule = Schedule {
             name: source.name.clone(),
             of: "room".into(),
@@ -208,26 +219,125 @@ impl Zones {
         if self.count != project.db.ids("zone").len() {
             project.report.partial(id, "room list missing unresolved zones");
         }
-        project.report.partial(id, "live room list without source subtables and full page styling");
+        project.report.partial(
+            id,
+            if grouped {
+                "live room list with level headings and partial page styling"
+            } else {
+                "live room list without source subtables and full page styling"
+            },
+        );
         Ok(())
     }
 }
 
-fn room_filters(b: Data<'_>, categories: &Categories) -> Result<Vec<Filter>> {
+/// The saved rows confirm the grouping rule, not the live membership.
+/// A header starts a new storey, a detail references a zone, and the
+/// final sum has no owner. Discard the cache after verifying every group.
+fn grouped_levels(v: Data<'_>, end: usize, total: bool, m: &Model) -> Result<bool> {
+    if v.short(43)? != 130 || v.byte(end + 45)? != 1 {
+        return Ok(false);
+    }
+    let count = v.int(end + 72)?;
+    require((1..=100_000).contains(&count), "invalid room list row count")?;
+    v.bytes(end + 76, count * 162)?;
+    let mut members = HashSet::new();
+    let mut levels = HashSet::new();
+    let mut header = false;
+    let mut current = None;
+    let mut summed = false;
+    for i in 0..count {
+        let p = end + 76 + 162 * i;
+        if v.short(p)? != 5 {
+            return Ok(false);
+        }
+        match (v.int(p + 2)?, v.int(p + 6)?, v.id(p + 10)?) {
+            (0, 1, 0) if !header => header = true,
+            (1, 0, id) if id != 0 && members.insert(id) => {
+                let Some(Element::Room(r)) = m.elements.get(native_guid(id)) else { return Ok(false) };
+                if header && levels.insert(r.level) {
+                    current = Some(r.level);
+                    header = false;
+                } else if header || current != Some(r.level) {
+                    return Ok(false);
+                }
+            }
+            (0, 3, 0) if i + 1 == count => summed = true,
+            _ => return Ok(false),
+        }
+    }
+    Ok(!header && !levels.is_empty() && total == summed)
+}
+
+// A one-cell AC27 quantity has a single merged, unruled column.
+// The saved row directory may still describe a previous selection.
+// Keep the predicate and combine the current measurements instead.
+fn quantity(b: Data<'_>, columns: &report_fields::Columns, name: &str, categories: &Categories) -> Result<Schedule> {
+    let [(key, field)] = columns.fields.as_slice() else { return Err("expected one quantity".into()) };
+    let rules = columns.title_at.checked_sub(335).ok_or("short quantity scheme")?;
+    require(
+        b.short(43)? == 130
+            && field.sorted
+            && !field.total
+            && !field.subtotal
+            && (0..10).all(|i| b.byte(rules + 6 + 17 * i).ok() == Some(0))
+            && b.byte(columns.end + 45)? == 0,
+        "unsupported single-column layout",
+    )?;
+    let (of, measure, filters) = match *key {
+        0xfa3d8b9fd7392d47a258b988427c7ef9 => ("room", "Area", room_filters(b, categories)?),
+        0x98158bfc3b3e4f4abbce277f83bc8598 => ("room", "Volume", room_filters(b, categories)?),
+        0x52ca5cac9bf7504892a9bed7cb7c3847 => ("region", "Area", vec![region_filter(b)?]),
+        _ => return Err("unsupported single quantity".into()),
+    };
+    Ok(Schedule {
+        name: name.into(),
+        of: of.into(),
+        fields: vec![Field {
+            name: measure.into(),
+            heading: Some(if field.heading.is_empty() { &field.name } else { &field.heading }.clone()),
+            total: true,
+            precision: Some(2),
+            ..Default::default()
+        }],
+        grouped: true,
+        filters,
+        sheet_index: Some(index::page_format(b, columns, Vec::new())?),
+        ..Default::default()
+    })
+}
+
+fn criteria(b: Data<'_>, kind: f64) -> Result<(usize, usize)> {
     let dialect = schedules::Criteria::new(b)?;
     let name = b.int(81)?;
     require(name <= 65536, "room scheme name")?;
     let code = b.int(87 + 2 * name)?;
     require(code <= 65536, "room scheme code")?;
     let offset = 2 * (name + code);
-    let mut at = 153 + offset;
+    let at = 153 + offset;
     let count = b.int(140 + offset)?;
     require(
-        dialect.header == 0 && (1..=64).contains(&count) && b.short(at - 7)? == 1 && dialect.element(at)? == 17. && dialect.flag(at)? == 1,
+        dialect.header == 0 && (1..=64).contains(&count) && b.short(at - 7)? == 1 && dialect.element(at)? == kind && dialect.flag(at)? == 1,
         "unsupported element schedule criteria",
     )?;
-    at += dialect.stride;
+    Ok((count, at + dialect.stride))
+}
+
+fn region_filter(b: Data<'_>) -> Result<Filter> {
+    let (count, at) = criteria(b, 18.)?;
+    require(count == 2 && b.short(at - 7)? == 9, "unsupported fill selection")?;
+    let (filter, end) = schedules::Criteria::new(b)?.id_contains(at)?;
+    require(
+        b.id(end - 43)? == 0x454db5b151c9c9429af8898f0bf212ab && b.bytes(end - 9, 6)? == [4, 0, 1, 0, 0, 0],
+        "unsupported fill criteria terminator",
+    )?;
+    Ok(filter)
+}
+
+fn room_filters(b: Data<'_>, categories: &Categories) -> Result<Vec<Filter>> {
+    let (count, mut at) = criteria(b, 17.)?;
     let mut filters = Vec::new();
+    let mut alternative = None;
     for _ in 1..count {
         // Category and storey criteria share a value representation.
         // Match the property ID beyond its variable-length caption as well.
@@ -235,10 +345,8 @@ fn room_filters(b: Data<'_>, categories: &Categories) -> Result<Vec<Filter>> {
         require(units <= 1024, "zone category caption")?;
         let shift = units * 2;
         require(
-            b.id(at)? == 0x23c3a7befbace44d83fa22f8439fb713
-                && b.id(at + 207 + shift)? == 0x22c9b4857989ae41b7a2ed5db25821ad
-                && b.bytes(at + 42 + shift, 6)? == [0, 0, 0, 0, 1, 1],
-            "unsupported or grouped zone category predicate",
+            b.id(at)? == 0x23c3a7befbace44d83fa22f8439fb713 && b.id(at + 207 + shift)? == 0x22c9b4857989ae41b7a2ed5db25821ad,
+            "unsupported zone category predicate",
         )?;
         let op = match b.short(at - 7)? {
             1 => Op::Equals,
@@ -246,10 +354,19 @@ fn room_filters(b: Data<'_>, categories: &Categories) -> Result<Vec<Filter>> {
             _ => return Err("unsupported zone category comparison".into()),
         };
         let name = categories.get(&b.int(at + 24)?).ok_or("unknown zone category")?;
-        filters.push(Filter { field: "Type".into(), op, value: name.clone().into() });
+        // Only a complete parenthesised pair of equalities is an OR.
+        // A missing closing marker must never broaden the selection.
+        match (b.bytes(at + 42 + shift, 6)?, alternative.take()) {
+            ([0, 0, 0, 0, 1, 1], None) => filters.push(Filter { field: "Type".into(), op, value: name.clone().into() }),
+            ([1, 0, 0, 0, 0, 1], None) if op == Op::Equals => alternative = Some(name),
+            ([0, 0, 1, 0, 1, 1], Some(first)) if op == Op::Equals => {
+                filters.push(Filter { field: "Type".into(), op, value: serde_json::json!([first, name]) });
+            }
+            _ => return Err("unsupported grouped zone predicate".into()),
+        }
         at += 250 + shift;
     }
-    require(b.bytes(at - 9, 6)? == [4, 0, 1, 0, 0, 0], "unsupported room criteria terminator")?;
+    require(alternative.is_none() && b.bytes(at - 9, 6)? == [4, 0, 1, 0, 0, 0], "unsupported room criteria terminator")?;
     Ok(filters)
 }
 
@@ -325,6 +442,184 @@ mod tests {
         assert!(region_holds(&g, r.point));
         v.pop();
         assert!(room(Data(&v), native_guid(9), &categories).is_err());
+    }
+
+    #[test]
+    fn zone_room_lists_verify_level_breaks_and_regroup_live_areas_for_paper() {
+        use openarchistudio_core::{schedule, sheet};
+        let mut s = Session::new();
+        let upper = s.model.guid(s.model.levels()[0].0);
+        s.execute("level", &serde_json::json!({"name":"Z lower","elevation":-4000})).unwrap();
+        let m = s.model_mut();
+        let lower = m.guid(m.levels()[0].0);
+        let categories = Categories::from([(7, "Exhibition".into())]);
+        m.types.room.entry("Exhibition".into()).or_default();
+        let ids = [0x6ab5cd432ceb4116947e0c3f35952a3fu128, 0x7ab5cd432ceb4116947e0c3f35952a3f, 0x8ab5cd432ceb4116947e0c3f35952a3f];
+        for ((level, name), id) in [(lower, "Courtyard"), (lower, "Gallery"), (upper, "Exhibit")].into_iter().zip(ids) {
+            let mut r = room(Data(&zone()), level, &categories).unwrap();
+            r.name = name.into();
+            let e = Element::Room(r);
+            let local = m.insert(e.clone());
+            m.elements.insert_as(local, native_guid(id), e).unwrap();
+        }
+        let mut b = vec![0; 76 + 6 * 162];
+        b[43] = 130;
+        b[45] = 1;
+        put(&mut b, 72, 6);
+        for (i, (kind, marker, id)) in
+            [(0, 1, 0), (1, 0, ids[0]), (1, 0, ids[1]), (0, 1, 0), (1, 0, ids[2]), (0, 3, 0)].into_iter().enumerate()
+        {
+            let p = 76 + i * 162;
+            b[p] = 5;
+            put(&mut b, p + 2, kind);
+            put(&mut b, p + 6, marker);
+            b[p + 10..p + 26].copy_from_slice(&id.to_be_bytes());
+        }
+        assert!(grouped_levels(Data(&b), 0, true, m).unwrap());
+        assert!(!grouped_levels(Data(&b), 0, false, m).unwrap());
+        let index = schedule::SheetIndex {
+            title: "Room register".into(),
+            font: "Mono".into(),
+            size: 2.5,
+            metrics: None,
+            row: 7.,
+            title_size: None,
+            title_row: None,
+            column_rules: true,
+            omit_title: false,
+            level_headings: true,
+            alignment: vec![],
+            widths: vec![30., 60., 20.],
+            sheets: vec![],
+            folder: None,
+        };
+        let names = ["Level", "Name", "Area"];
+        let sc = Schedule {
+            of: "room".into(),
+            name: "Room register".into(),
+            sheet_index: Some(index),
+            fields: names.map(|name| Field { name: name.into(), total: name == "Area", ..Default::default() }).to_vec(),
+            sort: names.map(|name| Sort { field: name.into(), descending: false }).to_vec(),
+            ..Default::default()
+        };
+        schedule::check(m, &sc).unwrap();
+        let table = schedule::table(m, &sc).unwrap();
+        assert_eq!(table.rows.len(), 3);
+        assert_eq!(table.rows[0][0], "Z lower");
+        assert_eq!(table.totals.unwrap()[2].as_f64(), Some(105.));
+        let printed = sheet::table_of(m, None, &sc);
+        assert_eq!(printed.rows.len(), 6);
+        assert_eq!(printed.rows[0][0], "Z lower");
+        assert_eq!(printed.rows[1][0], "");
+        assert_eq!(printed.rows[2][1], "Gallery");
+        assert_eq!(printed.rows[5][0], "");
+        assert!(printed.rows[5][2].starts_with("105"));
+        let Some(Element::Room(r)) = m.elements.get_mut(native_guid(ids[2])) else { panic!() };
+        r.level = lower;
+        assert!(!grouped_levels(Data(&b), 0, true, m).unwrap());
+        let printed = sheet::table_of(m, None, &sc);
+        assert_eq!(printed.rows.len(), 5);
+        assert_eq!(printed.rows[2][1], "Exhibit");
+    }
+
+    #[test]
+    fn single_quantities_recompute_for_edited_room_types_and_region_marks() {
+        use openarchistudio_core::{schedule, sheet};
+        let definition = |kind: f64, key: Id| {
+            let mut b = vec![0; 3200];
+            b[43] = 130;
+            let first = 153;
+            b[first - 7] = 1;
+            b[first..first + 16].copy_from_slice(&0x7e33bfe0c240c44386e5fb8f2186d7f1u128.to_be_bytes());
+            b[first + 24..first + 32].copy_from_slice(&kind.to_le_bytes());
+            b[first + 50] = 1;
+            // A one-column report with no ruling and a left-aligned value.
+            let rules = 1700;
+            for i in 0..10 {
+                let at = rules - 57 - 8 - 75 * i;
+                b[at - 10..at - 2].copy_from_slice(&2f64.to_le_bytes());
+                b[at - 2] = 1;
+                put(&mut b, at, 4);
+                b[at + 4..at + 12].copy_from_slice(b"M\0o\0n\0o\0");
+                b[at + 14..at + 22].copy_from_slice(&8f64.to_le_bytes());
+                let p = rules + 17 * i;
+                b[p..p + 6].copy_from_slice(&[1, 2, 11, 0, 0, 0]);
+            }
+            let mut heading = rules + 335;
+            for property in [0, key] {
+                b[heading - 2] = 1;
+                put(&mut b, heading, 4);
+                b[heading + 4..heading + 12].copy_from_slice(b"D\0a\0t\0a\0");
+                b[heading + 20..heading + 28].copy_from_slice(&40f64.to_le_bytes());
+                let at = heading + 152;
+                b[at - 100] = 1;
+                b[at - 66] = 1;
+                b[at - 22..at - 16].copy_from_slice(&[4, 2, 215, 0, 0, 0]);
+                b[at + 115..at + 131].copy_from_slice(&property.to_be_bytes());
+                b[at + 215 + 43] = 1;
+                heading = at + 215 + 97;
+            }
+            b
+        };
+        let categories = Categories::from([(7, "Workshop".into()), (8, "Vault".into()), (9, "Shop".into())]);
+        let read = |b: &[u8]| quantity(Data(b), &report_fields::read(Data(b))?, "Works", &categories);
+        let mut b = definition(17., 0xfa3d8b9fd7392d47a258b988427c7ef9);
+        put(&mut b, 140, 3);
+        let p = 153 + 254;
+        for (at, code, flags) in [(p, 7, [1, 0, 0, 0, 0, 1]), (p + 250, 9, [0, 0, 1, 0, 1, 1])] {
+            b[at - 7] = 1;
+            b[at..at + 16].copy_from_slice(&0x23c3a7befbace44d83fa22f8439fb713u128.to_be_bytes());
+            put(&mut b, at + 24, code);
+            b[at + 42..at + 48].copy_from_slice(&flags);
+            b[at + 207..at + 223].copy_from_slice(&0x22c9b4857989ae41b7a2ed5db25821adu128.to_be_bytes());
+        }
+        b[p + 491..p + 497].copy_from_slice(&[4, 0, 1, 0, 0, 0]);
+        let mut sc = read(&b).unwrap();
+        let mut s = Session::new();
+        let m = s.model_mut();
+        let level = m.guid(m.levels()[0].0);
+        let mut r = room(Data(&zone()), level, &categories).unwrap();
+        for name in categories.values() {
+            m.types.room.entry(name.clone()).or_default();
+            r.type_name.clone_from(name);
+            m.insert(Element::Room(r.clone()));
+        }
+        schedule::check(m, &sc).unwrap();
+        let t = schedule::table(m, &sc).unwrap();
+        assert_eq!(t.ids[0].len(), 2);
+        assert_eq!(t.rows[0][0].as_f64(), Some(70.));
+        assert_eq!(sheet::table_of(m, None, &sc).rows.len(), 1);
+        r.type_name = "Workshop".into();
+        m.insert(Element::Room(r));
+        assert_eq!(schedule::table(m, &sc).unwrap().rows[0][0].as_f64(), Some(105.));
+        sc.filters[0].value = json!(["Shop", 7]);
+        assert!(schedule::check(m, &sc).is_err());
+        b[p + 250 + 44] = 0;
+        assert!(read(&b).is_err());
+
+        let mut b = definition(18., 0x52ca5cac9bf7504892a9bed7cb7c3847);
+        put(&mut b, 140, 2);
+        b[p - 7] = 9;
+        b[p..p + 16].copy_from_slice(&0x4f5a48b0a8f79847a06a8efa6ec97e59u128.to_be_bytes());
+        b[p + 16..p + 26].copy_from_slice(&[2, 0, 2, 0, 0, 0, 0, 0, 1, 0]);
+        put(&mut b, p + 26, 2);
+        b[p + 30..p + 34].copy_from_slice(b"R\0X\0");
+        b[p + 34..p + 44].copy_from_slice(&[0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+        let end = p + 30 + 226;
+        b[end - 43..end - 27].copy_from_slice(&0x454db5b151c9c9429af8898f0bf212abu128.to_be_bytes());
+        b[end - 9..end - 3].copy_from_slice(&[4, 0, 1, 0, 0, 0]);
+        let sc = read(&b).unwrap();
+        let mut s = Session::new();
+        s.execute("parameter", &json!({"name":"Element ID","categories":["region"]})).unwrap();
+        let reply = s.execute("filled_region", &json!({"sketch":[[[0,0],[4000,0]],[[4000,0],[0,3000]],[[0,3000],[0,0]]]})).unwrap();
+        schedule::check(&s.model, &sc).unwrap();
+        assert!(schedule::table(&s.model, &sc).unwrap().rows.is_empty());
+        s.execute("modify", &json!({"id":reply["id"],"params":{"Element ID":"Block-RX-2"}})).unwrap();
+        assert_eq!(schedule::table(&s.model, &sc).unwrap().rows[0][0].as_f64(), Some(6.));
+        s.execute("modify", &json!({"id":reply["id"],"params":{"Element ID":"Drop"}})).unwrap();
+        assert!(schedule::table(&s.model, &sc).unwrap().rows.is_empty());
+        b[p - 7] = 1;
+        assert!(read(&b).is_err());
     }
 
     #[test]

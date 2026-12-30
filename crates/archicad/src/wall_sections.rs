@@ -8,6 +8,24 @@ use openarchistudio_core::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+/// A level turn stores an angle in radians and the developed length
+/// immediately after the repeated axis. The vertical rise belongs to
+/// a different mode and may be nonzero even on a level member.
+pub(super) fn round_beam_turn(v: Data<'_>, diameter: f64) -> Result<f64> {
+    match v.short(821)? {
+        0 => return Ok(0.),
+        1 => {}
+        _ => return Err("unsupported circular beam curvature".into()),
+    }
+    let [x, y, z, u, w, h] = v.point(123)?;
+    let sweep = v.number(219)?;
+    let turn = super::round(sweep.to_degrees());
+    require(z == h && (1e-6..=180.).contains(&turn.abs()), "invalid circular beam turn")?;
+    let radius = (u - x).hypot(w - y) / (2. * (sweep / 2.).sin().abs());
+    require(diameter > 0. && radius > diameter / 2. && (v.mm(227)? - radius * sweep.abs()).abs() < 0.001, "invalid circular beam axis")?;
+    Ok(turn)
+}
+
 fn attribute(db: &Records, index: usize) -> Option<String> {
     db.ids("section-attribute").iter().find_map(|&id| {
         let attr = db.get(id);
@@ -166,6 +184,68 @@ mod tests {
         assert_eq!(b.outline[3], P2(-40., -20.));
         bytes[789] = 6;
         assert!(beam_outline(Data(&bytes), 0).is_err());
+    }
+
+    #[test]
+    fn beam_in_plan_reads_a_level_turn_and_preserves_a_round_sweep_on_edit() {
+        let mut bytes = vec![0u8; 840];
+        let angle = 120_f64.to_radians();
+        let chord = 1.2 * (angle / 2.).sin();
+        for (i, value) in [(147, chord), (219, angle), (227, 0.6 * angle), (823, 0.3)] {
+            bytes[i..i + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(round_beam_turn(Data(&bytes), 80.).unwrap(), 0.);
+        bytes[821] = 1;
+        let turn = round_beam_turn(Data(&bytes), 80.).unwrap();
+        assert_eq!(turn, 120.);
+        assert!(round_beam_turn(Data(&bytes), 1300.).is_err());
+        bytes[163..171].copy_from_slice(&0.5_f64.to_le_bytes());
+        assert!(round_beam_turn(Data(&bytes), 80.).is_err());
+        bytes[163..171].fill(0);
+        bytes[227..235].copy_from_slice(&chord.to_le_bytes());
+        assert!(round_beam_turn(Data(&bytes), 80.).is_err());
+
+        let mut s = Session::new();
+        let name = "Canopy return";
+        construct(&mut s, "type", &json!({"category":"beam","name":name,"round":true,"width":80.,"depth":80.})).unwrap();
+        let reply = construct(
+            &mut s,
+            "beam",
+            &json!({
+                "type":name, "points":[[0.,0.],[chord*1000.,0.]], "offset":1800., "justify":"centre", "plan_arc":turn
+            }),
+        )
+        .unwrap();
+        let source = 0x71e5ee5001ef4e739257262b519ddd34;
+        crate::identify(&mut s, &reply, source).unwrap();
+        s.model_mut().resolve();
+        crate::sync_attributes(s.model_mut());
+        s.model.check().unwrap();
+        let (m, left_out) = Model::read(&s.model.to_json().unwrap()).unwrap();
+        assert!(left_out.is_empty());
+        let id = m.elements.id(crate::native_guid(source)).unwrap();
+        let e = m.elements.get(id).unwrap();
+        let g = m.run_geom(e).unwrap();
+        assert!(g.round && g.in_plan);
+        assert!((g.length() - angle * 600.).abs() < 1e-5);
+        assert_eq!(g.z_span(), (1760., 1840.));
+        assert!((m.anchor(id).unwrap().1 + 300.).abs() < 1e-5);
+        let outline = runs::outline(&m, id);
+        assert!((geom::ring_box(&outline, 0.)[1] + 340.).abs() < 1e-5);
+        let solids = openarchistudio_core::view3d::solids_in(&m, &[(id, e)], None);
+        assert!(solids.iter().flat_map(|s| s.triangles()).flatten().any(|p| (p[1] + 340.).abs() < 1e-5));
+        let file = openarchistudio_core::ifc::export(&m);
+        assert_eq!(file.matches("=IFCBEAM(").count(), 1);
+        assert!(file.contains("IFCREVOLVEDAREASOLID("));
+        assert!(s.execute("modify", &json!({"id":id, "rise":60.})).is_err());
+        assert!(s.execute("modify", &json!({"id":id, "plan_arc":230.})).is_err());
+        s.execute("modify", &json!({"id":id, "plan_arc":-turn})).unwrap();
+        assert!((s.model.anchor(id).unwrap().1 - 300.).abs() < 1e-5);
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(s.model.run_of(id).unwrap().plan_arc, turn);
+        s.execute("mirror", &json!({"ids":[id], "axis":[[0,0],[1000,0]]})).unwrap();
+        assert_eq!(s.model.run_of(id).unwrap().plan_arc, -turn);
+        assert_eq!(s.model.guid(id), crate::native_guid(source));
     }
 
     #[test]

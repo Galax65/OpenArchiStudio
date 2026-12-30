@@ -536,7 +536,7 @@ pub fn element_curve(m: &Model, id: Id) -> Option<Curve> {
         Element::DetailLine(l) => Some(l.curve.clone()),
         Element::Wall(w) => Some(Curve::arc(w.start, w.end, w.arc)),
         Element::Grid(g) => Some(Curve::line(g.start, g.end)),
-        crate::model::run_arm!(r) => Some(Curve::line(r.start, r.end)),
+        crate::model::run_arm!(r) => Some(Curve::arc(r.start, r.end, r.plan_arc)),
         _ => None,
     }
 }

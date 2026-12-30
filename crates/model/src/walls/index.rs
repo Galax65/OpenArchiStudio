@@ -233,10 +233,7 @@ impl Index {
             crate::model::run_arm!(_) => {
                 let Some(g) = m.run_geom(e) else { return };
                 let (lo, hi) = g.z_span();
-                // Its body's box, grown by its half width (and twice the tolerance, as a wall's is), so that a run
-                // ending on its middle reaches that tile.
-                let grow = g.width / 2.0 + 2.0 * TOL;
-                let b = [g.a[0].min(g.b[0]) - grow, g.a[1].min(g.b[1]) - grow, g.a[0].max(g.b[0]) + grow, g.a[1].max(g.b[1]) + grow];
+                let b = run_box(&g);
                 let tiles = b.iter().all(|v| v.is_finite() && v.abs() < 1e12).then(|| [tile(b[0]), tile(b[1]), tile(b[2]), tile(b[3])]);
                 let tiles = self.tile_in(tiles, true, id, lo, hi);
                 Placed::Run { span: (lo, hi), tiles }
@@ -451,8 +448,7 @@ impl<'a> RunsNear<'a> {
     fn reach(&self, e: &Element) -> Option<Reach> {
         e.run()?;
         let g = self.m.run_geom(e)?;
-        let grow = g.width / 2.0 + 2.0 * TOL;
-        let b = [g.a[0].min(g.b[0]) - grow, g.a[1].min(g.b[1]) - grow, g.a[0].max(g.b[0]) + grow, g.a[1].max(g.b[1]) + grow];
+        let b = run_box(&g);
         let tiles = b
             .iter()
             .all(|v| v.is_finite() && v.abs() < 1e12)
@@ -510,6 +506,16 @@ pub fn reach(m: &Model, w: &crate::model::Wall) -> Option<[f64; 4]> {
     };
     let b = [x0 - grow, y0 - grow, x1 + grow, y1 + grow];
     b.iter().all(|v| v.is_finite() && v.abs() < 1e12).then_some(b)
+}
+
+fn run_box(g: &crate::runs::Geom) -> [f64; 4] {
+    // A turn can extend past both ends. arc_bounds already includes the section.
+    if g.in_plan {
+        let [lo, hi] = g.arc_bounds();
+        return [lo[0] - 2. * TOL, lo[1] - 2. * TOL, hi[0] + 2. * TOL, hi[1] + 2. * TOL];
+    }
+    let grow = g.width / 2.0 + 2.0 * TOL;
+    [g.a[0].min(g.b[0]) - grow, g.a[1].min(g.b[1]) - grow, g.a[0].max(g.b[0]) + grow, g.a[1].max(g.b[1]) + grow]
 }
 
 fn tile(v: f64) -> i64 {

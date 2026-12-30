@@ -124,6 +124,7 @@ pub enum Op {
 }
 
 /// A schedule keeps the elements whose `field` holds `op` to `value` (text in any case).
+/// Equals also accepts a nonempty array of alternative text values for this one field.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Filter {
@@ -176,6 +177,16 @@ pub struct SheetIndex {
     pub title_row: Option<f64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub column_rules: bool,
+    /// Use the first row for column captions instead of a separate table title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omit_title: bool,
+    /// On paper, put each level above its rooms. The underlying detail
+    /// rows retain their level, editable values and element references.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub level_headings: bool,
+    /// Heading and body alignment in each column, centred when absent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alignment: Vec<[crate::table::Align; 2]>,
     pub widths: Vec<f64>,
     pub sheets: Vec<crate::ids::Guid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +194,26 @@ pub struct SheetIndex {
 }
 
 impl SheetIndex {
+    /// One unruled cell is the grouped result itself. Its sum must not
+    /// be repeated underneath it as a separate grand total.
+    pub fn single_quantity(&self, sc: &Schedule) -> bool {
+        sc.grouped
+            && sc.sort.is_empty()
+            && !self.column_rules
+            && !self.level_headings
+            && self.widths.len() == 1
+            && matches!(sc.of.as_str(), "room" | "region")
+            && matches!(sc.fields.as_slice(), [f] if f.total && !f.subtotal && f.formula.is_none() && matches!(f.name.as_str(), "Area" | "Volume"))
+    }
+
+    pub fn groups_levels(&self, sc: &Schedule) -> bool {
+        self.level_headings
+            && !sc.grouped
+            && sc.fields.first().is_some_and(|f| f.name == "Level" && f.formula.is_none())
+            && sc.sort.first().is_none_or(|s| s.field == "Level")
+            && sc.fields.iter().all(|f| !f.subtotal)
+    }
+
     fn order(&self, m: &Model) -> BTreeMap<Id, usize> {
         let current = self.folder.and_then(|g| m.browser.find(g)).and_then(|(tree, path)| m.browser.at(tree, &path));
         if let Some(folder) = current {
@@ -1341,7 +1372,8 @@ pub fn holding(k: Kind) -> &'static str {
 /// totals of numbers; filtering and sorting by its fields, filters comparing what the field holds.
 pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
     if let Some(index) = &sc.sheet_index
-        && (!(sc.category() == "sheet" || (sc.category() == "room" && index.sheets.is_empty() && index.folder.is_none()))
+        && (!(sc.category() == "sheet"
+            || ((sc.category() == "room" || sc.category() == "region") && index.sheets.is_empty() && index.folder.is_none()))
             || index.title.chars().count() > MAX_TEXT
             || index.font.chars().count() > MAX_TEXT
             || !(0.1..=100.).contains(&index.size)
@@ -1350,6 +1382,8 @@ pub fn check(m: &Model, sc: &Schedule) -> Result<(), String> {
             || !(index.title_size.unwrap_or(index.size)..=500.).contains(&index.title_row.unwrap_or(index.row))
             || index.metrics.as_ref().is_some_and(|m| !(0.9..=1.1).contains(&m.cap) || !(0.0..=1.5).contains(&m.baseline))
             || !(1..=MAX_FIELDS).contains(&index.widths.len())
+            || index.level_headings && sc.category() != "room"
+            || !index.alignment.is_empty() && index.alignment.len() != index.widths.len()
             || index.widths.iter().any(|w| !(1.0..=5000.).contains(w))
             || index.sheets.len() > 100_000)
     {
@@ -1482,6 +1516,9 @@ fn check_filter(flt: &Filter, kinds: &BTreeMap<&str, Kind>, unknown: &dyn Fn(&st
             Value::String(s) => s.chars().count() <= MAX_TEXT,
             v => v.as_f64().is_some_and(|x| x.is_finite() && x.abs() <= MAX_COORD),
         },
+        (Op::Equals, Kind::Text, Value::Array(values)) => {
+            (1..=MAX_FIELDS).contains(&values.len()) && values.iter().all(|v| v.as_str().is_some_and(|s| s.chars().count() <= MAX_TEXT))
+        }
         (_, Kind::Text, Value::String(s)) => s.chars().count() <= MAX_TEXT,
         (_, Kind::YesNo, Value::Bool(_)) => true,
         (_, Kind::Number | Kind::Length | Kind::Area | Kind::Volume, v) => {
@@ -2189,7 +2226,7 @@ fn table_of(m: &Model, sc: &Schedule, made: &mut dyn FnMut(&rows::Maker) -> Vec<
         index: index.as_ref(),
     });
     let summed = |f: &Field| f.total || (f.formula.is_none() && f.name == "Count");
-    let totals = fields.iter().any(|f| f.total).then(|| {
+    let totals = (fields.iter().any(|f| f.total) && !sc.sheet_index.as_ref().is_some_and(|index| index.single_quantity(sc))).then(|| {
         let total = |i: usize| sum(rows.iter().filter_map(|r| r.cells.get(i)));
         fields.iter().enumerate().map(|(i, f)| if f.total { total(i) } else { Value::Null }).collect()
     });
@@ -2274,6 +2311,12 @@ fn sum<'a>(values: impl Iterator<Item = &'a Value>) -> Value {
 fn keeps(f: &Filter, v: &Value, kind: Option<Kind>, units: Units) -> bool {
     let empty = v.is_null() || v.as_str() == Some("");
     let text = |v: &Value| cell(v).to_lowercase();
+    if f.op == Op::Equals
+        && let Value::Array(values) = &f.value
+    {
+        let actual = text(v);
+        return !empty && values.iter().any(|value| text(value) == actual);
+    }
     let (a, b) = (text(v), text(&f.value));
     let numbers = (v.as_f64(), f.value.as_f64(), kind.filter(|k| *k != Kind::Text));
     let order = || match numbers {
