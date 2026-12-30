@@ -3430,13 +3430,18 @@ pub(crate) fn pixels_that_may_differ() -> usize {
 /// (`PixelJitProgram::ClassifyVars`) and took the test binary down in about one run in five.
 #[cfg(test)]
 pub(crate) fn alone_on(kind: wgpu::DeviceType) {
-    use std::sync::{Mutex, MutexGuard, PoisonError};
-    static SOFTWARE: Mutex<()> = Mutex::new(());
+    static SOFTWARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    take_card(kind, &SOFTWARE);
+}
+
+#[cfg(test)]
+fn take_card(kind: wgpu::DeviceType, software: &'static std::sync::Mutex<()>) {
+    use std::sync::{MutexGuard, PoisonError};
     thread_local!(static HELD: std::cell::RefCell<Option<MutexGuard<'static, ()>>> = const { std::cell::RefCell::new(None) });
     if kind == wgpu::DeviceType::Cpu {
         HELD.with_borrow_mut(|held| {
             if held.is_none() {
-                *held = Some(SOFTWARE.lock().unwrap_or_else(PoisonError::into_inner));
+                *held = Some(software.lock().unwrap_or_else(PoisonError::into_inner));
             }
         });
     }
@@ -3559,28 +3564,27 @@ mod tests {
     #[test]
     fn a_software_card_is_one_test_s_until_its_thread_ends_and_a_real_one_is_shared() {
         use std::sync::mpsc::channel;
-        use std::time::Duration;
+        use std::sync::{Mutex, TryLockError};
+        // Exercise the same lock in isolation. Other tests may legitimately
+        // draw on the process-wide software card for minutes on a busy runner.
+        static CARD: Mutex<()> = Mutex::new(());
         let (held, holding) = channel();
         let (end, ending) = channel::<()>();
         let first = std::thread::spawn(move || {
-            alone_on(wgpu::DeviceType::Cpu);
-            before_test_instance();
-            alone_on(wgpu::DeviceType::Cpu);
+            take_card(wgpu::DeviceType::Cpu, &CARD);
+            take_card(wgpu::DeviceType::Cpu, &CARD);
             held.send(()).unwrap();
             ending.recv().ok();
         });
         holding.recv().unwrap();
-        std::thread::spawn(|| alone_on(wgpu::DeviceType::DiscreteGpu)).join().unwrap();
-        let (got, getting) = channel();
-        let second = std::thread::spawn(move || {
-            alone_on(wgpu::DeviceType::Cpu);
-            got.send(()).unwrap();
-        });
-        assert!(getting.recv_timeout(Duration::from_millis(200)).is_err(), "two tests held the software card");
+        assert!(matches!(CARD.try_lock(), Err(TryLockError::WouldBlock)));
+        std::thread::spawn(|| take_card(wgpu::DeviceType::DiscreteGpu, &CARD)).join().unwrap();
+        assert!(matches!(CARD.try_lock(), Err(TryLockError::WouldBlock)));
         end.send(()).unwrap();
         first.join().unwrap();
-        getting.recv_timeout(Duration::from_secs(10)).unwrap();
-        second.join().unwrap();
+        assert!(CARD.try_lock().is_ok());
+        std::thread::spawn(|| take_card(wgpu::DeviceType::Cpu, &CARD)).join().unwrap();
+        assert!(CARD.try_lock().is_ok());
     }
 
     /// DirectX 12's FXC compiler refuses a function that can end without returning a value, and a last `discard` is such an end:

@@ -125,6 +125,18 @@ jobs:
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ui-rune/Cargo.toml
           cargo verify all
 
+      - name: Show failing test assertions
+        if: failure() && runner.os == 'Linux' && inputs.verify_all
+        run: |
+          # The runner disappears after this job. Keep the assertion with its test.
+          for file in target/verify/*/*.log; do
+            if [[ -f "$file" ]] && grep -q 'panicked at' "$file"; then
+              echo "::group::$file"
+              grep -m 5 -A 6 'panicked at' "$file" | cut -c 1-300
+              echo "::endgroup::"
+            fi
+          done
+
       # The long platform-independent sweeps run once, on Linux.
       - name: Test with timings
         if: runner.os != 'Linux'
