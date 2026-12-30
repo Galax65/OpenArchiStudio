@@ -8822,7 +8822,7 @@ impl BimApp {
         let picked = if self.tool == Tool::ModifySubElements { self.shape_picked.clone() } else { Vec::new() };
         crate::shape::draw_marks(&p, marks, |a| at(P2(a[0], a[1])), &picked, lit);
         // The creases the drag would leave, dashed over the ones there are.
-        for [a, b] in self.shape_preview.as_ref().map(|f| m.shape_creases(f)).unwrap_or_default() {
+        for [a, b] in self.shape_preview.as_ref().map(|held| m.preview_creases(f, held)).unwrap_or_default() {
             p.extend(egui::Shape::dashed_line(&[at(P2(a[0], a[1])), at(P2(b[0], b[1]))], Stroke::new(1.5, pal().accent), 6.0, 4.0));
         }
         // Each point's height beside it, where it is in sight, and the selection's (an edge's at its middle): a click on one

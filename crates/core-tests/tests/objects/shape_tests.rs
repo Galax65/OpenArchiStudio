@@ -1331,3 +1331,43 @@ fn a_shapes_folding_lines_are_its_creases_no_split_line_makes_and_they_can_be_pi
     ends.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(ends, [P2(4000.0, 3000.0), P2(8000.0, 0.0)]);
 }
+
+#[test]
+fn dragged_survey_shows_the_same_changed_creases_as_the_complete_surface() {
+    use std::collections::BTreeSet;
+    let mut s = Session::new();
+    let points: Vec<_> = (0..1600)
+        .map(|i| {
+            let x = 1000. + (i % 40) as f64 * 1000. + (i * 37 % 381) as f64;
+            let y = 1000. + (i / 40) as f64 * 1000. + (i * 71 % 347) as f64;
+            [x, y, (1500. * (x / 17000.).sin() + 1200. * (y / 23000.).cos()).round()]
+        })
+        .collect();
+    let id =
+        run(&mut s, "toposolid", json!({"boundary":[[0,0],[42000,0],[42000,42000],[0,42000]],"points":points}))["id"].as_u64().unwrap();
+    let m = &s.model;
+    let f = m.shapeable(id).unwrap();
+    let edges = |lines: Vec<[[f64; 3]; 2]>| {
+        lines
+            .into_iter()
+            .map(|line| {
+                let mut pair = line.map(|p| p.map(|v| (v * 100.).round() as i64));
+                pair.sort_unstable();
+                pair
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let was = edges(m.shape_creases(&f));
+    assert!(m.preview_creases(&f, &f).is_empty());
+    for idx in [820, 529, 782] {
+        let from = f.shape.points[idx].at;
+        let mut next = f.clone();
+        next.shape = f.shape.moved(from, from + P2(135., -213.));
+        let got = edges(m.preview_creases(&f, &next));
+        let all = edges(m.shape_creases(&next));
+        let added = all.difference(&was).copied().collect::<BTreeSet<_>>();
+        assert!(!added.is_empty());
+        assert!(got.len() < all.len() / 4, "the preview should be local");
+        assert_eq!(got, added);
+    }
+}

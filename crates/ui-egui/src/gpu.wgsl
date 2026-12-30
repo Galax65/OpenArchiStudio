@@ -380,6 +380,10 @@ fn vs_cast_copy(v: SceneIn, c: InstanceIn) -> CastOut {
     return cast_vertex(moved(v.position, c) + c.at, c.owner, v.normal.w);
 }
 
+// vs_full writes zero depth. The scissor limits the reset to the edited rectangle.
+@fragment
+fn fs_clear_shadow() {}
+
 @fragment
 fn fs_cast(in: CastOut) {
     if g.cut_lo.w > 0.5 && cut_away(in.world) { discard; }

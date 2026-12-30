@@ -411,6 +411,7 @@ struct Mesh {
     /// The edges no flip may take away: the outline's, the holes' and the lines', by `key`.
     fixed: HashSet<(usize, usize)>,
     flips: usize,
+    beside: Vec<usize>,
 }
 
 impl Mesh {
@@ -418,20 +419,70 @@ impl Mesh {
         self.at.get(i).copied().unwrap_or_default()
     }
 
+    /// Triangle `t`, `of` these corners, told to each of them.
+    fn lies_at(&mut self, of: [usize; 3], t: usize) {
+        for i in of {
+            if self.beside.len() <= i {
+                self.beside.resize(self.at.len().max(i + 1), usize::MAX);
+            }
+            if let Some(slot) = self.beside.get_mut(i) {
+                *slot = t;
+            }
+        }
+    }
+
+    /// The first edge the way from `u` to `v` crosses: across from `u` in the triangle at `u` whose corner holds the way.
+    /// Its first end lies to the right of the way, its second to the left. The triangles round `u` are gone through, one
+    /// way and then the other from the hull; all there are, where none of them is known.
+    fn way_out(&self, u: usize, v: usize) -> Option<(usize, usize)> {
+        let (pu, pv) = (self.pt(u), self.pt(v));
+        let across = |t: usize| {
+            let t = self.tris.get(t)?;
+            let k = t.iter().position(|&x| x == u)?;
+            Some((t[(k + 1) % 3], t[(k + 2) % 3]))
+        };
+        let holds = |(a, b): (usize, usize)| orient(pu, self.pt(a), pv) > 0 && orient(pu, pv, self.pt(b)) > 0;
+        if let Some(&first) = self.beside.get(u)
+            && across(first).is_some()
+        {
+            for left in [true, false] {
+                let mut t = first;
+                for _ in 0..self.tris.len() {
+                    let Some((a, b)) = across(t) else { break };
+                    if holds((a, b)) {
+                        return Some((a, b));
+                    }
+                    match self.edges.get(&if left { (u, b) } else { (a, u) }) {
+                        Some(&next) if next != first => t = next,
+                        _ => break,
+                    }
+                }
+            }
+            return None;
+        }
+        (0..self.tris.len()).filter_map(across).find(|e| holds(*e))
+    }
+
     fn add(&mut self, t: [usize; 3]) {
         let k = self.tris.len();
+        self.lies_at(t, k);
         for e in sides(t) {
             self.edges.insert(e, k);
         }
         self.tris.push(t);
     }
 
-    /// The convex hull of the corners triangulated, by a sweep west to east: each corner in turn, past all before it,
+    /// The convex hull of the corners triangulated, by a sweep across them: each corner in turn, past all before it,
     /// joined to every edge of the hull it sees.
     fn sweep(at: Vec<G>) -> Result<Mesh, String> {
         let mut order: Vec<usize> = (0..at.len()).collect();
-        order.sort_by_key(|&i| at.get(i).copied());
-        let mut m = Mesh { at, tris: Vec::new(), edges: HashMap::new(), fixed: HashSet::new(), flips: 0 };
+        // An oblique sweep avoids connecting a whole grid column to each new point.
+        if at.len() >= 128 {
+            order.sort_by_cached_key(|&i| at.get(i).map(|&g| (g.0 * 987 + g.1 * 377, g)));
+        } else {
+            order.sort_by_key(|&i| at.get(i).copied());
+        }
+        let mut m = Mesh { at, tris: Vec::new(), edges: HashMap::new(), fixed: HashSet::new(), flips: 0, beside: Vec::new() };
         let (Some(&o0), Some(&o1)) = (order.first(), order.get(1)) else { return Err("the outline has no area".into()) };
         let Some(k) = (2..order.len()).find(|&k| orient(m.pt(o0), m.pt(o1), m.pt(order[k])) != 0) else {
             return Err("the outline has no area: its corners lie on one line".into());
@@ -450,12 +501,18 @@ impl Mesh {
             let seen: Vec<bool> = (0..n).map(|i| orient(m.pt(hull[i]), m.pt(hull[(i + 1) % n]), pq) < 0).collect();
             let Some(s) = (0..n).find(|&i| seen[i] && !seen[(i + n - 1) % n]) else { return Err(broke()) };
             let mut r = 0;
+            let mut look = Vec::new();
             while r < n && seen[(s + r) % n] {
-                m.add([hull[(s + r + 1) % n], hull[(s + r) % n], q]);
+                let (a, b) = (hull[(s + r + 1) % n], hull[(s + r) % n]);
+                m.add([a, b, q]);
+                look.push((a, b));
                 r += 1;
             }
             if r == n {
                 return Err(broke());
+            }
+            if m.at.len() >= 128 {
+                m.legalize(look)?;
             }
             // The hull from the last edge it sees round to the first, then the new corner.
             let mut next: Vec<usize> = (0..=n - r).map(|i| hull[(s + r + i) % n]).collect();
@@ -497,6 +554,7 @@ impl Mesh {
             if let Some(slot) = self.tris.get_mut(t) {
                 *slot = new;
             }
+            self.lies_at(new, t);
             for e in sides(new) {
                 self.edges.insert(e, t);
             }
@@ -528,14 +586,7 @@ impl Mesh {
             return Ok(());
         }
         let (pu, pv) = (self.pt(u), self.pt(v));
-        // The first edge it crosses: across from `u` in the triangle at `u` whose corner holds the way to `v`. Its `a`
-        // lies to the right of the way, its `b` to the left.
-        let start = self.tris.iter().find_map(|t| {
-            let k = t.iter().position(|&x| x == u)?;
-            let (a, b) = (t[(k + 1) % 3], t[(k + 2) % 3]);
-            (orient(pu, self.pt(a), pv) > 0 && orient(pu, pv, self.pt(b)) > 0).then_some((a, b))
-        });
-        let Some((mut a, mut b)) = start else { return Err(broke()) };
+        let Some((mut a, mut b)) = self.way_out(u, v) else { return Err(broke()) };
         let mut line = VecDeque::new();
         loop {
             line.push_back((a, b));
@@ -699,6 +750,30 @@ mod tests {
             }
         }
         (outline, holes, points)
+    }
+
+    /// The flips a triangulation of `points` takes, and how many it has.
+    fn flips_of(points: &[P2]) -> (usize, usize) {
+        let place = points;
+
+        let at = place.iter().map(|q| ((q.0 * 100.0).round() as i64, (q.1 * 100.0).round() as i64)).collect();
+        let mut m = Mesh::sweep(at).unwrap();
+        m.legalize(m.interior()).unwrap();
+        (m.flips, points.len())
+    }
+
+    #[test]
+    fn a_grid_of_heights_takes_a_few_flips_a_point_whichever_way_it_lies() {
+        // Heights come on a grid, whole rows and columns of them in line: 64 by 64, straight and turned.
+        for degrees in [0.0f64, 30.0, 45.0, 58.28, 90.0, 121.72] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let grid: Vec<P2> = (0..64 * 64)
+                .map(|i| P2((i % 64) as f64 * 1000.0, (i / 64) as f64 * 1000.0))
+                .map(|q| P2(q.0 * cos - q.1 * sin, q.0 * sin + q.1 * cos))
+                .collect();
+            let (flips, n) = flips_of(&grid);
+            assert!(flips <= 12 * n, "turned {degrees} degrees: {flips} flips for {n} points");
+        }
     }
 
     #[test]

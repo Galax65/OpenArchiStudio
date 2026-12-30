@@ -3765,7 +3765,7 @@ impl BimApp {
         let mut labels: Vec<(Pos2, P2, Vec<P2>, String)> = Vec::new();
         if let (Some(f), Some(kept), Some(height)) = (&shaping, &kept, &tops) {
             // The creases the drag would leave, dashed over the ones there are.
-            for [a, b] in preview.as_ref().map(|f| model.shape_creases(f)).unwrap_or_default() {
+            for [a, b] in preview.as_ref().map(|held| model.preview_creases(f, held)).unwrap_or_default() {
                 let (a, b) = (screen(a), screen(b));
                 if a.is_finite() && b.is_finite() {
                     p.extend(egui::Shape::dashed_line(&[a, b], Stroke::new(1.5, pal().accent), 6.0, 4.0));

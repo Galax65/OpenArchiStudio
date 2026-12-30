@@ -227,7 +227,7 @@ struct Uploaded {
     /// An element may own several materials or faces, each with its own slot.
     tint_slots: Vec<(Id, u32)>,
     shadow: wgpu::TextureView,
-    shadow_cut: Option<Cut>,
+    shadows: solar::History,
     lookups: Vec<[u32; 12]>,
     lookup_scale: Option<f64>,
     /// The buffers bound, made again when the segments' buffer is.
@@ -1425,7 +1425,11 @@ impl Gpu {
                     format: DEPTH,
                     depth_write_enabled: Some(true),
                     // Larger is nearer; the first of surfaces as near as each other stays, as in the processor's.
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    depth_compare: Some(if fs == "fs_clear_shadow" {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::Greater
+                    }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
@@ -1451,6 +1455,7 @@ impl Gpu {
         });
         let cast_layout = layout("solar depth", &[Some(&cast_group)]);
         let solar = solar::Pass {
+            clear: pipeline("clear local depth", &cast_layout, "vs_full", "fs_clear_shadow", &[], &[], true),
             own: pipeline("cast", &cast_layout, "vs_cast", "fs_cast", &[Some(vertex_layout.clone())], &[], true),
             copies: pipeline(
                 "cast copies",
@@ -2663,9 +2668,12 @@ impl Gpu {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("openarchistudio-3d") });
         let prepared_ms = timing::elapsed(started);
         timing::stamp(&self.timing, &mut encoder, 0);
-        if shown.solar.is_some() && up.shadow_cut != Some(cut) {
-            self.solar.draw(device, &self.globals, up, &mut encoder)?;
-            up.shadow_cut = Some(cut);
+        let projection = solar::Projection { cut, radius, sun: shown.sunlight };
+        if shown.solar.is_some() && (up.shadows.dirty || up.shadows.projection != Some(projection)) {
+            let next =
+                solar::History { projection: Some(projection), area: projection.footprint(shown, solar::side(device, mesh)), dirty: false };
+            self.solar.draw(device, &self.globals, up, &mut encoder, &next)?;
+            up.shadows = next;
         }
         timing::stamp(&self.timing, &mut encoder, 1);
         // The opaque surfaces, then (when the view sees through any) those seen through, the nearest in front of them: begun
@@ -3114,7 +3122,7 @@ impl Gpu {
         // The elements drawn, and all else a picture was made with, are others.
         up.room = up.room.saturating_add(up.patch_bytes()).min(available.bytes);
         let_go(&mut up.over, None);
-        up.shadow_cut = None;
+        up.shadows.dirty = true;
         (up.tints, up.progress) = (None, None);
         if shown.under.is_none() {
             return Ok(true);
@@ -3320,7 +3328,7 @@ impl Gpu {
             translation: None,
             tint_slots,
             shadow: solar::map(device, mesh),
-            shadow_cut: None,
+            shadows: Default::default(),
             lookups: Vec::new(),
             lookup_scale: None,
             bind: None,
@@ -4926,6 +4934,54 @@ floor {}"#,
             }
         }
         panic!("the nodes never all came");
+    }
+
+    #[test]
+    fn local_shadow_updates_match_full_depth_after_a_move_and_undo() {
+        use openarchistudio_core::view3d::Patched;
+        use serde_json::json;
+        let Some(mut gpu) = headless() else { return };
+        for (lo, hi) in [(11000, 23000), (0, 36000)] {
+            let mut s = Session::new();
+            // Exercise both a local receiver and a slab spanning the whole scene.
+            s.execute("floor", &json!({"boundary":[[lo,lo],[hi,lo],[hi,hi],[lo,hi]]})).unwrap();
+            let mut id = 0;
+            for i in 0..36 {
+                let at = [3000 + 6000 * (i % 6), 3000 + 6000 * (i / 6)];
+                let row = s.execute("structural_column", &json!({"at":at,"height":4500})).unwrap();
+                if i == 14 {
+                    id = row["id"].as_u64().unwrap();
+                }
+            }
+            s.execute("graphic_display_options", &json!({"sun":{"shadows":true,"strength":90}})).unwrap();
+            let before = Arc::clone(&s.model);
+            let look = Look::of_3d(&before);
+            let scene = Arc::new(Scene::for_look_cancellable(&before, &look, &|| false).unwrap());
+            let base = Arc::new(Mesh::new(&scene, &look).unwrap());
+            let cam = scene.fit(AZIMUTH, ELEVATION, 600, 480);
+            let initial = settled(&mut gpu, &base, &cam);
+            let previous = gpu.mesh.as_ref().unwrap().shadows;
+            assert!(previous.projection.is_some());
+            s.execute("move", &json!({"ids":[id],"by":[2000,0]})).unwrap();
+            let Patched::Some(changed) = scene.patched(&before, &s.model, &Look::of_3d, &|| false) else { panic!("expected a local edit") };
+            let patch = Arc::new(Mesh::patched(&base, &changed, &look, &|| false).unwrap().unwrap());
+            let actual = settled(&mut gpu, &patch, &cam);
+            let current = gpu.mesh.as_ref().unwrap().shadows;
+            let side = solar::side(&gpu.device, &base);
+            let region = previous.region(&current, side);
+            if lo != 0 {
+                let [_, _, width, height] = region.expect("a move in the central bay should be local");
+                assert!(width > 0 && height > 0 && width * height < side * side / 2);
+            }
+            // Same buffers, same geometry, force a fresh full depth pass.
+            let up = gpu.mesh.as_mut().unwrap();
+            up.shadows = Default::default();
+            up.progress = None;
+            let full = settled(&mut gpu, &patch, &cam);
+            assert!(actual != initial);
+            assert!(actual == full, "a partial clear must leave exactly the full pass's pixels");
+            assert!(settled(&mut gpu, &base, &cam) == initial, "the old footprint must be restored");
+        }
     }
 
     /// Draws `mesh` through `cam` until the picture is the exact one, and reads it.

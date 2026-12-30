@@ -2,6 +2,23 @@
 
 These examples build editable projects from original text inputs with the same Rust engine as the desktop. They use fictional data and the built-in library. Generation works offline with a built CLI. Run the commands from the repository root. The output under `target/` is disposable.
 
+## Editing and sheet navigation
+
+From the repository root, run the core example for an office tower, a scrambled mesh and a survey.
+It prints median and p95 times in milliseconds, the pick count, clipboard size and mesh counts.
+Pass a native project containing a straight wall after `--` to time the same selection and copy operations on it.
+
+```sh
+cargo run --locked --offline -p openarchistudio-core --example interaction
+cargo run --locked --offline -p openarchistudio-cli -- run --script samples/interaction.txt --save target/interaction.arch
+cargo run --locked --offline -p openarchistudio -- --bench samples/interaction.scenario --bench-out target/interaction.json
+```
+
+The desktop scenario moves a column in 3D with sun shadows enabled, undoes the move and navigates an A1 sheet.
+Check that the column and its shadow return to their original positions and the plan remains visible on the sheet.
+Compare the same build profile and viewport size. Use the per-step CPU and frame times, peak memory and the
+screenshots in `target/`. The project generator reports the numeric column and sheet IDs used by the scenario.
+
 ## From plan to printed sheet
 
 ```sh

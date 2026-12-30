@@ -1,6 +1,6 @@
 //! What is near a pixel of a scene: the corner a picked point snaps to, the edge a dimension measures, the face in front.
 //! Found among the triangles near the line of sight through it, in a hierarchy of boxes over the scene's triangles (in runs
-//! of at most [`RUN`] of one element, in their order), made once for every camera when a pick first asks; not by projecting every triangle of the
+//! of at most [`RUN`] of one element, grouped by location), made once for every camera when a pick first asks; not by projecting every triangle of the
 //! model again at every move of the pointer. [`Scene::corner_near`], [`Scene::edge_near`] and the pick behind them ask it.
 
 use super::Camera;
@@ -52,6 +52,8 @@ const RUN: usize = 16;
 pub struct Near {
     bvh: gpu::Bvh,
     starts: Vec<u32>,
+    // Only scattered meshes need a permutation. A compact element keeps its original run.
+    order: Vec<(usize, Vec<u32>)>,
 }
 
 /// What is in front at each of a square of pixels: how near, and which triangle.
@@ -66,10 +68,74 @@ fn in_order(window: Window) -> Vec<usize> {
 }
 
 impl Near {
-    fn run(&self, r: usize) -> std::ops::Range<usize> {
+    fn run(&self, r: usize) -> impl Iterator<Item = usize> + '_ {
         let at = |k: usize| self.starts.get(k).map_or(0, |s| *s as usize);
-        at(r)..at(r + 1).max(at(r))
+        let start = at(r);
+        let k = self.order.partition_point(|(from, _)| *from <= start);
+        let sorted = self.order.get(k.wrapping_sub(1)).and_then(|(from, ids)| ids.get(start - from..));
+        (start..at(r + 1)).map(move |i| sorted.and_then(|ids| ids.get(i - start)).map_or(i, |n| *n as usize))
     }
+}
+
+/// A component's triangles usually arrive in compact runs already. Sample eight
+/// runs across the element, comparing the extent of each run's centres with the
+/// extent of all samples. Sorting helps when most boxes cover much of the mesh.
+fn scattered(tris: &super::tris::Tris, first: usize, len: usize) -> bool {
+    if len < 1024 {
+        return false;
+    }
+    let empty = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let extent = |(lo, hi): (P3, P3)| (0..3).map(|k| hi[k] - lo[k]).sum::<f64>();
+    let (mut all, mut total) = (empty, 0.);
+    for n in 0..8 {
+        let start = first + (len / RUN - 1) * n / 7 * RUN;
+        let mut run = empty;
+        for offset in [0, RUN / 3, 2 * RUN / 3, RUN - 1] {
+            let Some(t) = tris.get(start + offset) else { return false };
+            for k in 0..3 {
+                let v = t.p[0][k] + t.p[1][k] + t.p[2][k];
+                run.0[k] = run.0[k].min(v);
+                run.1[k] = run.1[k].max(v);
+            }
+        }
+        total += extent(run);
+        for k in 0..3 {
+            all.0[k] = all.0[k].min(run.0[k]);
+            all.1[k] = all.1[k].max(run.1[k]);
+        }
+    }
+    total > 8. * 0.4 * extent(all)
+}
+
+/// Puts `among`, triangles of one element, in order of where they lie, along a curve that keeps near what is near: a
+/// survey's come in the order its points were read, and sixteen in a row of those may be strewn over all of its ground, a
+/// box round them that every line of sight meets.
+fn by_place(tris: &super::tris::Tris, among: &mut [u32]) {
+    let middle = |i: u32| tris.get(i as usize).map_or([0.0; 3], |t| [0, 1, 2].map(|a| (t.p[0][a] + t.p[1][a] + t.p[2][a]) / 3.0));
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for &i in among.iter() {
+        let p = middle(i);
+        for a in 0..3 {
+            (lo[a], hi[a]) = (lo[a].min(p[a]), hi[a].max(p[a]));
+        }
+    }
+    let wide = (0..3).map(|a| hi[a] - lo[a]).fold(0.0, f64::max);
+    if !(wide.is_finite() && wide > 0.0) {
+        return;
+    }
+    // Each of the three taking every third bit, 21 bits each.
+    let spread = |mut v: u64| {
+        v = (v | v << 32) & 0x001f_0000_0000_ffff;
+        v = (v | v << 16) & 0x001f_0000_ff00_00ff;
+        v = (v | v << 8) & 0x100f_00f0_0f00_f00f;
+        v = (v | v << 4) & 0x10c3_0c30_c30c_30c3;
+        (v | v << 2) & 0x1249_2492_4924_9249
+    };
+    let key = |i: u32| {
+        let p = middle(i);
+        (0..3).fold(0u64, |out, a| out | spread(((p[a] - lo[a]) / wide * 2_097_151.0) as u64) << a)
+    };
+    among.sort_by_cached_key(|&i| (key(i), i));
 }
 
 /// Scenes of fewer triangles are looked through whole, which costs less; in tests every scene has a hierarchy.
@@ -109,16 +175,33 @@ impl Scene {
             let count = self.tris.len();
             // A run ends after RUN triangles, and where the next is another element's.
             let mut starts: Vec<u32> = Vec::with_capacity(count / 4 + 2);
-            let mut owner = None;
-            for (i, t) in self.tris.iter().enumerate() {
-                let last = starts.last().map_or(0, |s| *s as usize);
-                if starts.is_empty() || i - last >= RUN || owner != Some(t.owner) {
-                    starts.push(i as u32);
+            let mut order = Vec::new();
+            let mut add = |range: std::ops::Range<usize>| {
+                starts.extend(range.clone().step_by(RUN).map(|i| i as u32));
+                if scattered(&self.tris, range.start, range.len()) {
+                    let mut ids = (range.start as u32..range.end as u32).collect::<Vec<_>>();
+                    by_place(&self.tris, &mut ids);
+                    order.push((range.start, ids));
                 }
-                owner = Some(t.owner);
+            };
+            if self.spans.is_empty() {
+                let mut owner = None;
+                let mut start = 0;
+                for (i, (id, _)) in self.tris.finishes().enumerate() {
+                    if owner != Some(id) {
+                        add(start..i);
+                        start = i;
+                        owner = Some(id);
+                    }
+                }
+                add(start..count);
+            } else {
+                for span in &self.spans {
+                    add(span.at.clone());
+                }
             }
             starts.push(count as u32);
-            let mut near = Near { bvh: gpu::Bvh::empty(), starts };
+            let mut near = Near { bvh: gpu::Bvh::empty(), starts, order };
             let run = |r: usize| -> (P3, P3) {
                 let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
                 for i in near.run(r) {
@@ -433,5 +516,38 @@ impl Scene {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spatial_runs_keep_original_triangle_ids_and_owner_boundaries() {
+        let scene = Scene::bare(
+            (0..2064)
+                .map(|i| {
+                    let k = (i * 977) % 2048;
+                    let (x, y) = ((k % 64) as f64 * 100., (k / 64) as f64 * 100.);
+                    Tri { owner: if i < 2048 { 7 } else { 8 }, p: [[x, y, 0.], [x + 99., y, 0.], [x, y + 99., 0.]], ..Default::default() }
+                })
+                .collect(),
+        );
+        let near = scene.near().unwrap();
+        let mut all = Vec::new();
+        for r in 0..near.starts.len() - 1 {
+            let group = near.run(r).collect::<Vec<_>>();
+            assert!(group.iter().all(|i| (*i < 2048) == (group[0] < 2048)));
+            all.extend(group);
+        }
+        assert!(!all.is_sorted());
+        all.sort_unstable();
+        assert!(all.into_iter().eq(0..scene.tris.len()));
+        let cam = scene.fit(30., 45., 320, 240);
+        let look = crate::graphics::Look::default();
+        for x in (10..310).step_by(7) {
+            let at = (x as f64, 120.);
+            assert_eq!(scene.hit(&cam, at, &look), scene.hit_every(&cam, at, &look));
+        }
     }
 }

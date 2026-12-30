@@ -16,6 +16,11 @@ LICENSE-APACHE. Separate terms and notices apply to third-party material.
 Additional changes after the upstream base include browser and localization
 work by dansity, dronov-dmitry and streletskiy.
 
+Performance improvements adapt BIMCraft changes 1f429dcf1e, 55746ca32d,
+d61d0566d1, 6fa9672fb6 and 170e1cbcf9 under the MIT license. Work on
+sheet rendering and local shadow updates also draws on the approaches
+in 9db95e1764, 235662744 and 5d5de80bf.
+
 OpenArchiStudio contributors changed the desktop workspace, project formats,
 library tools, import, drawing and publishing workflows, among other parts.
 

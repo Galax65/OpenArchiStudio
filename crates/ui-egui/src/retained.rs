@@ -261,6 +261,7 @@ impl egui_wgpu::CallbackTrait for Draw {
 /// All but the drawing that the triangles depend on: what a frame or a worker makes them for.
 #[derive(Clone, Copy)]
 pub(crate) struct Look {
+    paper_scale: Option<f32>,
     origin: egui::Pos2,
     clip: egui::Rect,
     pixels_per_point: f32,
@@ -276,6 +277,7 @@ impl Look {
     /// A canvas whose top left is `origin`, painted through `p`.
     pub(crate) fn now(ctx: &Context, p: &Painter, origin: egui::Pos2, hide: Option<Id>, thin: bool) -> Look {
         Look {
+            paper_scale: None,
             origin,
             clip: p.clip_rect(),
             pixels_per_point: ctx.pixels_per_point(),
@@ -308,13 +310,13 @@ impl Look {
     }
 
     fn place(&self) -> Place {
-        Place { hide: self.hide, ..Place::at(self.origin) }
+        Place { origin: self.origin, k: self.paper_scale.unwrap_or(1.), paper: self.paper_scale.is_some(), hide: self.hide }
     }
 
     /// How far round the canvas triangles are made: half of it again each way, so a pan shows what is there before the exact drawing
     /// comes. What lies past the clip is cut by the scissor, so the pixels on the canvas don't change.
     fn reach(&self) -> egui::Rect {
-        self.clip.expand2(self.clip.size() / 2.0)
+        if self.paper_scale.is_some() { egui::Rect::EVERYTHING } else { self.clip.expand2(self.clip.size() / 2.0) }
     }
 }
 
@@ -519,51 +521,10 @@ impl Retained {
                 self.built += 1;
             }
         }
-        match self.kept.as_ref() {
-            Some((old, Kept::Mesh(mesh, _))) => {
-                if pictures.len() != mesh.pictures.len() {
-                    return false;
-                }
-                let vectors = |runs: std::ops::Range<usize>| {
-                    if runs.is_empty() {
-                        return;
-                    }
-                    let draw = Draw {
-                        pipeline: Arc::clone(pipeline),
-                        mesh: Arc::clone(mesh),
-                        runs,
-                        k: at.k,
-                        moved: if moved { at.origin - old.look.origin * at.k } else { egui::Vec2::ZERO },
-                    };
-                    p.add(egui_wgpu::Callback::new_paint_callback(p.clip_rect(), draw));
-                };
-                let mut first = 0;
-                if !pictures.is_empty() {
-                    let set = selected.iter().copied().collect();
-                    let mut textures = pictures.iter();
-                    for &(end, i) in &mesh.pictures {
-                        vectors(first..end);
-                        canvas::paint_prim(
-                            &mut |shape| {
-                                p.add(shape);
-                            },
-                            p.clip_rect(),
-                            at,
-                            (&d.prims[i], d.owners[i], d.parts[i]),
-                            &set,
-                            hovered,
-                            thin,
-                            &mut textures,
-                        );
-                        first = end;
-                    }
-                }
-                vectors(first..mesh.runs.len());
-                true
-            }
-            Some((_, Kept::Nothing)) => true,
-            _ => false,
-        }
+        let Some((old, kept)) = self.kept.as_ref() else {
+            return false;
+        };
+        draw_layers(pipeline, p, at, d, selected, hovered, thin, pictures, old, kept)
     }
 
     /// What a worker made takes the place of what is kept.
@@ -578,6 +539,168 @@ impl Retained {
             Some((_, Kept::Mesh(_, tinted))) => (tinted.selected.clone(), tinted.hovered),
             _ => (Vec::new(), None),
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_layers(
+    pipeline: &Arc<Pipeline>,
+    p: &Painter,
+    at: Place,
+    d: &Arc<Drawing>,
+    selected: &[Id],
+    hovered: Option<Id>,
+    thin: bool,
+    pictures: &[egui::TextureId],
+    old: &Key,
+    kept: &Kept,
+) -> bool {
+    let scale = at.k / old.look.paper_scale.unwrap_or(1.0);
+    match kept {
+        Kept::Mesh(mesh, _) => {
+            if pictures.len() != mesh.pictures.len() {
+                return false;
+            }
+            let vectors = |runs: std::ops::Range<usize>| {
+                if runs.is_empty() {
+                    return;
+                }
+                let draw = Draw {
+                    pipeline: Arc::clone(pipeline),
+                    mesh: Arc::clone(mesh),
+                    runs,
+                    k: scale,
+                    moved: at.origin - old.look.origin * scale,
+                };
+                p.add(egui_wgpu::Callback::new_paint_callback(p.clip_rect(), draw));
+            };
+            let mut first = 0;
+            if !pictures.is_empty() {
+                let set = selected.iter().copied().collect();
+                let mut textures = pictures.iter();
+                for &(end, i) in &mesh.pictures {
+                    vectors(first..end);
+                    canvas::paint_prim(
+                        &mut |shape| {
+                            p.add(shape);
+                        },
+                        p.clip_rect(),
+                        at,
+                        (&d.prims[i], d.owners[i], d.parts[i]),
+                        &set,
+                        hovered,
+                        thin,
+                        &mut textures,
+                    );
+                    first = end;
+                }
+            }
+            vectors(first..mesh.runs.len());
+            true
+        }
+        Kept::Nothing => true,
+        _ => false,
+    }
+}
+
+/// A sheet's vectors live in paper coordinates between pans. Build the exact
+/// zoom on a worker once the wheel stops (BIMCraft 9db95e1764, MIT).
+#[derive(Default)]
+pub(crate) struct Sheet {
+    worker: Option<crate::view_worker::Latest<SheetJob, Made>>,
+    requested: Option<Look>,
+    current: Option<Made>,
+    motion: Option<(f32, egui::Pos2, f64)>,
+}
+
+struct SheetJob {
+    pipeline: Arc<Pipeline>,
+    drawing: Arc<Drawing>,
+    look: Look,
+    selected: Vec<Id>,
+    hovered: Option<Id>,
+}
+
+impl Sheet {
+    pub(crate) fn busy(&self) -> bool {
+        self.worker.as_ref().is_some_and(|w| w.busy())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint(
+        &mut self,
+        ctx: &Context,
+        pipeline: &Arc<Pipeline>,
+        p: &Painter,
+        at: Place,
+        d: &Arc<Drawing>,
+        selected: &[Id],
+        hovered: Option<Id>,
+        thin: bool,
+        pictures: &[egui::TextureId],
+    ) -> bool {
+        if p.opacity() != 1.0 || !at.k.is_finite() || at.k <= 0.0 {
+            return false;
+        }
+        let mut look = Look::now(ctx, p, at.origin, at.hide, thin);
+        look.paper_scale = Some(at.k);
+        let now = ctx.input(|i| i.time);
+        if self.motion.is_some_and(|(k, origin, _)| k != at.k || origin != at.origin) {
+            self.motion = Some((at.k, at.origin, now));
+        }
+        let (_, _, since) = *self.motion.get_or_insert((at.k, at.origin, now - 1.));
+        let delay = 0.12 - (now - since);
+        let worker = self.worker.get_or_insert_with(|| {
+            let wake = ctx.clone();
+            crate::view_worker::Latest::new(
+                |job: SheetJob, cancel| make(&job.pipeline, job.drawing, job.look, &job.selected, job.hovered, &|| cancel.cancelled()),
+                move || wake.request_repaint(),
+            )
+        });
+        if let Some(done) = worker.take()
+            && Arc::ptr_eq(&done.key.drawing, d)
+        {
+            self.current = Some(done);
+        }
+        if worker.take_error().is_some() {
+            self.requested = None;
+        }
+        let mut paint = false;
+        let mut need_tint = false;
+        if let Some(made) = &mut self.current
+            && Arc::ptr_eq(&made.key.drawing, d)
+            && made.key.look.same_ink(&look)
+        {
+            if let Kept::Mesh(mesh, tinted) = &mut made.kept
+                && (tinted.selected != selected || tinted.hovered != hovered)
+            {
+                need_tint = !retint(pipeline, &made.key, mesh, tinted, selected, hovered);
+            }
+            if !need_tint {
+                paint = draw_layers(pipeline, p, at, d, selected, hovered, thin, pictures, &made.key, &made.kept);
+            }
+        }
+        // A whole viewport can change tint as a pan begins. Rebuild that
+        // immediately, even while the exact position and scale can wait.
+        let urgent = need_tint && !worker.busy();
+        if delay > 0. && !urgent && self.current.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(delay.min(0.12)));
+        } else if urgent
+            || self.requested.as_ref().is_none_or(|old| {
+                !old.same_ink(&look) || old.paper_scale != look.paper_scale || (old.origin != look.origin && !worker.busy())
+            })
+        {
+            self.requested = Some(look);
+            worker.request(SheetJob { pipeline: Arc::clone(pipeline), drawing: Arc::clone(d), look, selected: selected.to_vec(), hovered });
+        }
+        // A shared queue may have been full. Keep trying without replacing its pending input.
+        if worker.start().is_err() {
+            self.requested = None;
+        }
+        if worker.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(75));
+        }
+        paint
     }
 }
 
@@ -1041,6 +1164,32 @@ mod tests {
         assert!(paint(true) == expected);
         assert!(paint(true) == expected);
         assert_eq!(kept.built, 1);
+
+        // A sheet can reuse the same buffers even when its origin changes.
+        let mut sheet = Sheet::default();
+        for offset in [0., 24., -16.] {
+            let at = Place { origin: pos2(offset, 0.), paper: true, k: 1.25, hide: None };
+            let mut draw = |retain| {
+                frame(&card, format, 1., Rect::from_min_max(pos2(40., 20.), pos2(300., 200.)), |p, ctx| {
+                    let textures = [Color32::RED, Color32::GREEN]
+                        .map(|c| ctx.load_texture("sheet", egui::ColorImage::filled([2, 2], c), egui::TextureOptions::NEAREST));
+                    let pictures = textures.each_ref().map(egui::TextureHandle::id);
+                    if retain {
+                        if sheet.current.is_none() {
+                            let mut look = Look::now(ctx, p, at.origin, None, false);
+                            look.paper_scale = Some(at.k);
+                            sheet.current = make(&pipeline, Arc::clone(&d), look, &[owner], None, &|| false);
+                            sheet.requested = Some(look);
+                        }
+                        assert!(sheet.paint(ctx, &pipeline, p, at, &d, &[owner], None, false, &pictures));
+                        assert!(!sheet.busy());
+                    } else {
+                        canvas::paint(p, at, &d, &[owner], None, false, &pictures);
+                    }
+                })
+            };
+            assert!(draw(false) == draw(true), "sheet pictures after a pan by {offset}");
+        }
     }
 
     #[test]

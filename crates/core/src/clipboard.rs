@@ -325,7 +325,7 @@ pub fn copy(m: &Model, ids: &[Id], view: Option<Id>) -> Result<Copied, String> {
         ids: take.iter().copied().collect(),
     };
     let mut clip = m.clone();
-    clip.elements.retain(|id, _| keep.contains(id));
+    clip.elements.retain_ids(|id| keep.contains(id));
     crate::solid_operations::retain(&mut clip, |g| m.elements.id(*g).is_some_and(|id| keep.contains(&id)));
     clip.trim_source_inputs();
     clip.trim_selection_groups();

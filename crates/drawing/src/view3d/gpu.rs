@@ -542,6 +542,8 @@ pub struct Mesh {
 /// The mesh a patch's lies over, as a card holds it already.
 #[derive(Clone)]
 pub struct Under {
+    /// Old and new extents together, in model coordinates, for rebuilding local cast shadows.
+    pub changed_bounds: Option<[P3; 2]>,
     pub mesh: Arc<Mesh>,
     /// The elements it isn't drawn or picked for: made again in the patch, or not there any more.
     pub gone: Arc<BTreeSet<Id>>,
@@ -559,6 +561,19 @@ fn bounds<'a>(points: impl Iterator<Item = &'a P3>) -> Option<(P3, P3)> {
 }
 
 impl Mesh {
+    /// Both parts of the vertex buffer follow the original triangle indices.
+    /// Bit 24 of the colour becomes the skip bit of vs_cast on upload.
+    fn casters(&self, span: &super::Span) -> impl Iterator<Item = [f32; 3]> + '_ {
+        let middle = self.clear_from / 3;
+        let range = span.at.clone();
+        [0..middle, middle..self.tris.len()].into_iter().flat_map(move |part| {
+            let tris = &self.tris[part.clone()];
+            let start = part.start + tris.partition_point(|t| (t.key as usize) < range.start);
+            let end = part.start + tris.partition_point(|t| (t.key as usize) < range.end);
+            self.vertices[3 * start..3 * end].iter().filter(|v| v.color & (1 << 24) == 0).map(|v| v.position)
+        })
+    }
+
     /// The mesh of what `look` shows of `scene`, or what a card can't draw of it as the CPU picture does.
     pub fn new(scene: &Scene, look: &Look) -> Result<Mesh, String> {
         Self::new_cancellable(scene, look, &|| false).and_then(|mesh| mesh.ok_or_else(|| "mesh build was cancelled".into()))
@@ -610,7 +625,25 @@ impl Mesh {
         }
         let pool = (scene.tris.len() >= 65_536).then(super::render_pool).flatten();
         let Some(mut mesh) = Self::build_over(scene, look, cancelled, true, (pool, Some(base)))? else { return Ok(None) };
-        mesh.under = Some(Under { mesh: Arc::clone(base), gone: Arc::clone(&under.gone) });
+        let changed_bounds = mesh.solar.and_then(|_| {
+            // A colour or texture edit can replace an entire floor without changing
+            // any depth. Compare only the replaced runs, in the card's precision.
+            // Instances use local coordinates, so include their whole world box.
+            let placed = |s: &Scene, span: &super::Span| {
+                let from = s.placements.partition_point(|(first, _)| *first < span.at.start);
+                s.placements.get(from).is_some_and(|(first, _)| *first < span.at.end)
+            };
+            let edited = under.gone.iter().map(|&id| (under.scene.span(id), scene.span(id)));
+            let added = scene.spans.iter().filter(|s| !under.gone.contains(&s.id)).map(|s| (None, Some(s)));
+            let changed = edited.chain(added).filter(|&(old, new)| {
+                old.is_some_and(|o| placed(&under.scene, o))
+                    || new.is_some_and(|n| placed(scene, n))
+                    || !old.into_iter().flat_map(|s| base.casters(s)).eq(new.into_iter().flat_map(|s| mesh.casters(s)))
+            });
+            let spans = changed.flat_map(|(old, new)| old.into_iter().chain(new)).filter(|s| !s.at.is_empty());
+            bounds(spans.flat_map(|s| s.bounds.iter())).map(|(lo, hi)| [lo, hi])
+        });
+        mesh.under = Some(Under { mesh: Arc::clone(base), gone: Arc::clone(&under.gone), changed_bounds });
         Ok(Some(mesh))
     }
 

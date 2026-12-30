@@ -1,0 +1,6 @@
+# Synthetic multistorey office, a freestanding column and a sheet for measuring local edits.
+highrise {"storeys":8}
+structural_column {"at":[15500,15400],"height":4100}
+graphic_display_options {"sun":{"shadows":true,"strength":85}}
+sheet {"number":"P-01","name":"Office plan","title_block":"none","size":"A1"}
+place {"sheet":"P-01","view":"Level 1","at":[410,300],"scale":75}

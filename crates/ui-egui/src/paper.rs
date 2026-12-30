@@ -31,6 +31,7 @@ mod rename;
 /// dragged from a screen position at the initial zoom.
 #[derive(Default)]
 pub struct Papers {
+    vectors: crate::retained::Sheet,
     drawn: Option<(Arc<Model>, Id, Arc<Drawing>)>,
     sources: Sources,
     linked: Option<Id>,
@@ -168,6 +169,7 @@ impl Papers {
         if self.linked == Some(id) && self.drawn.as_ref().is_some_and(|(_, shown, _)| *shown == id) {
             self.drawn = None;
             self.plans = None;
+            self.vectors = Default::default();
             self.ink = None;
             self.pictures.clear();
             self.linked = None;
@@ -184,6 +186,7 @@ impl Papers {
             self.drawn = None;
             self.previous = None;
             self.plans = None;
+            self.vectors = Default::default();
             self.ink = None;
             self.pictures.clear();
             self.linked = None;
@@ -203,6 +206,7 @@ impl Papers {
     ) {
         let old = self.drawn.replace((Arc::clone(model), id, drawing));
         let plans = std::mem::replace(&mut self.plans, plans);
+        self.vectors = Default::default();
         let ink = std::mem::replace(&mut self.ink, ink);
         let pictures = std::mem::replace(&mut self.pictures, pictures);
         let eligible = std::mem::replace(&mut self.reusable, reusable);
@@ -229,7 +233,7 @@ impl Papers {
     }
 
     pub(crate) fn busy(&self) -> bool {
-        self.worker.as_ref().is_some_and(|w| w.busy())
+        self.vectors.busy() || self.worker.as_ref().is_some_and(|w| w.busy())
     }
     pub(crate) fn owners(&self, m: &Arc<Model>, id: Id) -> Option<Arc<Drawing>> {
         self.drawn.as_ref().filter(|(active, key, _)| *key == id && Arc::ptr_eq(m, active)).map(|(_, _, d)| Arc::clone(d))
@@ -354,6 +358,7 @@ impl BimApp {
                 self.paper.drawn = None;
                 self.paper.plans = None;
                 self.paper.previous = None;
+                self.paper.vectors = Default::default();
                 self.paper.ink = None;
                 self.paper.worker = None;
                 self.paper.pending = None;
@@ -509,14 +514,19 @@ impl BimApp {
         p.rect_filled(rect, 0.0, pal().desk);
         let sheet_rect = Rect::from_two_pos(at.origin, rect.min + vec2(view.px(P2(size.0, 0.0)).0, view.px(P2(size.0, 0.0)).1));
         p.rect(sheet_rect, 0.0, Color32::WHITE, Stroke::new(1.0, pal().border), StrokeKind::Outside);
-        if let Some(frame) = &self.paper.ink
-            && frame.matches(&screen, &self.selection, hovered)
-            && p.opacity() == 1.
-        {
-            frame.paint(&p);
-        } else {
-            let pictures: Vec<TextureId> = self.paper.pictures.iter().map(TextureHandle::id).collect();
-            paint(&p, at, &d, &self.selection, hovered, self.thin, &pictures);
+        let pictures: Vec<TextureId> = self.paper.pictures.iter().map(TextureHandle::id).collect();
+        let kept = self.card.canvas().is_some_and(|pipeline| {
+            self.paper.vectors.paint(ui.ctx(), &pipeline, &p, at, &d, &self.selection, hovered, self.thin, &pictures)
+        });
+        if !kept {
+            if let Some(frame) = &self.paper.ink
+                && frame.matches(&screen, &self.selection, hovered)
+                && p.opacity() == 1.
+            {
+                frame.paint(&p);
+            } else {
+                paint(&p, at, &d, &self.selection, hovered, self.thin, &pictures);
+            }
         }
         if let Some(s) = openarchistudio_core::browser::layouts::settings(&model, id) {
             let [left, bottom, right, top] = s.area(size);

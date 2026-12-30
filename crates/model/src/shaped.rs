@@ -242,3 +242,5 @@ fn plan_key(f: &Floor, openings: &[Vec<P2>]) -> Key {
     let places = f.boundary.iter().chain(openings.iter().flatten()).copied().chain(f.shape.points.iter().map(|p| p.at)).chain(lines);
     counts.chain(places.flat_map(|p| [p.0.to_bits(), p.1.to_bits()])).collect()
 }
+
+mod preview;

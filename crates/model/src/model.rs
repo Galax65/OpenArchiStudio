@@ -10812,11 +10812,15 @@ impl Model {
         if f.shape.is_empty() {
             return Vec::new();
         }
+        let made = self.shaped_top(f);
+        made.as_ref().as_ref().map(Self::creases_of).unwrap_or_default()
+    }
+
+    pub(crate) fn creases_of(top: &crate::shaped::Top) -> Vec<[[f64; 3]; 2]> {
         let key = |p: [f64; 3]| [p[0], p[1], p[2]].map(|v| (v * 100.0).round() as i64);
         let mut seen = BTreeSet::new();
         let mut creases = Vec::new();
-        let made = self.shaped_top(f);
-        for (loops, plane) in made.as_ref().as_ref().map(crate::shaped::Top::merged).unwrap_or_default() {
+        for (loops, plane) in top.merged() {
             for ring in loops {
                 for (a, b) in geom::ring_edges(ring) {
                     let (a, b) = ([a.0, a.1, plane.at(a)], [b.0, b.1, plane.at(b)]);
@@ -11796,18 +11800,22 @@ impl Model {
     /// The centre lines of the straight walls `level`'s plan cuts, and the grids, each as a reference to it: what temporary
     /// dimensions measure to.
     fn plan_lines(&self, level: impl Key) -> Vec<(Reference, Line)> {
-        self.elements
-            .with_guids()
-            .filter_map(|(_, id, e)| match e {
-                Element::Grid(g) => Some((Reference::line(id, Face::Centre), (g.start, g.end))),
-                Element::Wall(w) if self.straight_at(w, level) => {
-                    let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
-                    let mid = (ext + int) / 2.0;
-                    Some((Reference::line(id, Face::Centre), (axis.at(0.0, mid), axis.at(axis.length(), mid))))
-                }
-                _ => None,
-            })
-            .collect()
+        let line = |guid: Guid, e: &Element| match e {
+            Element::Grid(g) => Some((Reference::line(guid, Face::Centre), (g.start, g.end))),
+            Element::Wall(w) if self.straight_at(w, level) => {
+                let (axis, (ext, int)) = (w.axis(), walls::faces(self, w));
+                let mid = (ext + int) / 2.0;
+                Some((Reference::line(guid, Face::Centre), (axis.at(0.0, mid), axis.at(axis.length(), mid))))
+            }
+            _ => None,
+        };
+        match self.derived.made(&self.elements) {
+            Some(look) => {
+                let near: BTreeSet<Id> = look.grids().chain(look.walls_at(self.plan_range(level).cut)).collect();
+                near.into_iter().filter_map(|id| line(self.guid(id), self.elements.get(id)?)).collect()
+            }
+            None => self.elements.with_guids().filter_map(|(_, guid, e)| line(guid, e)).collect(),
+        }
     }
 
     /// The stretch of its wall's location line a door or window stands in, as distances along it: from the nearest face,
