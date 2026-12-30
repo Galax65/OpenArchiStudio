@@ -491,6 +491,7 @@ pub(super) fn curtain_panel_wall(s: &mut Session, p: &Value) -> R {
         location: Location::Centre,
         profile: Vec::new(),
         trim_top: false,
+        top_cuts: Vec::new(),
         contacts: Vec::new(),
         solid_cuts: Vec::new(),
         attach_top: None,

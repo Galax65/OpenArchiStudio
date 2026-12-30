@@ -42,6 +42,9 @@ pub mod slant;
 
 mod splay;
 
+mod top_cuts;
+pub use top_cuts::check as check_top_cuts;
+
 impl Wall {
     pub fn axis(&self) -> Axis {
         Axis::new(self.start, self.end, self.arc)
@@ -1660,6 +1663,9 @@ impl Model {
 }
 
 fn trim_limit(m: &Model, w: &Wall) -> Bound {
+    if !w.top_cuts.is_empty() {
+        return top_cuts::limit(m, w);
+    }
     let own = m.own_top(w);
     let Some(target) = w.attach_top.filter(|_| w.trim_top) else {
         return Bound::of(m, w.attach_top, false, own);
@@ -1733,6 +1739,9 @@ pub fn profile(m: &Model, w: &Wall, top: bool, off: f64, s0: f64, s1: f64) -> Ve
 /// A wall's lowest base and highest top along its faces and its centre line, where what it's
 /// attached to bends (sampled: a ridge along it may fall between samples).
 pub fn heights(m: &Model, w: &Wall) -> (f64, f64) {
+    if !w.top_cuts.is_empty() {
+        return (m.own_base(w), top_cuts::highest(m, w));
+    }
     if let Some((lo, hi)) = profile::extent(w) {
         let base = m.own_base(w);
         return (base + lo, base + hi);

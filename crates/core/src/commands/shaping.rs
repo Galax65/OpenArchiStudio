@@ -194,6 +194,9 @@ pub(super) fn split(s: &mut Session, p: &Value) -> R {
     }
     let (mut first, mut second) = (w.clone(), w);
     (first.end, second.start) = (cut, cut);
+    for plane in &mut second.top_cuts {
+        plane.rebase(along, false, false);
+    }
     if !first.plan_profile.is_empty() {
         let fraction = along / len;
         let selected = first.exterior_edges.as_ref().map(|edges| {

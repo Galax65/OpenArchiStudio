@@ -849,9 +849,9 @@ pub static ALL: &[Command] = &[
         "wall",
         msg!("Wall"),
         "{points: [[x,y],…], closed?, type?, level?, top_level?, top_offset?, height?, base_offset?, arc?, slant?, location?, attach_top?, \
-         attach_base?, trim_top?, room_bounding?, room_area?, plan_profile?, exterior_edges?, takeoff_order?} `takeoff_order` is [group, position]. \
+         attach_base?, trim_top?, top_cuts?, room_bounding?, room_area?, plan_profile?, exterior_edges?, takeoff_order?} `takeoff_order` is [group, position]. \
          For ordered square corners count the overlap towards the thicker wall, breaking ties by earlier group then position. \
-         With trim_top, cut at the outer surface of a roof, floor or \
+         On an upright straight basic wall, top_cuts accepts up to 16 planes {height, along, across, range?}. Each limits height above the base to \n         height + along*x + across*y, with x measured from the start and y to the left, in mm. Optional range [nx,ny,lo,hi] limits the cut to \n         lo <= nx*x + ny*y <= hi with unit direction [nx,ny]. Use modify with top_cuts:[] to remove them. \n         With trim_top, cut at the outer surface of a roof, floor or \
          freestanding canopy without extending the wall. For a straight upright wall, `plan_profile` is an optional unclosed ring \
          of [fraction along the location line, mm to its left]. `exterior_edges` lists the one-based edges of this ring to measure for the net face area. One wall per segment of its location line; up to the next level, or `height` mm tall (unconnected), or up \
          to `top_level`, `top_offset` mm above it (0; negative, below it; the top must stay above the base). `arc`: degrees each turns from its start to its end, counter-clockwise (180, a half circle bulging to \

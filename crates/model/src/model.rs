@@ -298,6 +298,19 @@ fn default_grade() -> String {
     crate::rebar::GRADE.into()
 }
 
+/// A plane cutting the top of a wall. Local distances are in millimetres
+/// along the location line and to its left. Slopes are rise per unit run.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallTopCut {
+    pub height: f64,
+    pub along: f64,
+    pub across: f64,
+    /// Optional strip [unit direction x, y, lower limit, upper limit].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 4]>,
+}
+
 /// A wall: its location line from `start` to `end`, straight or, turning `arc` degrees, an arc;
 /// which line of the wall that is (its `location`); its exterior side to the left of start to end,
 /// as Revit's, so walls drawn clockwise face out.
@@ -351,6 +364,9 @@ pub struct Wall {
     /// With a top attachment, trim to its exterior without increasing the height.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trim_top: bool,
+    /// Independent cuts in the wall's local frame.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_cuts: Vec<WallTopCut>,
     /// Automatic construction contacts. Their effect depends on the active layers and material priorities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<Guid>,
@@ -14324,6 +14340,7 @@ impl Model {
                 if !(w.arc.is_finite() && w.arc.abs() < 360.0 && reach) {
                     return Err(format!("{who}: arc {}° isn't between -360° and 360°, reaching no farther than 1000 km", w.arc));
                 }
+                walls::check_top_cuts(self, w).map_err(|why| format!("{who}: {why}"))?;
                 if !w.solid_cuts.is_empty() || !w.contacts.is_empty() {
                     walls::wall_cut_order(self, id)?;
                 }
@@ -17123,6 +17140,7 @@ mod tests {
             arc: 0.0,
             location: Location::Centre,
             trim_top: false,
+            top_cuts: Vec::new(),
             contacts: Vec::new(),
             solid_cuts: Vec::new(),
             attach_top: None,

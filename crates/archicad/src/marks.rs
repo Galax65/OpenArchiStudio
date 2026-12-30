@@ -417,6 +417,7 @@ impl Project<'_> {
                 && let Some(Element::Wall(w)) = m.elements.get_mut(native_guid(a))
                 && w.attach_top.is_none()
                 && w.profile.is_empty()
+                && w.top_cuts.is_empty()
             {
                 w.attach_top = Some(native_guid(b));
                 w.trim_top = true;
@@ -427,17 +428,8 @@ impl Project<'_> {
         if !db.ids("wall-gable").is_empty() {
             for &id in db.ids("wall") {
                 self.progress.check()?;
-                let guid = native_guid(id);
-                let Some(w) = m.wall(guid) else { continue };
-                match super::wall_data::gable_profile(db, id, w, m.top_z(w) - m.base_z(w)) {
-                    Ok(ring) => {
-                        if !ring.is_empty()
-                            && let Some(Element::Wall(current)) = m.elements.get_mut(guid)
-                        {
-                            current.profile.push(ring);
-                        }
-                    }
-                    Err(reason) => self.report.partial(id, &reason),
+                if let Err(reason) = super::wall_data::apply_gables(db, id, m) {
+                    self.report.partial(id, &reason);
                 }
             }
         }

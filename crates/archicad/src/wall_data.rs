@@ -1,7 +1,7 @@
 //! The wall and the openings it hosts must use the same section and levels.
 use super::{BTreeMap, Data, HashMap, Id, Level, Records, Result, require, round, wall_outline};
 use openarchistudio_core::geom::P2;
-use openarchistudio_core::model::{MAX_POINTS, Wall};
+use openarchistudio_core::model::{Element, MAX_POINTS, Model, WallTopCut};
 
 /// Variable-length reference lists can precede both the element ID and
 /// the reference line. Each link carries a GUID and a local identifier.
@@ -26,9 +26,42 @@ pub(super) fn wall_start(v: Data<'_>) -> Result<usize> {
     Ok(after + 6 + 2 * len)
 }
 
-// A static crop is stored in the wall's local coordinates, independently
-// of the roof that made it. Only a plane parallel to the wall's thickness
-// can be represented exactly by an editable elevation profile.
+// Static cuts are independent of the roof that made them. The stored
+// coordinates start at the original wall base, with y to the left.
+fn read_gable(v: Data<'_>, wall: Id) -> Result<Option<WallTopCut>> {
+    require(
+        v.0.len() == 264
+            && v.id(47)? == v.id(0)?
+            && v.short(63)? == 3
+            && v.short(65)? == 2
+            && v.short(67)? == 2
+            && v.short(69)? == 1
+            && v.short(135)? == 0
+            && v.short(137)? == 1
+            && v.id(247)? == wall,
+        "unknown or unpaired wall crop",
+    )?;
+    // a*x + b*y + c*z = d. The optional limits are distances projected
+    // on (nx, ny), which need not be parallel to either wall axis.
+    let (a, b, c, d) = (v.number(71)?, v.number(79)?, v.number(87)?, v.number(95)?);
+    let (lo, hi, nx, ny) = (v.number(103)?, v.number(111)?, v.number(119)?, v.number(127)?);
+    // An unused cut slot has no plane and no limits. Signed zero occurs
+    // in the normal even when the slot retains its original wall link.
+    if [a, b, c, d, lo, hi, nx, ny] == [0.; 8] {
+        return Ok(None);
+    }
+    require(c > 1e-9 && (a.hypot(b).hypot(c) - 1.).abs() < 1e-9, "unsupported wall crop normal")?;
+    let range = if [lo, hi, nx, ny] == [0.; 4] {
+        None
+    } else {
+        require((nx.hypot(ny) - 1.).abs() < 1e-9 && lo < hi, "unsupported wall crop limits")?;
+        Some([nx, ny, 1000. * lo, 1000. * hi])
+    };
+    Ok(Some(WallTopCut { height: 1000. * d / c, along: -a / c, across: -b / c, range }))
+}
+
+// Only cuts constant through the thickness can be represented exactly
+// by an editable elevation profile.
 #[derive(Clone, Copy)]
 struct Gable {
     slope: f64,
@@ -38,35 +71,20 @@ struct Gable {
 }
 
 impl Gable {
-    fn read(v: Data<'_>, wall: Id, length: f64) -> Result<Self> {
-        require(
-            v.0.len() == 264
-                && v.id(47)? == v.id(0)?
-                && v.short(63)? == 3
-                && v.short(65)? == 2
-                && v.short(67)? == 2
-                && v.short(69)? == 1
-                && v.short(135)? == 0
-                && v.short(137)? == 1
-                && v.id(247)? == wall,
-            "unknown or unpaired wall crop",
-        )?;
-        // a*x + b*y + c*z = d. The two optional limits are measured
-        // along (nx, ny), which can point opposite the stored wall axis.
-        let (a, b, c, d) = (v.number(71)?, v.number(79)?, v.number(87)?, v.number(95)?);
-        let (lo, hi, nx, ny) = (v.number(103)?, v.number(111)?, v.number(119)?, v.number(127)?);
-        require(
-            c > 1e-9 && (a.hypot(c) - 1.).abs() < 1e-9 && b.abs() < 1e-10 && ny.abs() < 1e-10,
-            "wall crop varies across the thickness or has an unsupported normal",
-        )?;
-        let (from, to) = if nx == 0. && lo == 0. && hi == 0. {
-            (0., length)
-        } else {
-            require((nx.abs() - 1.).abs() < 1e-9 && lo < hi, "unsupported wall crop limits")?;
-            let (x, y) = (1000. * lo / nx, 1000. * hi / nx);
+    fn elevation(cut: WallTopCut, length: f64) -> Option<Self> {
+        if cut.across.abs() >= 1e-10 {
+            return None;
+        }
+        let (from, to) = if let Some([nx, ny, lo, hi]) = cut.range {
+            if ny.abs() >= 1e-10 {
+                return None;
+            }
+            let (x, y) = (lo / nx, hi / nx);
             (x.min(y), x.max(y))
+        } else {
+            (0., length)
         };
-        Ok(Self { slope: if a == 0. { 0. } else { -a / c }, intercept: 1000. * d / c, from, to })
+        Some(Self { slope: if cut.along == 0. { 0. } else { cut.along }, intercept: cut.height, from, to })
     }
 
     fn height(self, x: f64) -> f64 {
@@ -128,6 +146,35 @@ fn cropped_outline(mut planes: Vec<Gable>, length: f64, height: f64, reversed: b
 }
 
 #[test]
+fn wall_crop_keeps_the_transverse_slope_and_oblique_limits_but_skips_empty_slots() {
+    let owner = 42_u128;
+    let mut slot = [0; 264];
+    slot[63..71].copy_from_slice(&[3, 0, 2, 0, 2, 0, 1, 0]);
+    slot[137] = 1;
+    slot[247..263].copy_from_slice(&owner.to_be_bytes());
+    let read = |fields: [f64; 8]| {
+        let mut bytes = slot;
+        for (i, n) in fields.into_iter().enumerate() {
+            bytes[71 + i * 8..79 + i * 8].copy_from_slice(&n.to_le_bytes());
+        }
+        read_gable(Data(&bytes), owner)
+    };
+    assert!(read_gable(Data(&slot), owner + 1).is_err());
+    assert_eq!(read([0., -0., 0., 0., 0., 0., 0., 0.]).unwrap(), None);
+    assert!(read([0., 0., 0., 1., 0., 0., 0., 0.]).is_err());
+    assert!(read([0., 0., 1., 1., 0., 1., 1., 1.]).is_err());
+    let mut plane = read([0.48, -0.36, 0.8, 3.2, 0.3, 1.3, 0.6, 0.8]).unwrap().unwrap();
+    assert!(Gable::elevation(plane, 5000.).is_none());
+    assert!(Gable::elevation(WallTopCut { across: 0., ..plane }, 5000.).is_none());
+    assert!(Gable::elevation(WallTopCut { range: None, ..plane }, 5000.).is_none());
+    // The point (1600, 100) on the source wall is (3400, -100) on
+    // its reversed native axis. Both fall inside the same strip.
+    plane.rebase(5000., true, true);
+    assert_eq!(plane.range, Some([-0.6, -0.8, -2700., -1700.]));
+    assert!((plane.height + plane.along * 3400. - plane.across * 100. - 3085.).abs() < 1e-8);
+}
+
+#[test]
 fn wall_crop_limits_keep_the_nominal_top_and_reject_missing_spans() {
     let cut = Gable { slope: -0.5, intercept: 3500., from: 1000., to: 4000. };
     let outline = cropped_outline(vec![cut], 4000., 3000., false).unwrap();
@@ -138,23 +185,29 @@ fn wall_crop_limits_keep_the_nominal_top_and_reject_missing_spans() {
     assert!(cropped_outline(vec![below], 4000., 3000., true).is_err());
 }
 
-pub(super) fn gable_profile(db: &Records, id: Id, wall: &Wall, height: f64) -> Result<Vec<P2>> {
+pub(super) fn apply_gables(db: &Records, id: Id, m: &mut Model) -> Result<()> {
+    let guid = super::native_guid(id);
+    let Some(wall) = m.wall(guid) else { return Ok(()) };
     let v = db.get(id);
     let length = wall.start.dist(wall.end);
     let mut seen = std::collections::HashSet::new();
     let mut planes = Vec::new();
     for i in 0..v.int(116)? {
         let cut = v.id(122 + 22 * i)?;
-        if db.is(cut, "wall-gable") && seen.insert(cut) {
-            planes.push(Gable::read(db.get(cut), id, length)?);
+        if db.is(cut, "wall-gable")
+            && seen.insert(cut)
+            && let Some(plane) = read_gable(db.get(cut), id)?
+        {
+            planes.push(plane);
         }
     }
     if planes.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     require(
         wall.plan_profile.is_empty()
             && wall.profile.is_empty()
+            && wall.top_cuts.is_empty()
             && wall.arc == 0.
             && wall.slant == 0.
             && wall.attach_top.is_none()
@@ -162,7 +215,30 @@ pub(super) fn gable_profile(db: &Records, id: Id, wall: &Wall, height: f64) -> R
         "wall crop on shaped or attached wall",
     )?;
     let reversed = v.int(wall_start(v)? + 40)? == 1;
-    cropped_outline(planes, length, height, reversed)
+    if let Some(elevation) = planes.iter().map(|&cut| Gable::elevation(cut, length)).collect::<Option<Vec<_>>>()
+        && let Ok(ring) = cropped_outline(elevation, length, m.top_z(wall) - m.base_z(wall), reversed)
+    {
+        if !ring.is_empty()
+            && let Some(Element::Wall(current)) = m.elements.get_mut(guid)
+        {
+            current.profile.push(ring);
+        }
+        return Ok(());
+    }
+    // A transverse slope or a partial span needs the original plane
+    // and both limits. Reversing the wall rotates both local axes.
+    if reversed {
+        for plane in &mut planes {
+            plane.rebase(length, true, true);
+        }
+    }
+    let mut candidate = wall.clone();
+    candidate.top_cuts = planes;
+    openarchistudio_core::walls::check_top_cuts(m, &candidate).map_err(|why| format!("PLN: {why}"))?;
+    if let Some(Element::Wall(current)) = m.elements.get_mut(guid) {
+        current.top_cuts = candidate.top_cuts;
+    }
+    Ok(())
 }
 
 fn fields(v: Data<'_>, at: usize, polygon: bool) -> Result<usize> {

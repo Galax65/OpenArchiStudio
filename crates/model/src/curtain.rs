@@ -3122,6 +3122,7 @@ fn panel_plan(m: &Model) -> PanelPlan {
                         arc: 0.0,
                         location: Location::Centre,
                         trim_top: false,
+                        top_cuts: Vec::new(),
                         contacts: Vec::new(),
                         solid_cuts: Vec::new(),
                         attach_top: None,

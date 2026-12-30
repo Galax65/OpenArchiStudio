@@ -146,3 +146,39 @@ fn a_wall_attached_to_a_roof_follows_the_roof_and_goes_back_to_its_offset_when_d
     run(&mut s, "modify", json!({"id": id, "attach_top": null}));
     assert_eq!(s.model.top_z(wall_of(&s, id)), 3300.0);
 }
+
+#[test]
+fn wall_top_cuts_trim_across_the_thickness_and_follow_the_local_axis() {
+    let mut s = Session::new();
+    let cuts = json!([
+        {"height":2100,"along":0.1,"across":0.5},
+        {"height":1600,"along":0,"across":0,"range":[1,0,500,1300]}
+    ]);
+    let id = run(&mut s, "wall", json!({"points":[[0,0],[4000,0]],"height":2450,"top_cuts":cuts}))["ids"][0].as_u64().unwrap();
+    let check = |s: &Session, wall: u64, x, y, z: f64| {
+        let found = top(s, wall, x, y);
+        assert!((found - z).abs() < 0.001, "at {x} {y}: {found} instead of {z}");
+    };
+    check(&s, id, 200., 20., 2130.);
+    check(&s, id, 200., -20., 2110.);
+    check(&s, id, 700., -20., 1600.);
+    check(&s, id, 3900., 20., 2450.);
+    run(&mut s, "flip", json!({"ids":[id]}));
+    check(&s, id, 200., -20., 2110.);
+    check(&s, id, 700., 20., 1600.);
+    run(&mut s, "undo", json!({}));
+    run(&mut s, "split", json!({"id":id,"at":[1700,0]}));
+    let tail = s.model.elements.iter().find_map(|(&i, e)| (i != id && matches!(e, Element::Wall(_))).then_some(i)).unwrap();
+    check(&s, tail, 2400., 20., 2350.);
+    run(&mut s, "modify", json!({"id":tail,"top_cuts":[]}));
+    check(&s, tail, 2400., 20., 2450.);
+    run(&mut s, "undo", json!({}));
+    check(&s, tail, 2400., 20., 2350.);
+    for invalid in [
+        json!({"height":-1,"along":0,"across":0}),
+        json!({"height":1400,"along":0,"across":0,"range":[0,0,100,200]}),
+        json!({"height":1800,"along":0,"across":0,"range":[1,0,200,30]}),
+    ] {
+        fails(&mut s, "modify", json!({"id":tail,"top_cuts":[invalid]}));
+    }
+}

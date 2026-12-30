@@ -39,6 +39,7 @@ pub(super) const PLACED_BY: &[&str] = &[
     "attach_top",
     "attach_base",
     "trim_top",
+    "top_cuts",
     "base_unlinked",
     "base_offset",
     "top_offset",

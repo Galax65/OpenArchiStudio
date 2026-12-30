@@ -74,6 +74,11 @@ pub(super) fn wall(s: &mut Session, p: &Value) -> R {
     };
     let (attach_top, attach_base) = (id_opt(c, p, "attach_top")?, id_opt(c, p, "attach_base")?);
     let trim_top = flag(c, p, "trim_top")?;
+    let top_cuts: Vec<crate::model::WallTopCut> =
+        p.get("top_cuts").map(|v| serde_json::from_value(v.clone())).transpose().map_err(|e| bad(c, e))?.unwrap_or_default();
+    if top_cuts.len() > 16 {
+        return Err(bad(c, "at most 16 wall top cuts"));
+    }
     let room_bounding = match p.get("room_bounding") {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => *b,
@@ -125,6 +130,7 @@ pub(super) fn wall(s: &mut Session, p: &Value) -> R {
                 arc,
                 location,
                 trim_top,
+                top_cuts: top_cuts.clone(),
                 contacts: Vec::new(),
                 solid_cuts: Vec::new(),
                 attach_top,
@@ -329,6 +335,9 @@ pub(super) fn flip(s: &mut Session, p: &Value) -> R {
         if let Some(Element::Wall(w)) = m.elements.get_mut(id) {
             std::mem::swap(&mut w.start, &mut w.end);
             w.arc = -w.arc + 0.0;
+            for cut in &mut w.top_cuts {
+                cut.rebase(w.start.dist(w.end), true, true);
+            }
             for p in &mut w.plan_profile {
                 *p = P2(1. - p.0, -p.1);
             }

@@ -1447,6 +1447,9 @@ pub fn transform(c: &str, m: &Model, mut e: Element, id: Id, mo: &Motion, with: 
                     p.0 = 1. - p.0;
                 }
                 w.plan_profile.reverse();
+                for cut in &mut w.top_cuts {
+                    cut.rebase(w.start.dist(w.end), true, false);
+                }
                 if let Some(edges) = &mut w.exterior_edges {
                     let n = w.plan_profile.len();
                     *edges = edges.iter().map(|&i| if i == n { n } else { n - i }).collect();
