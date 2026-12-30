@@ -138,6 +138,8 @@ pub(super) struct Instance {
 pub(super) struct Shape {
     pub source: Option<String>,
     pub dims: Value,
+    /// Bounds for integer counts that depend on the opening's construction.
+    pub counts: BTreeMap<&'static str, Value>,
     /// Derived parameters participate in the revision, not the variant values.
     pub formulas: Vec<(String, &'static str, String)>,
     pub forms: Vec<Value>,
@@ -175,7 +177,7 @@ impl ObjectDefinitions {
     // One formula graph can serve many sizes. Do not mix geometries just
     // because their measured dimensions happen to be equal.
     pub fn register(&mut self, category: &str, label: &str, shape: Shape, instance: Option<(Id, Value)>) {
-        let Shape { source, dims, formulas, forms, symbols, .. } = shape;
+        let Shape { source, dims, counts, formulas, forms, symbols, .. } = shape;
         let mut parameters = Vec::new();
         let mut schema = Vec::new();
         if let Some(fields) = dims.as_object() {
@@ -192,9 +194,9 @@ impl ObjectDefinitions {
                     "ChairsAlongDepth" => Some(("chairs_along", "Число стульев вдоль глубины", 1, super::objects::MAX_ROW_CHAIRS)),
                     _ => None,
                 };
-                if let Some((id, label, min, max)) = count {
-                    parameters.push(json!({"name":key,"kind":"integer","value":value,
-                        "input":{"id":id,"min":min,"max":max,"labels":{"ru":label}}}));
+                let count = count.map(|(id, label, min, max)| json!({"id":id,"min":min,"max":max,"labels":{"ru":label}}));
+                if let Some(input) = count.as_ref().or_else(|| counts.get(key.as_str())) {
+                    parameters.push(json!({"name":key,"kind":"integer","value":value,"input":input}));
                     schema.push((key, "integer"));
                     continue;
                 }
@@ -231,6 +233,9 @@ impl ObjectDefinitions {
         }
         let on_face = instance.as_ref().is_some_and(|(_, p)| p["host"]["face"].is_object());
         let mut structure = vec![json!(source), json!(category), json!(label), json!(schema), json!(forms), json!(symbols)];
+        if !counts.is_empty() {
+            structure.push(json!(counts));
+        }
         if !formulas.is_empty() {
             structure.push(json!(formulas));
             for (name, kind, formula) in formulas {

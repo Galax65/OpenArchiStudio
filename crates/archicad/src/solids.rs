@@ -27,14 +27,22 @@ impl Settings {
         let kind = v.short(map)?;
         let counted = matches!(kind, 1 | 3) && v.short(map + 2)? == 2 && v.short(map + 4)? == 2;
         let at = if counted {
-            let skip = |pos| -> Result<usize> {
+            // The last word of each row is a persistent geometry ID. Edits
+            // can leave gaps, so the next free ID need not be count + 1.
+            let mut largest = 0;
+            let mut skip = |pos| -> Result<usize> {
                 let count = v.int(pos)?;
                 require(count <= (v.0.len() - pos - 4) / 16, "morph geometry IDs")?;
+                for row in v.bytes(pos + 4, 16 * count)?.as_chunks::<16>().0 {
+                    largest = largest.max(Data(row).int(12)?);
+                }
                 Ok(pos + 4 + 16 * count)
             };
-            let next = skip(skip(map + 6)?)?;
+            let second = skip(map + 6)?;
+            let next = skip(second)?;
+            let free = v.int(next)?;
             require(
-                v.int(next)? == v.int(map + 6)? + 1 && v.int(next + 4)? == 1 && v.bytes(next + 11, 6)? == [2, 0, 2, 0, 1, 0],
+                free > largest && free > v.int(map + 6)? && v.int(next + 4)? == 1 && v.bytes(next + 11, 6)? == [2, 0, 2, 0, 1, 0],
                 "morph attribute table",
             )?;
             next + 17
@@ -314,6 +322,44 @@ mod tests {
         v[at + 116] = 0;
         assert_eq!(Settings::read(Data(&v)).unwrap().surface, None);
         v[map + 6..map + 10].fill(255);
+        assert!(Settings::read(Data(&v)).is_err());
+    }
+
+    #[test]
+    fn morph_attributes_allow_sparse_geometry_ids_without_changing_the_body() {
+        let mut v = stands(90.);
+        v.extend([3, 0, 2, 0, 2, 0]);
+        put(&mut v, 3);
+        for (i, id) in [2, 27, 8].into_iter().enumerate() {
+            for value in [1, i, 0, id] {
+                put(&mut v, value);
+            }
+        }
+        put(&mut v, 1);
+        for value in [3, 0, 0, 8] {
+            put(&mut v, value);
+        }
+        let next = v.len();
+        put(&mut v, 28);
+        put(&mut v, 1);
+        v.extend([0, 0, 0, 2, 0, 2, 0, 1, 0]);
+        let at = v.len();
+        v.resize(at + 312, 0);
+        v[at] = 15;
+        v[at + 27] = 44;
+        v[at + 114..at + 119].copy_from_slice(&[3, 0, 1, 1, 0]);
+        v[at + 119] = 7;
+        let settings = Settings::read(Data(&v)).unwrap();
+        assert_eq!((settings.material, settings.surface, settings.pen), (15, Some(7), Some(44)));
+        let shape = block();
+        let decode = |record| Solid::decode(Data(&shape), Data(record)).unwrap().body(|_| None).unwrap();
+        assert_eq!(decode(&v), decode(&stands(90.)));
+
+        // Even with a valid-looking fixed tail, a reused ID is not a valid boundary.
+        v[next] = 27;
+        assert!(Settings::read(Data(&v)).is_err());
+        v[next] = 28;
+        v[next - 4] = 28;
         assert!(Settings::read(Data(&v)).is_err());
     }
 

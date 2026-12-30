@@ -1,6 +1,6 @@
 //! A rebated frame, an opening sash and an optional fixed arched light.
-//! Dimensions are live object parameters. Only the topology (bar counts,
-//! transom and the number of segments around the crown) is type-specific.
+//! Dimensions and pane counts are editable. A transom and the resolution
+//! of the crown remain part of the type.
 use super::*;
 
 const REVEAL: &str = "Frame - Rebate";
@@ -58,83 +58,166 @@ struct Bars {
     light: Light,
 }
 
+const MAX_FIELDS: usize = 12;
+const MAX_FAN_ROWS: usize = 6;
+
+/// The first and last panes meet the sash. Only the inner panes have
+/// a bar at both ends, and can be copied at the same pitch.
+struct Field {
+    lo: String,
+    hi: String,
+    when: String,
+    copies: Option<Value>,
+}
+
+fn fields(count: &str, pitch: &str, base: &str, start: &str, end: &str, horizontal: bool) -> [Field; 3] {
+    let n = format!("{count} - 2");
+    let row = if horizontal { json!([n, pitch, 0, 0]) } else { json!([n, 0, 0, pitch]) };
+    [
+        Field { lo: start.into(), hi: format!("if({count} = 1, {end}, {base} + {pitch} - Bar / 2)"), when: "1".into(), copies: None },
+        Field {
+            lo: format!("{base} + {pitch} + Bar / 2"),
+            hi: format!("{base} + 2 * {pitch} - Bar / 2"),
+            when: format!("{count} > 2"),
+            copies: Some(row),
+        },
+        Field { lo: format!("{base} + ({count} - 1) * {pitch} + Bar / 2"), hi: end.into(), when: format!("{count} > 1"), copies: None },
+    ]
+}
+
+fn array(s: &mut Shape, visible: String, axes: impl Iterator<Item = Value>) {
+    if let Some(f) = s.forms.last_mut() {
+        f["visible"] = json!(visible);
+        f["repeat"] = Value::Array(axes.collect());
+    }
+}
+
 impl Bars {
+    fn inputs(&self, s: &mut Shape) {
+        let mut count = |key: &'static str, id: &str, label: &str, value: usize, max: usize, check: &str| {
+            s.dims[key] = json!(value);
+            s.counts.insert(key, json!({"id":id,"min":1,"max":max,"labels":{"ru":label},"valid_if":check}));
+        };
+        if self.light == Light::FixedFanlight {
+            count(
+                "FanlightColumns",
+                "fanlight_columns",
+                "Столбцы фрамуги",
+                self.columns,
+                MAX_FIELDS,
+                "and(FanPitchX > Bar, (FanlightColumns / 2 - 1) * FanPitchX + Bar / 2 < (Width / 2 - Frame) * sqrt(max(0, 1 - LastBarRatio * LastBarRatio)))",
+            );
+            count("FanlightRows", "fanlight_rows", "Ряды фрамуги", self.rows, MAX_FAN_ROWS, "FanPitchZ > Bar");
+            s.derive([
+                ("FanPitchX", "length", "(Width - 2 * (Frame - Rebate)) / FanlightColumns"),
+                ("FanPitchZ", "length", "(Height - Frame - Shoulder) / FanlightRows"),
+                ("LastBarRatio", "number", "1 - 1 / FanlightRows + Bar / (2 * (Height - Frame - Shoulder))"),
+            ]);
+        } else {
+            count(
+                "PaneColumns",
+                "pane_columns",
+                "Столбцы створки",
+                self.columns,
+                MAX_FIELDS,
+                "and(Bar > 0, BarDepth > 0, PanePitchX > Bar + max(0, Sash - Rebate))",
+            );
+            let (pitch, check) = if self.light == Light::LowerSash {
+                ("(Shoulder - Transom - Frame) / PaneRows", "and(PanePitchZ > Bar + max(0, Sash - Rebate), Transom > Rebate)")
+            } else {
+                (
+                    "(Height - 2 * Frame) / PaneRows",
+                    "and(PanePitchZ > Bar + max(0, Sash - Rebate), Height - Frame - PanePitchZ + Bar / 2 <= Shoulder, Height - Shoulder > Frame - Rebate + Sash)",
+                )
+            };
+            count("PaneRows", "pane_rows", "Ряды створки", self.rows, MAX_FIELDS, check);
+            s.derive([("PanePitchX", "length", "(Width - 2 * Frame) / PaneColumns"), ("PanePitchZ", "length", pitch)]);
+        }
+    }
+
     // The vertical bars run through. Divide the horizontal bars between
     // them so the intersections do not count twice in the bill of materials.
     fn draw(&self, s: &mut Shape) {
-        let Self { columns, rows, light } = *self;
-        let fan = light == Light::FixedFanlight;
-        let divided = light == Light::LowerSash;
-        let inset = if fan { "Frame" } else { INSET };
-        let base = if fan { REVEAL } else { "Frame" };
-        let top = if divided { "Shoulder - Transom" } else { TOP };
-        let centre = if fan { "FrameFace - Depth / 2" } else { CENTRE };
+        self.inputs(s);
+        let fan = self.light == Light::FixedFanlight;
+        let divided = self.light == Light::LowerSash;
+        let (cols, rows, dx, dz, base, inset, centre) = if fan {
+            ("FanlightColumns", "FanlightRows", "FanPitchX", "FanPitchZ", REVEAL, "Frame", "FrameFace - Depth / 2")
+        } else {
+            ("PaneColumns", "PaneRows", "PanePitchX", "PanePitchZ", "Frame", INSET, CENTRE)
+        };
         let from = format!("{centre} - BarDepth / 2");
         let to = format!("{centre} + BarDepth / 2");
         let radius = format!("(Width / 2 - ({inset}))");
         let rise = format!("(Height - Shoulder - ({inset}))");
         let foot = if fan { "Shoulder" } else { inset };
-        let mut start = format!("-{radius}");
-        for col in 1..=columns {
-            let axis = format!("({} / {} - 0.5) * (Width - 2 * ({base}))", col, columns);
-            let end = if col == columns { radius.clone() } else { format!("{axis} - Bar / 2") };
-            if col < columns {
-                let right = format!("{axis} + Bar / 2");
-                if !divided {
-                    let mut bar = vec![json!([end, foot]), json!([right, foot])];
-                    for n in (0..=4).rev() {
-                        let x = format!("{axis} + ({} / 4 - 0.5) * Bar", n);
-                        let ratio = format!("(({x}) / {radius})");
-                        let z = format!("Shoulder + {rise} * sqrt(max(0, 1 - {ratio} * {ratio}))");
-                        bar.push(json!([x, z]));
-                    }
-                    s.forms.push(json!({"plane":"xz","profile":bar,"from":from,"to":to,"material":SASH}));
-                } else {
-                    s.block([&end, &right], [inset, "Shoulder - Transom + Rebate - Sash"], [&from, &to], SASH);
+        let lower = if fan { "Shoulder" } else { "Frame" };
+        let head = "Shoulder - Transom + Rebate - Sash";
+        let left = format!("({base}) - Width / 2");
+        if divided {
+            s.block([&format!("{left} + {dx} - Bar / 2"), &format!("{left} + {dx} + Bar / 2")], [foot, head], [&from, &to], SASH);
+            array(s, format!("{cols} > 1"), std::iter::once(json!([format!("{cols} - 1"), dx, 0, 0])));
+        } else {
+            // Different crown heights prevent a simple translation.
+            for col in 1..MAX_FIELDS {
+                let axis = format!("{left} + {col} * {dx}");
+                let mut bar = vec![json!([format!("{axis} - Bar / 2"), foot]), json!([format!("{axis} + Bar / 2"), foot])];
+                for n in (0..=4).rev() {
+                    let x = format!("{axis} + ({} / 4 - 0.5) * Bar", n);
+                    let ratio = format!("(({x}) / {radius})");
+                    let z = format!("Shoulder + {rise} * sqrt(max(0, 1 - {ratio} * {ratio}))");
+                    bar.push(json!([x, z]));
+                }
+                s.forms.push(json!({"plane":"xz","profile":bar,"from":from,"to":to,"material":SASH,
+                    "visible":format!("{cols} > {col}")}));
+            }
+        }
+        let across = fields(cols, dx, &left, &format!("-{radius}"), &radius, true);
+        let along = fields(rows, dz, lower, inset, head, false);
+        for x in &across {
+            if divided {
+                for z in &along {
+                    pane(s, vec![json!([x.lo, z.lo]), json!([x.hi, z.lo]), json!([x.hi, z.hi]), json!([x.lo, z.hi])], centre);
+                    array(s, format!("and({},{})", x.when, z.when), x.copies.iter().chain(&z.copies).cloned());
                 }
             }
-            let mut bottom = inset.to_owned();
-            for row in 1..=rows {
-                let lower = if fan { "Shoulder" } else { "Frame" };
-                let axis = format!("{lower} + ({top} - {lower}) * {row} / {rows}");
-                let z0 = format!("{axis} - Bar / 2");
-                let z1 = format!("{axis} + Bar / 2");
-                // The rectangular sash has separate panes. The curved
-                // lights have a single pane with the grid applied to it.
-                if divided {
-                    let head = if row == rows { "Shoulder - Transom + Rebate - Sash" } else { &z0 };
-                    pane(s, vec![json!([start, bottom]), json!([end, bottom]), json!([end, head]), json!([start, head])], centre);
-                    bottom = z1.clone();
-                }
-                if row == rows {
-                    break;
-                }
-                if fan && (col == 1 || col == columns) {
-                    let edge = |z: &str| {
-                        let t = format!("(({z} - Shoulder) / {rise})");
-                        format!("{radius} * sqrt(max(0, 1 - {t} * {t}))")
-                    };
-                    let left = |z: &str| if col == 1 { format!("-{}", edge(z)) } else { start.clone() };
-                    let right = |z: &str| if col == columns { edge(z) } else { end.clone() };
-                    let mid = format!("({axis})");
-                    let mut bar = vec![json!([left(&z0), z0]), json!([right(&z0), z0])];
-                    if col == columns {
-                        bar.push(json!([right(&mid), mid]));
+            if fan && x.copies.is_none() {
+                continue;
+            }
+            s.block([&x.lo, &x.hi], [&format!("{lower} + {dz} - Bar / 2"), &format!("{lower} + {dz} + Bar / 2")], [&from, &to], SASH);
+            let vertical = json!([format!("{rows} - 1"), 0, 0, dz]);
+            array(s, format!("and({}, {rows} > 1)", x.when), x.copies.iter().cloned().chain(std::iter::once(vertical)));
+        }
+        if fan {
+            // End bars follow the arch at both edges and at mid-height.
+            // A single column has both curved ends on one and the same bar.
+            for row in 1..MAX_FAN_ROWS {
+                let mid = format!("Shoulder + {row} * {dz}");
+                let z0 = format!("{mid} - Bar / 2");
+                let z1 = format!("{mid} + Bar / 2");
+                let edge = |z: &str| {
+                    let t = format!("(({z} - Shoulder) / {rise})");
+                    format!("{radius} * sqrt(max(0, 1 - {t} * {t}))")
+                };
+                for (first, last) in [(true, true), (true, false), (false, true)] {
+                    let a = |z: &str| if first { format!("-{}", edge(z)) } else { across[2].lo.clone() };
+                    let b = |z: &str| if last { edge(z) } else { across[0].hi.clone() };
+                    let mut bar = vec![json!([a(&z0), z0]), json!([b(&z0), z0])];
+                    if last {
+                        bar.push(json!([b(&mid), mid]));
                     }
-                    bar.extend([json!([right(&z1), z1]), json!([left(&z1), z1])]);
-                    if col == 1 {
-                        bar.push(json!([left(&mid), mid]));
+                    bar.extend([json!([b(&z1), z1]), json!([a(&z1), z1])]);
+                    if first {
+                        bar.push(json!([a(&mid), mid]));
                     }
-                    s.forms.push(json!({"plane":"xz","profile":bar,"from":from,"to":to,"material":SASH}));
-                } else {
-                    s.block([&start, &end], [&z0, &z1], [&from, &to], SASH);
+                    let side = if first && last { "= 1" } else { "> 1" };
+                    s.forms.push(json!({"plane":"xz","profile":bar,"from":from,"to":to,"material":SASH,
+                        "visible":format!("and({cols} {side}, {rows} > {row})")}));
                 }
             }
-            start = format!("{axis} + Bar / 2");
         }
     }
 }
-
 /// The rise is measured from the spring line, which can be below the
 /// sill. Resolve the circular segments before clipping the first chord.
 /// The two axes of the normalized sketch remain live on a resize.
@@ -233,15 +316,17 @@ pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_fini
     if p.get("bsemicirculararchtop") != 1.
         || p.get("imullionstyle_01") != 2.
         || p.get("imullionposition") != 3.
-        || !(1..=12).contains(&columns)
-        || !(1..=12).contains(&rows)
+        || !(1..=MAX_FIELDS).contains(&columns)
+        || !(1..=MAX_FIELDS).contains(&rows)
+        || p.get("vgn_01") != columns as f64
+        || p.get("hgn_01") != rows as f64
         || !(0. < rebate && rebate < frame && 0. < stop && stop < depth)
         || !(0. < sash && thickness >= stop && bar > 0. && bar_depth > 0.)
         || w <= 2. * inset
         || spring <= inset
         || h - spring <= inset
-        || (w - 2. * frame) / columns as f64 <= bar + inset - frame
-        || (upper - frame) / rows as f64 <= bar + inset - frame
+        || (w - 2. * frame) / columns as f64 <= bar + (inset - frame).max(0.)
+        || (upper - frame) / rows as f64 <= bar + (inset - frame).max(0.)
         || (!transom && upper - (upper - frame) / rows as f64 + bar / 2. > spring)
         || (transom && (rail <= rebate || p.get("imullionstyle_02") != 2.))
     {
@@ -250,8 +335,10 @@ pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_fini
     let top_cols = p.get("vgn_02") as usize;
     let top_rows = p.get("hgn_02") as usize;
     if transom {
-        if !(1..=12).contains(&top_cols)
-            || !(1..=6).contains(&top_rows)
+        if !(1..=MAX_FIELDS).contains(&top_cols)
+            || !(1..=MAX_FAN_ROWS).contains(&top_rows)
+            || p.get("vgn_02") != top_cols as f64
+            || p.get("hgn_02") != top_rows as f64
             || 2 * columns * rows + top_cols * top_rows + 12 > openarchistudio_core::object::MAX_FORMS
         {
             return false;
@@ -308,4 +395,77 @@ pub(super) fn build(s: &mut Shape, p: &Params, frame: f64, depth: f64, sash_fini
     let light = if transom { Light::LowerSash } else { Light::ArchedSash };
     Bars { columns, rows, light }.draw(s);
     true
+}
+
+#[test]
+fn arched_window_fields_resize_both_grids_without_moving_the_host_cut() {
+    for transom in [false, true] {
+        let p = Params::from_numbers([
+            ("a", 1400.),
+            ("b", 2000.),
+            ("gs_shoulderheight", 1450.),
+            ("gs_rebate_width", 12.),
+            ("gs_rebate_depth", 24.),
+            ("gs_sash_width", 52.),
+            ("gs_sash_thk", 54.),
+            ("gw", 18.),
+            ("gth", 26.),
+            ("bsemicirculararchtop", 1.),
+            ("imullionposition", 3.),
+            ("imullionstyle_01", 2.),
+            ("vgn_01", 2.),
+            ("hgn_01", 3.),
+            ("gs_utrans", f64::from(transom)),
+            ("gs_utrans_w", 80.),
+            ("imullionstyle_02", 2.),
+            ("vgn_02", 2.),
+            ("hgn_02", 2.),
+        ]);
+        let mut shape = Shape {
+            dims: json!({"Width":1400,"Height":2000,"Shoulder":1450,"Sill Height":700,
+          "Frame":70,"Depth":96,"Reveal":15,"Glass":8,"FrameFinish":"","PanelFinish":""}),
+            ..Default::default()
+        };
+        assert!(build(&mut shape, &p, 70., 96., ""));
+        shape.finish_panes(PANEL);
+        let mut objects = ObjectDefinitions::default();
+        objects.register("window", "Sash", shape, None);
+        let mut session = Session::new();
+        objects.install(&mut session, &Progress::new(), &mut Compatibility::default()).unwrap();
+        let def = &session.model.objects["Sash"];
+        let initial = def.values_in("Standard", &BTreeMap::new(), 300.).unwrap();
+        let hole = def.host_voids(&initial).unwrap();
+        assert_eq!(hole.len(), 1);
+        let pieces = def.pieces(&initial).unwrap();
+        assert_eq!(pieces.iter().filter(|p| p.no_volume).count(), if transom { 7 } else { 1 });
+        let mut local = BTreeMap::from([("PaneColumns".into(), json!(1)), ("PaneRows".into(), json!(1))]);
+        if transom {
+            local.insert("FanlightColumns".into(), json!(1));
+            local.insert("FanlightRows".into(), json!(1));
+        }
+        let plain = def.values_in("Standard", &local, 300.).unwrap();
+        let fixed = def.pieces(&plain).unwrap().len();
+        assert_eq!(def.host_voids(&plain).unwrap(), hole);
+        assert_eq!(pieces.len() - fixed, if transom { 13 } else { 5 });
+        local.insert("PaneColumns".into(), json!(4));
+        local.insert("PaneRows".into(), json!(3));
+        if transom {
+            local.insert("FanlightColumns".into(), json!(3));
+            local.insert("FanlightRows".into(), json!(3));
+        }
+        let grid = def.values_in("Standard", &local, 300.).unwrap();
+        assert_eq!(def.pieces(&grid).unwrap().len() - fixed, if transom { 30 } else { 11 });
+        assert_eq!(def.host_voids(&grid).unwrap(), hole);
+        local.insert("Width".into(), json!(1600));
+        let wider = def.values_in("Standard", &local, 300.).unwrap();
+        assert_ne!(def.host_voids(&wider).unwrap(), hole);
+        assert_eq!(def.pieces(&wider).unwrap().len() - fixed, if transom { 30 } else { 11 });
+        if transom {
+            local.insert("FanlightColumns".into(), json!(12));
+            local.insert("FanlightRows".into(), json!(6));
+        } else {
+            local.insert("PaneRows".into(), json!(5));
+        }
+        assert!(def.values_in("Standard", &local, 300.).is_err());
+    }
 }
