@@ -33,7 +33,7 @@ impl Plane {
         Ok(Self { z: z.clone(), slope: [-dy * rise, dx * rise], origin: [x, y] })
     }
 
-    fn at(&self, axis: usize, v: f64) -> Result<f64> {
+    pub(super) fn at(&self, axis: usize, v: f64) -> Result<f64> {
         let z = number(&self.z).map_err(|_| "dynamic inclined prism height")? + self.slope[axis] * (v - self.origin[axis]);
         if !z.is_finite() || z.abs() > 1e9 {
             return Err("inclined prism height limit".into());

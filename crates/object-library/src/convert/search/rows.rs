@@ -211,14 +211,17 @@ impl<'a> Compare<'a> {
         }
     }
 
+    /// A variable extrusion can become a surface at zero thickness.
+    /// The extra flag has no effect on a solid, including each translated
+    /// copy of a row. Check both placed depths before ignoring that key.
+    fn allows_surface(&self, old: &Value, new: &Value) -> bool {
+        let solid =
+            |at: &At, form: &Value| at.number(&form["from"]).zip(at.number(&form["to"])).is_some_and(|(lo, hi)| (hi - lo).abs() > 1e-6);
+        old.get("allow_surface").is_none() && new["allow_surface"] == true && solid(&self.old, old) && solid(&self.new, new)
+    }
+
     fn same_solid(&self, x: &Value, y: &Value) -> bool {
-        if x.get("allow_surface").is_none() && y["allow_surface"] == true {
-            // A variable extrusion can become a surface at zero thickness.
-            // This flag has no effect on a solid at the placed settings.
-            let Some((lo, hi)) = self.old.number(&x["from"]).zip(self.old.number(&x["to"])) else { return false };
-            if (hi - lo).abs() <= 1e-6 {
-                return false;
-            }
+        if self.allows_surface(x, y) {
             let mut old = x.clone();
             old["allow_surface"] = Value::Bool(true);
             self.same(&old, y)
@@ -286,7 +289,7 @@ impl<'a> Compare<'a> {
 
     fn form(&self, old: &Value, new: &Value, offset: Option<[f64; 3]>) -> bool {
         let (Some(a), Some(b)) = (old.as_object(), new.as_object()) else { return false };
-        if a.len() + usize::from(b.contains_key("repeat")) != b.len() {
+        if a.len() + usize::from(b.contains_key("repeat")) + usize::from(self.allows_surface(old, new)) != b.len() {
             return false;
         }
         a.iter().all(|(key, v)| {
@@ -465,6 +468,17 @@ fn opening_master_compact_rows_reject_a_changed_step_pivot_cut_or_plan() {
     let equivalent = |part: &Part, a: &Found, b: &Found| coverage(part, a, b) == Some(Proof::Complete);
     let (part, fixed) = (Part::default(), draft(false));
     assert!(equivalent(&part, &fixed, &draft(true)));
+    let (mut explicit, mut row) = (draft(false), draft(true));
+    row.builder.data["forms"][1]["allow_surface"] = json!(true);
+    row.builder.data["forms"][1]["to"] = json!("Face+Span/25");
+    assert!(equivalent(&part, &explicit, &row));
+    row.builder.data["forms"][1]["to"] = json!("Face+Span/20");
+    assert!(!equivalent(&part, &explicit, &row));
+    row.builder.data["forms"][1]["to"] = json!("Face");
+    for form in &mut explicit.builder.data["forms"].as_array_mut().unwrap()[1..] {
+        form["to"] = json!("Face");
+    }
+    assert!(!equivalent(&part, &explicit, &row));
     let (mut explicit, mut row) = (draft(false), draft(true));
     let hidden = json!({"visible":"Span < 0","profile":[[0,0],[1,0],[0,1]],"from":0,"to":1});
     explicit.builder.data["forms"].as_array_mut().unwrap().insert(1, hidden.clone());

@@ -33,6 +33,49 @@ fn inset(points: &[[f64; 2]], by: &[f64]) -> Result<Vec<[f64; 2]>> {
     (0..n).map(corner).collect()
 }
 
+/// A rectangle can have extra corners along two opposite sides. When the planes
+/// are level across its varying span, keeping the stations in place and sorting
+/// the two ends of the span gives exactly the forward or reversed ring.
+fn moving_span(b: &Builder, ring: &mut [P2], planes: [&Plane; 2]) -> Result<bool> {
+    let Some(u) = (0..2).find(|&i| planes.iter().all(|p| p.slope[i] == 0.)) else { return Ok(false) };
+    if ring.len() < 4 || !ring.len().is_multiple_of(2) || planes.iter().any(|p| number(&p.z).is_err()) {
+        return Ok(false);
+    }
+    let v = 1 - u;
+    let (a, c) = ring.split_at_mut(ring.len() / 2);
+    let (x, y) = (&a[0][u], &c[0][u]);
+    if number(x).is_ok() && number(y).is_ok() || same(x, y) {
+        return Ok(false);
+    }
+    let (Ok(first), Ok(second)) = (number(&a[0][v]), number(&a[1][v])) else { return Ok(false) };
+    let rising = second > first;
+    let mut last = None;
+    for (p, q) in a.iter().zip(c.iter().rev()) {
+        let Ok(at) = number(&p[v]) else { return Ok(false) };
+        if number(&q[v]) != Ok(at) || !same(&p[u], x) || !same(&q[u], y) {
+            return Ok(false);
+        }
+        if last.is_some_and(|prev| at == prev || rising != (at > prev)) {
+            return Ok(false);
+        }
+        // The difference is linear between stations and constant across the span.
+        if planes[1].at(v, at / 1000.)? <= planes[0].at(v, at / 1000.)? {
+            return Ok(false);
+        }
+        last = Some(at);
+    }
+    let r = Reckon(&b.shared);
+    let low = r.name(format!("min({x},{y})"))?;
+    let high = r.name(format!("max({x},{y})"))?;
+    let (a, c) = if rising == (u == 0) { (c, a) } else { (a, c) };
+    for (side, end) in [(a, low), (c, high)] {
+        for p in side {
+            p[u].clone_from(&end);
+        }
+    }
+    Ok(true)
+}
+
 impl Context<'_> {
     /// The body between two sets of rings, corner over corner, each ring an outline or a hole that turns against it.
     fn loft(&mut self, b: &mut Builder, frame: &Frame, low: &[Vec<P3>], high: &[Vec<P3>]) -> Result<()> {
@@ -51,26 +94,28 @@ impl Context<'_> {
     }
 
     /// The rings of an outline whose first one turns to the left, in millimetres.
-    fn rings(&self, b: &mut Builder, rows: &[String]) -> Result<Vec<Vec<P2>>> {
-        let lines = self.lines(b, rows, true)?;
-        let first = lines.first().ok_or("empty polygon")?.plain(b, "dynamic outline of a body")?;
+    fn rings(&self, b: &mut Builder, rows: &[String], planes: Option<[&Plane; 2]>) -> Result<Vec<Vec<P2>>> {
+        let mut rings = self.lines(b, rows, true)?.into_iter().map(|line| line.into_points()).collect::<Vec<_>>();
+        if let (Some(planes), [ring]) = (planes, rings.as_mut_slice())
+            && moving_span(b, ring, planes)?
+        {
+            return Ok(rings);
+        }
+        let fixed = |x: &str| b.fixed::<f64>(x, "dynamic outline of a body");
+        let first = rings.first().ok_or("empty polygon")?.iter().map(|[x, y]| Ok([fixed(x)?, fixed(y)?])).collect::<Result<Vec<_>>>()?;
         let around = |k: usize| first[k][0] * first[(k + 1) % first.len()][1] - first[k][1] * first[(k + 1) % first.len()][0];
         let back = (0..first.len()).map(around).sum::<f64>() < 0.;
-        Ok(lines
-            .into_iter()
-            .map(|line| {
-                let mut ring = line.into_points();
-                if back {
-                    ring.reverse();
-                }
-                ring
-            })
-            .collect())
+        if back {
+            for ring in &mut rings {
+                ring.reverse();
+            }
+        }
+        Ok(rings)
     }
 
     /// A prism between two planes, each of them level or leaning.
     pub(super) fn tilted(&mut self, b: &mut Builder, frame: &Frame, planes: [&Plane; 2], rows: &[String]) -> Result<()> {
-        let rings = self.rings(b, rows)?;
+        let rings = self.rings(b, rows, Some(planes))?;
         let r = Reckon(&b.shared);
         let height = |plane: &Plane, [x, y]: &P2| -> Result<String> {
             let ([u, v], base) = (plane.slope.map(|x| x.to_string()), mm(&known(b, &plane.z)));
@@ -108,7 +153,7 @@ impl Context<'_> {
         }
         // The line comes first, then how high it is and how steep the plane.
         let plane = Plane::read(b, line)?;
-        let rings = self.rings(b, &corners)?;
+        let rings = self.rings(b, &corners, None)?;
         let r = Reckon(&b.shared);
         let start = -1000. * (plane.slope[0] * plane.origin[0] + plane.slope[1] * plane.origin[1]);
         let base = r.sum(&mm(&known(b, &plane.z)), &start.to_string())?;
@@ -193,6 +238,35 @@ impl Context<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_master_sloping_prism_keeps_divided_sides_across_the_moving_span() {
+        let b = Builder::new();
+        let base = Plane { z: "0".into(), slope: [0., 0.], origin: [0.; 2] };
+        let top = Plane { z: "1".into(), slope: [0., 0.5], origin: [0.; 2] };
+        let source = [["End", "0"], ["End", "80"], ["End", "320"], ["Start", "320"], ["Start", "80"], ["Start", "0"]]
+            .map(|pair| pair.map(str::to_owned));
+        let mut ring = source.clone();
+        assert!(moving_span(&b, &mut ring, [&base, &top]).unwrap());
+        assert_eq!(ring[1], ["max(End,Start)", "80"]);
+        assert_eq!(ring[4], ["min(End,Start)", "80"]);
+        let mut other = source.clone().map(|[x, y]| [y, x]);
+        let side = Plane { z: "1".into(), slope: [0.5, 0.], origin: [0.; 2] };
+        assert!(moving_span(&b, &mut other, [&base, &side]).unwrap());
+        assert_eq!(other[1], ["80", "min(End,Start)"]);
+        let crossing = Plane { z: "0.1".into(), slope: [0., -0.5], origin: [0.; 2] };
+        assert!(!moving_span(&b, &mut source.clone(), [&base, &crossing]).unwrap());
+        let mut folded = source.clone();
+        for i in [1, 4] {
+            folded[i][1] = "450".into();
+        }
+        assert!(!moving_span(&b, &mut folded, [&base, &top]).unwrap());
+        for (index, axis, value) in [(0, 0, "NotEnd"), (3, 1, "300")] {
+            let mut ring = source.clone();
+            ring[index][axis] = value.into();
+            assert!(!moving_span(&b, &mut ring, [&base, &top]).unwrap());
+        }
+    }
 
     #[test]
     fn sides_move_in_each_by_its_own_distance() {
