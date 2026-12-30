@@ -299,6 +299,54 @@ fn an_edit_s_patch_over_a_scene_is_read_and_picked_as_the_whole_scene() {
 }
 
 #[test]
+fn temporary_isolation_patches_opening_edits_undo_and_changes_of_visibility() {
+    let mut project = house();
+    project.execute("filter", &json!({"name": "Glazing", "categories": ["window"]})).unwrap();
+    let window = of(&project, "window")[0];
+    let columns = of(&project, "column");
+    // As the editor does when isolating without a saved default 3D view, apply
+    // the same overrides to a new snapshot of the project after every command.
+    let isolated = |s: &Session| {
+        assert!(s.model.default_3d().is_none());
+        let mut view = Session::new();
+        view.reset_shared(Arc::clone(&s.model), None);
+        view.execute("graphics", &json!({"view": "{3D}", "hide_elements": columns})).unwrap();
+        view
+    };
+    let initial = isolated(&project);
+    let mut kept = Kept::of(&initial);
+    project.execute("modify", &json!({"id": window, "offset": 2300})).unwrap();
+    let edited = isolated(&project);
+    let view_guid = |s: &Session| s.model.guid(s.model.default_3d().unwrap());
+    assert_ne!(view_guid(&initial), view_guid(&edited));
+    kept.follow(&edited, "move the isolated opening");
+    assert_eq!(kept.made.patches, 1);
+    project.execute("undo", &json!({})).unwrap();
+    let mut restored = isolated(&project);
+    kept.follow(&restored, "undo while the patch is on screen");
+    assert_eq!(kept.made.whole, 0);
+    // Undo must also work after the previous patch has settled.
+    let mut settled = Kept::of(&edited);
+    settled.follow(&restored, "undo from a settled scene");
+    assert_eq!(settled.made.patches, 1);
+
+    // Visibility alone still changes the mesh and picking in both directions.
+    let column = columns[0];
+    for (params, show_column, show_window) in [
+        (json!({"view": "{3D}", "show_elements": [column]}), true, true),
+        (json!({"view": "{3D}", "filters": [{"filter": "Glazing", "hidden": true}]}), true, false),
+        (json!({"view": "{3D}", "hide_elements": [column]}), false, false),
+        (json!({"view": "{3D}", "filters": []}), false, true),
+    ] {
+        let mut base = Kept::of(&restored);
+        base.run(&mut restored, "graphics", &params);
+        assert_eq!(base.made.patches, 1, "{params}");
+        let look = Look::of_3d(&restored.model);
+        assert_eq!((look.shows(column), look.shows(window)), (show_column, show_window));
+    }
+}
+
+#[test]
 fn a_patch_follows_what_the_view_shows_otherwise() {
     let mut s = house();
     let walls = of(&s, "wall");

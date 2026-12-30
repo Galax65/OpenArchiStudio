@@ -45,6 +45,7 @@ pub mod cache;
 pub mod document;
 
 pub mod gpu;
+mod lining;
 
 /// The smallest picture, in pixels, whose bands the render pool is asked to draw: below it the pool costs more than it saves.
 /// Small windows and scenes asked for the pool before, and went without.
@@ -713,7 +714,7 @@ impl PlaneTable {
             return number;
         }
         // A mesh's own face next: two faces in one plane are two.
-        if let Some(f) = t.face.filter(|f| !automatic && *f != REVEAL_FACE) {
+        if let Some(f) = t.face.filter(|f| !automatic && *f != REVEAL_FACE && *f != lining::FACE) {
             if let Some(&number) = base.and_then(|b| b.faces.get(&(t.owner, f))) {
                 return number;
             }
@@ -1349,12 +1350,14 @@ fn opening_returns(m: &Model, id: Id, tris: &mut [Tri], faces: &[&str]) {
         let [r, g, b] = m.materials.get(name)?.color;
         Some((Rgb(r, g, b), skin(m, name)))
     });
+    let mut openings = Vec::new();
     for insert in m.lookup().referrers(&host) {
         let Some(e @ (Element::Window(o) | Element::Door(o))) = m.elements.get(insert) else { continue };
         if o.host != host {
             continue;
         }
         let Some(mut h) = walls::hole(m, w, e, o) else { continue };
+        openings.push((insert, h));
         let middle = (h.bottom + h.top) * 0.5;
         if matches!(e, Element::Window(_)) && finish.is_some() {
             // A stepped or splayed reveal can be wider than the frame on both sides.
@@ -1408,6 +1411,7 @@ fn opening_returns(m: &Model, id: Id, tris: &mut [Tri], faces: &[&str]) {
             }
         }
     }
+    lining::mark(m, id, w, &openings, tris, faces);
 }
 
 /// Apply the same topology and paint operations to complete and incremental scenes.
@@ -1902,6 +1906,7 @@ const RASTER_ROWS: usize = 32;
 /// A triangle as the software picture projects it.
 struct Projected {
     id: u32,
+    lining: bool,
     p: [(f64, f64, f64); 3],
     area: f64,
     x: (usize, usize),
@@ -3185,7 +3190,7 @@ impl Scene {
         let k = cam.projector();
         for i in among {
             if let Some(z) = self.covers((cam, &k), at, look, i)
-                && best.is_none_or(|(d, _)| z > d)
+                && best.is_none_or(|(d, j)| self.hit_depth(i, z) > self.hit_depth(j, d))
             {
                 best = Some((z, i));
             }
@@ -3473,7 +3478,7 @@ impl Scene {
                     let y = (y0.max(0.0) as usize, y1.min(h as f64 - 1.0) as usize);
                     let corners = lit.map(|l| part.map(|w| w[0] * l[0] + w[1] * l[1] + w[2] * l[2]));
                     let n = tris.len();
-                    tris.push(Projected { id: i as u32, p: [a, b, c], area, x, y, corners });
+                    tris.push(Projected { id: i as u32, lining: t.face == Some(lining::FACE), p: [a, b, c], area, x, y, corners });
                     for bin in bins.iter_mut().take(y.1 / ROWS + 1).skip(y.0 / ROWS) {
                         bin.push(n);
                     }
@@ -3528,7 +3533,7 @@ impl Scene {
                         {
                             continue;
                         }
-                        let z = z as f32;
+                        let z = lining::display_depth(z, t.lining);
                         let global = py * w + px;
                         if front.is_some_and(|f| f.get(global).is_some_and(|d| z <= *d)) {
                             continue;
@@ -3610,7 +3615,7 @@ impl Scene {
                     {
                         continue;
                     }
-                    let z = z as f32;
+                    let z = lining::display_depth(z, t.face == Some(lining::FACE));
                     let k = py * w + px;
                     if front.is_some_and(|f| f.get(k).is_some_and(|d| z <= *d)) {
                         continue;

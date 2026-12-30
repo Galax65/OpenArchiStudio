@@ -109,7 +109,12 @@ pub fn made_again_of<K: Kept>(
                         }
                     }
                 }
-                wanted.extend(e.refs().iter().filter_map(|g| after.elements.id(*g)));
+                // A temporary 3D view can be recreated on each edit and refer to every
+                // hidden element. It controls how solids are shown, never how they are
+                // made. Scene::patched compares the two looks separately.
+                if !matches!(e, Element::View3D(_)) {
+                    wanted.extend(e.refs().iter().filter_map(|g| after.elements.id(*g)));
+                }
             }
         }
         let fresh: Vec<(Id, &Element)> =

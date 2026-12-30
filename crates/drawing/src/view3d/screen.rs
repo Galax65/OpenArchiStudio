@@ -155,12 +155,15 @@ impl Scene {
         near.bvh.walk_nearest(&|n| (n.lo, n.hi), &|b| nearest(&k, b, at), &mut |r| {
             for i in near.run(r) {
                 if let Some(z) = self.covers((cam, &k), at, look, i)
-                    && best.is_none_or(|(d, j)| z > d || z == d && i < j)
+                    && best.is_none_or(|(d, j)| {
+                        let (z, d) = (self.hit_depth(i, z), self.hit_depth(j, d));
+                        z > d || z == d && i < j
+                    })
                 {
                     best = Some((z, i));
                 }
             }
-            Some(best.map_or(f64::NEG_INFINITY, |(d, _)| d))
+            Some(best.map_or(f64::NEG_INFINITY, |(d, i)| self.hit_depth(i, d)))
         });
         Some(best)
     }
@@ -236,6 +239,7 @@ impl Scene {
                 for px in span(x0, x1, cx) {
                     let centre = (px as f64 + 0.5, py as f64 + 0.5);
                     let Some(z) = self.depth_at(cam, &q, centre, look) else { continue };
+                    let z = self.hit_depth(i, z);
                     let slot = ((py - cy + side) as usize) * wide + (px - cx + side) as usize;
                     if let Some(w) = window.get_mut(slot)
                         && w.is_none_or(|(d, j)| z > d || z == d && i < j)

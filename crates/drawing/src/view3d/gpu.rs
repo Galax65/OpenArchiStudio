@@ -118,6 +118,8 @@ pub struct Tri {
     pub key: u32,
     /// Its face, by its place in the scene's face names.
     pub face: u8,
+    /// A flush lining behind a separate surrounding finish.
+    lining: bool,
     /// Seen through: the nearest of these in front of what is opaque is what a pixel shows.
     pub clear: bool,
 }
@@ -992,7 +994,7 @@ impl Mesh {
             // A joined wall's end can be flush with a named finish or
             // meet the back of a reveal right along a triangulation edge.
             let finish = matches!(scene.faces.get(i), Some("interior" | "exterior")) || t.face == Some(super::REVEAL_FACE);
-            let color = packed(t) | (u32::from(finish) << 26);
+            let color = packed(t) | (u32::from(finish) << 26) | (u32::from(t.face == Some(super::lining::FACE)) << 27);
             let face = unit(cross(sub(t.p[1], t.p[0]), sub(t.p[2], t.p[0])));
             let smooth = scene.smooth.get(i).and_then(Option::as_deref);
             let plane = display_planes.get(i).map_or(super::plane_number(i), |p| *p).saturating_add(1);
@@ -1007,7 +1009,8 @@ impl Mesh {
             let i = i as usize;
             let t = &scene.tris.get(i).unwrap_or_default();
             let face = scene.faces.code(i);
-            Tri { p: t.p, id: t.owner, select: super::surface_owner(t, look), key: super::plane_number(i), face, clear: clear(i) }
+            let lining = t.face == Some(super::lining::FACE);
+            Tri { p: t.p, id: t.owner, select: super::surface_owner(t, look), key: super::plane_number(i), face, lining, clear: clear(i) }
         };
         match pool {
             Some(pool) => pool.install(|| {
@@ -1818,7 +1821,7 @@ impl Mesh {
         // What the section box keeps, asked as the processor's picture asks it.
         let cut = cut.map(|b| Boxed::new(cam, b));
         let misses = |b: (P3, P3)| outside(&project, b, (x, y), 1e-6);
-        let mut test = |p: &[P3; 3], clear: bool, key: usize, hit: Hit| {
+        let mut test = |p: &[P3; 3], clear: bool, key: usize, hit: Hit, lining: bool| {
             if cut.as_ref().is_some_and(|k| k.misses_corners(p)) {
                 return;
             }
@@ -1829,7 +1832,7 @@ impl Mesh {
                 if cut.as_ref().is_some_and(|k| !k.keeps(x, y, z)) {
                     continue;
                 }
-                let z = z as f32;
+                let z = super::lining::display_depth(z, lining);
                 let found = &mut found[usize::from(clear)];
                 if found.is_none_or(|(d, j, ..)| z > d || z == d && key < j) {
                     *found = Some((z, key, hit, Some(*p)));
@@ -1840,7 +1843,7 @@ impl Mesh {
         bvh.walk(&|n| (n.lo, n.hi), &misses, &mut |i| {
             if let Some(t) = self.tris.get(i) {
                 if !gone(t.id) {
-                    test(&t.p, t.clear, t.key as usize, t.hit());
+                    test(&t.p, t.clear, t.key as usize, t.hit(), t.lining);
                 }
             } else if let Some(copy) = i.checked_sub(own).and_then(|k| self.copies.get(k)).filter(|c| !gone(c.place.owner))
                 && let Some(local) = self.locals.get(copy.shape)
@@ -1854,7 +1857,7 @@ impl Mesh {
                     if let Some(t) = local.tris.get(k) {
                         let hit = Hit { id: copy.place.owner, face: local.faces.get(k).copied().unwrap_or("") };
                         let (clear, key) = (local.clear.get(k).copied().unwrap_or(false), local.keys.get(k).copied().unwrap_or(k));
-                        test(&t.map(|q| copy.place.place(q)), clear, copy.key + key, hit);
+                        test(&t.map(|q| copy.place.place(q)), clear, copy.key + key, hit, false);
                     }
                 });
             }

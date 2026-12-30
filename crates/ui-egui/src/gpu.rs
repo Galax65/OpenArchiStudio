@@ -613,9 +613,17 @@ fn pack_vertices(part: &[Vertex], cancelled: &(dyn Fn() -> bool + Sync)) -> Opti
             put(&mut one, position);
             let wall = color & (1 << 26) != 0;
             put_unit(&mut one, normal, color & (1 << 24) != 0);
-            // The sign marks a wall side, the magnitude still encodes shadow reception.
+            // Negative for a wall finish, intermediate positive values for
+            // a lining flush with it. Magnitude >= 0.5 still skips shadows.
             let shadow = if color & (1 << 25) != 0 { 1. } else { 0. };
-            put_normal(&mut one, face, if wall { -0.25 - shadow * 0.75 } else { shadow });
+            let flag = if wall && color & (1 << 27) != 0 {
+                0.25 + shadow * 0.5
+            } else if wall {
+                -0.25 - shadow * 0.75
+            } else {
+                shadow
+            };
+            put_normal(&mut one, face, flag);
             put_words(&mut one, &[look(*color, *tex), *owner, *plane]);
             slot.copy_from_slice(&one);
         }
@@ -1246,6 +1254,8 @@ fn vertices_packed_on_many_threads_are_the_bytes_packed_one_after_another() {
             put_unit(&mut one, xyz, false);
             let fourth = one.len() - 2;
             let flag: i16 = match (bit == 25 && color & (1 << 26) != 0, color & (1u32 << bit) != 0) {
+                (true, true) if color & (1 << 27) != 0 => 24575,
+                (true, false) if color & (1 << 27) != 0 => 8192,
                 (true, true) => -32767,
                 (true, false) => -8192,
                 (false, true) => 32767,

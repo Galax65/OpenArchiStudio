@@ -283,6 +283,11 @@ fn vs_scene(v: SceneIn) -> SceneOut {
     if v.face.w < 0.0 && g.lens.x > 0.0 && out.clip.w > 0.0 {
         out.clip.z += g.lens.w * min(0.00002, 0.12 / out.clip.w);
     }
+    // A lining has the usual depth in perspective, behind the finish
+    // above. Parallel views need a tie break of their own in the depth buffer.
+    if v.face.w > 0.0 && v.face.w < 1.0 && g.lens.x <= 0.0 {
+        out.clip.z -= max(0.001 * g.back.w, 0.00000012);
+    }
     return out;
 }
 
