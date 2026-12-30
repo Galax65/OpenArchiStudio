@@ -255,6 +255,11 @@ impl Workspace {
                     };
                     for base in [folder, package.folder.as_str(), ""] {
                         if let Some(named) = joined(base, name).filter(|n| !self.whole(n)) {
+                            // A bare suffix may name a dotfile, but a directory like
+                            // HOME/.local is no more a file name than "share".
+                            if name.starts_with('.') && !name.contains('/') && self.root.join(&named).is_dir() {
+                                continue;
+                            }
                             let whats = found.entry(named).or_default();
                             whats.extend(what.iter().filter(|w| !whats.contains(w)).cloned().collect::<Vec<_>>());
                         }

@@ -2676,7 +2676,8 @@ fn properties_show_0_where_the_json_leaves_a_number_out_and_blank_where_it_is_no
     h.run();
     h.state_mut().open_view_ranges(&[100000]);
     h.run();
-    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Top").value().unwrap_or_default(), "Level 2");
+    // The default top follows the level above, even if a new level is inserted.
+    assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Top").value().unwrap_or_default(), "Level Above ×");
     assert_eq!(value(&h, "Top"), "0");
 }
 
