@@ -62,6 +62,7 @@ fn harness(script: &str, step: f32, compact: bool) -> Harness<'static, BimApp> {
         .with_size([1280.0, 800.0])
         .with_max_steps(32)
         .with_step_dt(step)
+        .renderer(crate::gpu::lazy_test_renderer())
         .build_ui_state(|ui, app: &mut BimApp| app.show(ui), app);
     h.run();
     h

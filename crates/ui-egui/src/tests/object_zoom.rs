@@ -660,7 +660,7 @@ mod gpu {
         view(&mut h, None);
         h.hover_at(pos2(2.0, 2.0));
         settle(&mut h);
-        h.render().ok()?;
+        crate::gpu::checked_gpu(h.render().ok())?;
         Some(h)
     }
 

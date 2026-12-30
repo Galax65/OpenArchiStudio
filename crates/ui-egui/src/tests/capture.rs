@@ -3,7 +3,7 @@
 
 use super::control::{ask, controlled, request};
 use super::*;
-use eframe::egui_wgpu::{RenderState, RendererOptions};
+use eframe::egui_wgpu::RenderState;
 use egui::{Context, ImmediateViewport, RawInput, Rect, ViewportId, ViewportInfo};
 use std::cell::RefCell;
 
@@ -208,7 +208,7 @@ fn windows_on_the_card(ctx: &Context, viewport: ImmediateViewport<'_>) {
 
 #[test]
 fn a_dialog_in_a_window_of_its_own_is_drawn_from_its_own_shapes_and_all_gives_every_window() {
-    let card = egui_kittest::wgpu::create_render_state(egui_kittest::wgpu::default_wgpu_setup(), RendererOptions::PREDICTABLE);
+    let card = crate::gpu::test_render_state();
     let mut s = Session::new();
     s.script(BOX).unwrap();
     s.mark_saved();

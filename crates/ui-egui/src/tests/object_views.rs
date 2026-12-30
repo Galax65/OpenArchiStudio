@@ -544,7 +544,7 @@ mod gpu {
         h.set_size(vec2(1600.0, 1000.0));
         h.state_mut().edit_object("Box");
         h.run();
-        let Ok(before) = h.render() else { return };
+        let Some(before) = crate::gpu::checked_gpu(h.render().ok()) else { return };
         let (on, front) = (in_3d(&h, ON_PLANE), in_3d(&h, ON_BOX));
         let pane = h.state().view_rect;
         assert!(pane.contains(on) && pane.contains(front), "{on:?} {front:?} in {pane:?}");

@@ -3409,10 +3409,16 @@ pub(crate) fn pixels_that_may_differ_on(kind: wgpu::DeviceType) -> usize {
     if kind == wgpu::DeviceType::Cpu { 4 } else { 0 }
 }
 
-/// [`pixels_that_may_differ_on`] the card a test here gets, the one `headless` asks for.
+// Remember the adapter actually selected for the test. Probing for a
+// second one inside a pixel comparison can reload the driver mid-frame.
+#[cfg(test)]
+thread_local! {
+    static TEST_ADAPTER_KIND: std::cell::Cell<Option<wgpu::DeviceType>> = const { std::cell::Cell::new(None) };
+}
+
 #[cfg(test)]
 pub(crate) fn pixels_that_may_differ() -> usize {
-    test_adapter().map_or(0, |adapter| pixels_that_may_differ_on(adapter.get_info().device_type))
+    pixels_that_may_differ_on(TEST_ADAPTER_KIND.get().expect("pixel comparison without a test adapter"))
 }
 
 /// Gives a test on a software card that card alone until the test's thread ends; a real card is shared. D3D12 hands every device
@@ -3434,23 +3440,73 @@ pub(crate) fn alone_on(kind: wgpu::DeviceType) {
 }
 
 #[cfg(test)]
-fn test_adapter() -> Option<wgpu::Adapter> {
-    // Without the debug names a debug build gives each object: tests make cards side by side, and the Vulkan loader looks a name's
-    // device up in lists it doesn't lock against another thread making or dropping an instance, which crashes one run in a few.
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.flags = wgpu::InstanceFlags::empty();
-    desc.backends = desc.backends.with_env();
-    let instance = wgpu::Instance::new(desc);
-    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()
+fn required_gpu() -> bool {
+    std::env::var_os("OAS_REQUIRE_TEST_GPU").is_some()
+}
+
+/// On the Windows software driver the test owns the loader as well as
+/// the card. Enumeration and teardown of a second instance can otherwise
+/// overlap the first test's calls, before we even have an adapter type.
+/// Reuse the thread's guard: a test can compare several cards at once.
+#[cfg(test)]
+fn before_test_instance() {
+    if cfg!(windows) && required_gpu() {
+        alone_on(wgpu::DeviceType::Cpu);
+    }
+}
+
+#[cfg(test)]
+fn test_instance() -> wgpu::Instance {
+    let create = || {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.flags = wgpu::InstanceFlags::empty();
+        desc.backends = desc.backends.with_env();
+        wgpu::Instance::new(desc)
+    };
+    #[cfg(windows)]
+    if required_gpu() {
+        // Keep the software ICD loaded for this process. Each test still
+        // asks for a fresh adapter, device and queue, including on reentry.
+        static LOADER: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+        before_test_instance();
+        return LOADER.get_or_init(create).clone();
+    }
+    create()
+}
+
+#[cfg(test)]
+pub(crate) fn test_adapter() -> Option<wgpu::Adapter> {
+    let adapter = pollster::block_on(test_instance().request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+    let kind = adapter.get_info().device_type;
+    alone_on(kind);
+    TEST_ADAPTER_KIND.set(Some(kind));
+    Some(adapter)
+}
+
+/// kittest normally creates another instance at the first render. Keep
+/// its predictable renderer and adapter selection under the same guard.
+#[cfg(test)]
+pub(crate) fn test_render_state() -> RenderState {
+    before_test_instance();
+    egui_kittest::wgpu::create_render_state(egui_kittest::wgpu::default_wgpu_setup(), eframe::egui_wgpu::RendererOptions::PREDICTABLE)
+}
+
+#[cfg(test)]
+pub(crate) fn lazy_test_renderer() -> egui_kittest::LazyRenderer {
+    egui_kittest::LazyRenderer::new(|| egui_kittest::wgpu::WgpuTestRenderer::from_render_state(test_render_state()))
 }
 
 /// Machines without a graphics adapter can skip the pixel tests. A runner
 /// provisioned with a software driver must actually run them.
 #[cfg(test)]
-pub(crate) fn headless() -> Option<Gpu> {
-    let gpu = test_gpu();
-    assert!(gpu.is_some() || std::env::var_os("OAS_REQUIRE_TEST_GPU").is_none(), "test GPU unavailable");
+pub(crate) fn checked_gpu<T>(gpu: Option<T>) -> Option<T> {
+    assert!(gpu.is_some() || !required_gpu(), "test GPU unavailable");
     gpu
+}
+
+#[cfg(test)]
+pub(crate) fn headless() -> Option<Gpu> {
+    checked_gpu(test_gpu())
 }
 
 #[cfg(test)]
@@ -3460,7 +3516,6 @@ fn test_gpu() -> Option<Gpu> {
     if adapter.get_info().backend == wgpu::Backend::Gl {
         return None;
     }
-    alone_on(adapter.get_info().device_type);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: limits_for(&adapter, wgpu::Limits::default()),
         required_features: features_for(&adapter, wgpu::Features::empty()),
@@ -3506,6 +3561,7 @@ mod tests {
         let (end, ending) = channel::<()>();
         let first = std::thread::spawn(move || {
             alone_on(wgpu::DeviceType::Cpu);
+            before_test_instance();
             alone_on(wgpu::DeviceType::Cpu);
             held.send(()).unwrap();
             ending.recv().ok();

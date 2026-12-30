@@ -905,10 +905,7 @@ fn roof_edge_selection_tracks_actual_eaves_in_3d_on_both_painters() {
         for card in [false, true] {
             let script = r#"roof {"boundary":[[0,0],[8000,0],[8000,6000],[0,6000]], "slope":30,"slopes":[0,0,45,0],"gables":[1,3],"overhang":600,"offset":3000}"#;
             let mut h = if std::env::var_os("OPENARCHISTUDIO_ROOF_EDGE_DUMP").is_some() {
-                let state = egui_kittest::wgpu::create_render_state(
-                    egui_kittest::wgpu::default_wgpu_setup(),
-                    eframe::egui_wgpu::RendererOptions::PREDICTABLE,
-                );
+                let state = crate::gpu::test_render_state();
                 let mut session = Session::new();
                 session.script(script).unwrap();
                 let mut app = BimApp::new(session);

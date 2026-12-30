@@ -807,11 +807,23 @@ fn view_filters_must_make_sense_and_when_one_goes_the_views_stop_applying_it() {
     bad(json!({"name": "X", "categories": []}), "categories");
     bad(json!({"name": "X", "categories": ["balloons"]}), "balloons");
     bad(json!({"name": "X", "categories": ["walls"], "rules": [{"field": "Nope", "op": "equals", "value": 1}]}), "Nope");
-    bad(json!({"name": "X", "categories": ["walls", "rooms"], "rules": [{"field": "Type", "op": "equals", "value": "a"}]}), "Type");
+    bad(
+        json!({"name": "X", "categories": ["walls", "rooms"], "rules": [{"field": "Thickness", "op": "equals", "value": 200}]}),
+        "Thickness",
+    );
     bad(json!({"name": "X", "categories": ["walls"], "rules": [{"field": "Length", "op": "contains", "value": "a"}]}), "Length");
     bad(json!({"name": "X", "categories": ["walls"], "rules": [{"field": "Length", "op": "greater", "value": "long"}]}), "Length");
     bad(json!({"name": "X", "categories": ["walls"], "rules": "all"}), "rules");
     bad(json!({"name": "Nope", "delete": true}), "Nope");
+    // Rooms and walls both have a type. A rule on it applies to both categories.
+    let both = run(
+        &mut s,
+        "filter",
+        json!({"name":"Both", "categories":["walls","rooms"],
+        "rules":[{"field":"Type","op":"equals","value":"a"}]}),
+    );
+    assert_eq!(both["categories"], json!(["room", "wall"]));
+    run(&mut s, "filter", json!({"name":"Both","delete":true}));
     run(&mut s, "filter", json!({"name": "Long", "categories": ["walls"], "rules": [{"field": "Length", "op": "greater", "value": 7000}]}));
     let long = run(&mut s, "filter", json!({"name": "Long"}));
     assert_eq!(long["matches"], json!([walls[0], walls[2]]), "read back by name alone");

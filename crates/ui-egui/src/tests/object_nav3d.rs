@@ -230,6 +230,7 @@ fn named_ink(cam: Camera, rect: egui::Rect, hover: Option<Pos2>, names: f32, at:
     let colours = crate::view_house::Colours::default();
     let mut h = Harness::builder()
         .with_size([240.0, 140.0])
+        .renderer(crate::gpu::lazy_test_renderer())
         .build_ui(move |ui| crate::view_house::draw(ui.painter(), &cam, rect, hover, names, &colours));
     h.run();
     let image = h.render().unwrap();

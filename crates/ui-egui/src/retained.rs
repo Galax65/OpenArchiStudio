@@ -874,14 +874,10 @@ mod tests {
     const SIDE: [u32; 2] = [900, 640];
 
     fn card() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            // As `gpu::headless`: without the debug names the Vulkan loader crashes on, between tests side by side.
-            flags: wgpu::InstanceFlags::empty(),
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-        crate::gpu::alone_on(adapter.get_info().device_type);
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+        crate::gpu::checked_gpu(
+            crate::gpu::test_adapter()
+                .and_then(|adapter| pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()),
+        )
     }
 
     /// The window's pixels, drawn by egui's own renderer as the window's, what `draw` paints between a ground and an overlay.
