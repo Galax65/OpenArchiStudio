@@ -321,6 +321,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xa3e625c3e26ebe45894b237752936606 => "component-scheme",
         0x3095068add4e554b9534e87158a7c2d0 => "surface-scheme",
         0x67a3ba1d3d55e64c947c8c24a18df8da => "wall-trim",
+        0x5d2de9ad160b164988a4dbd9a73a34ae => "wall-gable",
         0x238ba24755f6fa49b2191511ca52c49a => "solid-operation",
         0xf5dae0a932095440b976d8f207bb865a => "wall-column",
         0x4926126852d146408c2d8880dfd880bf => "wall-junction",
@@ -622,6 +623,14 @@ fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projectio
     let mut scale = vec![0; 51];
     scale[47] = 100;
     add(4, "view-scale", scale, &[]);
+    let mut filter = text(64, "Retained fabric");
+    filter.extend([3, 0, 0, 0, 0, 2, 2, 3, 0, 0, 0]);
+    for _ in 0..3 {
+        filter.extend(2_u64.to_le_bytes());
+    }
+    add(5, "renovation-filter", filter, &[]);
+    add(6, "view-renovation", text(53, "Former label"), &[5]);
+    add(7, "view-renovation", text(53, "Retained fabric"), &[]);
     for (i, perspective) in [(20, true), (40, false)] {
         let mut base = vec![0; 57];
         base[56] = u8::from(!perspective);
@@ -641,13 +650,14 @@ fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projectio
         put(190, 1.);
         put(198, -90.);
         add(i + 1, "view-projection", settings, &[]);
-        add(i + 2, "view-options", Vec::new(), &[4, i + 1]);
+        add(i + 2, "view-options", Vec::new(), &[4, i + 1, if perspective { 6 } else { 7 }]);
         add(i + 3, "view-source", Vec::new(), &[i, i + 2]);
         add(i + 4, "saved-view", text(63, if perspective { "" } else { "Perspective" }), &[i + 3]);
     }
     let progress = Progress::new();
     let mut project = super::Project::new(&db, &progress).unwrap();
     project.saved_views().unwrap();
+    project.graphic_attributes().unwrap();
     let model = &project.session.model;
     assert_eq!(model.browser.sources.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["perspective", "axonometry"]);
     let view = |i| {
@@ -664,6 +674,9 @@ fn saved_camera_and_axonometry_share_a_source_class_but_keep_their_own_projectio
     assert_eq!((v.graphics.sun.azimuth, v.graphics.sun.altitude), (123., 34.));
     assert_eq!(v.graphics.scale, Some(100.));
     let other = view(44);
+    for camera in [v, other] {
+        assert_eq!(camera.graphics.phase_filter.as_deref(), Some("Retained fabric"));
+    }
     assert_ne!(other.name, v.name);
     assert!(other.camera.is_none() && other.lens().is_none());
     assert!(other.document.is_none() && v.document.is_none());
@@ -731,6 +744,25 @@ fn saved_sections_use_the_depth_line_and_split_stepped_sheet_frames() {
         add(i + 5, "saved-view", text(63, "Workshop"), &[i + 4]);
     }
 
+    // Two signed elevations in one record and a separate horizontal span.
+    // In both cases the x values are stations from the project origin.
+    let mut elevations = vec![0; 349];
+    elevations[157] = 3;
+    elevations[214] = 7;
+    add(70, "dimension", elevations, &[71, 72, 42]);
+    add(75, "dimension", vec![0; 349], &[76, 77, 22]);
+    for (id, chain, x, z, value) in [(71, 70, 8., -0.5, -0.5), (72, 70, 8., 1.25, 1.25), (76, 75, 5., 1.5, 0.), (77, 75, 8., 1.5, 3.)] {
+        let mut witness = vec![0; 272];
+        witness[163] = 7;
+        witness[165] = 1;
+        add(id, "witness", witness, &[chain, id + 2]);
+        let mut position = vec![0; 159];
+        for (at, v) in [(71, x), (79, z), (87, x), (95, z), (151, value)] {
+            number(&mut position, at, v);
+        }
+        add(id + 2, "witness-position", position, &[]);
+    }
+
     // At double magnification the drawing at 1:100 occupies 120 mm for
     // 6 m, from station 3.5 m to 9.5 m. The step is at station 7 m.
     let mut drawing = vec![0; 596];
@@ -751,6 +783,8 @@ fn saved_sections_use_the_depth_line_and_split_stepped_sheet_frames() {
     let progress = Progress::new();
     let mut project = super::Project::new(&db, &progress).unwrap();
     project.saved_views().unwrap();
+    let owners = project.dimension_sources().unwrap();
+    project.document_dimensions(owners).unwrap();
     let sheet = Sheet { name: "Study".into(), number: "01".into(), size: "A3".into(), ..Sheet::default() };
     project.add_paper_element(key(64), Element::Sheet(sheet)).unwrap();
     assert!(project.linked_drawing(key(64), key(63)).unwrap());
@@ -762,7 +796,23 @@ fn saved_sections_use_the_depth_line_and_split_stepped_sheet_frames() {
     assert_eq!((straight.depth, straight.crop), (Some(5000.), Some([-1000., 4000.])));
     assert!(!project.section_steps.contains_key(&guid(25)));
     let other = project.section_steps[&guid(45)][0];
+    for (id, z) in [(71, -500.), (72, 1250.)] {
+        let Some(Element::Spot(spot)) = m.elements.get(guid(id)) else { panic!("missing spot") };
+        assert_eq!((spot.at, spot.view, spot.host), (P2(4000., z), guid(45), None));
+        assert_eq!(m.spot_value(spot), Some(z));
+        let p = spot.projection.as_ref().unwrap();
+        assert_eq!(p.source, guid(70));
+        assert_eq!(p.reference, Some(openarchistudio_core::model::DimensionWitnessSource::Independent));
+    }
+    let Some(Element::Dimension3D(span)) = m.elements.get(guid(77)) else { panic!("missing section span") };
+    assert_eq!(span.view, guid(25));
+    assert_eq!(span.refs[0].at, [5000., -2000., 1500.]);
+    assert_eq!(span.refs[1].at, [8000., -2000., 1500.]);
+    assert!(m.browser.sources.iter().any(|s| s.id == other && s.source == guid(40)));
     assert_eq!(m.section(other).unwrap().depth, Some(4000.));
+    assert!(m.section(other).unwrap().number.is_none());
+    let codes: Vec<_> = [guid(25), guid(45)].into_iter().filter_map(|id| m.section(id)?.number.as_deref()).collect();
+    assert_eq!(codes, ["B"]);
     for id in [guid(25), guid(45), other] {
         let g = &m.section(id).unwrap().graphics;
         assert_eq!((g.scale, g.layer_combination), (Some(100.), 25));
@@ -829,7 +879,19 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
         number(&mut composite, pos + 15, thickness);
     }
     add(6, "composite", composite, &[]);
-    let at = 126 + 22;
+    // Two bounded cuts on the stored axis, one referenced twice. The
+    // native wall runs in the opposite direction and retains its storey.
+    for (id, a, d, x0, x1, nx) in [(12, -0.6, 1.2, 0., 2., 1.), (13, 0.6, 3.6, -5., -2., -1.)] {
+        let mut plane = vec![0; 264];
+        plane[63..71].copy_from_slice(&[3, 0, 2, 0, 2, 0, 1, 0]);
+        for (i, n) in [a, 0., 0.8, d, x0, x1, nx, 0.].into_iter().enumerate() {
+            number(&mut plane, 71 + 8 * i, n);
+        }
+        plane[137] = 1;
+        plane[247..263].copy_from_slice(&key(7).to_be_bytes());
+        add(id, "wall-gable", plane, &[]);
+    }
+    let at = 126 + 3 * 22;
     let mut wall = vec![0; at + 290];
     let mut link = |pos: usize| {
         wall[pos] = 1;
@@ -839,8 +901,14 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     };
     link(116);
     link(at + 240);
+    wall[116] = 3;
+    for (i, id) in [(142, 13), (164, 12)] {
+        wall[i] = 6;
+        wall[i + 2..i + 18].copy_from_slice(&key(id).to_be_bytes());
+        wall[i + 18] = id - 11;
+    }
     wall[114] = 1;
-    wall[142] = 1;
+    wall[186] = 1;
     number(&mut wall, at + 16, 5.);
     wall[at + 40] = 1;
     number(&mut wall, at + 77, 0.275);
@@ -863,8 +931,14 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
         project.materials.insert(i, i);
     }
     project.element("wall", key(7), db.get(key(7)), 0).unwrap();
+    project.wall_trims().unwrap();
     let model = &project.session.model;
-    let wall = model.wall(super::native_guid(key(7))).unwrap();
+    let guid = super::native_guid(key(7));
+    let wall = model.wall(guid).unwrap();
+    assert_eq!(wall.profile.len(), 1);
+    assert_eq!(wall.profile[0].len(), 5);
+    let top = |x| openarchistudio_core::walls::profile::top_at(wall, x).map(f64::round);
+    assert_eq!([top(0.), top(3000.), top(5000.)], [Some(750.), Some(3000.), Some(1500.)]);
     assert_eq!(wall.top_level, Some(super::native_guid(key(4))));
     assert_eq!((wall.base_offset, wall.top_offset, wall.height), (100., -50., 3050.));
     assert_eq!(wall.location.name(), "exterior-core");
@@ -876,6 +950,11 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let context = hosts.placed(&db, key(8), key(9), "door");
     assert_eq!(context["wall_thickness_mm"], 275.);
     assert_eq!(context["wall_height_mm"], 3050.);
+    let edit = serde_json::json!({"id":guid,"profile":[[[0,0],[5000,0],[5000,1500],[3000,2700],[0,750]]]});
+    project.session.execute("modify", &edit).unwrap();
+    let edited = project.session.model.wall(guid).unwrap();
+    assert_eq!(openarchistudio_core::walls::profile::top_at(edited, 3000.), Some(2700.));
+    assert_eq!((edited.height, edited.top_level), (3050., Some(super::native_guid(key(4)))));
 }
 
 #[test]

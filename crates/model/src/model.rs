@@ -2173,6 +2173,10 @@ pub struct Spot {
     pub at: P2,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<Guid>,
+    /// Evidence for an elevation witness in a vertical projection. The
+    /// host, when available, is the ordinary editable reference above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<Box<SpotProjection>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slope: bool,
     /// A spot coordinate: in a plan, the north and east of `at`.
@@ -2195,6 +2199,18 @@ pub struct Spot {
     pub end: Option<P2>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotProjection {
+    /// The group the witness belonged to, independent of the current view.
+    pub source: Guid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<DimensionWitnessSource>,
+    /// Host elevations at the time of the pick, in project coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_span: Option<[f64; 2]>,
+}
+
 impl Spot {
     /// A spot elevation in `view` at `at`, as a command makes one before it says more.
     pub fn new(view: Guid, at: P2) -> Spot {
@@ -2203,6 +2219,7 @@ impl Spot {
             ceiling: false,
             at,
             host: None,
+            projection: None,
             slope: false,
             coordinate: false,
             origin: Default::default(),
@@ -11896,6 +11913,14 @@ impl Model {
     /// What a spot elevation reads: in a plan, the top of its host at its point (none while its
     /// host isn't there); in a section or an elevation, its point's height.
     pub fn spot_value(&self, sp: &Spot) -> Option<f64> {
+        if let Some(p) = &sp.projection {
+            if p.host_span.is_none() {
+                return Some(sp.at.1);
+            }
+            let id = self.elements.id(sp.host?)?;
+            let hosts = crate::view3d::witness_geometry(self, &[id].into());
+            return Some(crate::dims3d::spot_elevation(self, sp, &hosts));
+        }
         // ponytail: builds every solid per spot, per drawing; share one set of solids if plans carry many spots.
         match self.elements.get(sp.view)? {
             Element::Level(_) | Element::PlanView(_) => crate::view3d::tops_at(self, sp.at).get(&self.elements.id(sp.host?)?).copied(),
@@ -14559,8 +14584,8 @@ impl Model {
                 }
             }
             Element::Dimension3D(d) => {
-                let plan_chain = d.chain.is_some() && self.level(d.view).is_some();
-                if !plan_chain && !matches!(self.elements.get(d.view), Some(Element::View3D(_))) {
+                let projected = d.chain.is_some() && (self.level(d.view).is_some() || self.section(d.view).is_some());
+                if !projected && !matches!(self.elements.get(d.view), Some(Element::View3D(_))) {
                     return Err(format!("{who}: view {} isn't a 3D view", self.shown(d.view)));
                 }
                 for q in std::iter::once(d.at)
@@ -14964,7 +14989,20 @@ impl Model {
                 point(&who, n.at)?;
             }
             Element::Spot(sp) => {
-                view_ok(sp.view, false)?;
+                if let Some(p) = &sp.projection {
+                    let vertical = matches!(self.elements.get(sp.view), Some(Element::View3D(v))
+                        if v.document.as_ref().and_then(|d| d.axes).is_some_and(|axes| axes[1] == [0., 0., 1.]));
+                    if (!vertical && self.section(sp.view).is_none()) || sp.slope || sp.coordinate || sp.ceiling {
+                        return Err(format!("{who}: a projected spot elevation needs a vertical view"));
+                    }
+                    if let Some([lo, hi]) = p.host_span
+                        && (sp.host.is_none() || !lo.is_finite() || !hi.is_finite() || lo < -MAX_COORD || hi > MAX_COORD || lo > hi)
+                    {
+                        return Err(format!("{who}: invalid spot elevation host bounds"));
+                    }
+                } else {
+                    view_ok(sp.view, false)?;
+                }
                 point(&who, sp.at)?;
                 if let Some(e) = sp.end {
                     point(&who, e)?;

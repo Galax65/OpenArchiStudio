@@ -424,6 +424,23 @@ impl Project<'_> {
                 self.report.partial(id, "unresolved wall trim or unsupported cutting surface");
             }
         }
+        if !db.ids("wall-gable").is_empty() {
+            for &id in db.ids("wall") {
+                self.progress.check()?;
+                let guid = native_guid(id);
+                let Some(w) = m.wall(guid) else { continue };
+                match super::wall_data::gable_profile(db, id, w, m.top_z(w) - m.base_z(w)) {
+                    Ok(ring) => {
+                        if !ring.is_empty()
+                            && let Some(Element::Wall(current)) = m.elements.get_mut(guid)
+                        {
+                            current.profile.push(ring);
+                        }
+                    }
+                    Err(reason) => self.report.partial(id, &reason),
+                }
+            }
+        }
         Ok(())
     }
 

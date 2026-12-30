@@ -959,8 +959,10 @@ impl<'a> Project<'a> {
                 let base = wall.material;
                 let mut surfaces = [*self.materials.get(&base).ok_or("unknown building material")?; 3];
                 if let Some(c) = wall.composite {
-                    surfaces[0] = *self.materials.get(&c.skins[0].material).ok_or("missing exterior skin")?;
-                    surfaces[1] = *self.materials.get(&c.skins.last().unwrap().material).ok_or("missing interior skin")?;
+                    let outside = c.skins.first().ok_or("empty wall composite")?;
+                    let inside = c.skins.last().ok_or("empty wall composite")?;
+                    surfaces[0] = *self.materials.get(&outside.material).ok_or("missing exterior skin")?;
+                    surfaces[1] = *self.materials.get(&inside.material).ok_or("missing interior skin")?;
                     composite = Some(c);
                 }
                 for (n, i) in [56, 62, 68].into_iter().enumerate() {

@@ -148,7 +148,7 @@ fn projected_marks(
     cam: &crate::view3d::Projector,
     look: &Look,
     mm: f64,
-    paper: Option<&mut crate::render::Drawing>,
+    mut paper: Option<&mut crate::render::Drawing>,
     boxes: &mut Witnesses,
 ) -> Vec<Mark> {
     let Some(g) = m.elements.guid(view) else { return Vec::new() };
@@ -161,9 +161,16 @@ fn projected_marks(
             Some(Element::View3D(v)) if v.document.as_ref().is_some_and(|d| d.source == doc.source) => Some(m.guid(id)),
             _ => None,
         }));
+    } else if m.section(g).is_some()
+        && let Some(source) = m.browser.sources.iter().find(|s| s.id == g)
+    {
+        // Different scales and the parallel steps of a single cut use
+        // one set of model references. Each frame has its own camera.
+        views.extend(m.browser.sources.iter().filter(|s| s.source == source.source && m.section(s.id).is_some()).map(|s| s.id));
     }
     let mine = |id: Id, e: &'_ Element| match e {
         Element::Dimension3D(d) if views.contains(&d.view) && look.shows(id) => Some(id),
+        Element::Spot(s) if paper.is_some() && s.projection.is_some() && views.contains(&s.view) && look.shows(id) => Some(id),
         _ => None,
     };
     // A dimension points at its view: the view's referrers, in the order of their ids, are its dimensions and more.
@@ -180,26 +187,49 @@ fn projected_marks(
             "a 3D view's dimensions, from the lookup, aren't every one in it"
         );
     }
+    let mut spots = Vec::new();
     let dims: Vec<_> = found
         .into_iter()
         .filter_map(|id| match m.elements.get(id) {
             Some(Element::Dimension3D(d)) if !d.chain.as_ref().is_some_and(|c| c.detached) => Some((id, d)),
+            Some(Element::Spot(s)) => {
+                spots.push((id, s));
+                None
+            }
             _ => None,
         })
         .collect();
     // The caller only keeps hosts known to be unchanged. Project every
     // span again: an adjacent label can move with either endpoint.
-    if boxes.is_empty() {
-        *boxes = current_bounds(m, dims.iter().map(|(_, d)| *d));
-    } else {
-        let missing = dims
-            .iter()
-            .filter_map(|(_, d)| d.chain.as_deref())
-            .flat_map(|c| c.anchors.iter().flatten())
-            .filter_map(|a| m.elements.id(a.element))
-            .filter(|id| !boxes.contains_key(id))
-            .collect();
-        boxes.extend(crate::view3d::witness_geometry(m, &missing));
+    let missing = dims
+        .iter()
+        .filter_map(|(_, d)| d.chain.as_deref())
+        .flat_map(|c| c.anchors.iter().flatten())
+        .map(|a| a.element)
+        .chain(spots.iter().filter_map(|(_, s)| s.host))
+        .filter_map(|host| m.elements.id(host))
+        .filter(|id| !boxes.contains_key(id))
+        .collect();
+    boxes.extend(crate::view3d::witness_geometry(m, &missing));
+    if let Some(paper) = paper.as_deref_mut() {
+        for (id, spot) in spots {
+            let mut live = spot.clone();
+            live.at.1 = spot_elevation(m, spot, boxes);
+            if let Some(p) = &mut live.projection {
+                // The batch above already resolved the host for the text.
+                p.host_span = None;
+            }
+            if spot.view != g
+                && let (Some(from), Some(to)) = (m.section(spot.view), m.section(g))
+            {
+                let point = from.start + (from.end - from.start).unit() * spot.at.0;
+                live.at.0 = (point - to.start).dot((to.end - to.start).unit());
+            }
+            live.view = g;
+            paper.own(Some(id));
+            let at = paper.view.px(live.at);
+            crate::render::spot_mark(paper, m, &live, at, live.at);
+        }
     }
     // A witness shared with the next visible span has just one slash and
     // no line extension. Derive this at view time so filtering and moving a
@@ -538,6 +568,64 @@ pub fn pick_all(marks: &[Mark], at: (f64, f64), reach: f64) -> Vec<Id> {
 #[cfg(test)]
 mod chain {
     use super::chain_reading;
+
+    #[test]
+    fn projected_spot_and_section_chain_follow_the_slab_after_reopen_and_moving_the_cut() {
+        use super::{Element, Model, current_bounds, length, resolved};
+        use crate::geom::P2;
+        use crate::ids::Guid;
+        use crate::model::{DimKind, Spot, SpotProjection};
+        use crate::render::{View, section};
+        use serde_json::json;
+
+        let mut m = Model::new("Studio");
+        let slab = serde_json::from_value(json!({
+            "type":m.default_type("floor").unwrap(), "level":m.guid(m.levels()[0].0), "offset":1200,
+            "boundary":[[0,0],[3000,0],[3000,1500],[0,1500]]
+        }))
+        .unwrap();
+        let slab = m.insert(Element::Floor(slab));
+        let cut = serde_json::from_value(json!({"name":"Cross cut","start":[-500,100],"end":[3500,100]})).unwrap();
+        let cut = m.insert(Element::Section(cut));
+        let view = m.guid(cut);
+        let boxes = crate::view3d::witness_geometry(&m, &[slab].into_iter().collect());
+        let host = &boxes[&slab];
+        let z = host.bounds[1][2];
+        let mut spot = Spot::new(view, P2(1200., z));
+        spot.host = Some(m.guid(slab));
+        spot.projection =
+            Some(Box::new(SpotProjection { source: Guid::new(), reference: None, host_span: Some(host.bounds.map(|p| p[2])) }));
+        let spot = m.insert(Element::Spot(spot));
+        let anchor = host.anchor(&m, m.guid(slab), [3000., 100., z]);
+        let chain = serde_json::from_value(json!({
+            "view":view, "type":m.dimension_type_for_new(DimKind::Aligned),
+            "refs":[{"at":[3200,100,0]}, {"at":[3200,100,z]}], "at":[3200,100,0],
+            "chain":{"source":Guid::new(),"witnesses":[Guid::new(),Guid::new()],"anchors":[null,anchor],
+                "origins":[[3000,100,0],[3000,100,z]]}
+        }))
+        .unwrap();
+        let chain = m.insert(Element::Dimension3D(chain));
+        m.sync_library();
+        let (mut saved, warnings) = Model::read(&m.to_json().unwrap()).unwrap();
+        assert!(warnings.is_empty());
+        let check = |m: &Model, expected| {
+            let Some(Element::Spot(mark)) = m.elements.get(spot) else { panic!("missing spot") };
+            let Some(Element::Dimension3D(d)) = m.elements.get(chain) else { panic!("missing chain") };
+            assert_eq!(m.spot_value(mark), Some(expected));
+            assert_eq!(length(&resolved(m, d, &current_bounds(m, std::iter::once(d)))), expected);
+            let drawing = section(m, cut, View { width: 900, height: 600, scale: 0.15, cx: 2000., cy: 1000., angle: 0. });
+            assert!(drawing.owners.contains(&Some(spot)));
+            assert!(drawing.owners.contains(&Some(chain)));
+        };
+        check(&saved, z);
+        let Some(Element::Section(s)) = saved.elements.get_mut(cut) else { panic!("missing section") };
+        s.start.1 += 250.;
+        s.end.1 += 250.;
+        let Some(Element::Floor(f)) = saved.elements.get_mut(slab) else { panic!("missing floor") };
+        f.offset += 400.;
+        saved.sync_library();
+        check(&saved, z + 400.);
+    }
 
     #[test]
     fn a_slab_corner_follows_either_original_edge_and_hides_only_its_span_when_both_are_gone() {

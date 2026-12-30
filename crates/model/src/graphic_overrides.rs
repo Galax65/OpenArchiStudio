@@ -373,11 +373,16 @@ pub(crate) fn styles(m: &Model, key: Guid, mut add: impl FnMut(Id, Override, boo
                         .unwrap_or([0; 3]);
                     style.foreground = Some(PatternFill { pattern: Some(n.clone()), color });
                     if let Some(p) = m.fill_patterns.get(n) {
-                        if p.is_solid() {
+                        // Uniform patterns include zero coverage. Only the
+                        // background shows then, even on a coloured room.
+                        if p.coverage == Some(0.) {
+                            if background == Some(Ink::Pen(0)) {
+                                style.fill = None;
+                                style.no_fill = Some(true);
+                            }
+                        } else if p.is_solid() {
                             style.fill = Some(color);
-                            style.no_fill = Some(false)
-                        } else if p.coverage == Some(0.) && background == Some(Ink::Pen(0)) {
-                            style.no_fill = Some(true)
+                            style.no_fill = Some(false);
                         }
                     }
                 }
@@ -419,5 +424,48 @@ pub fn recolour(p: &mut Prim, [r, g, b]: [u8; 3], weight: Option<f32>) {
             }
         }
         _ => {}
+    }
+}
+
+#[test]
+fn room_zero_coverage_uses_the_view_background_and_keeps_the_category_colour() {
+    use crate::fills::FillPattern;
+    use crate::geom::P2;
+    use crate::model::Room;
+
+    let mut m = Model::new("Site");
+    let level = m.guid(100000);
+    let room = Room::new(level, P2(120., 340.), "Hall", "1");
+    let category = [180, 90, 45];
+    m.types.room.entry(room.type_name.clone()).or_default().colour = Some(category);
+    let id = m.insert(Element::Room(room.clone()));
+    let cover = Scope { cut: false, cover: true, drafting: false };
+    let book = &mut m.project_layers.overrides;
+    book.assigned.insert(level, 1);
+    book.catalogue.combinations.insert(1, Combination { name: "Layout".into(), rules: vec![1], source: None });
+    for (coverage, background, shown) in [
+        (0., Ink::Pen(0), None),
+        (0., Ink::Pen(-1), Some([255; 3])),
+        (0., Ink::Category, Some(category)),
+        (1., Ink::Pen(0), Some(category)),
+    ] {
+        m.fill_patterns.insert("Uniform".into(), FillPattern { coverage: Some(coverage), ..Default::default() });
+        m.project_layers.overrides.catalogue.rules.insert(
+            1,
+            Rule {
+                name: "Room fill".into(),
+                criteria: vec![Criterion { test: Test::Category("room".into()), exclude: false }],
+                pattern: Some("Uniform".into()),
+                pattern_scope: cover.clone(),
+                background: Some(background),
+                background_scope: cover.clone(),
+                ..Default::default()
+            },
+        );
+        let look = graphics::Look::of(&m, level);
+        assert_eq!(look.no_fill(id, false), shown.is_none());
+        assert_eq!(look.over(id).unwrap().projection.fill, shown);
+        assert!(!look.no_fill(id, true));
+        assert_eq!(m.room_colour(&room), Some(category));
     }
 }

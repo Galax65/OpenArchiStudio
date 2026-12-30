@@ -17,6 +17,8 @@ For an opening with an editable, centred width on a straight wall, drag either j
 
 Placements with a common formula graph use one **Standard** variant and individual values. The reader retries dimensions and settings that differ between source placements. It keeps separate translations when the available expressions cannot reproduce both views and the wall cut from a shared definition. In particular, changing the dimensions of an existing translation still requires a live input in that translation.
 
+A script can draw a row either as individual pieces or as a parametric repetition. For a supported row, the reader evaluates the placements, transforms, materials, plan and cuts at the original settings before accepting a shorter list of forms. The comparison currently covers single rows of prismatic pieces. A different step or pivot prevents the substitution.
+
 ## Compatibility
 
 | Subject | Editable result | Limits |
@@ -27,6 +29,8 @@ Placements with a common formula graph use one **Standard** variant and individu
 | Zone | A supported calculated outline becomes a room with a fixed boundary, holes and nominal height. Release the boundary to use the current enclosing walls. | Arc segments, zone stamps and height adjustments from roof intersections need review. |
 | Lists | Supported room schedules follow the room data. A sheet index can read the layout number, title and custom text. | Only recognised fields, filters and column layouts are translated. |
 | Section | The depth line sets the view extent. Supported connected steps keep their individual offsets. | Check disconnected lines and nonrectangular section frames in the import report. |
+| Section and elevation dimensions | A linked dimension chain follows its view. Elevation witnesses with a verified signed height become individual spot elevations. Shared source views use the same witnesses. | Independent marks keep the original height. The reader can track a host's vertical span without recovering the exact picked subelement. Check marker style, leaders and offsets. |
+| Zone colour | Plan overrides can leave the fill transparent or use the selected background while the room category retains its colour. | The saved view must reference a supported override rule. |
 | Plan frame | A polygonal drawing border clips the plan and its pictures on the sheet. | Confirm the source view and scale before comparing the crop. |
 | Saved perspective | Eye, target and horizontal view cone produce a native camera. The active 3D window can have different settings from the saved view. | Camera roll, two-point perspective and unsupported lenses are reported. |
 | Drawing placement | The position reader follows the boundary, title and font tables to find the scale and angle. Saved elevations retain their source projection. | A placement needs a supported source view, frame and rotation. An empty sheet frame does not establish that its contents transferred. |

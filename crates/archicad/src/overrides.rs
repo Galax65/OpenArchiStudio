@@ -61,6 +61,19 @@ fn element_statuses(db: &Records, model: &mut openarchistudio_core::model::Model
     warnings
 }
 
+// A saved view can retain an earlier spelling of a renamed filter.
+// The view settings link the current catalogue entry by identity.
+fn saved_filter(db: &Records, view: openarchistudio_core::ids::Guid) -> Option<Id> {
+    let node = native_guid(view.as_u128()).as_u128();
+    if !db.is(node, "saved-view") {
+        return None;
+    }
+    let source = db.one(db.get(node), "view-source").ok()?;
+    let options = db.one(source, "view-options").ok()?;
+    let setting = db.one(options, "view-renovation").ok()?;
+    db.link(setting, "renovation-filter").ok()
+}
+
 fn renovation_filter(v: Data<'_>, id: Id) -> Result<(String, openarchistudio_core::phasing::PhaseFilter)> {
     let name = v.text(64)?;
     let p = 68 + 2 * v.int(64)?;
@@ -394,10 +407,16 @@ impl Project<'_> {
         if !filters.is_empty() {
             let m = self.session.model_mut();
             for src in &m.browser.sources {
-                if filters.contains_key(&src.renovation)
+                let name = match saved_filter(db, src.id) {
+                    Some(id) => {
+                        filters.iter().find_map(|(name, f)| (f.renovation.as_ref()?.source == Some(native_guid(id))).then_some(name))
+                    }
+                    None => filters.contains_key(&src.renovation).then_some(&src.renovation),
+                };
+                if let Some(name) = name
                     && let Some(g) = m.elements.get_mut(src.id).and_then(openarchistudio_core::graphics::graphics_mut)
                 {
-                    g.phase_filter = Some(src.renovation.clone());
+                    g.phase_filter = Some(name.clone());
                 }
             }
             // The assignment is bidirectional. Exclude navigator records

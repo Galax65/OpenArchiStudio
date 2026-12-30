@@ -268,6 +268,34 @@ fn a_section_cuts_it_whole_whatever_its_faces_show() {
 }
 
 #[test]
+fn freeform_inventory_leaves_height_blank_and_requires_a_closed_boundary_for_volume() {
+    for open in [false, true] {
+        let mut s = Session::new();
+        let mut points = vec![[0, 0, 0], [1000, 0, 0], [0, 1000, 0], [0, 0, 1000]];
+        let mut faces = vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]];
+        if open {
+            // A separate triangular sheet on the same morph.
+            points.extend([[2000, 0, 2000], [3000, 0, 2000], [2000, 1000, 2000]]);
+            faces.push([4, 5, 6]);
+        }
+        let faces = faces.into_iter().map(|ring| json!({"ring":ring})).collect::<Vec<_>>();
+        let made = run(&mut s, "morph", json!({"body":{"points":points, "faces":faces}}));
+        assert_eq!(made["solid"], !open);
+        assert!(near(&made["volume_m3"], 1. / 6.), "the geometric volume of the tetrahedron remains available");
+        assert!(near(&made["top"], if open { 2000. } else { 1000. }));
+        let fields = ["Category", "Height", "Surface Area", "Net Volume", "Freeform Surface Area", "Freeform Volume"];
+        let table = run(&mut s, "schedule", json!({"name":"Bodies", "category":"inventory", "fields":fields}));
+        let row = &table["rows"][0];
+        assert_eq!(row[0], "Freeform");
+        assert!(row[1].is_null(), "{row}");
+        assert!(near(&row[2], 1.5 + 3f64.sqrt() / 2. + if open { 0.5 } else { 0. }), "{row}");
+        assert!(near(&row[3], if open { 0. } else { 1. / 6. }), "{row}");
+        assert_eq!(row[4], row[2]);
+        assert_eq!(row[5], row[3]);
+    }
+}
+
+#[test]
 fn it_is_listed_by_what_it_is_and_what_it_measures() {
     let mut s = Session::new();
     let id = block(&mut s, json!({}));

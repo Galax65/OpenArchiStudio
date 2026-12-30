@@ -761,7 +761,9 @@ fn snap(db: &Records, w: Id) -> Snap {
     // last record and the database moves one or two links to the left.
     if r.0.len() >= 116
         && [17, 50, 83].into_iter().any(|back| {
-            r.id(r.0.len() - back).is_ok_and(|id| db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db"))
+            r.id(r.0.len() - back).is_ok_and(|id| {
+                db.is(id, "document-db") || db.is(id, "interior-db") || db.is(id, "elevation-db") || db.is(id, "section-db")
+            })
         })
     {
         Snap::Lost(missing_source(db, native_guid(reference)))
@@ -909,6 +911,56 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
 /// The view a document's dimensions go in, its scale and the elevation it looks at.
 type DimensionSource = (openarchistudio_core::ids::Guid, f64, Option<Elevation>);
 
+// Section stations in the project file are measured along the view's
+// right vector from project zero. The native section starts at its line's
+// first end. Keep the same world coordinates for all its saved views.
+fn section_dimensions(db: &Records, m: &Model, key: Id) -> Option<DimensionSource> {
+    let plane = db.one(db.get(key), "interior-plane").ok()?;
+    let marker = native_guid(db.link(plane, "section").ok()?);
+    let src = m.browser.sources.iter().find(|s| s.source == marker && s.kind == "section-source" && m.section(s.id).is_some())?;
+    let s = m.section(src.id)?;
+    let depth = (s.end - s.start).unit().perp() * s.depth?;
+    let (a, b) = (s.start + depth, s.end + depth);
+    let plane = Elevation::from_planes([s.start.0, s.start.1, s.end.0, s.end.1], [a.0, a.1, b.0, b.1], s.crop?).ok()?;
+    Some((src.id, src.scale, Some(plane)))
+}
+
+fn elevation_mark(
+    db: &Records,
+    m: &Model,
+    source: Id,
+    witness: Id,
+    view: openarchistudio_core::ids::Guid,
+    snap: Snap,
+    boxes: &BTreeMap<u64, openarchistudio_core::dims3d::HostGeometry>,
+) -> Result<Element> {
+    use openarchistudio_core::model::{Spot, SpotProjection};
+
+    let w = db.get(witness);
+    require(db.link(w, "dimension")? == source, "ambiguous elevation marker")?;
+    let position = db.one(w, "witness-position")?;
+    let [station, height] = position.point(87)?;
+    // Level dimensions carry a signed elevation at each witness. Even
+    // adjacent witnesses are measured from zero, never from one another.
+    require((position.mm(151)? - height).abs() < 0.001, "inconsistent spot elevation")?;
+    let zero = m.section(view).map_or(0., |s| s.start.dot((s.end - s.start).unit()));
+    let mut spot = Spot::new(view, P2(round(station - zero), height));
+    if m.adopt_dimension_types {
+        spot.type_name = m.adopted_spot_type_name();
+    }
+    let mut host_span = None;
+    if let Snap::Model(g) = snap
+        && let Some(id) = m.elements.id(g)
+        && (position.mm(79)? - height).abs() < 0.001
+        && let Some(h) = boxes.get(&id)
+    {
+        spot.host = Some(g);
+        host_span = Some(h.bounds.map(|p| p[2]));
+    }
+    spot.projection = Some(Box::new(SpotProjection { source: native_guid(source), reference: snap.source(), host_span }));
+    Ok(Element::Spot(spot))
+}
+
 impl Project<'_> {
     // A project-map elevation can own drawings even when the user has
     // never saved a view of it. Keep the navigator identity separate from
@@ -996,6 +1048,13 @@ impl Project<'_> {
             self.annotations_on(owner, native_guid(view.as_u128()).as_u128(), scale)?;
         }
         let m = &self.session.model;
+        // The native section already owns its geometry. Only dimensions
+        // have been converted to the section's local station system here.
+        for &key in db.ids("section-db") {
+            if let Some(owner) = section_dimensions(db, m, key) {
+                owners.insert(key, owner);
+            }
+        }
         for (&db_id, floor) in &self.databases {
             if let Some(level) = m.view_named(&self.levels[floor].name) {
                 owners.insert(db_id, (m.guid(level), 1., None));
@@ -1074,7 +1133,8 @@ impl Project<'_> {
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);
-            let Ok(key) = projection_owner(db, record).or_else(|_| db.link(record, "database")) else {
+            let Ok(key) = projection_owner(db, record).or_else(|_| db.link(record, "section-db")).or_else(|_| db.link(record, "database"))
+            else {
                 self.report.skip("dimension", id, "missing source database");
                 continue;
             };
@@ -1083,6 +1143,24 @@ impl Project<'_> {
                 continue;
             };
             let witnesses = db.many(record, "witness");
+            if !witnesses.is_empty() && plane.is_some() && record.byte(157) == Ok(3) && record.byte(214) == Ok(7) {
+                for w in witnesses {
+                    let snap = base_snaps[&w];
+                    match elevation_mark(db, &self.session.model, id, w, view, snap, &boxes) {
+                        Ok(mark) => {
+                            if matches!(&mark, Element::Spot(sp) if sp.host.is_none()) && !matches!(snap, Snap::Fixed) {
+                                self.report.partial(w, "elevation mark retained without a verified host");
+                            }
+                            if let Err(e) = self.add_paper_element(w, mark) {
+                                self.report.skip("spot elevation", w, &e);
+                            }
+                        }
+                        Err(e) => self.report.skip("spot elevation", w, &e),
+                    }
+                }
+                self.report.partial(id, "spot elevations with native markers and partial subelement constraints");
+                continue;
+            }
             if witnesses.len() < 2 {
                 self.report.skip("3D dimension", id, "missing witnesses");
                 continue;
@@ -1432,6 +1510,17 @@ impl Project<'_> {
             }
         }
         let m = self.session.model_mut();
+        // The additional parallel frames share the original section's
+        // dimension owners, even after the import session is closed.
+        for (&first, steps) in &self.section_steps {
+            let Some(source) = sources.iter().find(|s| s.id == first).cloned() else { continue };
+            for &id in steps {
+                if let Some(s) = m.section(id) {
+                    let step = SourceView { id, name: s.name.clone(), placements: Vec::new(), ..source.clone() };
+                    sources.push(step);
+                }
+            }
+        }
         m.browser.sources = sources;
         if !folders.is_empty() {
             m.browser.mode = openarchistudio_core::browser::Mode::Folders;

@@ -1,5 +1,7 @@
 //! The wall and the openings it hosts must use the same section and levels.
 use super::{BTreeMap, Data, HashMap, Id, Level, Records, Result, require, round, wall_outline};
+use openarchistudio_core::geom::P2;
+use openarchistudio_core::model::{MAX_POINTS, Wall};
 
 /// Variable-length reference lists can precede both the element ID and
 /// the reference line. Each link carries a GUID and a local identifier.
@@ -22,6 +24,145 @@ pub(super) fn wall_start(v: Data<'_>) -> Result<usize> {
     let len = v.int(after + 2)?;
     require(len <= 65536, "wall id length")?;
     Ok(after + 6 + 2 * len)
+}
+
+// A static crop is stored in the wall's local coordinates, independently
+// of the roof that made it. Only a plane parallel to the wall's thickness
+// can be represented exactly by an editable elevation profile.
+#[derive(Clone, Copy)]
+struct Gable {
+    slope: f64,
+    intercept: f64,
+    from: f64,
+    to: f64,
+}
+
+impl Gable {
+    fn read(v: Data<'_>, wall: Id, length: f64) -> Result<Self> {
+        require(
+            v.0.len() == 264
+                && v.id(47)? == v.id(0)?
+                && v.short(63)? == 3
+                && v.short(65)? == 2
+                && v.short(67)? == 2
+                && v.short(69)? == 1
+                && v.short(135)? == 0
+                && v.short(137)? == 1
+                && v.id(247)? == wall,
+            "unknown or unpaired wall crop",
+        )?;
+        // a*x + b*y + c*z = d. The two optional limits are measured
+        // along (nx, ny), which can point opposite the stored wall axis.
+        let (a, b, c, d) = (v.number(71)?, v.number(79)?, v.number(87)?, v.number(95)?);
+        let (lo, hi, nx, ny) = (v.number(103)?, v.number(111)?, v.number(119)?, v.number(127)?);
+        require(
+            c > 1e-9 && (a.hypot(c) - 1.).abs() < 1e-9 && b.abs() < 1e-10 && ny.abs() < 1e-10,
+            "wall crop varies across the thickness or has an unsupported normal",
+        )?;
+        let (from, to) = if nx == 0. && lo == 0. && hi == 0. {
+            (0., length)
+        } else {
+            require((nx.abs() - 1.).abs() < 1e-9 && lo < hi, "unsupported wall crop limits")?;
+            let (x, y) = (1000. * lo / nx, 1000. * hi / nx);
+            (x.min(y), x.max(y))
+        };
+        Ok(Self { slope: if a == 0. { 0. } else { -a / c }, intercept: 1000. * d / c, from, to })
+    }
+
+    fn height(self, x: f64) -> f64 {
+        self.intercept + self.slope * x
+    }
+}
+
+fn cropped_outline(mut planes: Vec<Gable>, length: f64, height: f64, reversed: bool) -> Result<Vec<P2>> {
+    const EPS: f64 = 0.001; // mm
+    // The top follows the lowest plane, including the nominal wall top.
+    // Increasing distance along the wall can only decrease this slope.
+    planes.push(Gable { slope: 0., intercept: height, from: 0., to: length });
+    planes.sort_by(|a, b| b.slope.total_cmp(&a.slope).then(a.intercept.total_cmp(&b.intercept)));
+    let mut top: Vec<(f64, Gable)> = Vec::new();
+    'planes: for plane in planes {
+        let start = loop {
+            let Some(&(x, previous)) = top.last() else { break 0. };
+            if plane.slope == previous.slope {
+                continue 'planes;
+            }
+            let cross = (plane.intercept - previous.intercept) / (previous.slope - plane.slope);
+            if cross >= length {
+                continue 'planes;
+            }
+            if cross > x {
+                break cross;
+            }
+            top.pop();
+        };
+        top.push((start, plane));
+    }
+    let mut edge = Vec::new();
+    for (i, &(x, plane)) in top.iter().enumerate() {
+        let end = top.get(i + 1).map_or(length, |p| p.0);
+        // Extending bounded cuts to form the envelope is valid only if
+        // every contributing segment lies entirely inside its own limits.
+        require(plane.from <= x + EPS && end <= plane.to + EPS, "discontinuous or partial wall crop")?;
+        edge.push(P2(x, plane.height(x)));
+        if i + 1 == top.len() {
+            edge.push(P2(length, plane.height(length)));
+        }
+    }
+    require(edge.iter().all(|p| p.1 >= -EPS && p.1 <= height + EPS), "wall crop below base")?;
+    if edge.iter().all(|p| p.1 >= height - EPS) {
+        return Ok(Vec::new());
+    }
+    // Rounding the nominal height can create two coincident crest points.
+    edge.dedup_by(|a, b| a.dist(*b) < EPS);
+    if reversed {
+        edge.reverse();
+        for p in &mut edge {
+            p.0 = length - p.0;
+        }
+    }
+    let mut ring = vec![P2(0., 0.), P2(length, 0.)];
+    ring.extend(edge.into_iter().rev().filter(|p| p.1 > EPS));
+    require((3..=MAX_POINTS).contains(&ring.len()), "invalid wall crop profile")?;
+    Ok(ring)
+}
+
+#[test]
+fn wall_crop_limits_keep_the_nominal_top_and_reject_missing_spans() {
+    let cut = Gable { slope: -0.5, intercept: 3500., from: 1000., to: 4000. };
+    let outline = cropped_outline(vec![cut], 4000., 3000., false).unwrap();
+    assert_eq!(outline, [P2(0., 0.), P2(4000., 0.), P2(4000., 1500.), P2(1000., 3000.), P2(0., 3000.)]);
+    let partial = Gable { from: 1100., ..cut };
+    assert!(cropped_outline(vec![partial], 4000., 3000., false).is_err());
+    let below = Gable { slope: -1., ..cut };
+    assert!(cropped_outline(vec![below], 4000., 3000., true).is_err());
+}
+
+pub(super) fn gable_profile(db: &Records, id: Id, wall: &Wall, height: f64) -> Result<Vec<P2>> {
+    let v = db.get(id);
+    let length = wall.start.dist(wall.end);
+    let mut seen = std::collections::HashSet::new();
+    let mut planes = Vec::new();
+    for i in 0..v.int(116)? {
+        let cut = v.id(122 + 22 * i)?;
+        if db.is(cut, "wall-gable") && seen.insert(cut) {
+            planes.push(Gable::read(db.get(cut), id, length)?);
+        }
+    }
+    if planes.is_empty() {
+        return Ok(Vec::new());
+    }
+    require(
+        wall.plan_profile.is_empty()
+            && wall.profile.is_empty()
+            && wall.arc == 0.
+            && wall.slant == 0.
+            && wall.attach_top.is_none()
+            && wall.attach_base.is_none(),
+        "wall crop on shaped or attached wall",
+    )?;
+    let reversed = v.int(wall_start(v)? + 40)? == 1;
+    cropped_outline(planes, length, height, reversed)
 }
 
 fn fields(v: Data<'_>, at: usize, polygon: bool) -> Result<usize> {

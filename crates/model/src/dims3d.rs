@@ -183,12 +183,24 @@ impl HostGeometry {
     }
 }
 
+fn axis_delta(point: f64, [old, end]: [f64; 2], [lo, hi]: [f64; 2]) -> f64 {
+    let extent = end - old;
+    let fraction = if extent > 1e-6 { ((point - old) / extent).clamp(0., 1.) } else { 0.5 };
+    lo - old + fraction * (hi - lo - extent)
+}
+
 fn extent_delta(point: P3, [old, end]: [P3; 2], [lo, hi]: [P3; 2]) -> P3 {
-    std::array::from_fn(|j| {
-        let extent = end[j] - old[j];
-        let fraction = if extent > 1e-6 { ((point[j] - old[j]) / extent).clamp(0., 1.) } else { 0.5 };
-        lo[j] - old[j] + fraction * (hi[j] - lo[j] - extent)
-    })
+    std::array::from_fn(|j| axis_delta(point[j], [old[j], end[j]], [lo[j], hi[j]]))
+}
+
+/// An elevation witness follows the same fraction of its host's height
+/// as a dimension endpoint, without a second, fictitious reference.
+pub fn spot_elevation(m: &Model, sp: &crate::model::Spot, boxes: &Bounds) -> f64 {
+    let host = sp.host.and_then(|g| m.elements.id(g)).and_then(|id| boxes.get(&id));
+    match (host, sp.projection.as_ref().and_then(|p| p.host_span)) {
+        (Some(h), Some(before)) => sp.at.1 + axis_delta(sp.at.1, before, h.bounds.map(|p| p[2])),
+        _ => sp.at.1,
+    }
 }
 
 pub fn current_bounds<'a>(m: &Model, dims: impl Iterator<Item = &'a Dimension3D>) -> Bounds {

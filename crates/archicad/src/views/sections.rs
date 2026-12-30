@@ -100,13 +100,19 @@ impl Project<'_> {
         let lines = Lines::read(self.db.one(owner, "interior-plane")?)?;
         let model = &self.session.model;
         let name = format!("{} {}", src.code, src.name);
+        // A stepped section has one marker. Project views of the same
+        // source can also share its code. Keep it on the first marker and
+        // retain the original code on every source view and in its name.
+        let mut number = (!src.code.trim().is_empty()
+            && !model.elements.values().any(|e| matches!(e, Element::Section(s) if s.number.as_ref() == Some(&src.code))))
+        .then(|| src.code.clone());
         let mut parts = Vec::new();
         for (index, (start, end, depth)) in lines.runs()?.into_iter().enumerate() {
             let label = if index == 0 { name.trim().to_owned() } else { format!("{} · {}", name.trim(), index + 1) };
             let mut section = Section {
                 name: model.free_view_name(&label, false),
                 type_name: model.adopt_dimension_types.then(|| model.adopted_section_type_name()).flatten(),
-                number: (!src.code.is_empty()).then(|| src.code.clone()),
+                number: number.take(),
                 start,
                 end,
                 near: None,

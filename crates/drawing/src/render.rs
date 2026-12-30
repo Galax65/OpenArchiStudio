@@ -4647,7 +4647,7 @@ fn section_finish_cancellable(m: &Model, id: Id, mut d: Drawing, cancelled: &(dy
                 detail_mark(&mut d, dv);
             }
             // A spot slope reads a plan's floor or roof; a section has none to show.
-            Element::Spot(sp) if m.same(sp.view, id) && !sp.slope => {
+            Element::Spot(sp) if m.same(sp.view, id) && !sp.slope && sp.projection.is_none() => {
                 let z = m.spot_value(sp).unwrap_or(sp.at.1);
                 let anchor = P2(sp.at.0, z);
                 let at = d.view.px(anchor);
@@ -4658,6 +4658,13 @@ fn section_finish_cancellable(m: &Model, id: Id, mut d: Drawing, cancelled: &(dy
     }
     // The model's own marks are in the detail's coordinates, not its parent's.
     d.view.cx -= shift;
+    if m.section(id).is_some()
+        && let Some((cam, _)) = section_camera(m, id, d.view)
+    {
+        let mm = f64::from(d.paper_density());
+        crate::dims3d::draw_projected(m, id, &cam.projector(), &look, mm, &mut d);
+        d.own(None);
+    }
     // Site's three points, where the view's graphics show them: along the line from its start, and up.
     let graphics = crate::graphics::graphics_of(m, id).map_or_else(Default::default, |g| g.resolved(m).into_owned());
     let u = (v.end - v.start).unit();
@@ -10339,7 +10346,7 @@ pub(crate) fn frame_at(d: &Drawing, top_left: P2, angle: f64) -> NoteFrame {
 
 /// A spot elevation's mark at pixel `at`: the marker its type draws standing on the point, and the height it reads over a
 /// line beside it.
-fn spot_mark(d: &mut Drawing, m: &Model, sp: &crate::model::Spot, (x, y): (f32, f32), anchor: P2) {
+pub(crate) fn spot_mark(d: &mut Drawing, m: &Model, sp: &crate::model::Spot, (x, y): (f32, f32), anchor: P2) {
     let t = m.spot_elevation_type(sp);
     let text = m.spot_heading_text(sp);
     if t.symbol == crate::elevation_types::SpotElevationSymbol::AnnotationObject && t.heading.object.is_some() {

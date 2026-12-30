@@ -83,7 +83,9 @@ fn interior(region: &Region, seed: P2) -> Result<P2> {
         }
     }
     cuts.sort_by(f64::total_cmp);
-    cuts.chunks_exact(2)
+    cuts.as_chunks::<2>()
+        .0
+        .iter()
         .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
         .map(|pair| P2((pair[0] + pair[1]) / 2., y))
         .filter(|&p| region_holds(region, p))

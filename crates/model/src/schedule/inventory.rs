@@ -272,8 +272,22 @@ fn measures(m: &Model, id: Id, e: &Element, j: &mut Value) {
             j["area"] = faces.value(m, if matches!(e, Element::Component(_)) { "Surface Area" } else { "Top Surface Area" });
         }
         Element::Morph(s) => {
-            j["volume"] = json!(s.volume(m) / 1e9);
-            j["area"] = json!(s.surface_area(m) / 1e6);
+            // The inventory lists one boundary, even when it has several
+            // disconnected shells. A skin leaves that boundary open. Use
+            // the bodies here, as splitting a solid by finish also makes
+            // open surfaces. Modelling tools can still measure its solids.
+            let (mut area, mut volume) = (0., 0.);
+            let mut open = false;
+            for part in s.body_in(m).iter().filter(|p| !p.tris.is_empty()) {
+                let (surface, net, _) = shell_measures(&part.tris, None);
+                area += surface;
+                open |= part.surface;
+                if part.fills() {
+                    volume += net;
+                }
+            }
+            j["volume"] = json!(if open { 0. } else { volume / 1e9 });
+            j["area"] = json!(area / 1e6);
         }
         Element::Shell(s) => {
             j["volume"] = json!(s.volume(m) / 1e9);
@@ -342,7 +356,9 @@ fn dimensions(m: &Model, id: Id, e: &Element, j: &mut Value) {
         }
         Element::Floor(f) => j["thickness"] = json!(m.floor_depth(f)),
         Element::Shell(s) => j["thickness"] = json!(m.shell_thickness(s)),
-        Element::Morph(s) => j["height"] = json!(s.span(m).map(|(lo, hi)| hi - lo)),
+        // A freeform body's Z span is a geometric bound. Its inventory
+        // has no nominal Height, even for an extrusion.
+        Element::Morph(_) => (),
         Element::Roof(r) => {
             j["inclination"] = json!(r.slope);
             if let Some(t) = m.types.roof.get(&r.type_name) {
