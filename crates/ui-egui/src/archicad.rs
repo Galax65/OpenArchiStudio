@@ -19,7 +19,9 @@ fn waits_for_its_first_point(tool: &Tool) -> bool {
         | Tool::Shell(p)
         | Tool::Morph(p)
         | Tool::Mass(p)
-        | Tool::DetailLine(p) => p.is_empty(),
+        | Tool::DetailLine(p)
+        | Tool::SketchLine(p) => p.is_empty(),
+        Tool::Dimension(_, p) | Tool::Angular(p) | Tool::Round(_, p) => p.is_empty(),
         Tool::Grid(p)
         | Tool::RoomSeparator(p)
         | Tool::ReferencePlane(p)
@@ -27,8 +29,30 @@ fn waits_for_its_first_point(tool: &Tool) -> bool {
         | Tool::DetailView(p)
         | Tool::Camera(p)
         | Tool::Shaft(p)
+        | Tool::ScopeBox(p)
+        | Tool::RepeatingDetail(p)
+        | Tool::SpotCoordinate(p)
+        | Tool::Measure(p)
         | Tool::Run(_, p) => p.is_none(),
-        Tool::Door | Tool::Window | Tool::Room | Tool::Column | Tool::Component | Tool::Fixture(_) | Tool::Text | Tool::Floor => true,
+        Tool::Door
+        | Tool::Window
+        | Tool::Room
+        | Tool::Column
+        | Tool::Stand(_)
+        | Tool::Component
+        | Tool::Fixture(_)
+        | Tool::Text
+        | Tool::Tag
+        | Tool::Spot
+        | Tool::SpotSlope
+        | Tool::NorthArrow
+        | Tool::Elevation
+        | Tool::DetailGroup
+        | Tool::ModelGroup
+        | Tool::Dormer
+        | Tool::Roof
+        | Tool::Floor
+        | Tool::Ceiling => true,
         _ => false,
     }
 }
@@ -113,7 +137,12 @@ impl BimApp {
     /// Whether a click with `mods` selects what is under it though a tool is in hand, as Archicad's Shift+click does. Only before the
     /// tool's first point: after it Shift keeps the drawing square.
     pub(crate) fn selects_over_tool(&self, mods: Modifiers) -> bool {
-        mods.shift && self.archicad_selection() && self.sketch.is_none() && !self.outline_pending && waits_for_its_first_point(&self.tool)
+        mods.shift
+            && self.archicad_selection()
+            && !self.outline_pending
+            && self.sketch.as_ref().is_none_or(crate::sketch::Sketch::waits_for_its_first_line)
+            && (self.sketch.is_some() || !matches!(self.tool, Tool::SketchLine(_)))
+            && waits_for_its_first_point(&self.tool)
     }
 
     pub(crate) fn ac_title(&mut self, ui: &mut Ui, view: &str) {

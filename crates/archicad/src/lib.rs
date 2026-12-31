@@ -139,7 +139,10 @@ pub fn read(source: &Path, progress: Arc<Progress>, reader: Option<openarchistud
     }
     project.build(source)?;
     progress.check()?;
+    // Archicad opens on the ground storey, which is not the lowest of a project with foundations.
+    let start = project.levels.get(&0).map(|level| native_guid(level.source));
     let model = project.session.model_mut();
+    cut_below_next_storey(model);
     progress.check()?;
     progress.phase(openarchistudio_i18n::ui_msg!("Checking the project"), model.elements.len() as u64, 97, 99);
     model.resolve();
@@ -150,6 +153,7 @@ pub fn read(source: &Path, progress: Arc<Progress>, reader: Option<openarchistud
     let compatibility = project.report.report(&db, model);
     Ok(Imported {
         model: project.session.model,
+        start,
         proxies: project.objects.proxies,
         skipped_drawings: project.skipped_drawings,
         skipped_elements: project.report.skipped.values().map(Vec::len).sum(),
@@ -506,6 +510,46 @@ fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64, usize)> {
     Ok((shift, thickness, side))
 }
 
+/// A storey lower than the default cut height would show the walls of the storey over it as cut, and its own as uncut. Only a
+/// plan the file gives no cut of its own is lowered.
+fn cut_below_next_storey(m: &mut Model) {
+    let levels: Vec<_> = m.levels().into_iter().map(|(id, l)| (id, l.elevation, l.view_range)).collect();
+    for pair in levels.windows(2) {
+        let &[(id, base, range), (_, next, _)] = pair else { continue };
+        let height = next - base;
+        if range == Default::default()
+            && height > 2.
+            && height <= range.cut
+            && let Some(openarchistudio_core::model::Element::Level(level)) = m.elements.get_mut(id)
+        {
+            level.view_range.cut = height - 1.;
+        }
+    }
+}
+
+#[test]
+fn a_low_storey_is_cut_under_the_storey_above() {
+    let mut s = Session::new();
+    for (id, elevation) in [(100000, -900.), (100001, 0.)] {
+        s.execute("modify", &json!({"id": id, "elevation": elevation})).unwrap();
+    }
+    s.execute("level", &json!({"name": "Upper", "elevation": 2800})).unwrap();
+    let upper = s.execute("wall", &json!({"points": [[0, 0], [4000, 0]], "level": 100001, "height": 2800})).unwrap();
+    let lower = s.execute("wall", &json!({"points": [[0, 2000], [4000, 2000]], "level": 100000, "top_level": 100001})).unwrap();
+    let wall = |m: &Model, reply: &Value| m.wall(reply["ids"][0].as_u64().unwrap() as openarchistudio_core::model::Id).unwrap().clone();
+    let (upper, lower) = (wall(&s.model, &upper), wall(&s.model, &lower));
+    let cut = |m: &Model| m.plan_range(100000).cut;
+    assert!(s.model.spans(&upper, cut(&s.model)) && !s.model.spans(&lower, cut(&s.model)));
+    cut_below_next_storey(s.model_mut());
+    assert!(!s.model.spans(&upper, cut(&s.model)) && s.model.spans(&lower, cut(&s.model)));
+    assert_eq!(s.model.view_range_of(100001), Default::default());
+    // A cut the file gives stays.
+    let Some(openarchistudio_core::model::Element::Level(level)) = s.model_mut().elements.get_mut(100000) else { panic!() };
+    level.view_range.cut = 1100.;
+    cut_below_next_storey(s.model_mut());
+    assert_eq!(s.model.view_range_of(100000).cut, 1100.);
+}
+
 struct Storeys {
     databases: HashMap<Id, i32>,
     levels: BTreeMap<i32, Level>,
@@ -606,6 +650,29 @@ fn archive_storeys_keep_the_index_and_identity_of_unnamed_and_repeated_levels() 
         assert_eq!(level.source, (number + 3) as Id);
         assert_eq!(level.elevation, f64::from(number) * 3000.);
     }
+}
+
+/// How a building material's cut fill is laid: from the project's origin, from the element's, or fitted to the skin.
+fn fill_orientation(v: Data<'_>, pos: usize) -> Result<openarchistudio_core::model::FillOrientation> {
+    use openarchistudio_core::model::FillOrientation;
+    Ok(match v.int(pos + 20)? {
+        1 => FillOrientation::Element,
+        2 => FillOrientation::Layer,
+        _ => FillOrientation::Project,
+    })
+}
+
+#[test]
+fn a_cut_fill_reads_its_own_orientation_beside_the_constant_flags() {
+    use openarchistudio_core::model::FillOrientation;
+    let mut record = vec![0; 40];
+    // Both words before it read the same in every material.
+    (record[14], record[17]) = (1, 0x80);
+    for (value, orientation) in [(0, FillOrientation::Project), (1, FillOrientation::Element), (2, FillOrientation::Layer)] {
+        record[20] = value;
+        assert_eq!(fill_orientation(Data(&record), 0).unwrap(), orientation);
+    }
+    assert!(fill_orientation(Data(&record[..22]), 0).is_err());
 }
 
 fn building_surface(v: Data<'_>, start: usize) -> Result<usize> {
@@ -909,11 +976,7 @@ impl<'a> Project<'a> {
             priority,
             foreground,
             background,
-            orientation: match v.short(pos + 14)? {
-                2 => openarchistudio_core::model::FillOrientation::Element,
-                3 => openarchistudio_core::model::FillOrientation::Layer,
-                _ => openarchistudio_core::model::FillOrientation::Project,
-            },
+            orientation: fill_orientation(v, pos)?,
             conductivity: v.number(pos + 24)?,
             heat_capacity: v.number(pos + 40)?,
             collisions: v.byte(pos + 61)? != 0,

@@ -89,6 +89,52 @@ fn shift_click_selects_with_a_tool_in_hand_until_its_first_point() {
 }
 
 #[test]
+fn shift_click_selects_before_the_first_line_of_a_new_outline() {
+    for name in ["Floor", "Ceiling", "Roof"] {
+        let mut h = app(TWO);
+        let [a, b] = walls(&h);
+        press(&mut h, name);
+        h.run();
+        assert!(h.state().sketch.is_some(), "{name} begins its outline at once");
+        click_with(&mut h, A, Modifiers::SHIFT);
+        click_with(&mut h, B, Modifiers::SHIFT);
+        assert_eq!(h.state().selection, [a, b], "{name}");
+        assert_eq!(h.state().tool, Tool::SketchLine(Vec::new()), "{name} stays in hand, with no point down");
+        // From its first point on, Shift is the outline's.
+        click(&mut h, P2(1000.0, 1500.0));
+        let selection = h.state().selection.clone();
+        click_with(&mut h, P2(4000.0, 1500.0), Modifiers::SHIFT);
+        assert_eq!(h.state().selection, selection, "{name}");
+        assert_eq!(h.state().sketch.as_ref().map(|s| s.lines.len()), Some(1), "{name}");
+    }
+}
+
+#[test]
+fn shift_click_selects_before_a_dimension_or_a_ruler_begins() {
+    for tool in [Tool::Measure(None), Tool::Dimension(DimMode::Aligned, Vec::new()), Tool::Spot] {
+        let mut h = app(TWO);
+        let [a, _] = walls(&h);
+        h.state_mut().tool = tool.clone();
+        h.run();
+        click_with(&mut h, A, Modifiers::SHIFT);
+        assert_eq!(h.state().selection, [a]);
+        assert_eq!(h.state().tool, tool);
+    }
+}
+
+#[test]
+fn an_imported_project_opens_on_the_storey_it_names() {
+    let mut h = app(TWO);
+    let upper = h.state().session.model.levels()[1].0;
+    let path = std::path::Path::new("House.pln");
+    h.state_mut().opened(path, &json!({"format": "PLN", "elements": {}, "start": upper}));
+    assert_eq!(h.state().sheet, Sheet::Plan(upper));
+    // A level that isn't there leaves the lowest plan.
+    h.state_mut().opened(path, &json!({"format": "PLN", "elements": {}, "start": 7}));
+    assert_eq!(h.state().sheet, Sheet::Plan(h.state().session.model.levels()[0].0));
+}
+
+#[test]
 fn shift_selects_in_3d_too() {
     let mut h = app(TWO);
     let [a, b] = walls(&h);

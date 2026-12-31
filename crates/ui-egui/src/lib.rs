@@ -5486,6 +5486,12 @@ impl BimApp {
     pub(crate) fn opened(&mut self, path: &Path, reply: &Value) {
         self.retire_autosave();
         self.reopened();
+        // A project of another program opens on the storey it names, not on its foundations.
+        if let Some(id) = reply["start"].as_u64().and_then(|id| Id::try_from(id).ok()).filter(|id| self.session.model.level(*id).is_some())
+        {
+            self.sheet = Sheet::Plan(id);
+            self.views = vec![self.sheet];
+        }
         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         // A template is let go once read: it is listed among the templates, not the recent projects, and the project is new.
         if reply["template"] == json!(true) {

@@ -38,6 +38,8 @@ pub type ProjectReader = fn(&std::path::Path, Arc<crate::progress::Progress>, Op
 /// A project [`ProjectReader`] read, and what it kept as geometry only or left out.
 pub struct Imported {
     pub model: Arc<Model>,
+    /// The level whose plan the project opens on, if it names one; else the lowest.
+    pub start: Option<crate::ids::Guid>,
     pub proxies: usize,
     pub skipped_drawings: usize,
     pub skipped_elements: usize,

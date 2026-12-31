@@ -2640,7 +2640,7 @@ impl BimApp {
         let wall_preview = self.wall_preview();
         let magnet = self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
-        let over_tool = self.selects_over_tool(click_modifiers(ui));
+        let over_tool = self.sketch.is_none() && self.selects_over_tool(click_modifiers(ui));
         let o = &mut self.orbit;
         o.detail_most = self.scan_points;
         (o.rect, o.ppp) = (rect, ppp);

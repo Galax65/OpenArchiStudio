@@ -3217,7 +3217,7 @@ impl BimApp {
 
         // What's under the cursor; Tab steps through it. (Without the app's input hook, as in
         // tests, egui moved the keyboard to a widget on that Tab: give it back.)
-        let sketching = self.sketch.is_some();
+        let sketching = self.sketch.is_some() && !over_tool;
         // A member of a group is picked as its group first; Tab steps on to the member (Revit's groups).
         // In Edit Group only the group's own pick (and with Add, only what may join it).
         let scope = self.session.group_scope();
@@ -3258,6 +3258,8 @@ impl BimApp {
         let node = local.filter(|_| !magnet && selecting && !sketching).and_then(node_at);
         if node.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        } else if over_tool && local.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
         }
         let under = match local {
             Some(_) if selecting && !sketching && !magnet => picks(node.as_slice(), false),
@@ -4168,7 +4170,7 @@ impl BimApp {
             };
             let shift = ui.input(|i| i.modifiers.shift);
             // The snapped cursor is for a grip being dragged and for what a sketch tool shows; Modify's idle frames need none.
-            let wanted = sk.drag.is_some() || matches!(self.tool, Tool::SketchLine(_) | Tool::SketchPick);
+            let wanted = !over_tool && (sk.drag.is_some() || matches!(self.tool, Tool::SketchLine(_) | Tool::SketchPick));
             let cursor = local.filter(|_| wanted).map(|q| self.snap(&model, level, &view, q, from, shift).at);
             // The walls picked for Walls' Outline, under the sketch's lines: the contour must stay over a wall's face.
             if self.outline_pending {
@@ -4263,7 +4265,8 @@ impl BimApp {
             (Some(Drag::Box(from)), Some(q)) => p.extend(box_shapes(rect, from, q)),
             _ => {}
         }
-        if let Some(q) = local {
+        // While Shift selects, the tool shows nothing of its own: the pointer is the arrow, and what it would pick is lit.
+        if let Some(q) = local.filter(|_| !over_tool) {
             let scene = Scene { p: &p, m: &model, d: &d, place: d.place, level, key, v: &view };
             self.preview(&scene, q, hovered, mods.shift);
         } else {

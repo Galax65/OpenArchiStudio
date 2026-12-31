@@ -1244,8 +1244,9 @@ With the Archicad set of shortcuts, and a Custom one, Shift adds what is not sel
 (`BimApp::selection_keys`), by a click or a box, in plans, sections, sheets, the 3D view and a schedule's rows. A box, or a group, that
 is only partly selected is added; one all selected is taken away. Ctrl (⌘) still adds. Shift+click also selects while a tool that makes
 something is in hand and none of its points is down (`BimApp::selects_over_tool`), in plans and the 3D view; after the first point
-Shift keeps the drawing square. With Quick Selection off in Modify, hold Space to select by surface even with an active
-selection. Ctrl+Shift+Space (⌘+Shift+Space on macOS) turns or flips the selection in this mode. With Quick Selection on,
+Shift keeps the drawing square. In a plan this includes the outline of a new floor, ceiling, roof or shaft before its first line
+(`Sketch::waits_for_its_first_line`). While Shift selects, the pointer is the arrow and the tool shows no preview. With Quick
+Selection off in Modify, hold Space to select by surface even with an active selection. Ctrl+Shift+Space (⌘+Shift+Space on macOS) turns or flips the selection in this mode. With Quick Selection on,
 Space keeps its usual editing action. Shift+Space temporarily enables picking by surface in either profile.
 With the Empty set Shift only takes away, and Space alone does
 nothing for Quick Selection. Sketches and the object editor keep Ctrl to add and Shift to take away.
