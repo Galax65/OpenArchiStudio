@@ -272,14 +272,24 @@ impl Drop for Share<'_> {
 mod tests {
     use super::*;
 
-    // keep() can collect tokens on helper threads. Check the settled count
-    // after they have had a chance to run, also on a loaded hosted runner.
+    // On Unix a helper can be between taking a token and recording it, even
+    // when the pipe briefly has the expected count. Wait for the accounting
+    // to balance. Only helpers blocked by a live test can still be waiting.
     fn expect_free(load: &Load, expected: usize) {
         let start = Instant::now();
-        while load.client.available().unwrap() != expected && start.elapsed() < Duration::from_secs(3) {
+        loop {
+            let held = load.held();
+            let tests = load.working().tokens;
+            let free = load.client.available().unwrap();
+            let settled = (free, held.back.len() + tests + free, held.awaited);
+            let want = (expected, load.most, held.keep.saturating_sub(load.most - tests));
+            if settled == want || start.elapsed() >= Duration::from_secs(3) {
+                assert_eq!(settled, want, "(free, accounted for, waiting)");
+                return;
+            }
+            drop(held);
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(load.client.available().unwrap(), expected);
     }
 
     #[test]
@@ -316,11 +326,11 @@ mod tests {
         load.begin(FLOOR + 4 * EACH);
         expect_free(&load, 4);
         load.now(0.0, COMFORT + 2000);
-        assert_eq!(load.client.available().unwrap(), 6, "it fits: more");
+        expect_free(&load, 6);
         load.begin(0);
         expect_free(&load, 1);
         load.begin(30_000);
-        assert_eq!(load.client.available().unwrap(), 24);
+        expect_free(&load, 24);
     }
 
     #[test]
