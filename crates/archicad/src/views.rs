@@ -557,6 +557,17 @@ fn drawing_polygon(v: Data<'_>, frame: [P2; 2], n: usize) -> Result<Vec<P2>> {
     Ok(polygon)
 }
 
+/// Whether a drawing has no frame of its own yet. Until Archicad first updates a drawing on its sheet, the record keeps
+/// two inches square round the source origin at any scale, and nobody has cropped it.
+pub(super) fn never_updated(v: Data<'_>) -> Result<bool> {
+    const HALF: f64 = 25.4;
+    let [lo, hi] = pair(v, 145)?;
+    let [x, y] = v.point(120)?;
+    let origin = P2(x, y);
+    let placeholder = (origin - lo - P2(HALF, HALF)).length() < 0.001 && (hi - origin - P2(HALF, HALF)).length() < 0.001;
+    Ok(placeholder && !DrawingPosition::read(v)?.cropped()?)
+}
+
 /// Where a plan's drawing stands on its sheet: the middle of its frame, the part of the model in it and its outline.
 pub(super) fn plan_frame(v: Data<'_>, scale: f64) -> Result<(P2, [P2; 2], Vec<P2>)> {
     let frame = pair(v, 145)?;

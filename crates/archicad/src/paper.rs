@@ -419,10 +419,10 @@ impl Project<'_> {
     }
 
     /// A drawing whose source is not among the saved views, on the view of its name. A whole view goes on one sheet, so
-    /// each further drawing of a plan shows the frame it was saved with. The element is checked here: an error in
-    /// the final check would reject the project for one drawing.
+    /// each further drawing of a plan shows the frame it was saved with, or all of the plan where Archicad never made
+    /// one. The element is checked here: an error in the final check would reject the project for one drawing.
     pub(super) fn place_named(&mut self, sheet: Id, key: Id, name: &str, at: [f64; 2], scale: u32) -> Result<()> {
-        use openarchistudio_core::model::Element;
+        use openarchistudio_core::{geom::P2, model::Element, sheet::framing};
         let m = &self.session.model;
         let view = m.view_named(name).ok_or("missing named view")?;
         let guid = m.guid(view);
@@ -433,10 +433,17 @@ impl Project<'_> {
                 "the view is on another sheet and only a plan can be repeated",
             )?;
             let drawing = self.db.one(self.db.get(key), "drawing")?;
-            let (centre, crop, polygon) = views::plan_frame(drawing, f64::from(scale))?;
-            place["at"] = json!(centre);
-            place["crop"] = json!(crop);
-            place["polygon"] = json!(polygon);
+            if views::never_updated(drawing)? {
+                // Where the plan would lie in it is unknown, so it stands in the middle, as the first one does.
+                let v = framing(m, view, f64::from(scale)).ok_or("the plan has no extent")?;
+                let (middle, half) = (P2(v.cx, v.cy), P2(f64::from(v.width), f64::from(v.height)) * (0.5 / v.scale));
+                place["crop"] = json!([middle - half, middle + half]);
+            } else {
+                let (centre, crop, polygon) = views::plan_frame(drawing, f64::from(scale))?;
+                place["at"] = json!(centre);
+                place["crop"] = json!(crop);
+                place["polygon"] = json!(polygon);
+            }
         }
         let reply = construct(&mut self.session, "place", &place)?;
         let id = reply["id"].as_u64().ok_or("PLN: no created element")?;
