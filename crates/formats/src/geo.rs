@@ -1,5 +1,8 @@
-//! Use the same geographic extents in the map, the importers and the project.
-pub use bimcraft_core::geo::{Bbox, MAX_FETCH_AREA_KM2};
+//! Map tiles, OpenStreetMap requests and coordinates shared by the editor and importers.
+pub use bimcraft_core::geo::{
+    Bbox, DEFAULT_FETCH_RADIUS_M, Layers, MAX_FETCH_AREA_KM2, MAX_TILE_SIDE, MAX_TILES, MAX_ZOOM, Reply, Tile, overpass_query,
+    parse_coordinates, tile_lonlat, tile_xy, tiles_for, utm_epsg, zone_of, zoom_for,
+};
 
 #[cfg(test)]
 mod tests {
