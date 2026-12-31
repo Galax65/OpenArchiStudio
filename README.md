@@ -54,4 +54,4 @@ Use IFC for model exchange and DWG or DXF for drawings. **Experimental PLN and P
 
 We use workflows and printed results, including comparisons of PDF sheets, as references. The Rust importer reads user-supplied files. OpenArchiStudio includes no Archicad application code or Graphisoft object libraries. Archicad is a registered trademark of Graphisoft. This project is independent of Graphisoft and has no affiliation with or endorsement from it.
 
-Based on [BIMCraft](https://github.com/IPedrax/BIMCraft). The code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. See [NOTICE](NOTICE) for credits and third-party terms.
+Based on [BIMCraft](https://github.com/IPedrax/BIMCraft). The [BIMCraft credits](docs/bimcraft-credits.md) link the features we use to their authors and original commits. The code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice. See [NOTICE](NOTICE) for credits and third-party terms.

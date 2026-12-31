@@ -5,7 +5,9 @@
 ## BIMCraft
 
 <!-- See docs/bimcraft.md#before-editing. Which revision, API, tests or pending change did you check?
-     What did you reuse, or why does this belong here? For a pin update include both SHAs. -->
+     What did you reuse, or why does this belong here? For a pin update link the comparison between both full SHAs.
+     For reuse or ports, check the original authors and commit links in the commits that will land.
+     See docs/bimcraft.md#crediting-bimcraft-work. -->
 
 ## Verification
 

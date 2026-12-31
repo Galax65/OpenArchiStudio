@@ -7,6 +7,7 @@ Test candidate engine revisions with the manual CI input below.
 [`upstream/BIMCraft`](https://github.com/IPedrax/BIMCraft) is a Git submodule. The OpenArchiStudio commit records
 the exact BIMCraft commit. Updates on BIMCraft's `main` reach our builds when we commit a new pin.
 OpenArchiStudio's [package version](areas/packaging.md) is independent of the version in the submodule.
+The [BIMCraft credits](bimcraft-credits.md) connect earlier integrations and ports to the people who wrote them.
 
 ## Checkout
 
@@ -52,6 +53,55 @@ If offline, use the pin and available local refs and report what could not be re
    and attribution before reusing source. Keep a shared engine fix upstream and local integration here.
    Never depend on an unmerged PR, a private commit or a moving branch. Coordinate contributions within the
    user's authorization.
+
+## Crediting BIMCraft work
+
+The submodule preserves BIMCraft's commit IDs, authors and history in its own repository. The outer
+commit records who changed OpenArchiStudio. Keep the two histories separate. Never merge BIMCraft's
+`main` into the application workspace.
+
+Find the change that introduced the behavior. A release commit or the last edit to a file can point to
+someone else. For example, trace the section box controls from the repository root. If the nested checkout
+is shallow, the fetch below downloads its history without moving the pin.
+
+```sh
+pin=$(git rev-parse HEAD:upstream/BIMCraft)
+if [ "$(git -C upstream/BIMCraft rev-parse --is-shallow-repository)" = true ]; then
+    git -C upstream/BIMCraft fetch --unshallow --no-tags origin main
+fi
+git -C upstream/BIMCraft log -S 'pub fn box_grips(' "$pin" -- crates/core/src/view3d.rs
+git -C upstream/BIMCraft show --format=fuller de135adc939f5ae072d215cbcf654f0d1fe88aaa -- crates/core/src/view3d.rs
+```
+
+Check the diff, tests, author and any co-author trailers. Use the public name or handle the contributor
+uses upstream. Link each full SHA to its commit in `IPedrax/BIMCraft`. Include the PR when it explains
+the origin. If squashing a local integration PR, copy the credits into the final commit body.
+
+| Change | What to commit in OpenArchiStudio |
+| --- | --- |
+| Engine update | Record the full old and new SHAs, a [comparison](https://github.com/IPedrax/BIMCraft/compare/5a39982d7ca2af47a4972fec439d1b66e6d9bfe3...a8fe4fe8faab19ce33f98b0002a38004ab3d821c), the reason and the checks. Credit any newly adopted features as below. |
+| Existing library API | Describe what now calls the API, identify the upstream authors and link the implementing commits. Keep the local integration under its own author. |
+| Direct port | For a self-contained patch that cannot be used through the library, use `git cherry-pick -x <source-sha>`. Preserve the author, author date and co-author trailers. Keep the port as a separate commit through review and merge. |
+| Adaptation | Explain what came from BIMCraft and what changed here. Credit the original authors and commits, retain applicable notices and use the local author's name for the adaptation. Reserve `Co-authored-by` for actual co-authors. |
+
+For example, the commit body for the section box integration could include the following credit.
+
+```text
+Use BIMCraft's section box edges, grips and face movement. Keep the camera and scene in OpenArchiStudio.
+
+Upstream-Author: Fabio Nascimento
+Upstream-Commit: https://github.com/IPedrax/BIMCraft/commit/de135adc939f5ae072d215cbcf654f0d1fe88aaa
+```
+
+Repeat the author and commit lines for each source. A cherry-pick needs the source object in the outer
+repository. If needed, use `git fetch --no-tags https://github.com/IPedrax/BIMCraft.git <source-sha>`
+there first. The new commit has its own ID and committer. Check that the full `(cherry picked from commit …)`
+line survived conflict resolution. Record the source explicitly if missing and keep local changes in a
+follow-up commit. If the code needs a substantial rewrite, use the adaptation procedure instead.
+
+For an already published change, add a row to the [credits](bimcraft-credits.md) in a new commit.
+Link both sides, identify the feature and preserve any existing attribution in [NOTICE](../NOTICE).
+If the evidence is incomplete, describe the gap. Never amend or rebase published commits to add credit.
 
 ## Where a change belongs
 
@@ -100,11 +150,13 @@ gh workflow run ci.yml --ref dev -f bimcraft_revision="$(git -C upstream/BIMCraf
    Reopen a project, compare its plan, 3D view and sheet, and check undo, object identity and exports before
    adopting a new engine. The [examples](../samples/README.md) are suitable public inputs.
 4. Inspect `git diff --submodule=log`, stage the gitlink and any required integration changes together and
-   commit in the outer repository. Reverting that commit and updating the submodule restores the previous pair.
+   [record the range and credits](#crediting-bimcraft-work) in the outer commit. Reverting that commit
+   and updating the submodule restores the previous pair.
 
 ## Contributing upstream
 
-Start a topic branch in a separate BIMCraft clone or inside the submodule. Reproduce the issue with a small
+For a shared engine fix, prefer an upstream PR first. Obtain authorization before publishing to another
+repository. Start a topic branch in a separate BIMCraft clone or inside the submodule. Reproduce the issue with a small
 synthetic example, test it with BIMCraft's own tools and propose the commit from your fork to BIMCraft's `main`.
 Keep changes to OpenArchiStudio's editor, layers, project format and import adapters in the outer repository.
 After the fix lands, update the pin to the accepted upstream commit. If you worked inside the submodule, save your

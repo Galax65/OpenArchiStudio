@@ -6,6 +6,12 @@
 - Reuse a suitable library API directly. If a reviewed upstream change solves the task, advance the submodule pin and adapt the callers together. Keep the pin for unrelated or unsafe changes. Never merge the engine's Git history into this repository.
 - In the handoff or PR, identify the upstream revision and relevant code, what was reused or why local work remains, and what was verified. Flag an offline comparison.
 
+## Credit BIMCraft contributors
+
+- Follow the [attribution guide](docs/bimcraft.md#crediting-bimcraft-work). For a pin update, record both full SHAs and link the upstream comparison in the commit. For a new use of an API or an adaptation, name the original authors, link their full commit SHAs and describe the local changes in the commit body.
+- For a direct port of a self-contained commit, use `git cherry-pick -x`. Preserve the original author and co-authors, verify the source reference after conflicts and commit local adaptations separately. Credit substantial rewrites under the local author's name with explicit upstream attribution.
+- Prefer proposing shared fixes to BIMCraft first when authorized. Keep application changes here. Add missing credits for published commits to the [BIMCraft credits](docs/bimcraft-credits.md) in a new commit. Never rewrite published history to change attribution.
+
 ## Engineering rules
 
 - Archicad is the supported external BIM authoring application for project and library migration. The Revit reader has been removed. Keep RVT, RFA and Revit shared parameter TXT files out of features, build dependencies and verification plans. Keep independent exchange formats such as IFC and DWG.
