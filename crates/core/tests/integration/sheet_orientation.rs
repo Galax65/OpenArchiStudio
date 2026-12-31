@@ -31,23 +31,6 @@ fn pdf(session: &mut Session) -> String {
     String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned()
 }
 
-fn without_orientation(v: &mut Value) {
-    match v {
-        Value::Object(m) => {
-            m.remove("orientation");
-            for x in m.values_mut() {
-                without_orientation(x);
-            }
-        }
-        Value::Array(a) => {
-            for x in a {
-                without_orientation(x);
-            }
-        }
-        _ => {}
-    }
-}
-
 #[test]
 fn landscape_is_the_default_and_portrait_swaps_the_paper() {
     let mut session = Session::new();
@@ -55,13 +38,18 @@ fn landscape_is_the_default_and_portrait_swaps_the_paper() {
     let sheet = session.model.sheet(id).unwrap();
     assert_eq!(sheet.orientation, SheetOrientation::Landscape);
     assert_eq!(sheet.paper(), Some(P2(297.0, 210.0)));
-    assert!(!session.model.to_json().unwrap().contains("\"orientation\""), "a landscape sheet writes no field");
+    // Building materials have their own fill orientation, independent of the paper.
+    let file: Value = serde_json::from_str(&session.model.to_json().unwrap()).unwrap();
+    let saved = &file["elements"][id.to_string()];
+    assert_eq!(saved["category"], "sheet");
+    assert!(saved.get("orientation").is_none(), "a landscape sheet writes no field");
 
     session.execute("modify", &json!({"id": id, "orientation": "portrait"})).unwrap();
     let sheet = session.model.sheet(id).unwrap();
     assert_eq!(sheet.orientation, SheetOrientation::Portrait);
     assert_eq!(sheet.paper(), Some(P2(210.0, 297.0)));
-    assert!(session.model.to_json().unwrap().contains("\"orientation\":\"portrait\""));
+    let file: Value = serde_json::from_str(&session.model.to_json().unwrap()).unwrap();
+    assert_eq!(file["elements"][id.to_string()]["orientation"], "portrait");
 }
 
 #[test]
@@ -104,10 +92,10 @@ fn custom_paper_keeps_its_order_in_landscape_and_swaps_it_in_portrait() {
 }
 
 #[test]
-fn orientation_survives_saving_and_reopening_and_an_old_file_is_landscape() {
+fn orientation_survives_saving_and_reopening_and_defaults_to_landscape_when_omitted() {
     let dir = tempfile::tempdir().unwrap();
     let mut session = Session::new();
-    sheet_id(&mut session, json!({"size": "A3", "orientation": "portrait"}));
+    let original = sheet_id(&mut session, json!({"size": "A3", "orientation": "portrait"}));
     let file = dir.path().join("portrait.arch");
     session.execute("save", &json!({"path": file})).unwrap();
     let mut reopened = Session::new();
@@ -116,13 +104,14 @@ fn orientation_survives_saving_and_reopening_and_an_old_file_is_landscape() {
     assert_eq!(reopened.model.sheet(id).unwrap().orientation, SheetOrientation::Portrait);
     assert_eq!(reopened.model.sheet(id).unwrap().paper(), Some(P2(297.0, 420.0)));
 
-    let mut old: Value = serde_json::from_str(&session.model.to_json().unwrap()).unwrap();
-    without_orientation(&mut old);
-    let (old, left_out) = Model::read(&old.to_string()).unwrap();
+    let mut file: Value = serde_json::from_str(&session.model.to_json().unwrap()).unwrap();
+    let saved = file["elements"][original.to_string()].as_object_mut().unwrap();
+    assert_eq!(saved.remove("orientation"), Some(json!("portrait")));
+    let (model, left_out) = Model::read(&file.to_string()).unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
-    let id = old.sheet_numbered("A101").unwrap();
-    assert_eq!(old.sheet(id).unwrap().orientation, SheetOrientation::Landscape);
-    assert_eq!(old.sheet(id).unwrap().paper(), Some(P2(420.0, 297.0)));
+    let sheet = model.sheet(original).unwrap();
+    assert_eq!(sheet.orientation, SheetOrientation::Landscape);
+    assert_eq!(sheet.paper(), Some(P2(420.0, 297.0)));
 }
 
 #[test]
