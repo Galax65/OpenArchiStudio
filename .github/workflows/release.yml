@@ -1,4 +1,4 @@
-# Each dev or bimcraft push builds Windows, Linux and macOS previews on Linux. A vMAJOR.MINOR.PATCH tag
+# Each dev push builds Windows, Linux and macOS previews on Linux. A vMAJOR.MINOR.PATCH tag
 # on main publishes all packages. Manual runs only produce artifacts.
 #   Windows  openarchistudio-<version>-windows-x64.msi
 #   Linux    openarchistudio-<version>-linux-x86_64.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak,pkg.tar.zst}
@@ -10,7 +10,7 @@ name: Release
 
 on:
   push:
-    branches: [dev, bimcraft]
+    branches: [dev]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -29,7 +29,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
       sign: ${{ steps.sign.outputs.enabled }}
-      preview: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/bimcraft') }}
+      preview: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -486,14 +486,14 @@ jobs:
         run: if [ -n "${MACOS_KEYCHAIN:-}" ]; then security delete-keychain "$MACOS_KEYCHAIN" || true; fi
 
   preview:
-    name: Publish ${{ github.ref_name }} preview
+    name: Publish dev preview
     if: needs.prepare.outputs.preview == 'true'
     needs: [prepare, windows-test, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: publish-${{ github.ref_name }}-preview
+      group: publish-dev-preview
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4

@@ -3,13 +3,12 @@
 ## Build channels
 
 The [Release workflow](../../.github/workflows/release.yml) builds the egui editor and CLI on GitHub-hosted Linux
-runners for all three platforms. Pushes to `dev` publish the normal development preview with the pinned BIMCraft
-libraries. Pushes to `bimcraft` publish a separate experimental preview.
-The [development preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) and the
-[BIMCraft integration preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/bimcraft-latest) each contain the Windows x64
+runners for all three platforms. Pushes to `dev` update a single pre-release,
+[dev latest](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest), tagged `dev-latest`.
+It includes the pinned BIMCraft libraries. The downloads are the Windows x64
 portable ZIP, Linux x86_64 AppImage and tarball, and the universal macOS DMG and CLI ZIP. Each download has a SHA-256 file.
 The workflow checks every uploaded digest before moving the tag and retiring the older packages. Only the current tip of
-the corresponding branch can replace its preview. Stable clients ignore pre-releases.
+`dev` can replace the preview. Stable clients ignore pre-releases.
 
 After merging into `main`, push a tag such as `v0.1.0` on the release commit. Release checks that the tagged commit
 belongs to `main` and uses the exact tag version for the binaries and all platform packages. It checks the tag again
@@ -18,7 +17,7 @@ Re-run failed jobs on the original tag to retry an interrupted release.
 
 The preview base is the highest stable `vMAJOR.MINOR.PATCH` tag reachable from OpenArchiStudio's `main`.
 Before the first stable tag, it comes from `[workspace.package].version` in the root [Cargo.toml](../../Cargo.toml).
-The editor and CLI report a version such as `0.1.0-dev+g123456789abc` or `0.1.0-bimcraft+g123456789abc`. The download uses a dot in place of the plus
+The editor and CLI report a version such as `0.1.0-dev+g123456789abc`. The download uses a dot in place of the plus
 sign. [Version stamping](../../ci/package-version.sh) changes OpenArchiStudio packages in the runner's checkout.
 BIMCraft keeps its own version and revision. Its tags never determine the version of OpenArchiStudio.
 

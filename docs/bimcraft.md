@@ -1,7 +1,8 @@
 # Working with the BIMCraft libraries
 
-Develop OpenArchiStudio on `dev`. It includes the BIMCraft integration. The separate `bimcraft` branch can still
-publish a preview for experiments. Base new work on the latest `dev` so it includes the current editor and importers.
+Develop OpenArchiStudio on `dev`. It includes the BIMCraft integration and publishes the
+[dev latest preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest).
+Test candidate engine revisions with the manual CI input below.
 
 [`upstream/BIMCraft`](https://github.com/IPedrax/BIMCraft) is a Git submodule. The OpenArchiStudio commit records
 the exact BIMCraft commit. Updates on BIMCraft's `main` reach our builds when we commit a new pin.
