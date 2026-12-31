@@ -12,8 +12,12 @@ a layer is built of. A building material has an intersection priority (0 to 999,
 colour, texture and surface patterns are those of the surface its `finish` names (`Material::follow_finish`). A surface has no priority.
 
 The `material` command's `building` merges over what the material has. A surface given one with no `finish` keeps its look: the command
-adds a surface of that look, named after it (`Brick (Surface)`), and whatever showed the material shows that surface. The starter
-materials are surfaces.
+adds a surface of that look, named after it (`Brick (Surface)`). Other building materials using the old name follow
+the new surface, including when a replacement finish was supplied explicitly.
+
+New projects keep the original surfaces and add three ready-to-use building materials. Concrete (BM-01, 800)
+passes through brick (BM-02, 600), and both pass through insulation (BM-03, 200). These are editable starting
+values. Existing layer assignments stay as they are. Imported Archicad projects use their own building materials.
 
 - **Materials** lists both. A building material's row ends with its priority; Make Building Material gives a surface one. What comes from
   its surface is greyed, with a link to the surface. Options > Element Attributes > Surfaces… opens the same window as **Surfaces**, with

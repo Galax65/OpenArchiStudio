@@ -697,11 +697,18 @@ fn the_starter_library_has_ground_and_finishes_shown_by_a_picture() {
 #[test]
 fn an_existing_material_takes_a_priority_and_keeps_its_look() {
     let mut s = Session::new();
+    let concrete = &s.model.materials["Concrete · BM-01"];
+    let masonry = &s.model.materials["Brick · BM-02"];
+    let insulation = &s.model.materials["Insulation · BM-03"];
+    let priority = |m: &openarchistudio_core::model::Material| m.building.as_ref().unwrap().priority;
+    assert!(priority(concrete) > priority(masonry) && priority(masonry) > priority(insulation));
+    assert_eq!(masonry.building.as_ref().unwrap().finish, "Brick");
     let before = s.model.materials["Brick"].clone();
     run(&mut s, "material", json!({"name": "Brick", "building": {"priority": 720}}));
     let brick = s.model.materials["Brick"].clone();
     let b = brick.building.clone().unwrap();
     assert_eq!((b.priority, b.finish.as_str(), b.collisions), (720, "Brick (Surface)", true));
+    assert_eq!(s.model.materials["Brick · BM-02"].building.as_ref().unwrap().finish, b.finish);
     assert_eq!(openarchistudio_core::model::Material { building: None, ..brick }, before, "it looks as it did");
     let surface = &s.model.materials["Brick (Surface)"];
     assert!(surface.building.is_none());
@@ -737,4 +744,12 @@ fn a_surface_others_show_can_become_a_building_material() {
     s.model.check().unwrap();
     assert!(s.execute("material", &json!({"name": "Enamel", "building": {"finish": "Nowhere"}})).is_err());
     assert!(s.execute("material", &json!({"name": "Enamel", "building": 7})).is_err());
+    // Choosing an explicit replacement surface must also update the other users, without a cycle.
+    run(&mut s, "material", json!({"name":"Enamel (Surface 2)", "building":{"finish":"Enamel (Surface)"}}));
+    for name in ["Enamel", "Panel"] {
+        let m = &s.model.materials[name];
+        assert_eq!(m.building.as_ref().unwrap().finish, "Enamel (Surface)");
+        assert_eq!(m.color, [255; 3]);
+    }
+    assert!(s.execute("material", &json!({"name":"Enamel (Surface)", "building":{"finish":"Enamel (Surface)"}})).is_err());
 }

@@ -6012,13 +6012,9 @@ fn layer_editor(
                         ui.label(RichText::new(t(heading)).small().color(pal().muted));
                     }
                     for (n, m) in names {
-                        let r = ui.selectable_label(mat == n, n);
-                        if let Some(b) = &m.building {
-                            let at = r.rect.right_center() - vec2(6.0, 0.0);
-                            let font = egui::TextStyle::Small.resolve(ui.style());
-                            ui.painter().text(at, egui::Align2::RIGHT_CENTER, b.priority.to_string(), font, pal().muted);
-                        }
-                        if r.clicked() {
+                        // Lay out the priority with the name so long names cannot paint over it.
+                        let label = m.building.as_ref().map_or_else(|| n.clone(), |b| format!("{n}  ·  {}", b.priority));
+                        if ui.selectable_label(mat == n, label).clicked() {
                             mat.clone_from(n);
                         }
                     }

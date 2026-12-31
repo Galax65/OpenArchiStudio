@@ -364,6 +364,8 @@ fn building_materials_keeps_a_cut_drawn_in_code_and_shows_each_priority() {
 #[test]
 fn building_materials_with_none_leads_to_the_projects_materials() {
     let mut h = app(BOX);
+    // Imported projects can have a catalogue of surfaces alone.
+    h.state_mut().session.model_mut().materials.retain(|_, m| m.building.is_none());
     let model = h.state().session.model.clone();
     h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
     h.run();
@@ -401,7 +403,8 @@ fn pictures_of_the_material_windows() {
             h.run();
             h.render().unwrap().save(folder.join(format!("{name}-{look}.png"))).unwrap();
         };
-        let empty = h.state().session.model.clone();
+        let mut empty = h.state().session.model.as_ref().clone();
+        empty.materials.retain(|_, m| m.building.is_none());
         h.state_mut().constructions = Some(crate::constructions::Dialog::new(&empty));
         shot(&mut h, "building-materials-none");
         h.state_mut().constructions = None;

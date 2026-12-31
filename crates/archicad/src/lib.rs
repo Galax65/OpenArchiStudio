@@ -643,6 +643,7 @@ impl<'a> Project<'a> {
         let Storeys { databases, levels } = Storeys::read(db)?;
         let mut session = Session::new();
         // Keep imported attribute indices local to this file.
+        session.model_mut().materials.retain(|_, material| material.building.is_none());
         session.model_mut().pen_sets = Default::default();
         for (i, level) in levels.values().enumerate() {
             require(level.elevation.is_finite(), "missing storey elevation")?;

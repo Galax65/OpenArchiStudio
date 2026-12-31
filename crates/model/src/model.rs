@@ -7069,6 +7069,15 @@ impl Model {
                 },
             );
         }
+        // Ready for layers, without changing the existing surfaces or assigning
+        // new junction rules to the original wall and slab types.
+        for (name, code, priority) in [("Concrete", "BM-01", 800), ("Brick", "BM-02", 600), ("Insulation", "BM-03", 200)] {
+            let finish = language.word(name);
+            if let Some(mut material) = m.materials.get(finish).cloned() {
+                material.building = Some(BuildingMaterial { priority, code: code.into(), ..BuildingMaterial::new(finish.into()) });
+                m.materials.insert(format!("{finish} · {code}"), material);
+            }
+        }
         // Ground and finishes shown by a picture: an image fill on their surfaces in plan, the same picture their texture in 3D,
         // each a tile `size` mm across and up (the pictures' sources are in `assets/materials/README.md` and NOTICE).
         for (name, file, bytes, color, cut, size) in [
