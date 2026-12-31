@@ -28,7 +28,7 @@ pub struct Traced {
 pub struct Wand {
     contours: Vec<Contour>,
     /// What the edges of every element close, and what the walls alone do.
-    areas: Faces,
+    areas: Option<Faces>,
     rooms: Faces,
 }
 
@@ -84,9 +84,13 @@ impl Wand {
         // A pipe's or a beam's axis closes nothing.
         let drawn = contours.iter().filter(|c| !matches!(c.kind, Kind::Wall | Kind::Axis)).flat_map(|c| &c.lines);
         let mut edges: Vec<(P2, P2)> = drawn.flat_map(|l| segments(&l.curve.points()).collect::<Vec<_>>()).collect();
-        edges.extend(walls.iter().copied());
         let rooms = Faces::new(geom::faces(&walls, TOL));
-        Wand { areas: Faces::new(geom::faces(&edges, TOL)), rooms, contours }
+        // A plan containing only walls has just one set of faces.
+        let areas = (!edges.is_empty()).then(|| {
+            edges.extend(walls);
+            Faces::new(geom::faces(&edges, TOL))
+        });
+        Wand { areas, rooms, contours }
     }
 
     /// The outline at `p`: of the edge within `reach` of it, else the area round it. None where there is neither.
@@ -120,9 +124,9 @@ impl Wand {
     }
 
     fn area(&self, p: P2) -> Option<Traced> {
-        let found = self.areas.region_in(p, TOL)?;
+        let found = self.areas.as_ref().unwrap_or(&self.rooms).region_in(p, TOL)?;
         // Only walls leave a hole: a line or a fill drawn on a floor doesn't cut it.
-        let holes = self.rooms.region_in(p, TOL).map(|r| r.holes).unwrap_or_default();
+        let holes = if self.areas.is_some() { self.rooms.region_in(p, TOL).map(|r| r.holes).unwrap_or_default() } else { found.holes };
         let inside = |h: &&Vec<P2>| h.iter().all(|q| geom::contains(&found.outer, *q));
         let holes = holes.iter().filter(inside).map(|h| ring_curves(h)).collect();
         Some(Traced { outline: ring_curves(&found.outer), holes, closed: true })

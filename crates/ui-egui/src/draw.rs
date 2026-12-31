@@ -205,12 +205,14 @@ impl BimApp {
 
     /// The shape the tool in hand draws: Line for one that draws none.
     pub(crate) fn shape(&self) -> Shape {
-        match self.target() {
+        let shape = match self.target() {
             Some(Target::Detail) => self.drawing.detail,
             Some(Target::Sketch) => self.drawing.sketch,
             Some(Target::Wall) => self.drawing.wall,
             None => Shape::Line,
-        }
+        };
+        // A plan's remembered wand must not leave the tool stuck in a section or 3D.
+        if shape == Shape::Wand && !self.wand_offered() { Shape::Line } else { shape }
     }
 
     /// The shape `target` draws from now, its points so far dropped: a chain going on from where it is.

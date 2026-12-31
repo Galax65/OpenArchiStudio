@@ -171,6 +171,11 @@ fn a_shape_puts_the_wand_down_and_space_keeps_its_use() {
     h.state_mut().set_tool(Tool::Floor);
     h.run();
     press(&mut h, "Magic Wand");
+    let plan = h.state().sheet;
+    h.state_mut().sheet = Sheet::View3D;
+    assert_eq!(h.state().shape(), openarchistudio_core::draw::Shape::Line);
+    h.state_mut().sheet = plan;
+    assert!(h.state().wand_in_hand());
     press(&mut h, "Rectangle");
     assert!(!h.state().wand_in_hand());
     // Space keeps turning the Offset's side.

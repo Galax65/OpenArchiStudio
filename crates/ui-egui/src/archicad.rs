@@ -84,11 +84,14 @@ impl BimApp {
         self.shortcuts.profile != crate::shortcuts::Profile::Empty
     }
 
-    /// Quick Selection while the keys are held: Shift+Space, and in Archicad's way Space alone with Modify. Where something is
-    /// selected Space alone turns or flips it, as it does in the other sets.
+    /// Reserve Space in Modify for picking by surface when Quick Selection is off.
+    pub(crate) fn space_selects(&self) -> bool {
+        self.archicad_selection() && self.ac.nodes_only && self.tool == Tool::Modify && self.sketch.is_none()
+    }
+
     pub(crate) fn temporary_magnet(&self, ui: &Ui) -> bool {
-        let alone = self.archicad_selection() && self.tool == Tool::Modify && self.selection.is_empty();
-        ui.input(|i| i.key_down(Key::Space) && (i.modifiers.shift || (alone && !i.modifiers.any())))
+        let alone = self.space_selects();
+        ui.input(|i| i.key_down(Key::Space) && (i.modifiers == Modifiers::SHIFT || (alone && !i.modifiers.any())))
             && !ui.ctx().egui_wants_keyboard_input()
     }
 
@@ -528,7 +531,7 @@ impl BimApp {
                 self.set_shape(target, method);
             }
         }
-        if !profile && !curtain && self.wand_offered() {
+        if self.wand_offered() {
             let wand = Method::Wand;
             if mode_button(ui, draw::icon(wand), wand.label(), drawing && shape == wand) {
                 self.set_shape(target, wand);

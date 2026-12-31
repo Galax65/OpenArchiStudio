@@ -4030,9 +4030,11 @@ impl BimApp {
                 self.pick_up(found, mods);
                 self.canvas.chain_clear();
             }
-            Some(Some(id)) if over_tool => {
-                let found = self.group_picks(&model, &[id], true);
-                self.pick_up(found, click_modifiers(ui));
+            Some(hit) if over_tool => {
+                if let Some(id) = hit {
+                    let found = self.group_picks(&model, &[id], true);
+                    self.pick_up(found, click_modifiers(ui));
+                }
             }
             Some(Some(id)) if demolish => self.demolish(id),
             Some(Some(id)) if paint || unpaint => self.paint_face(id, face, unpaint),

@@ -68,6 +68,8 @@ fn shift_click_selects_with_a_tool_in_hand_until_its_first_point() {
     let mut h = app(TWO);
     let [a, b] = walls(&h);
     tool(&mut h, "Wall");
+    click_with(&mut h, P2(1000.0, 1500.0), Modifiers::SHIFT);
+    assert_eq!(h.state().tool, Tool::Wall(Vec::new()), "a missed selection must not start a wall");
     click_with(&mut h, A, Modifiers::SHIFT);
     click_with(&mut h, B, Modifiers::SHIFT);
     assert_eq!(h.state().selection, [a, b]);
@@ -109,7 +111,7 @@ fn shift_selects_in_3d_too() {
 }
 
 #[test]
-fn space_alone_turns_quick_selection_on_while_nothing_is_selected() {
+fn space_temporarily_selects_by_surface_without_flipping_the_selection() {
     // So thick that its middle is far from its edges and its ends.
     let thick = r#"type {"category": "wall", "name": "Thick", "thickness": 3000}
 wall {"points": [[0,2000],[6000,2000]], "type": "Thick"}"#;
@@ -127,6 +129,15 @@ wall {"points": [[0,2000],[6000,2000]], "type": "Thick"}"#;
     click(&mut h, inside);
     space(&mut h, false);
     assert_eq!(h.state().selection, ids(&h, "wall"));
+    let before = h.state().session.model.clone();
+    space(&mut h, true);
+    click(&mut h, inside);
+    space(&mut h, false);
+    assert_eq!(h.state().selection, ids(&h, "wall"));
+    assert!(std::sync::Arc::ptr_eq(&before, &h.state().session.model));
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Space);
+    h.run();
+    assert!(!std::sync::Arc::ptr_eq(&before, &h.state().session.model));
     // Not with the empty set.
     let mut h = app(thick);
     empty_set(&mut h);

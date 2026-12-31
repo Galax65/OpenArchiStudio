@@ -3862,8 +3862,10 @@ impl BimApp {
                 && (self.ac.selection_corner.is_some() || self.ac.marquee || (found.is_none() && self.canvas.chain_members().is_empty()))
             {
                 self.box_click(q, click_modifiers(ui), |from, to, crossing| picks(&d.in_box(from, to, crossing), true));
-            } else if over_tool && let Some(id) = found {
-                self.pick_up(vec![id], mods);
+            } else if over_tool {
+                if let Some(id) = found {
+                    self.pick_up(vec![id], mods);
+                }
             } else if self.roof_edge_edit.is_some() {
                 let hit = self.roof_edge_edit.as_ref().and_then(|edit| edit.hit(at, |q| pos(rect.min, view.px(P2(q[0], q[1])))));
                 self.roof_edge_pick(hit, click_modifiers(ui));
@@ -3912,8 +3914,7 @@ impl BimApp {
                             click.shift = false;
                         }
                         if self.wand_in_hand() {
-                            let shown = || d.owners.iter().flatten().copied().collect();
-                            self.wand_click(view.mm(q), f64::from(PICK) / view.scale, shown);
+                            self.wand_click(view.mm(q), f64::from(PICK) / view.scale, &d.drawing);
                         } else {
                             self.click(&model, (level, key), &view, q, found, click);
                         }
@@ -4185,11 +4186,11 @@ impl BimApp {
             }
         }
         // What a click of the Magic Wand takes.
-        if self.wand_in_hand()
+        if !over_tool
+            && self.wand_in_hand()
             && let Some(q) = local
         {
-            let shown = || d.owners.iter().flatten().copied().collect();
-            let found = self.wand_at(view.mm(q), f64::from(PICK) / view.scale, shown);
+            let found = self.wand_at(view.mm(q), f64::from(PICK) / view.scale, &d.drawing);
             for c in found.iter().flat_map(|f| f.outline.iter().chain(f.holes.iter().flatten())) {
                 let line = c.points().into_iter().map(|q| pos(rect.min, view.px(q))).collect();
                 p.add(Shape::line(line, Stroke::new(2.5, canvas_pal().accent)));

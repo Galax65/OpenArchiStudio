@@ -3793,24 +3793,27 @@ impl BimApp {
         }
         // Arrows scroll the drawing, Shift nudges and Alt+Shift takes a larger step.
         self.nudge_keys(ctx);
-        // consume_key also matches Alt/Shift and key repeats. Only an unmodified downstroke turns a wall,
-        // a door or a window, so holding Shift or Space cannot fill the Undo history.
-        let plain_space =
-            |e: &Event| matches!(e, Event::Key { key: Key::Space, pressed: true, repeat: false, modifiers: Modifiers::NONE, .. });
+        // A downstroke only. When Space temporarily enables Quick Selection it must
+        // never edit the very element the user is trying to select.
+        let turn_mods = if self.space_selects() { Modifiers::COMMAND | Modifiers::SHIFT } else { Modifiers::NONE };
+        let turn_space = |e: &Event| {
+            matches!(e, Event::Key { key: Key::Space, pressed: true, repeat: false, modifiers, .. }
+                if modifiers.matches_exact(turn_mods))
+        };
         // Space on a component or a column taken up again, dragged or alone in the selection: a quarter turn, as Revit's.
-        if ctx.input(|i| i.events.iter().any(plain_space)) && self.space_turn() {
-            pressed(Modifiers::NONE, Key::Space);
+        if ctx.input(|i| i.events.iter().any(turn_space)) && self.space_turn() {
+            pressed(turn_mods, Key::Space);
         }
         if matches!(self.tool, Tool::Door | Tool::Window | Tool::Modify)
-            && ctx.input(|i| i.events.iter().any(plain_space))
+            && ctx.input(|i| i.events.iter().any(turn_space))
             && self.opening_space()
         {
-            pressed(Modifiers::NONE, Key::Space);
+            pressed(turn_mods, Key::Space);
         }
         // Space in Modify that neither turned nor flipped the selection steps its symbols' labels round; Ctrl+Space always does.
-        if self.tool == Tool::Modify && ctx.input(|i| i.events.iter().any(plain_space)) && self.flippable().is_empty() && self.label_cycle()
+        if self.tool == Tool::Modify && ctx.input(|i| i.events.iter().any(turn_space)) && self.flippable().is_empty() && self.label_cycle()
         {
-            pressed(Modifiers::NONE, Key::Space);
+            pressed(turn_mods, Key::Space);
         }
         let ctrl_space = |e: &Event| {
             matches!(e, Event::Key { key: Key::Space, pressed: true, repeat: false, modifiers, .. }
@@ -8249,6 +8252,9 @@ impl BimApp {
             Tool::Table => msg!("Click a sheet to place a TextTable, then edit its Markdown table."),
             Tool::Legend => msg!("Click a sheet to place a legend of a category's types."),
             Tool::NoteBlock => msg!("Click a sheet to place a numbered note block."),
+            Tool::Modify if self.space_selects() => {
+                msg!("Hold Space to select by surface. Shift adds or removes. Ctrl+Shift+Space turns or flips the selection.")
+            }
             Tool::Modify if self.selection_flips() => {
                 msg!("Space flips the hand or facing; the flip controls on the plan do the same.")
             }
