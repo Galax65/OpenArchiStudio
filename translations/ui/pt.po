@@ -15175,7 +15175,7 @@ msgstr "Cargas e Combinações"
 msgid "Load…"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Local grid"
 msgstr "Sistema local"
 
@@ -16951,7 +16951,7 @@ msgstr "Nome:"
 msgid "Names or paths, separated by commas"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "National grid"
 msgstr "Sistema nacional"
 
@@ -30166,11 +30166,11 @@ msgstr "SOBE"
 msgid "URL"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on WGS 84"
 msgstr "Fuso UTM no WGS 84"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on the national datum"
 msgstr "Fuso UTM no datum nacional"
 
@@ -32121,7 +32121,7 @@ msgstr ""
 msgid "Zone lists"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Zone on the national datum"
 msgstr "Fuso no datum nacional"
 

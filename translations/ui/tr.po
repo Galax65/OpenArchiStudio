@@ -15175,7 +15175,7 @@ msgstr "Yükler ve Yük Birleşimleri"
 msgid "Load…"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Local grid"
 msgstr "Yerel ızgara"
 
@@ -16951,7 +16951,7 @@ msgstr "Ad:"
 msgid "Names or paths, separated by commas"
 msgstr "Virgülle ayrılmış adlar veya yollar"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "National grid"
 msgstr "Ulusal ızgara"
 
@@ -30166,11 +30166,11 @@ msgstr "ÇIK"
 msgid "URL"
 msgstr "URL"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on WGS 84"
 msgstr "WGS 84 üzerinde UTM dilimi"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on the national datum"
 msgstr "Ulusal datum üzerinde UTM dilimi"
 
@@ -32121,7 +32121,7 @@ msgstr ""
 msgid "Zone lists"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Zone on the national datum"
 msgstr "Ulusal datum üzerinde dilim"
 

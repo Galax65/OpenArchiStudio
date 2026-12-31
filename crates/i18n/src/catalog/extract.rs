@@ -172,8 +172,9 @@ const CORE: &[&str] = &[
     "crates/archicad/src",
 ];
 
-// geometry::units re-exports these types. Only their display labels belong to our UI.
+// The editor displays the engine's unit labels and reasons for suggesting a map system.
 const ENGINE_UNITS: &str = "upstream/BIMCraft/crates/core/src/units.rs";
+const ENGINE_PLACES: &str = "upstream/BIMCraft/crates/core/src/places.rs";
 
 pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     // The folders whose calls to `t`, `tf`, `tc` and the widget helpers are messages: both windows for the interface's template, which
@@ -190,6 +191,7 @@ pub fn extract(root: &Path, domain: &str) -> Result<Document, String> {
     }
     if domain == "ui" {
         paths.insert(root.join(ENGINE_UNITS));
+        paths.insert(root.join(ENGINE_PLACES));
         for directory in CORE {
             sources(&root.join(directory), &mut paths)?;
         }
@@ -280,9 +282,10 @@ mod tests {
         write(root.path(), "crates/ui-rune/src/a.rs", r#"fn f() { t("Rune words"); let _ = msg!("Rune marker"); }"#);
         core(root.path(), r#"fn g() { t("Core literal"); let _ = ui_msg!("Core marker"); }"#);
         write(root.path(), ENGINE_UNITS, r#"fn unit() { t("Engine literal"); let _ = ui_msg!("Unit label"); }"#);
+        write(root.path(), ENGINE_PLACES, r#"const WHY: &str = ui_msg!("National grid");"#);
         assert_eq!(
             keys(&extract(root.path(), "ui").unwrap()),
-            BTreeSet::from(["Egui words", "Rune words", "Rune marker", "Core marker", "Unit label"])
+            BTreeSet::from(["Egui words", "Rune words", "Rune marker", "Core marker", "Unit label", "National grid"])
         );
     }
 
@@ -295,6 +298,8 @@ mod tests {
         core(root.path(), r#"fn g() { let _ = ui_msg!("Core marker"); }"#);
         assert!(extract(root.path(), "ui").is_err(), "the engine's unit labels are missing");
         write(root.path(), ENGINE_UNITS, "");
+        assert!(extract(root.path(), "ui").is_err(), "the engine's map system labels are missing");
+        write(root.path(), ENGINE_PLACES, "");
         assert!(extract(root.path(), "ui").is_ok());
     }
 

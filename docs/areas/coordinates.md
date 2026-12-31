@@ -68,10 +68,10 @@ shift. That is what WGS84 is for here, the map and the sun; survey numbers never
 
 ### Finding a system by place
 
-People know where the site is, not which EPSG code its survey is in. `places.rs` finds countries and cities by name offline
-(Natural Earth's countries, with their names in English, Portuguese, Spanish, French, German and Italian, and its ~7,300
-populated places, biggest first: `assets/map/places.tsv`, 318 KB, written by `places.py`), accents aside (`fold`: "sao
-paulo"), and later words may name the state or country ("paulo brasil"). Each place is paired with the systems surveys
+People know where the site is, not which EPSG code its survey is in. BIMCraft's `places` module searches Natural Earth's
+countries in six languages and about 7,300 populated places offline. The table lives in
+`upstream/BIMCraft/assets/map/places.tsv`. The search ignores accents ("sao paulo") and later words may name the state
+or country ("paulo brasil"). Each place is paired with the systems surveys
 there use, the one to pick first: the country's national grid (`grids`: British National Grid, Lambert-93, RD New, LV95…),
 the place's UTM zone (or Gauss-Krüger band, MGA zone, Lo zone) on the country's datum (`zones`: SIRGAS 2000, ETRS89,
 NAD83(2011), NAD83(CSRS), GDA2020, JGD2011, CGCS2000, POSGAR 2007, Hartebeesthoek94, Mexico ITRF2008), then the zone on
@@ -265,8 +265,8 @@ The window is designed to answer "where is this building?" at a glance, and to r
   corner, edge or face picked, as a 3D dimension's end snaps: a wall's top corner is its top. The window comes back with the
   draft worked out, to review before OK or Apply; Esc (or Back to Coordinates in the Options Bar, or another tool) brings it
   back unchanged. Agents do the same with `specify_coordinates {at: [x, y], on | level}`.
-- **Map System**: an offline **world map** (`world.rs`: Natural Earth's 1:110m coastlines and borders, public domain, 34 KB
-  in `assets/map/world.bin`), a placeholder until stage 8's tiles: a plain latitude and longitude grid, dragged to pan and
+- **Map System** uses BIMCraft's offline world map of Natural Earth's public-domain 1:110m coastlines and borders
+  (`upstream/BIMCraft/assets/map/world.bin`, 34 KB). A plain latitude and longitude grid can be dragged to pan and
   scrolled to zoom about the cursor, every location a pin (the active one in the accent), the latitude and longitude typed as
   a cross, and a click picks them for Place. Above it the map system is a dropdown: the button shows the one picked (its code as a chip, its name and unit) or
   none, and opens a search of places and systems as you type. **Places** lists each country or city found (a pin, its

@@ -547,7 +547,8 @@ mod tests {
         assert_eq!(of("crates/core-tests/testdata/object_profiles.golden.json").len(), 4);
         // Built into a crate, and so into all over it.
         for (file, over) in [
-            ("assets/map/world.bin", "core-tests-views"),
+            ("upstream/BIMCraft/assets/map/world.bin", "core-tests-views"),
+            ("upstream/BIMCraft/assets/map/places.tsv", "formats-lib"),
             ("assets/fonts/ibm-plex-sans/IBMPlexSans-Variable.ttf", "drawing-lib"),
             ("assets/help/view-range.jpg", "ui-egui-lib"),
             ("tools/object-library/README.md", "core-lib"),

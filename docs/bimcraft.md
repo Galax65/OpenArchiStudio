@@ -60,8 +60,13 @@ If offline, use the pin and available local refs and report what could not be re
   library are disabled. OpenArchiStudio selects its own point cloud readers. Cargo still builds the upstream
   library's required dependencies. Keep optional capabilities behind features when proposing changes upstream.
 - The engine supplies plan points, element identifiers and GUIDs, units and dimension formatting, wall axes,
-  constrained triangulation, roof slopes, coordinates, map placement, colors and the DXF reader. The editor uses
-  these Rust types directly. A DWG import goes through the same DXF reader as a drawing opened directly.
+  constrained triangulation, roof slopes, coordinates, map placement, colors and the DXF reader. A DWG import
+  goes through the same DXF reader as a drawing opened directly.
+- The 3D view uses the engine's section box edges, grips, face movement and minimum size, and its eye-dome
+  lighting for point clouds. The editor keeps its own scene and camera.
+- The engine calculates tile coverage and coordinates. It supplies Overpass queries, the offline world map,
+  place search and survey system suggestions. The UI catalog reads the suggestion labels from the engine.
+  OpenArchiStudio handles network access and projects the results into the active site.
 - The packages under `crates/` extend those types where a project needs different behavior. For example,
   `geometry/src/walls.rs` adds a signed position beyond the end of a wall. Joins can use it without changing
   how the engine projects a point onto the finite segment. The project keeps its own far-origin area calculation.

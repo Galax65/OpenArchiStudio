@@ -15175,7 +15175,7 @@ msgstr "Belastingen en combinaties"
 msgid "Load…"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Local grid"
 msgstr "Lokaal raster"
 
@@ -16951,7 +16951,7 @@ msgstr "Naam:"
 msgid "Names or paths, separated by commas"
 msgstr "Namen of paden, gescheiden door komma's"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "National grid"
 msgstr "Nationaal raster"
 
@@ -30166,11 +30166,11 @@ msgstr "OMHOOG"
 msgid "URL"
 msgstr "URL"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on WGS 84"
 msgstr "UTM-zone op WGS 84"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on the national datum"
 msgstr "UTM-zone op het nationale datum"
 
@@ -32121,7 +32121,7 @@ msgstr ""
 msgid "Zone lists"
 msgstr ""
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Zone on the national datum"
 msgstr "Zone op het nationale datum"
 

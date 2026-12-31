@@ -15175,7 +15175,7 @@ msgstr "Нагрузки и сочетания"
 msgid "Load…"
 msgstr "Загрузить…"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Local grid"
 msgstr "Местная система координат"
 
@@ -16951,7 +16951,7 @@ msgstr "Имя:"
 msgid "Names or paths, separated by commas"
 msgstr "Имена или пути через запятую"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "National grid"
 msgstr "Национальная система координат"
 
@@ -30166,11 +30166,11 @@ msgstr "ВВЕРХ"
 msgid "URL"
 msgstr "URL"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on WGS 84"
 msgstr "Зона UTM в системе WGS 84"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "UTM zone on the national datum"
 msgstr "Зона UTM на национальном датуме"
 
@@ -32442,7 +32442,7 @@ msgstr "Категория зоны"
 msgid "Zone lists"
 msgstr "Ведомости зон"
 
-#: crates/formats/src/places.rs
+#: upstream/BIMCraft/crates/core/src/places.rs
 msgid "Zone on the national datum"
 msgstr "Зона на национальном датуме"
 
