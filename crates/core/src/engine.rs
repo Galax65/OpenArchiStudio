@@ -611,7 +611,12 @@ impl Session {
     }
 
     pub fn new() -> Session {
-        let model = Arc::new(Model::new("Project"));
+        Self::from_model(Arc::new(Model::new("Project")))
+    }
+
+    /// Start a fresh session on an existing snapshot without constructing a blank project.
+    /// No history or verification state is inherited from the source.
+    pub fn from_model(model: Arc<Model>) -> Session {
         Session {
             saved: Some(Arc::clone(&model)),
             model,
@@ -2566,6 +2571,21 @@ fn sync_oracle(m: &Model, before: &Model) -> Option<(Model, Model)> {
 #[cfg(test)]
 mod named_tests {
     use super::*;
+
+    #[test]
+    fn a_preview_starts_without_history_and_does_not_assume_its_snapshot_was_checked() {
+        let mut s = Session::new();
+        let id = s.execute("wall", &json!({"points":[[0,0],[4000,0]]})).unwrap()["ids"][0].clone();
+        let mut trial = Session::from_model(s.model.clone());
+        assert!(std::sync::Arc::ptr_eq(&trial.model, &s.model));
+        assert!(trial.history().is_empty() && !trial.checked());
+        trial.execute("move", &json!({"ids":[id],"by":[0,500]})).unwrap();
+        assert!(trial.checked());
+        assert!(!std::sync::Arc::ptr_eq(&trial.model, &s.model));
+        trial.execute("undo", &json!({})).unwrap();
+        assert_eq!(trial.model.to_json().unwrap(), s.model.to_json().unwrap());
+        assert_eq!(s.history().len(), 1);
+    }
 
     #[test]
     fn a_checked_move_has_one_undo_step_and_cannot_replace_a_newer_revision() {

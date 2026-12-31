@@ -224,11 +224,9 @@ impl Trial {
     }
 
     fn session(&self) -> Session {
-        let mut trial = Session::new();
+        let mut trial = Session::from_model(Arc::clone(&self.base));
         if self.checked {
             trial.reset_shared(Arc::clone(&self.base), None);
-        } else {
-            trial.model = Arc::clone(&self.base);
         }
         trial
     }
