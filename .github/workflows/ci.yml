@@ -88,13 +88,13 @@ jobs:
             Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_Processor).NumberOfLogicalProcessors" ;;
           esac
 
-      # The dependencies' builds, kept between runs (egui and wgpu from scratch take about 15 minutes). Only main saves the cache, so
-      # branch runs reuse it without filling the repository's 10 GB of caches with a copy each.
+      # PRs read the target branch's cache. Save on dev as well as main so a dependency
+      # update on dev need not wait for a release to warm the cache. Never save a trial pin.
       - uses: Swatinem/rust-cache@v2
         with:
           # The settings of ci/fast-build.toml, which the key doesn't read: another word for another build of the dependencies.
           key: fast
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') && !inputs.bimcraft_revision && !inputs.verify_all }}
           cache-on-failure: true
 
       - name: Software Vulkan driver
@@ -118,13 +118,6 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo clippy -p openarchistudio -p openarchistudio-cli -- -D warnings
 
-      # The core builds and reads point clouds without LAZ, whose crate is Apache-2.0 only.
-      - name: Core without LAZ
-        if: matrix.name == 'Linux'
-        run: |
-          cargo clippy -p openarchistudio-formats -p openarchistudio-core -p openarchistudio-core-tests --no-default-features --all-targets -- -D warnings
-          cargo test --config ci/fast-build.toml -p openarchistudio-formats -p openarchistudio-core -p openarchistudio-core-tests --no-default-features cloud
-
       # The test fixture of the guest SDK is built with it for WebAssembly: the module the plugin tests load. It is
       # not in the repository, and `cargo test` fails without it here (the tests skip only outside CI). The plugin and
       # window tests run on every runner, so this step does too.
@@ -135,7 +128,7 @@ jobs:
 
       - name: Test
         if: runner.os == 'Linux' && !inputs.verify_all
-        run: cargo test --workspace --no-fail-fast --config ci/fast-build.toml
+        run: cargo test --workspace --exclude openarchistudio-core-tests --no-fail-fast --config ci/fast-build.toml
 
       - name: Full verification
         if: runner.os == 'Linux' && inputs.verify_all
@@ -155,9 +148,13 @@ jobs:
             fi
           done
 
-      # The long platform-independent sweeps run once, on Linux.
       - name: Test with timings
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
+        run: cargo test --workspace --exclude openarchistudio-core-tests --no-fail-fast --config ci/fast-build.toml --timings
+
+      # Manual and stable-tag macOS runs keep the entire workspace on one runner.
+      - name: macOS tests with timings
+        if: runner.os == 'macOS'
         run: >-
           cargo test --workspace --no-fail-fast --config ci/fast-build.toml --timings --
           --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits
@@ -174,6 +171,59 @@ jobs:
       - name: macOS memory
         if: runner.os == 'macOS' && always()
         run: sysctl hw.memsize vm.swapusage && vm_stat
+
+  # Cargo runs test binaries in sequence. Run the four external core binaries beside
+  # the desktop, as in BIMCraft. The no-LAZ build has a different feature graph and
+  # used to hold up Linux for another 24 minutes. All three read the check job's cache.
+  core:
+    if: ${{ !inputs.macos_only }}
+    name: ${{ matrix.part }}
+    runs-on: ${{ startsWith(matrix.part, 'Windows') && 'windows-latest' || 'ubuntu-22.04' }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # cargo verify all already runs the Linux core tests.
+        part: ${{ fromJSON(inputs.verify_all && '["Windows (core tests)","Linux (without LAZ)"]' || '["Linux (core tests)","Windows (core tests)","Linux (without LAZ)"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - *try-engine
+
+      - name: Rust
+        shell: bash
+        run: rustup update stable && rustup default stable && rustup component add clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: fast-check
+          save-if: false
+
+      - name: Core without LAZ
+        if: matrix.part == 'Linux (without LAZ)'
+        run: |
+          cargo clippy -p openarchistudio-formats -p openarchistudio-core -p openarchistudio-core-tests --no-default-features --all-targets -- -D warnings
+          cargo test --config ci/fast-build.toml -p openarchistudio-formats -p openarchistudio-core -p openarchistudio-core-tests --no-default-features cloud
+
+      - name: Core tests including slow sweeps
+        if: matrix.part == 'Linux (core tests)'
+        run: cargo test -p openarchistudio-core-tests --no-fail-fast --config ci/fast-build.toml
+
+      - name: Core tests with timings
+        if: runner.os == 'Windows'
+        run: >-
+          cargo test -p openarchistudio-core-tests --no-fail-fast --config ci/fast-build.toml --timings --
+          --skip hostile_params_never_panic_or_break_the_model --skip view3d_update_tests::random_edits
+          --skip oracle_tests::random_edits_bring_a_section --skip oracle_tests::random_edits_draw_a_plan_again
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && always()
+        with:
+          name: Windows-core-timings
+          path: target/cargo-timings/cargo-timing.html
+          if-no-files-found: ignore
 
   # What CLAUDE.md asks after touching ifc.rs: IfcOpenShell validates what OpenArchiStudio writes, with the EXPRESS rules, and builds every
   # product's shape. The sample house, and ci/ifc-coverage.txt for what the sample doesn't reach (structure, runs, masses, phases).
