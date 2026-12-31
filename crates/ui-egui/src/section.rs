@@ -422,20 +422,23 @@ impl BimApp {
                 .or_else(|| cut.image.as_ref().filter(|_| displaying)?.pick(f64::from(x) * source_ppp[0], f64::from(y) * source_ppp[1]))
         };
         // Modify and Demolish pick what is under the cursor, and the section tools take their references from it.
-        let picks = matches!(
-            self.tool,
-            Tool::Modify
-                | Tool::Demolish
-                | Tool::Dimension(..)
-                | Tool::Move(_)
-                | Tool::Copy(_)
-                | Tool::Level
-                | Tool::DetailLine(_)
-                | Tool::Trim(_)
-                | Tool::TrimTo { .. }
-                | Tool::Text
-                | Tool::Spot
-        );
+        let mods = click_modifiers(ui);
+        let over_tool = self.transfers_over_tool(mods);
+        let picks = over_tool
+            || matches!(
+                self.tool,
+                Tool::Modify
+                    | Tool::Demolish
+                    | Tool::Dimension(..)
+                    | Tool::Move(_)
+                    | Tool::Copy(_)
+                    | Tool::Level
+                    | Tool::DetailLine(_)
+                    | Tool::Trim(_)
+                    | Tool::TrimTo { .. }
+                    | Tool::Text
+                    | Tool::Spot
+            );
         // The level line under the cursor, though a wall or a floor lies nearer: what Aligned to Picked Level takes.
         let pick_level =
             |d: &render::Drawing, q: (f32, f32)| d.pick_all(unproject(q), PICK / k).into_iter().find(|l| model.level(*l).is_some());
@@ -852,11 +855,11 @@ impl BimApp {
         // Only edit through the model generation being displayed. A stale picture must never
         // lend a reference to geometry from a newer snapshot.
         let fresh = self.cut.shown.as_ref().is_some_and(|(m, v, ..)| *v == id && Arc::ptr_eq(m, &model));
-        let transfer = self.transfer_keys(ui.input(|i| i.modifiers)).filter(|_| self.tool == Tool::Modify && !self.passive);
+        let transfer = self.transfer_keys(ui.input(|i| i.modifiers));
         if let (Some(transfer), Some(q)) = (transfer, local) {
             crate::transfer::cursor(ui, rect.min + egui::vec2(q.0, q.1), transfer);
         }
-        if self.vertical_tools(ui, &p, rect, view, id, local, clicked.filter(|_| fresh), hovered) {
+        if !over_tool && self.vertical_tools(ui, &p, rect, view, id, local, clicked.filter(|_| fresh), hovered) {
             self.context_menu(&response);
             self.nav_bar(ui, rect, id);
             return;
@@ -873,7 +876,7 @@ impl BimApp {
                 });
                 self.curtain_face_click(on);
             }
-            (Some(q), Tool::Modify) => {
+            (Some(q), tool) if *tool == Tool::Modify || over_tool => {
                 // A member of a group is picked as its group, as in a plan; a chain Tab lit is taken whole.
                 let chain = self.canvas.chain_members();
                 let found: Vec<Id> = if chain.is_empty() {
@@ -887,11 +890,11 @@ impl BimApp {
                 if let Some(ids) = completed {
                     self.ac.selection_corner = None;
                     let group = self.group_picks(&model, &ids, true);
-                    self.pick_up_boxed(group, click_modifiers(ui));
+                    self.pick_up_boxed(group, mods);
                 } else if found.is_empty() || self.ac.marquee {
-                    self.begin_selection_box(q, click_modifiers(ui));
+                    self.begin_selection_box(q, mods);
                 } else {
-                    self.pick_up(found, click_modifiers(ui));
+                    self.pick_up(found, mods);
                 }
                 self.canvas.chain_clear();
             }
@@ -919,7 +922,7 @@ impl BimApp {
         if response.secondary_clicked() {
             let chain = self.canvas.chain_members();
             if !chain.is_empty() {
-                self.pick_up(chain, click_modifiers(ui));
+                self.pick_up(chain, egui::Modifiers::NONE);
                 self.canvas.chain_clear();
             }
         }

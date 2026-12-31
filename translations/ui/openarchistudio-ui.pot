@@ -33384,7 +33384,6 @@ msgid "not loaded"
 msgstr ""
 
 #: crates/parametric/src/library.rs
-#: crates/ui-egui/src/transfer.rs
 msgid "object"
 msgstr ""
 
@@ -33773,10 +33772,6 @@ msgstr ""
 msgid "two types are named `{}`"
 msgstr ""
 
-#: crates/ui-egui/src/transfer.rs
-msgid "type"
-msgstr ""
-
 #: crates/ui-egui/src/shape.rs
 msgid "type the elevation first"
 msgstr ""
@@ -33787,10 +33782,6 @@ msgstr ""
 
 #: crates/ui-egui/src/asset_manager.rs
 msgid "used {}×"
-msgstr ""
-
-#: crates/ui-egui/src/transfer.rs
-msgid "variant"
 msgstr ""
 
 #: crates/model/src/graphics.rs

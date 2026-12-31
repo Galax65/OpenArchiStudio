@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::icons::{self, Icon};
 use crate::lang::{t, tf};
 use crate::style::pal;
-use crate::{BimApp, Status};
+use crate::{BimApp, Status, Tool};
 
 /// What a click takes or gives, by the keys held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,13 @@ pub(crate) struct Held(Option<Value>);
 impl BimApp {
     /// The eyedropper or the syringe, by the keys held, where a click selects.
     pub(crate) fn transfer_keys(&self, mods: Modifiers) -> Option<Transfer> {
-        let on = mods.alt && !mods.shift && self.archicad_selection() && self.sketch.is_none() && !self.outline_pending;
+        let on = mods.alt
+            && !mods.shift
+            && !self.passive
+            && self.archicad_selection()
+            && self.sketch.is_none()
+            && !self.outline_pending
+            && (self.tool == Tool::Modify || crate::archicad::waits_for_its_first_point(&self.tool));
         on.then_some(if mods.command { Transfer::Inject } else { Transfer::PickUp })
     }
 
@@ -86,9 +92,9 @@ impl BimApp {
     fn take_defaults(&mut self, id: Id, settings: &Value) {
         let m = std::sync::Arc::clone(&self.session.model);
         let Some(e) = m.elements.get(id) else { return };
-        let word = |k: &str| settings[k].as_str().map(str::to_owned);
+        let setting = |k: &str| settings[k].as_str().map(str::to_owned);
         let category = e.category();
-        if let (Some(object), Some(variant)) = (word("object"), word("variant")) {
+        if let (Some(object), Some(variant)) = (setting("object"), setting("variant")) {
             if matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_)) {
                 let values: BTreeMap<String, Value> =
                     settings["values"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
@@ -101,7 +107,7 @@ impl BimApp {
                     self.types.insert(category, variant);
                 }
             }
-        } else if let Some(name) = word("type").or_else(|| word("variant")) {
+        } else if let Some(name) = setting("type").or_else(|| setting("variant")) {
             self.opening_objects.remove(category);
             self.types.insert(category, name);
         }

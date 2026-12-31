@@ -207,7 +207,7 @@ impl BimApp {
             if let Some((s, c)) = picked {
                 self.panel_slot = Some(s);
                 if let Some(c) = c {
-                    self.pick_up(vec![c], ui.input(|i| i.modifiers));
+                    self.pick_up(vec![c], crate::canvas::click_modifiers(ui));
                 }
             }
         });

@@ -13392,6 +13392,22 @@ msgstr "Наследуют реквизиты оператора"
 msgid "Inherit pen"
 msgstr "По элементу"
 
+#: crates/core/src/commands.rs
+msgid "Inject Parameters"
+msgstr "Передать параметры"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: click an element, or select some first."
+msgstr "Щёлкните по элементу или сначала выделите элементы для передачи параметров."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: pick up an element's parameters first, with Alt+click."
+msgstr "Сначала скопируйте параметры элемента с помощью Alt+щелчка."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: the parameters held ({}) go only to elements of the same kind."
+msgstr "Параметры категории «{}» можно передать только элементам той же категории."
+
 #: crates/parametric/src/object.rs
 msgid "Inner Bottom Casing"
 msgstr "Внутренняя нижняя планка"
@@ -19473,9 +19489,17 @@ msgstr "Источник параметров"
 msgid "Parameters exported: {}."
 msgstr "Экспортировано параметров: {}."
 
+#: crates/ui-egui/src/transfer.rs
+msgid "Parameters given to {} element(s)"
+msgstr "Параметры переданы. Изменено элементов — {}"
+
 #: crates/ui-egui/src/parameters.rs
 msgid "Parameters in {}"
 msgstr "Параметры «{}»"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another."
+msgstr "Параметры скопированы ({}). Для передачи нажмите Ctrl+Alt и щёлкните по другому элементу (на Mac — ⌘+Option)."
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Parameters purged: {}."
@@ -19903,6 +19927,14 @@ msgstr "Выбрать траекторию: укажите опорные пл�
 #: crates/ui-egui/src/coordinates.rs
 msgid "Pick Point and Specify"
 msgstr "Указать точку и задать координаты"
+
+#: crates/core/src/commands.rs
+msgid "Pick Up Parameters"
+msgstr "Скопировать параметры"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Pick Up Parameters: click an element, or select one first."
+msgstr "Чтобы скопировать параметры, щёлкните по элементу или сначала выделите его."
 
 #: crates/ui-egui/src/draw.rs
 msgid "Pick Walls"

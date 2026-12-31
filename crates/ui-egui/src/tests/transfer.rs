@@ -140,6 +140,11 @@ fn the_keys_are_free_where_they_had_another_use() {
     h.state_mut().open_find_select();
     h.run();
     assert!(h.state().transfer_keys(PICK | Modifiers::SHIFT).is_none(), "Shift goes on selecting");
+    let mut h = app(WALLS);
+    h.state_mut().tool = Tool::DetailLine(Vec::new());
+    assert!(h.state().transfers_over_tool(PICK));
+    h.state_mut().tool = Tool::DetailLine(vec![A]);
+    assert!(h.state().transfer_keys(PICK).is_none() && h.state().transfer_keys(inject()).is_none());
 }
 
 /// The toolbar and the two cursors, before and after, light and dark: `OPENARCHISTUDIO_TRANSFER_DUMP` names the folder.

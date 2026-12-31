@@ -458,7 +458,13 @@ impl BimApp {
             self.paint_contour(&p, &board);
             self.paint_text_width(&p, &board);
         }
-        if let (Tool::DetailLine(path), Some(own)) = (&self.tool, own) {
+        let mods = click_modifiers(ui);
+        if let (Some(transfer), Some((u, v))) = (self.transfer_keys(ui.input(|i| i.modifiers)), local) {
+            crate::transfer::cursor(ui, rect.min + vec2(u, v), transfer);
+        }
+        if let (Tool::DetailLine(path), Some(own)) = (&self.tool, own)
+            && !self.transfers_over_tool(mods)
+        {
             if let Some((u, v)) = local {
                 let cursor = rect.min + vec2(u, v);
                 if let Some(last) = path.last() {
@@ -470,7 +476,7 @@ impl BimApp {
                 }
             }
         } else if response.clicked() && !self.over_dimension_control && !reshaping {
-            self.pick_up(hovered.into_iter().collect(), click_modifiers(ui));
+            self.pick_up(hovered.into_iter().collect(), mods);
         }
         self.nav_bar(ui, rect, id);
     }
@@ -520,10 +526,12 @@ impl BimApp {
         // The worker has finished this drawing. Hover, drag and click can
         // share its spatial index for the lifetime of the immutable page.
         let modify = self.tool == Tool::Modify;
+        let mods = click_modifiers(ui);
+        let transfer = self.transfer_keys(mods);
         let sources = if self.drawings_available() { Sources::Local(self.session.path.clone()) } else { Sources::Disabled };
         let papers = &mut self.paper;
         papers.image_sources(sources);
-        let mouse = local.map(|(x, y)| rect.min + vec2(x, y)).filter(|_| modify && papers.drag.is_none());
+        let mouse = local.map(|(x, y)| rect.min + vec2(x, y)).filter(|_| (modify || transfer.is_some()) && papers.drag.is_none());
         let p = ui.painter_at(rect);
         let screen = ink::Screen::new(ui.ctx(), &p, at, self.thin);
         let pipeline = self.card.canvas();
@@ -680,6 +688,16 @@ impl BimApp {
         {
             self.run("move", serde_json::json!({"ids": self.selection, "by": [by.0, by.1]}));
         }
+        // A transfer takes precedence over placing a note or opening the double-clicked element.
+        if let Some(transfer) = transfer {
+            if let Some(at) = mouse {
+                crate::transfer::cursor(ui, at, transfer);
+            }
+            if let Some(q) = self.clicked_at(&response).filter(|_| !reshaping) {
+                self.pick_up(pick(q).into_iter().collect(), mods);
+                return;
+            }
+        }
         // A double click on a view opens it; a click selects.
         let view_of = |id: Id| match model.elements.get(id) {
             Some(Element::Viewport(v)) => match model.elements.get(v.view) {
@@ -741,7 +759,7 @@ impl BimApp {
         }
         if let Some(q) = self.clicked_at(&response).filter(|_| !reshaping) {
             match pick(q) {
-                found if modify => self.pick_up(found.into_iter().collect(), click_modifiers(ui)),
+                found if modify => self.pick_up(found.into_iter().collect(), mods),
                 _ if matches!(self.tool, Tool::DetailLine(_)) => self.place_detail_line(id, view.mm((q.x - rect.min.x, q.y - rect.min.y))),
                 _ if self.tool == Tool::Paste => {
                     let p = view.mm((q.x - rect.min.x, q.y - rect.min.y));

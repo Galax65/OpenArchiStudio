@@ -2637,16 +2637,15 @@ impl BimApp {
         let pasting = self.tool == Tool::Paste && sketch_z.is_none() && !picking;
         let paste_plane = pasting.then(|| model.work_plane(active).resolve(&model).ok()).flatten();
         let paste_box = paste_plane.and_then(|_| self.paste_extent(&openarchistudio_core::clipboard::Frame::ThreeD));
-        let transfer = (self.transfer_keys(ui.input(|i| i.modifiers)), self.transfers_over_tool(click_modifiers(ui)));
+        let mods = click_modifiers(ui);
+        let transfer = self.transfer_keys(ui.input(|i| i.modifiers));
         let wall_preview = self.wall_preview();
         let magnet = self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
-        let over_tool = self.sketch.is_none() && self.selects_over_tool(click_modifiers(ui));
+        let over_tool = self.sketch.is_none() && (self.selects_over_tool(mods) || self.transfers_over_tool(mods));
         let o = &mut self.orbit;
         o.detail_most = self.scan_points;
         (o.rect, o.ppp) = (rect, ppp);
-        // The eyedropper's and the syringe's click takes what is under it, as Shift's does.
-        let (transfer, over_tool) = (transfer.0, over_tool || transfer.1);
         o.show_view(&model, active);
         // The camera changed elsewhere than by the hand in this view (dragged on a plan, a command, undo): the picture stands
         // from the model afresh, so the old one it showed isn't written back over the change.
@@ -3137,7 +3136,7 @@ impl BimApp {
             .filter(|id| !trimming || model.wall(*id).is_some());
         let hovered = overlay.or(node).or(contour).or(hovered);
         self.canvas.contours.hovered = hovered;
-        let transfer = transfer.filter(|_| (modify || over_tool) && !flying && !self.passive);
+        let transfer = transfer.filter(|_| (modify || over_tool) && !flying);
         if let (Some(transfer), Some(at)) = (transfer, hover) {
             crate::transfer::cursor(ui, at, transfer);
         } else if modify

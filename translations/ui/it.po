@@ -13392,6 +13392,22 @@ msgstr ""
 msgid "Inherit pen"
 msgstr ""
 
+#: crates/core/src/commands.rs
+msgid "Inject Parameters"
+msgstr "Trasferisci parametri"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: click an element, or select some first."
+msgstr "Fai clic su un elemento o seleziona prima gli elementi a cui trasferire i parametri."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: pick up an element's parameters first, with Alt+click."
+msgstr "Prima preleva i parametri di un elemento con Alt+clic."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: the parameters held ({}) go only to elements of the same kind."
+msgstr "I parametri della categoria «{}» si possono trasferire solo a elementi della stessa categoria."
+
 #: crates/parametric/src/object.rs
 msgid "Inner Bottom Casing"
 msgstr ""
@@ -19473,9 +19489,17 @@ msgstr ""
 msgid "Parameters exported: {}."
 msgstr ""
 
+#: crates/ui-egui/src/transfer.rs
+msgid "Parameters given to {} element(s)"
+msgstr "Parametri trasferiti. Elementi modificati — {}"
+
 #: crates/ui-egui/src/parameters.rs
 msgid "Parameters in {}"
 msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another."
+msgstr "Parametri prelevati ({}). Usa Ctrl+Alt+clic (⌘+Opzione+clic su Mac) per trasferirli a un altro elemento."
 
 #: crates/ui-egui/src/parameters.rs
 msgid "Parameters purged: {}."
@@ -19903,6 +19927,14 @@ msgstr "Scegli percorso: scegli piani di riferimento, linee di riferimento o spi
 #: crates/ui-egui/src/coordinates.rs
 msgid "Pick Point and Specify"
 msgstr "Scegli punto e specifica"
+
+#: crates/core/src/commands.rs
+msgid "Pick Up Parameters"
+msgstr "Preleva parametri"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Pick Up Parameters: click an element, or select one first."
+msgstr "Per prelevare i parametri, fai clic su un elemento o selezionalo prima."
 
 #: crates/ui-egui/src/draw.rs
 msgid "Pick Walls"

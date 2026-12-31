@@ -9,7 +9,7 @@ mod multiply;
 mod transform;
 
 /// Whether `tool` makes something new and no point of it is down yet.
-fn waits_for_its_first_point(tool: &Tool) -> bool {
+pub(crate) fn waits_for_its_first_point(tool: &Tool) -> bool {
     match tool {
         Tool::Wall(p)
         | Tool::Stair(p)
@@ -116,7 +116,7 @@ impl BimApp {
 
     /// Whether a click with `mods` is the eyedropper's or the syringe's though a tool is in hand, one with no point down yet.
     pub(crate) fn transfers_over_tool(&self, mods: Modifiers) -> bool {
-        self.transfer_keys(mods).is_some() && waits_for_its_first_point(&self.tool)
+        self.tool != Tool::Modify && self.transfer_keys(mods).is_some()
     }
 
     pub(crate) fn temporary_magnet(&self, ui: &Ui) -> bool {
