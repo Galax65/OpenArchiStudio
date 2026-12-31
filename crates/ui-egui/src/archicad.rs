@@ -8,6 +8,31 @@ mod actions;
 mod multiply;
 mod transform;
 
+/// Whether `tool` makes something new and no point of it is down yet.
+fn waits_for_its_first_point(tool: &Tool) -> bool {
+    match tool {
+        Tool::Wall(p)
+        | Tool::Stair(p)
+        | Tool::Ramp(p)
+        | Tool::Railing(p)
+        | Tool::ExtrusionRoof(p)
+        | Tool::Shell(p)
+        | Tool::Morph(p)
+        | Tool::Mass(p)
+        | Tool::DetailLine(p) => p.is_empty(),
+        Tool::Grid(p)
+        | Tool::RoomSeparator(p)
+        | Tool::ReferencePlane(p)
+        | Tool::Section(p)
+        | Tool::DetailView(p)
+        | Tool::Camera(p)
+        | Tool::Shaft(p)
+        | Tool::Run(_, p) => p.is_none(),
+        Tool::Door | Tool::Window | Tool::Room | Tool::Column | Tool::Component | Tool::Fixture(_) | Tool::Text | Tool::Floor => true,
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Workspace {
     pub info_expanded: bool,
@@ -43,14 +68,6 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
-    pub(crate) fn temporary_magnet(ui: &Ui) -> bool {
-        ui.input(|i| i.modifiers.shift && i.key_down(Key::Space)) && !ui.ctx().egui_wants_keyboard_input()
-    }
-
-    pub(crate) fn magnet(&self, ui: &Ui) -> bool {
-        !self.nodes_only || Self::temporary_magnet(ui)
-    }
-
     pub(crate) fn magnet_cursor(ui: &Ui, at: Pos2) {
         let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("magnet-cursor")));
         let r = Rect::from_center_size(at + vec2(19., 18.), vec2(18., 18.));
@@ -60,6 +77,41 @@ impl Workspace {
 }
 
 impl BimApp {
+    /// Whether the keys held while selecting are Archicad's: with every set of shortcuts but the empty one, so that changing one
+    /// shortcut, which makes the set Custom, does not change what Shift does.
+    pub(crate) fn archicad_selection(&self) -> bool {
+        self.shortcuts.profile != crate::shortcuts::Profile::Empty
+    }
+
+    /// Quick Selection while the keys are held: Shift+Space, and in Archicad's way Space alone with Modify. Where something is
+    /// selected Space alone turns or flips it, as it does in the other sets.
+    pub(crate) fn temporary_magnet(&self, ui: &Ui) -> bool {
+        let alone = self.archicad_selection() && self.tool == Tool::Modify && self.selection.is_empty();
+        ui.input(|i| i.key_down(Key::Space) && (i.modifiers.shift || (alone && !i.modifiers.any())))
+            && !ui.ctx().egui_wants_keyboard_input()
+    }
+
+    pub(crate) fn magnet(&self, ui: &Ui) -> bool {
+        !self.ac.nodes_only || self.temporary_magnet(ui)
+    }
+
+    /// The keys held as [`BimApp::merge_selection`] reads them (Ctrl adds, Shift takes away). In Archicad's way Shift does both: what
+    /// is all selected already is taken away, anything else is added.
+    pub(crate) fn selection_keys(&self, found: &[Id], mods: Modifiers) -> Modifiers {
+        if !mods.shift || !self.archicad_selection() {
+            return mods;
+        }
+        let selected: std::collections::HashSet<_> = self.selection.iter().collect();
+        let all = found.iter().all(|id| selected.contains(id));
+        Modifiers { shift: all, command: !all, ..mods }
+    }
+
+    /// Whether a click with `mods` selects what is under it though a tool is in hand, as Archicad's Shift+click does. Only before the
+    /// tool's first point: after it Shift keeps the drawing square.
+    pub(crate) fn selects_over_tool(&self, mods: Modifiers) -> bool {
+        mods.shift && self.archicad_selection() && self.sketch.is_none() && !self.outline_pending && waits_for_its_first_point(&self.tool)
+    }
+
     pub(crate) fn ac_title(&mut self, ui: &mut Ui, view: &str) {
         let room = (ui.available_width() - 3. * titlebar::BUTTON_WIDTH).max(0.);
         let (r, _) = ui.allocate_exact_size(vec2(room, 22.), Sense::hover());
@@ -200,7 +252,7 @@ impl BimApp {
                     }
                     self.steps_list(ui, true);
                     ui.separator();
-                    let magnet = self.ac.magnet(ui);
+                    let magnet = self.magnet(ui);
                     if mode_button(ui, Icon::Snaps, msg!("Quick selection · Hold Shift+Space to select by surface"), magnet) {
                         self.ac.nodes_only = !self.ac.nodes_only;
                     }

@@ -2638,6 +2638,9 @@ impl BimApp {
         let paste_plane = pasting.then(|| model.work_plane(active).resolve(&model).ok()).flatten();
         let paste_box = paste_plane.and_then(|_| self.paste_extent(&openarchistudio_core::clipboard::Frame::ThreeD));
         let wall_preview = self.wall_preview();
+        let magnet = self.magnet(ui);
+        let temporary = self.temporary_magnet(ui);
+        let over_tool = self.selects_over_tool(click_modifiers(ui));
         let o = &mut self.orbit;
         o.detail_most = self.scan_points;
         (o.rect, o.ppp) = (rect, ppp);
@@ -3080,8 +3083,6 @@ impl BimApp {
         let dim_at = |at: Pos2| dims3d::pick(&marks, px(at), f64::from(PICK) * f64::from(ppp));
         let points: Vec<_> = shown_points.into_iter().map(|(pt, q)| (pt, on_screen(&cam, rect, ppp, q))).collect();
         let point_at = |at: Pos2| points.iter().filter(move |(_, p)| p.distance(at) <= 10.0).filter_map(|(pt, _)| pt.id(&model));
-        let magnet = self.ac.magnet(ui);
-        let temporary = crate::archicad::Workspace::temporary_magnet(ui);
         // Hit-test at the visible vertex itself. A cursor a few pixels outside the
         // silhouette may cover the background or an entirely different element.
         let owner_at = |picker: &Option<Picker>, point| {
@@ -3120,7 +3121,7 @@ impl BimApp {
             .and_then(|at| point_at(at).next().or_else(|| dim_at(at)));
         let hovered = hover
             .filter(|_| {
-                (modify || demolish || paint || unpaint || attaching || trimming)
+                (modify || over_tool || demolish || paint || unpaint || attaching || trimming)
                     && o.drag.is_none()
                     && o.hot_grip.is_none()
                     && o.hot_handle.is_none()
@@ -4023,11 +4024,15 @@ impl BimApp {
                 let picked: Vec<Id> = if chain.is_empty() { found.into_iter().collect() } else { chain };
                 let found = self.group_picks(&model, &picked, true);
                 let mut mods = click_modifiers(ui);
-                if temporary {
+                if temporary && !self.archicad_selection() {
                     mods.shift = false;
                 }
                 self.pick_up(found, mods);
                 self.canvas.chain_clear();
+            }
+            Some(Some(id)) if over_tool => {
+                let found = self.group_picks(&model, &[id], true);
+                self.pick_up(found, click_modifiers(ui));
             }
             Some(Some(id)) if demolish => self.demolish(id),
             Some(Some(id)) if paint || unpaint => self.paint_face(id, face, unpaint),

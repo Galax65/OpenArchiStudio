@@ -5538,6 +5538,10 @@ msgid "Click to select, Tab for what's underneath, Ctrl adds; box: left to right
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
+msgid "Click to select, Tab for what's underneath, Shift adds or takes away; drag to box or to move."
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
 msgid "Click to select, drag a box to select several. Shift and the middle button orbit, the middle button pans, the wheel zooms. Alt (Option on a Mac) and the left button stand in for the middle one."
 msgstr "Seçmek için tıklayın, birkaç eleman seçmek için kutu sürükleyin. Shift ve orta düğme yörüngede döndürür, orta düğme kaydırır, tekerlek yakınlaştırır. Alt (Mac'te Option) ve sol düğme orta düğmenin yerini tutar."
 
