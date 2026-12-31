@@ -693,3 +693,48 @@ fn the_starter_library_has_ground_and_finishes_shown_by_a_picture() {
     let back = openarchistudio_core::model::Model::read(&serde_json::to_string(&s.model).unwrap()).unwrap().0;
     assert_eq!(back.images, s.model.images);
 }
+
+#[test]
+fn an_existing_material_takes_a_priority_and_keeps_its_look() {
+    let mut s = Session::new();
+    let before = s.model.materials["Brick"].clone();
+    run(&mut s, "material", json!({"name": "Brick", "building": {"priority": 720}}));
+    let brick = s.model.materials["Brick"].clone();
+    let b = brick.building.clone().unwrap();
+    assert_eq!((b.priority, b.finish.as_str(), b.collisions), (720, "Brick (Surface)", true));
+    assert_eq!(openarchistudio_core::model::Material { building: None, ..brick }, before, "it looks as it did");
+    let surface = &s.model.materials["Brick (Surface)"];
+    assert!(surface.building.is_none());
+    assert_eq!((surface.color, &surface.texture, surface.surface), (before.color, &before.texture, before.surface));
+
+    // One field given leaves the others as they were.
+    run(&mut s, "material", json!({"name": "Brick", "building": {"code": "M-01"}}));
+    run(&mut s, "material", json!({"name": "Brick", "building": {"priority": 300}}));
+    let b = s.model.materials["Brick"].building.clone().unwrap();
+    assert_eq!((b.priority, b.code.as_str(), b.finish.as_str()), (300, "M-01", "Brick (Surface)"));
+    let bad = s.execute("material", &json!({"name": "Brick", "building": {"priority": 1000}}));
+    assert!(bad.is_err());
+    assert_eq!(s.model.materials["Brick"].building.as_ref().map(|b| b.priority), Some(300));
+    for _ in 0..3 {
+        run(&mut s, "undo", json!({}));
+    }
+    assert!(s.model.materials["Brick"].building.is_none() && !s.model.materials.contains_key("Brick (Surface)"));
+}
+
+#[test]
+fn a_surface_others_show_can_become_a_building_material() {
+    let mut s = Session::new();
+    run(&mut s, "material", json!({"name": "Enamel", "color": "#102030"}));
+    run(&mut s, "material", json!({"name": "Enamel (Surface)", "color": "#ffffff"}));
+    run(&mut s, "material", json!({"name": "Panel", "building": {"finish": "Enamel", "priority": 145}}));
+    run(&mut s, "material", json!({"name": "Enamel", "building": {}}));
+    // The name was taken, so the surface has the next; what showed the material's look shows that surface.
+    for name in ["Enamel", "Panel"] {
+        assert_eq!(s.model.materials[name].building.as_ref().map(|b| b.finish.as_str()), Some("Enamel (Surface 2)"), "{name}");
+        assert_eq!(s.model.materials[name].color, [0x10, 0x20, 0x30]);
+    }
+    assert_eq!(s.model.materials["Enamel (Surface)"].color, [255; 3]);
+    s.model.check().unwrap();
+    assert!(s.execute("material", &json!({"name": "Enamel", "building": {"finish": "Nowhere"}})).is_err());
+    assert!(s.execute("material", &json!({"name": "Enamel", "building": 7})).is_err());
+}

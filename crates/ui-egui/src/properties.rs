@@ -5747,7 +5747,7 @@ impl BimApp {
                                 .as_ref()
                                 .and_then(|(now, _)| model.types.framing.get(now.as_str()).map(|f| f.depth).or_else(|| openarchistudio_core::framing::preset(&model, now).map(|f| f.depth)))
                                 .map(|depth| model.units.length(depth));
-                            tb.full(|ui| layer_editor(ui, &mut d.layers, model.units, &materials, (out, inward), (variable, framed), lock.as_deref()));
+                            tb.full(|ui| layer_editor(ui, &mut d.layers, &model, (out, inward), (variable, framed), lock.as_deref()));
                         }
                     }
                     if let Some(ramp) = &mut d.ramp {
@@ -5964,8 +5964,7 @@ impl BimApp {
 fn layer_editor(
     ui: &mut Ui,
     layers: &mut Vec<LayerRow>,
-    units: Units,
-    materials: &[String],
+    model: &Model,
     (out, inward): (&str, &str),
     (variable, framed): (bool, bool),
     lock: Option<&str>,
@@ -5974,10 +5973,13 @@ fn layer_editor(
     let mut action: Option<(usize, i8)> = None;
     let mut varied: Option<usize> = None;
     let mut marked: Option<usize> = None;
-    let columns = 4 + usize::from(variable) + usize::from(framed);
+    let units = model.units;
+    let building = |n: &str| model.materials.get(n).and_then(|m| m.building.as_ref());
+    let columns = 5 + usize::from(variable) + usize::from(framed);
     Grid::new("type-layers").num_columns(columns).striped(true).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
         let function = ui.label(RichText::new(t("Function")).color(pal().muted));
         let material = ui.label(RichText::new(t("Material")).color(pal().muted));
+        ui.label(RichText::new(t("Priority")).color(pal().muted));
         let thickness = ui.label(RichText::new(t("Thickness")).color(pal().muted));
         if variable {
             ui.label(RichText::new(t("Variable")).color(pal().muted));
@@ -6003,13 +6005,37 @@ fn layer_editor(
                 if ui.selectable_label(mat.is_empty(), none).clicked() {
                     mat.clear();
                 }
-                for n in materials {
-                    if ui.selectable_label(mat == n, n).clicked() {
-                        mat.clone_from(n);
+                // What layers are built of first, then the surfaces, which have no priority where layers meet.
+                for (built, heading) in [(true, msg!("Building Materials")), (false, msg!("Surfaces"))] {
+                    let mut names = model.materials.iter().filter(|(_, m)| m.building.is_some() == built).peekable();
+                    if names.peek().is_some() {
+                        ui.label(RichText::new(t(heading)).small().color(pal().muted));
+                    }
+                    for (n, m) in names {
+                        let r = ui.selectable_label(mat == n, n);
+                        if let Some(b) = &m.building {
+                            let at = r.rect.right_center() - vec2(6.0, 0.0);
+                            let font = egui::TextStyle::Small.resolve(ui.style());
+                            ui.painter().text(at, egui::Align2::RIGHT_CENTER, b.priority.to_string(), font, pal().muted);
+                        }
+                        if r.clicked() {
+                            mat.clone_from(n);
+                        }
                     }
                 }
             });
             c.response.labelled_by(material.id);
+            let (text, says) = match building(mat) {
+                Some(b) => (b.priority.to_string(), tf("Priority {}", &[&b.priority.to_string()])),
+                None => ("–".to_string(), t(msg!("No priority")).to_string()),
+            };
+            let r = ui.label(RichText::new(text).color(pal().muted));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &says));
+            r.on_hover_text(if building(mat).is_some() {
+                t(msg!("Where elements meet, the layer with the higher priority goes through"))
+            } else {
+                t(msg!("Not a building material: in Materials, Make Building Material gives it a priority"))
+            });
             // The layer a framing type's members stand in is as thick as its depth: shown, not typed.
             match lock.filter(|_| *holds && *f == Function::Structure) {
                 Some(depth) => {

@@ -83,8 +83,16 @@ pub(super) fn material(s: &mut Session, p: &Value) -> R {
         return Ok(json!({"deleted": name}));
     }
     let mut mat = m.materials.get(&name).cloned().unwrap_or_default();
-    if let Some(v) = p.get("building") {
-        mat.building = serde_json::from_value(v.clone()).map_err(|e| bad(c, format!("building: {e}")))?;
+    match p.get("building") {
+        None => {}
+        Some(Value::Null) => mat.building = None,
+        // Over what it has, or over a new one's defaults.
+        Some(patch @ Value::Object(_)) => {
+            let mut now = json!(mat.building.clone().unwrap_or_else(|| BuildingMaterial::new(String::new())));
+            merge(&mut now, patch);
+            mat.building = Some(serde_json::from_value(now).map_err(|e| bad(c, format!("building: {e}")))?);
+        }
+        Some(v) => return Err(bad(c, format!("`building` is {{priority?, finish?, …}} or null, not {v}"))),
     }
     if let Some(patch) = p.get("reflectance") {
         if let Some(b) = &mat.building {
@@ -221,6 +229,21 @@ pub(super) fn material(s: &mut Session, p: &Value) -> R {
         }
         None => name,
     };
+    // A building material that names no surface keeps the look it has, as a surface of its own. What showed this material's look
+    // shows that surface's, because only a surface can be a finish.
+    if mat.building.as_ref().is_some_and(|b| b.finish.is_empty()) {
+        let word = m.language.word("Surface");
+        let finish = std::iter::once(format!("{name} ({word})"))
+            .chain((2..).map(|n| format!("{name} ({word} {n})")))
+            .find(|n| *n != name && !m.materials.contains_key(n))
+            .unwrap_or_default();
+        m.materials.insert(finish.clone(), crate::model::Material { building: None, ..mat.clone() });
+        for b in m.materials.values_mut().chain([&mut mat]).filter_map(|x| x.building.as_mut()) {
+            if b.finish.is_empty() || b.finish == name {
+                b.finish.clone_from(&finish);
+            }
+        }
+    }
     if let Some(b) = &mat.building {
         let finish = m.materials.get(&b.finish).filter(|x| x.building.is_none()).ok_or_else(|| bad(c, "choose an existing surface"))?;
         mat.follow_finish(finish);

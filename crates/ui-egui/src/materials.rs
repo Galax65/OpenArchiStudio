@@ -71,7 +71,7 @@ pub(crate) fn texture_name(k: TextureKind) -> &'static str {
     }
 }
 
-fn pattern_name(p: Pattern) -> &'static str {
+pub(crate) fn pattern_name(p: Pattern) -> &'static str {
     PATTERNS.iter().find(|(q, _)| *q == p).map_or("None", |(_, n)| n)
 }
 
@@ -88,6 +88,10 @@ pub(crate) struct MaterialsDialog {
     search: String,
     /// Whether the list shows the favorites alone.
     starred_only: bool,
+    /// Whether the list leaves the building materials out: the window is then named Surfaces, as the menu item that opens it.
+    surfaces_only: bool,
+    /// Its intersection priority as typed (applied once the field is left).
+    priority: Option<u16>,
     /// The names the user keeps in their favorites.
     starred: BTreeSet<String>,
     /// The colours as picked, by the command's key: applied once the mouse lets go.
@@ -152,6 +156,8 @@ impl MaterialsDialog {
             picked,
             search: String::new(),
             starred_only: false,
+            surfaces_only: false,
+            priority: None,
             starred: starred(favorites),
             pending: BTreeMap::new(),
             clear: None,
@@ -168,12 +174,23 @@ impl MaterialsDialog {
         }
     }
 
+    /// The window on the surfaces alone.
+    pub(crate) fn surfaces(m: &Model, favorites: Option<&PathBuf>) -> MaterialsDialog {
+        let mut d = MaterialsDialog::new(m, favorites);
+        d.surfaces_only = true;
+        if let Some((n, _)) = m.materials.iter().find(|(_, x)| x.building.is_none()) {
+            d.pick(n.clone());
+        }
+        d
+    }
+
     /// Material `name` picked, what was being typed for the last one let go.
     fn pick(&mut self, name: String) {
         self.name.clone_from(&name);
         self.picked = name;
         self.pending.clear();
         self.clear = None;
+        self.priority = None;
         self.reflectance = None;
         self.values = None;
         self.adding = None;
@@ -396,11 +413,22 @@ fn library(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, asked: &mut Aske
         let hint = t("Search materials");
         ui.add(TextEdit::singleline(&mut d.search).hint_text(hint).desired_width(f32::INFINITY));
     });
+    let only = ui
+        .checkbox(&mut d.surfaces_only, t(msg!("Surfaces only")))
+        .on_hover_text(t(msg!("Surfaces are how things look; building materials, which have a priority, are left out")));
+    if only.changed()
+        && d.surfaces_only
+        && let Some(b) = model.materials.get(&d.picked).and_then(|m| m.building.as_ref())
+    {
+        asked.picked = Some(b.finish.clone());
+    }
     ui.add_space(4.0);
     let query = d.search.trim().to_lowercase();
     let names: Vec<&String> = model
         .materials
-        .keys()
+        .iter()
+        .filter(|(_, x)| !d.surfaces_only || x.building.is_none())
+        .map(|(n, _)| n)
         .filter(|n| query.is_empty() || n.to_lowercase().contains(&query))
         .filter(|n| !d.starred_only || d.starred.contains(*n))
         .collect();
@@ -454,12 +482,55 @@ fn library(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, asked: &mut Aske
                 }
                 ui.painter().rect_stroke(tile, 2.0, Stroke::new(1.0, pal().border), StrokeKind::Inside);
             }
-            let text = Rect::from_min_max(pos2(tile.right() + 6.0, rect.top()), rect.max);
+            let mut text = Rect::from_min_max(pos2(tile.right() + 6.0, rect.top()), rect.max);
             let font = egui::TextStyle::Body.resolve(ui.style());
+            // A building material's priority, at the end of its row.
+            if let Some(b) = &m.building {
+                let place = Rect::from_min_max(pos2(rect.right() - 34.0, rect.top()), rect.max);
+                text.max.x = place.left();
+                let r = ui.interact(place, ui.id().with(("material-priority", *name)), Sense::hover());
+                let label = tf("{}: building material, priority {}", &[name.as_str(), &b.priority.to_string()]);
+                r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &label));
+                let at = pos2(place.right() - 5.0, place.center().y);
+                ui.painter().text(at, egui::Align2::RIGHT_CENTER, b.priority.to_string(), font.clone(), pal().muted);
+                r.on_hover_text(label);
+            }
             ui.painter_at(text).text(pos2(text.left(), rect.center().y), egui::Align2::LEFT_CENTER, name.as_str(), font, pal().text);
             row.on_hover_text(name.as_str());
         }
     });
+}
+
+/// Its row of what it is built as: a building material's priority and the surface it shows, or that it is a surface, and the button
+/// that makes it a building material.
+fn construction(ui: &mut Ui, d: &mut MaterialsDialog, m: &Material, asked: &mut Asked) {
+    let l = ui.label(t("Intersection priority"));
+    ui.horizontal(|ui| match &m.building {
+        None => {
+            let tip = msg!("Give it a priority where elements meet. It keeps its look, as a surface of its own");
+            if ui.button(t(msg!("Make Building Material"))).on_hover_text(t(tip)).clicked() {
+                asked.run = Some(json!({"name": d.picked, "building": {}}));
+                // The list would no longer have it.
+                d.surfaces_only = false;
+            }
+            ui.label(RichText::new(t(msg!("A surface: no priority"))).color(pal().muted));
+        }
+        Some(b) => {
+            let typed = d.priority.get_or_insert(b.priority);
+            let r = ui.add(egui::DragValue::new(typed).range(0..=999).speed(1.0)).labelled_by(l.id);
+            let done = !r.dragged() && !r.has_focus();
+            r.on_hover_text(t(msg!("0 to 999: where elements meet, the higher one goes through")));
+            if done && let Some(n) = d.priority.take().filter(|n| *n != b.priority) {
+                asked.run = Some(json!({"name": d.picked, "building": {"priority": n}}));
+            }
+            ui.add_space(12.0);
+            ui.label(t("Surface"));
+            if ui.link(&b.finish).on_hover_text(t(msg!("Its colour, texture and surface patterns are this surface's"))).clicked() {
+                asked.picked = Some(b.finish.clone());
+            }
+        }
+    });
+    ui.end_row();
 }
 
 /// The middle column: how the material looks.
@@ -473,88 +544,86 @@ fn settings(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, a
             asked.picked = Some(d.name.trim().to_string());
         }
         ui.end_row();
+        construction(ui, d, m, asked);
     });
+    let surface = m.building.is_none();
     heading(ui, t("Shading"));
     Grid::new("material-shading").num_columns(2).spacing(vec2(12.0, 6.0)).min_col_width(LABEL).show(ui, |ui| {
         ui.label(t("Color"));
-        colour_button(ui, d, asked, ("color", t("Color")), m.color, released);
+        ui.add_enabled_ui(surface, |ui| colour_button(ui, d, asked, ("color", t("Color")), m.color, released));
         ui.end_row();
         // How see-through the 3D view draws what is made of it, percent.
         let l = ui.label(t("Transparency"));
         let clear = d.clear.get_or_insert(m.transparency);
-        ui.add(Slider::new(clear, 0..=100).suffix("%")).labelled_by(l.id);
+        ui.add_enabled(surface, Slider::new(clear, 0..=100).suffix("%")).labelled_by(l.id);
         if released && *clear != m.transparency {
             asked.run = Some(json!({"name": d.picked, "transparency": *clear}));
         }
         ui.end_row();
-        if let Some(current) = m.reflectance {
-            if let Some(building) = &m.building {
-                ui.label(t("Surface"));
-                if ui.link(&building.finish).clicked() {
-                    asked.picked = Some(building.finish.clone());
-                }
+        if surface && let Some(current) = m.reflectance {
+            let values = d.reflectance.get_or_insert(current);
+            for (title, value) in [
+                (msg!("Ambient reflection"), &mut values.ambient),
+                (msg!("Diffuse reflection"), &mut values.diffuse),
+                (msg!("Specular reflection"), &mut values.specular),
+            ] {
+                let label = ui.label(t(title));
+                ui.add(Slider::new(value, 0..=100).suffix("%")).labelled_by(label.id);
                 ui.end_row();
-            } else {
-                let values = d.reflectance.get_or_insert(current);
-                for (title, value) in [
-                    (msg!("Ambient reflection"), &mut values.ambient),
-                    (msg!("Diffuse reflection"), &mut values.diffuse),
-                    (msg!("Specular reflection"), &mut values.specular),
-                ] {
-                    let label = ui.label(t(title));
-                    ui.add(Slider::new(value, 0..=100).suffix("%")).labelled_by(label.id);
-                    ui.end_row();
+            }
+            if released {
+                if *values != current {
+                    asked.run = Some(json!({"name": d.picked, "reflectance": *values}));
                 }
-                if released {
-                    if *values != current {
-                        asked.run = Some(json!({"name": d.picked, "reflectance": *values}));
-                    }
-                    d.reflectance = None;
-                }
+                d.reflectance = None;
             }
         }
     });
     for (cut, title) in [(false, msg!("Surface Pattern")), (true, msg!("Cut Pattern"))] {
         heading(ui, t(title));
-        let image = if cut { &m.cut_image } else { &m.surface_image };
-        fill_switch(ui, d, asked, cut, image.is_some());
-        if let Some(x) = image {
-            image_fill(ui, d, model, m, x, cut, asked);
-            continue;
-        }
-        Grid::new(("material-patterns", cut)).num_columns(4).spacing(vec2(8.0, 6.0)).min_col_width(0.0).show(ui, |ui| {
-            for row in rows(m, cut) {
-                row_label(ui, t(row.label), 86.0);
-                let ink = row.color.map_or(Color32::BLACK, rgb);
-                pattern_tile(ui, vec2(52.0, 22.0), model, &[((row.pattern, row.fill.as_ref()), ink)]);
-                let shown = row.fill.clone().unwrap_or_else(|| t(pattern_name(row.pattern)).to_string());
-                let c =
-                    crate::dropdown::sized(ui, ("material-pattern", row.key), 170.0).selected_text(shown).height(320.0).show_ui(ui, |ui| {
-                        ui.set_min_width(230.0);
-                        for (p, name) in PATTERNS {
-                            let on = row.fill.is_none() && p == row.pattern;
-                            if pattern_row(ui, model, (p, None), t(name), on, ink).clicked() {
-                                asked.run = Some(json!({"name": d.picked, row.key: p}));
-                            }
-                        }
-                        ui.separator();
-                        for (n, p) in model.fill_patterns.iter() {
-                            if !(if row.key.starts_with("cut") { p.usage.cut } else { p.usage.cover }) && row.fill.as_ref() != Some(n) {
-                                continue;
-                            }
-                            if pattern_row(ui, model, (Pattern::None, Some(n)), n, row.fill.as_ref() == Some(n), ink).clicked() {
-                                asked.run = Some(json!({"name": d.picked, row.key: n}));
-                            }
-                        }
-                    });
-                c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t(row.name)));
-                colour_button(ui, d, asked, (row.color_key, t(row.color_name)), row.color.unwrap_or([0, 0, 0]), released);
-                ui.end_row();
-            }
-        });
+        ui.add_enabled_ui(cut || surface, |ui| patterns(ui, d, model, m, cut, asked, released));
     }
     heading(ui, t("Texture"));
-    texture(ui, d, model, m, asked);
+    ui.add_enabled_ui(surface, |ui| texture(ui, d, model, m, asked));
+}
+
+/// The patterns, or the picture, of a material's cut or of its surfaces.
+fn patterns(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, m: &Material, cut: bool, asked: &mut Asked, released: bool) {
+    let image = if cut { &m.cut_image } else { &m.surface_image };
+    fill_switch(ui, d, asked, cut, image.is_some());
+    if let Some(x) = image {
+        image_fill(ui, d, model, m, x, cut, asked);
+        return;
+    }
+    Grid::new(("material-patterns", cut)).num_columns(4).spacing(vec2(8.0, 6.0)).min_col_width(0.0).show(ui, |ui| {
+        for row in rows(m, cut) {
+            row_label(ui, t(row.label), 86.0);
+            let ink = row.color.map_or(Color32::BLACK, rgb);
+            pattern_tile(ui, vec2(52.0, 22.0), model, &[((row.pattern, row.fill.as_ref()), ink)]);
+            let shown = row.fill.clone().unwrap_or_else(|| t(pattern_name(row.pattern)).to_string());
+            let c = crate::dropdown::sized(ui, ("material-pattern", row.key), 170.0).selected_text(shown).height(320.0).show_ui(ui, |ui| {
+                ui.set_min_width(230.0);
+                for (p, name) in PATTERNS {
+                    let on = row.fill.is_none() && p == row.pattern;
+                    if pattern_row(ui, model, (p, None), t(name), on, ink).clicked() {
+                        asked.run = Some(json!({"name": d.picked, row.key: p}));
+                    }
+                }
+                ui.separator();
+                for (n, p) in model.fill_patterns.iter() {
+                    if !(if row.key.starts_with("cut") { p.usage.cut } else { p.usage.cover }) && row.fill.as_ref() != Some(n) {
+                        continue;
+                    }
+                    if pattern_row(ui, model, (Pattern::None, Some(n)), n, row.fill.as_ref() == Some(n), ink).clicked() {
+                        asked.run = Some(json!({"name": d.picked, row.key: n}));
+                    }
+                }
+            });
+            c.response.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, t(row.name)));
+            colour_button(ui, d, asked, (row.color_key, t(row.color_name)), row.color.unwrap_or([0, 0, 0]), released);
+            ui.end_row();
+        }
+    });
 }
 
 /// Its texture: a pattern drawn in code or a picture, over its colour in the 3D view; a tile of it this big, turned and moved.
@@ -1085,7 +1154,8 @@ impl BimApp {
         let mut asked = Asked::default();
         let mut close = false;
         let released = ctx.input(|i| !i.pointer.any_down());
-        let r = Modal::new(UiId::new("materials"), t("Materials")).width(WIDTH).show(ctx, |ui| {
+        let title = if d.surfaces_only { t(msg!("Surfaces")) } else { t("Materials") };
+        let r = Modal::new(UiId::new("materials"), title).width(WIDTH).show(ctx, |ui| {
             crate::popup::body(ui, |ui| {
                 if d.from_object {
                     ui.label(RichText::new(t(crate::editor::PROJECT_NOTE_MATERIALS)).strong());
@@ -1197,9 +1267,9 @@ impl BimApp {
         if let Some(n) = asked.picked {
             d.pick(n);
         } else if !self.session.model.materials.contains_key(&d.picked) {
-            let colors = d.colors.take();
+            let (colors, surfaces_only) = (d.colors.take(), d.surfaces_only);
             d = MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref());
-            d.colors = colors;
+            (d.colors, d.surfaces_only) = (colors, surfaces_only);
         } else if released && !ran {
             d.pending.clear();
             d.clear = None;

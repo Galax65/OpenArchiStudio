@@ -1,7 +1,7 @@
 //! Editable project constructions. Renames, deletes and property changes share one undo step.
 use crate::{BimApp, lang::t, objects::section, popup, renames, style::pal};
 use egui::{Align, Button, Color32, Context, DragValue, Grid, Id, Layout, RichText, ScrollArea, Sense, Slider, TextEdit, Ui, vec2};
-use openarchistudio_core::model::{BuildingMaterial, FillOrientation, Material, Model};
+use openarchistudio_core::model::{BuildingMaterial, FillOrientation, Material, Model, Pattern};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +12,9 @@ struct Item {
     name: String,
     info: BuildingMaterial,
     density: f64,
+    /// Its cut's fill pattern, empty while the cut is one drawn in code, `cut`, or shows none.
     pattern: String,
+    cut: Pattern,
     gone: bool,
 }
 impl Item {
@@ -23,6 +25,7 @@ impl Item {
             info: m.building.clone()?,
             density: m.density,
             pattern: m.cut_pattern.clone().unwrap_or_default(),
+            cut: m.cut,
             gone: false,
         })
     }
@@ -38,6 +41,8 @@ pub(crate) struct Dialog {
     surfaces: String,
     catalog: bool,
     error: Option<String>,
+    /// Leave for the Materials window, where a material the project has is made a building material.
+    materials: bool,
 }
 
 fn color(m: &Model, n: i16) -> Color32 {
@@ -90,6 +95,7 @@ impl Dialog {
             surfaces: String::new(),
             catalog: false,
             error: None,
+            materials: false,
         }
     }
 
@@ -113,14 +119,8 @@ impl Dialog {
                     .find(|(_, p)| p.usage.cut && p.is_solid() && p.opacity() == 255)
                     .map(|(k, _)| k.clone())
                     .unwrap_or_default(),
-                info: BuildingMaterial {
-                    finish: finish.clone(),
-                    foreground: 1,
-                    background: -1,
-                    priority: 500,
-                    collisions: true,
-                    ..Default::default()
-                },
+                cut: Pattern::None,
+                info: BuildingMaterial::new(finish.clone()),
             }
         };
         let base = row.name.clone();
@@ -156,7 +156,7 @@ impl Dialog {
             if r.was.as_ref().and_then(|n| Item::from(n, &m.materials[n])).as_ref() == Some(r) {
                 continue;
             }
-            let key = if r.pattern.is_empty() { "none" } else { r.pattern.as_str() };
+            let key = if r.pattern.is_empty() { json!(r.cut) } else { json!(r.pattern) };
             out.push(("material", json!({"name":name,"building":r.info,"density":r.density,"cut":key})));
         }
         out.extend(plan.deletes.iter().map(|n| ("material", json!({"name":n,"delete":true}))));
@@ -211,8 +211,8 @@ impl Dialog {
                             chip(ui, m, &r.info.finish);
                             let select = ui.add_sized([name_w, 20.], Button::selectable(on, &r.name).truncate()).on_hover_text(&r.name);
                             ui.add_sized([56., 19.], egui::Label::new(&r.info.code).truncate());
-                            ui.add(egui::ProgressBar::new(f32::from(r.info.priority) / 999.).desired_width(82.).desired_height(11.))
-                                .on_hover_text(r.info.priority.to_string());
+                            ui.add_sized([28., 19.], egui::Label::new(r.info.priority.to_string()));
+                            ui.add(egui::ProgressBar::new(f32::from(r.info.priority) / 999.).desired_width(51.).desired_height(11.));
                             select.clicked()
                         })
                         .inner
@@ -248,16 +248,19 @@ impl Dialog {
     fn detail(&mut self, ui: &mut Ui, m: &Model) {
         let Some(row) = self.rows.get_mut(self.picked).filter(|r| !r.gone) else {
             ui.label(t(msg!("Create a building material to start.")));
+            ui.label(t(msg!("Or make one of a material the project has: pick it in Materials, then Make Building Material.")));
+            self.materials = ui.button(t(msg!("Choose from Materials…"))).clicked();
             return;
         };
         let b = &mut row.info;
-        ui.label(t("Name"));
-        ui.add(TextEdit::singleline(&mut row.name).desired_width(f32::INFINITY));
+        let l = ui.label(t("Name"));
+        ui.add(TextEdit::singleline(&mut row.name).desired_width(f32::INFINITY)).labelled_by(l.id);
         section(ui, msg!("Structure and appearance"), true, |ui| {
             let wide = (ui.available_width() - 133.).max(120.);
             ui.horizontal(|ui| {
                 sample(ui, m, &row.pattern, 38., i16::from(b.foreground), b.background);
-                crate::dropdown::sized(ui, "construction-fill", wide).selected_text(&row.pattern).show_ui(ui, |ui| {
+                let shown = if row.pattern.is_empty() { t(crate::materials::pattern_name(row.cut)) } else { &row.pattern }.to_string();
+                crate::dropdown::sized(ui, "construction-fill", wide).selected_text(shown).show_ui(ui, |ui| {
                     ui.add(TextEdit::singleline(&mut self.filter).hint_text(t(msg!("Search fills"))));
                     let q = self.filter.trim().to_lowercase();
                     for (n, p) in m.fill_patterns.iter().filter(|(n, p)| p.usage.cut && n.to_lowercase().contains(&q)) {
@@ -412,6 +415,10 @@ impl BimApp {
             });
         });
         if close || result.should_close() {
+            return;
+        }
+        if d.materials {
+            self.materials_dialog = Some(crate::materials::MaterialsDialog::new(&m, self.favorites_path.as_ref()));
             return;
         }
         if apply {

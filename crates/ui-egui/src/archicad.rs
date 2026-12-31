@@ -573,7 +573,7 @@ impl BimApp {
                     }
                     if ui.button(t(msg!("Surfaces…"))).clicked() {
                         self.materials_dialog =
-                            Some(crate::materials::MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref()));
+                            Some(crate::materials::MaterialsDialog::surfaces(&self.session.model, self.favorites_path.as_ref()));
                         ui.close();
                     }
                     if ui.button(t(msg!("Building Materials…"))).clicked() {

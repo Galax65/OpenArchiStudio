@@ -34,6 +34,7 @@ use crate::lines::LineStyle;
 use crate::massing;
 use crate::memory;
 use crate::model::Annotation;
+use crate::model::BuildingMaterial;
 use crate::model::CEILING_HEIGHT;
 use crate::model::CadImport;
 use crate::model::Ceiling;
@@ -2523,6 +2524,7 @@ pub static ALL: &[Command] = &[
         "material",
         ui_msg!("Materials"),
         "{name, color?: \"#rrggbb\" | [r, g, b], transparency?: 0-100, reflectance?: {ambient, diffuse, specular} | null, \
+         density?, building?: {priority?: 0-999, finish?, code?, …} | null, \
          cut?, cut_color?, cut_background?, cut_background_color?, surface?, \
          surface_color?, surface_background?, surface_background_color?, texture?: {kind?, size?: [w, h], angle?, offset?: [x, y], path?, \
          image?, use_alpha?: bool} | null, cut_image?: {size?, angle?, offset?, path?, image?} | null, surface_image?: (the same) | null, \
@@ -2540,6 +2542,12 @@ pub static ALL: &[Command] = &[
          to combine the PNG's opacity with the material's transparency in shaded 3D views (default false). A null texture \
          takes the texture away. `reflectance` stores the ambient, diffuse and specular reflection of a finish as independent whole \
          percentages from 0 to 100. Supply all three initially, then edit individual values or clear the group with null. \
+         A material is a surface (how things look) until `building` makes it a building material, what a layer is built of: \
+         its `priority`, 0 to 999, says which goes through where elements meet, the higher one, and a surface has none. Its colour, \
+         texture and surface patterns are those of the surface `finish` names; leave `finish` out and the material keeps its look, as a \
+         new surface named after it. The rest: `code`, `foreground` (a pen, 1-255) and `background` (a pen, 0 none, -1 paper) of its cut, \
+         `orientation` project, element or layer, `manufacturer`, `description`, `classification`, `collisions`, `conductivity`, \
+         `heat_capacity`, `embodied_energy`, `embodied_carbon`. Fields left out stay as they are, and null makes it a surface again. \
          `cut` and `surface` are the foreground patterns, drawn in `cut_color` and `surface_color` (null, the \
          drawing's ink); `cut_background` and `surface_background` are the patterns behind them, of the same names (`none` or null \
          for none), in `cut_background_color` and `surface_background_color`. `cut_image` and `surface_image` are image fills: a \

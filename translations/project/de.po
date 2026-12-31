@@ -1231,6 +1231,10 @@ msgstr ""
 msgid "Stool"
 msgstr "Hocker"
 
+#: crates/core/src/commands/materials.rs
+msgid "Surface"
+msgstr ""
+
 #: crates/model/src/schedule.rs
 msgid "Surface Area"
 msgstr ""
