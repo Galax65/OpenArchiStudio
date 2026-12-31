@@ -111,6 +111,9 @@ pub fn subtract_convex(ring: &[P2], hole: &[P2]) -> Vec<Vec<P2>> {
 /// Disjoint outside parts and the common part, with shared intersections.
 pub fn partition_convex(ring: &[P2], hole: &[P2]) -> (Vec<Vec<P2>>, Option<Vec<P2>>) {
     let sides = convex_sides(hole);
+    if sides.is_empty() {
+        return (vec![ring.to_vec()], None);
+    }
     let mut pieces = Vec::new();
     // What lies inside the sides before this one, narrowing as the sides go.
     let mut inside = ring.to_vec();

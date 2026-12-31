@@ -85,6 +85,23 @@ mod tests {
     }
 
     #[test]
+    fn a_convex_partition_returns_both_sides_of_the_same_cut() {
+        let square = |a, b| vec![P2(a, a), P2(b, a), P2(b, b), P2(a, b)];
+        let ring = square(0., 4.);
+        for (mut mask, common) in [(square(2., 6.), 4.), (square(-1., 5.), 16.), (square(4., 7.), 0.), (square(6., 8.), 0.)] {
+            for _ in 0..2 {
+                let (outside, inside) = partition_convex(&ring, &mask);
+                assert_eq!(outside, subtract_convex(&ring, &mask));
+                assert_eq!(inside.is_some(), common > 0.);
+                assert_eq!(inside.as_deref().map(area).unwrap_or_default(), common);
+                assert_eq!(outside.iter().map(|r| area(r)).sum::<f64>() + common, area(&ring));
+                mask.reverse();
+            }
+        }
+        assert_eq!(partition_convex(&ring, &[]), (vec![ring.clone()], None));
+    }
+
+    #[test]
     fn a_convex_hole_is_cut_out_of_a_ring_in_pieces_that_never_overlap_it() {
         let square = |lo: f64, hi: f64| vec![P2(lo, lo), P2(hi, lo), P2(hi, hi), P2(lo, hi)];
         let (ring, hole) = (square(0.0, 4.0), square(1.0, 3.0));
