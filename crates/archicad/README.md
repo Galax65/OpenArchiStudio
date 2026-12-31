@@ -1,5 +1,9 @@
 # Native Archicad PLN and PLA import
 
+The [BIMCraft integration](../../docs/bimcraft.md) supplies shared geometry. OpenArchiStudio owns the Archicad reader,
+layer combinations and conversion to editable project elements. For a meaningful sheet comparison, install the source
+fonts before import and check the report for substitutions. A substitute can change text widths and anchor positions.
+
 OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project records offline. Choose **Open…** (Ctrl+O) and select a PLN or PLA to start a new unsaved project, or **File → Import PLN/PLA into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
 
 | Input | Supported | Limits |

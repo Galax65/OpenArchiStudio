@@ -1,13 +1,12 @@
 # The Rune UI
 
-OpenArchiStudio's desktop is `crates/ui-rune`, drawn by [Rune](https://github.com/anomalyco/rune), a pre-release native Rust UI framework,
-and it is the only one: the user ruled on 2026-12-04 that Rune is the default and only UI ("The ruling of 2026-12-04", the last section
-here), and the egui window (`crates/ui-egui`, 317 files and 172,000 lines with its tests, with `BimApp` in `lib.rs` as its hub, and the
-app `apps/openarchistudio`) was removed from the tree that day. It is in git history, in the last commit before the one that deleted it. This
-file began as the plan to replace egui, and it keeps that plan's measurements and the dated paragraph of each round, so most lines
-below still name egui and the binary `openarchistudio-rune` (the name until the ruling, `openarchistudio` now): read them as what Rune was measured
-against and ported from. The OpenArchiStudio and Rev profiles are one app with a shared look. Notes for working in the crate:
-[crates/ui-rune/CLAUDE.md](../../crates/ui-rune/CLAUDE.md).
+The [release packages](packaging.md) ship the egui desktop from `apps/openarchistudio` and `crates/ui-egui`.
+The experimental [Rune](https://github.com/anomalyco/rune) front end lives in a separate workspace in
+[`crates/ui-rune`](../../crates/ui-rune/CLAUDE.md). It shares the OpenArchiStudio model and needs the same
+[BIMCraft submodule](../bimcraft.md). Its lockfile, toolchain and CI jobs are separate.
+
+The notes below record the port and its measurements. The switch to Rune on 2026-12-04 was reversed on
+2026-12-07. References to the former executable name and release targets describe those earlier builds.
 
 Why: egui is immediate mode and repaints the whole interface when the pointer moves, which pins a CPU on a machine with no graphics
 card (PR 628 measured 1.78 of 2 cores on a Windows VM on WARP). Rune keeps a retained tree and redraws what changed.
@@ -501,7 +500,7 @@ manifest test lists it among the desktop's. Round 5 ported them (see "Round 5 me
 
 **Round 6 merged (2026-12-01).** Three branches, each green alone on three systems and each a fast-forward of Rune-GUI 3c4c8b7be, joined on a throwaway branch (`work/Rune-GUI-merge-r6`) before Rune-GUI took them: the dialogs (drawn cells: the Coordinates dial and world map and the Fill Patterns preview; grid snapping in Manage Snaps; Building Codes' rule forms; Restart and install asking to save first; files dropped on the Assistant's panel), the properties (the palette's rows from the project's data, the curtain module drawn, previews of runs and components, Reinforce keeping what was typed for the next host of its kind, a dialog that does not outlive its project) and the views (the shared AI chat joined to Co-Work; the ways around the funnel, a script's requests and the Assistant's tools, relayed by the host's pump as egui does; the camera kept as a step named Camera that the join guard does not count; `open_path` through `exec`; shortcuts and Escape left to a dialog that is open, as egui does). The views and the dialogs joined clean and the properties met the dialogs in three files, all kept on both sides: `paint.rs` takes the documented `pub rgb8`, `ui/discipline.rs` both import lists, `dialog_tests.rs` both new tests. Scans of the combination (a method, field, variant, `mod` or `let` in `ui::poll` defined twice; a signature one branch changed that another calls) found nothing. Left, each in its area's doc: the level and window grips and Linked 3D View of the views; the properties' layers picture, floor slope presets, opening picker and sketch rows; the Coordinates map and Restart and install, which only state-level tests have exercised, never a real window. The Compositor pass and docking still wait for a measurement run.
 
-## The ruling of 2026-12-04: Rune is the default and only UI
+## Historical switch to Rune on 2026-12-04, reversed on 2026-12-07
 
 The plan above set three gates before Rune could become the default: a run on a machine with no graphics card that shows it cheaper than
 egui on a big project, a run on dansity's own Windows VM, and a person using it for a day of real work. On 2026-12-04 the user was asked
@@ -518,8 +517,8 @@ the default path costs what the CPU painter costs ("The default path after the b
 **Skipped by the ruling, and not done.** No run on dansity's Windows VM: the Windows gate was met on a GitHub runner, which is the same
 class of machine and not that VM. Nobody has used this build for a day of real work. Say so in any release note that claims more.
 
-**What the ruling changed in the tree.** `crates/ui-egui` and `apps/openarchistudio` are deleted. The Rune binary is `openarchistudio`
-(`[[bin]] name = "openarchistudio"`), and the release builds it from `crates/ui-rune` in every package ([packaging](packaging.md)). What the
+**What changed at the time.** The switch removed `crates/ui-egui` and `apps/openarchistudio` and briefly packaged the
+Rune binary from `crates/ui-rune` under the name `openarchistudio`. What the
 egui `main` did that Rune's did not was added first, in pieces: the front door (`cli.rs`, `identity.rs`, `main.rs`: `--version`
 exactly `openarchistudio <version>`, `--help`, `--finish-update`, the icon, the app id, the memory meter), the guard of the user's work (close,
 macOS Quit, Open With and drops ask first; autosave, recovery copies, the swap banner), the agents' door (`--control`, Settings >

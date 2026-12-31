@@ -1,5 +1,8 @@
 # Public sample projects
 
+When building the CLI from source, follow the [checkout instructions](../README.md#build-from-source) first.
+The packaged CLI already includes the BIMCraft libraries.
+
 These examples build editable projects from original text inputs with the same Rust engine as the desktop. They use fictional data and the built-in library. Generation works offline with a built CLI. Run the commands from the repository root. The output under `target/` is disposable.
 
 ## Editing and sheet navigation

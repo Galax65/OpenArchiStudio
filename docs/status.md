@@ -2,6 +2,11 @@
 
 OpenArchiStudio is a pre-release desktop editor. The main application uses egui. A [separate Rune interface](areas/rune-ui.md) is under development. The [roadmap](../ROADMAP.md) covers future work.
 
+The [development preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) follows `dev`.
+OpenArchiStudio has its own versions, project model, layers, file formats and commands. The [shared BIMCraft libraries](bimcraft.md)
+provide geometry and drawing readers. To exchange a model with BIMCraft, use IFC and check which views and annotations you need to recreate.
+Direct opening of BIMCraft project files is unavailable.
+
 ## Work in the editor
 
 | Task | Available now | What to check |
@@ -18,7 +23,7 @@ Try the [public examples](../samples/README.md) to see a model, its views and it
 
 - **Native files.** Use `.arch` for projects, `.tarch` for templates and `.barch` for recovery copies. Only the current schema is supported. Preserve originals before changing builds. See [autosave](autosave.md).
 - **Objects.** Use `.oas` for an object and `.oaslib` for a library. The [format guide](../tools/object-library/README.md) covers assets, parameters and library operations in Russian.
-- **[Archicad PLN](../crates/archicad/README.md).** Experimental, read-only import of selected records from versions 27 and 30. Review the compatibility report for omissions and approximations. The offline reader and the optional connection to a running Archicad session are separate features.
+- **[Archicad PLN and PLA](../crates/archicad/README.md).** Experimental, read-only import of selected records from versions 27 and 30. Review the compatibility report for omissions and approximations. The offline reader and the optional connection to a running Archicad session are separate features.
 - **[IFC](areas/ifc-exchange.md).** Import and export models. [Import coverage](areas/ifc-import.md) varies with geometry and entity type. Keep the original file for comparison.
 - **[CAD and publishing](areas/export.md).** Exchange drawings through DXF and, in default builds, DWG. Print sheets to PDF or export a view as an image. A drawing export does not carry the full editable model.
 

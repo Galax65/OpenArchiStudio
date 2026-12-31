@@ -4,6 +4,10 @@
 nothing ships and no crate depends on. How to call it is in [AGENTS.md](../../AGENTS.md#fast-builds-and-tests); why the core is cut as
 it is, with the measurements, in [the build's architecture](../../docs/build-architecture.md).
 
+Initialize the [BIMCraft submodule](../../docs/bimcraft.md) before running Cargo. A change to `.gitmodules`,
+the `upstream/BIMCraft` gitlink or files under that path selects both geometry and formats and their dependents.
+Run upstream tests separately when working on BIMCraft itself.
+
 - `main.rs`: the command line made into a `Plan` (`plan`), its builds in their order, each one's tests beside the next build, and what is
   said of them. The changed crates' own tests go first, where they are few (`NEAR`). Each word that names tests has to find one, or the
   run fails.

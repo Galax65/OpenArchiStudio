@@ -15,7 +15,7 @@ The goal is to take an architectural project from the first plan to a legible, r
 ## Objects and interoperability
 
 - Grow the original starter library. Keep variants and per-instance overrides editable across the desktop and command line. See the [object and library plan](docs/object-library-plan.ru.md).
-- Extend [read-only PLN import](crates/archicad/README.md) and report unsupported data precisely. Compare geometry, drawings and quantities separately. Keep imported libraries separate from built-in content.
+- Extend [read-only PLN and PLA import](crates/archicad/README.md) and report unsupported data precisely. Compare geometry, drawings and quantities separately. Keep imported libraries separate from built-in content.
 - Improve IFC exchange, DWG and DXF drawing fidelity, linked models, survey coordinates and site workflows.
 
 ## Automation and collaboration

@@ -3,6 +3,10 @@
 OpenArchiStudio is a desktop BIM editor written in Rust. Follow the [Rust and library rules](AGENTS.md). See [object formats](crates/oas/CLAUDE.md) and [library import](crates/object-library/CLAUDE.md).
 The desktop, CLI and MCP share one engine. See [status](docs/status.md) and [roadmap](ROADMAP.md).
 
+Use the [source checkout instructions](README.md#build-from-source) for `dev`. The [BIMCraft integration guide](docs/bimcraft.md)
+describes the pinned submodule, the shared Rust libraries and the boundaries of the local model. Read the
+[packaging guide](docs/areas/packaging.md) for development previews, stable tags and manual CI checks.
+
 ## Rules
 
 - **Never crash.** No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!` or `unreachable!` outside tests (the workspace

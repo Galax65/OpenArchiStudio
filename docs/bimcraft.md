@@ -1,25 +1,32 @@
-# Working on the BIMCraft branch
+# Working with the BIMCraft libraries
 
-The `bimcraft` branch builds the OpenArchiStudio desktop and CLI against the Rust engine in
-[`upstream/BIMCraft`](https://github.com/IPedrax/BIMCraft). That directory is the upstream Git repository.
-OpenArchiStudio records its commit, so pulling a change here never silently advances the engine to today's main.
+Develop OpenArchiStudio on `dev`. It includes the BIMCraft integration. The separate `bimcraft` branch can still
+publish a preview for experiments. Base new work on the latest `dev` so it includes the current editor and importers.
+
+[`upstream/BIMCraft`](https://github.com/IPedrax/BIMCraft) is a Git submodule. The OpenArchiStudio commit records
+the exact BIMCraft commit. Updates on BIMCraft's `main` reach our builds when we commit a new pin.
+OpenArchiStudio's [package version](areas/packaging.md) is independent of the version in the submodule.
 
 ## Checkout
 
 ```sh
-git clone --branch bimcraft --recurse-submodules https://github.com/OpenArchiStudio/OpenArchiStudio.git
+git clone --branch dev --recurse-submodules https://github.com/OpenArchiStudio/OpenArchiStudio.git
 cd OpenArchiStudio
 git submodule status
 cargo verify build
 ```
 
-In an existing checkout, run `git submodule update --init --checkout` after switching to this branch or pulling a
+In an existing checkout, run `git submodule update --init --checkout` after switching branches or pulling a
 new pin. Commit or save any work inside the submodule first. An archive of the outer repository alone omits the
 engine. After checkout and `cargo fetch --locked`, builds can use cached sources offline. The installed editor
 and CLI have no dependency on a second installation, a Git checkout or network access.
 
 ## Where a change belongs
 
+- The root workspace declares a path dependency on `bimcraft-core`, which uses `bimcraft-i18n`. The two direct
+  consumers are `openarchistudio-geometry` and `openarchistudio-formats`. The default features of the upstream
+  library are disabled. OpenArchiStudio selects its own point cloud readers. Cargo still builds the upstream
+  library's required dependencies. Keep optional capabilities behind features when proposing changes upstream.
 - The engine supplies plan points, element identifiers and GUIDs, units and dimension formatting, wall axes,
   constrained triangulation, roof slopes, coordinates, map placement, colors and the DXF reader. The editor uses
   these Rust types directly. A DWG import goes through the same DXF reader as a drawing opened directly.
@@ -32,27 +39,36 @@ and CLI have no dependency on a second installation, a Git checkout or network a
 - OpenArchiStudio owns the application session, object evaluation, ARCH/OAS storage, undo history, UI and
   command registry shared with the CLI and MCP. Updating the engine does not register upstream commands,
   readers or executable object scripts in that session. The upstream desktop and CLI are separate build targets
-  in the nested repository and are not distributed by this branch.
+  in the nested repository. The distributed binaries come from `apps/openarchistudio` and `apps/openarchistudio-cli`.
+  The [Archicad reader](../crates/archicad/README.md) handles PLN and PLA in OpenArchiStudio.
 
 ## Updating the engine or sending a fix upstream
 
-To try an upstream commit on GitHub, run **CI** on the `bimcraft` branch with its full, reviewed
+To try an upstream commit on GitHub, run **CI** on the `dev` branch with its full, reviewed
 BIMCraft commit SHA. The Linux, Windows and IFC jobs use that revision for this run alone.
 Leaving the field empty tests the pin. Neither option changes the branch or publishes a preview.
 
 ```sh
-gh workflow run ci.yml --ref bimcraft -f bimcraft_revision="$(git -C upstream/BIMCraft rev-parse HEAD)"
+git -C upstream/BIMCraft fetch --no-tags origin main
+git -C upstream/BIMCraft show --stat FETCH_HEAD
+gh workflow run ci.yml --ref dev -f bimcraft_revision="$(git -C upstream/BIMCraft rev-parse FETCH_HEAD)"
 ```
 
-1. Start a general fix on a topic branch **inside** `upstream/BIMCraft`, based on the pinned commit. Use a
-   synthetic reproduction and the upstream tests. A commit there can be proposed to BIMCraft independently
-   of the OpenArchiStudio application. Keep project-specific changes in the outer repository.
-2. To evaluate an upstream revision locally, fetch `main` inside the submodule and check out the chosen commit there.
-   Review the incoming source, manifest, build scripts and license changes. Record only a commit that a clean
-   checkout can fetch from the configured upstream URL. Keep the two Cargo lockfiles in sync with its requirements.
+1. Review the incoming source, manifests, build scripts and licenses. Check out the selected SHA with
+   `git -C upstream/BIMCraft checkout --detach <sha>`. Use a commit available from the URL in `.gitmodules`.
+2. Resolve integration changes in OpenArchiStudio. Check both `Cargo.lock` and `crates/ui-rune/Cargo.lock`.
+   The manual CI override uses the existing lockfile. A version or API change may need a branch with updated
+   lockfiles or adapter code before the locked build can pass.
 3. Use `cargo verify geometry formats` for the shared primitives, then `cargo verify` for application behavior.
    Reopen a project, compare its plan, 3D view and sheet, and check undo, object identity and exports before
    adopting a new engine. The [examples](../samples/README.md) are suitable public inputs.
 4. Inspect `git diff --submodule=log`, stage the gitlink and any required integration changes together and
    commit in the outer repository. Reverting that commit and updating the submodule restores the previous pair.
-   The [rolling preview](areas/packaging.md) has its own release tag.
+
+## Contributing upstream
+
+Start a topic branch in a separate BIMCraft clone or inside the submodule. Reproduce the issue with a small
+synthetic example, test it with BIMCraft's own tools and propose the commit from your fork to BIMCraft's `main`.
+Keep changes to OpenArchiStudio's editor, layers, project format and import adapters in the outer repository.
+After the fix lands, update the pin to the accepted upstream commit. If you worked inside the submodule, save your
+branch before restoring the pin. A private fork commit would leave other developers and CI unable to check it out.

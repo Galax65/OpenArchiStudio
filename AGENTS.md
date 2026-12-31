@@ -19,6 +19,7 @@
 
 ## Fast builds and tests
 
+- Work from `dev`. Before Cargo, initialize the pinned engine with `git submodule update --init --checkout` on a fresh checkout or after the pin changes. Save local work in the submodule first. Follow the [BIMCraft integration guide](docs/bimcraft.md) when testing upstream revisions or proposing a shared fix.
 - Follow the user's explicit verification instructions. For documentation-only changes, review the diff and run `git diff --check`. Skip builds and tests unless requested.
 - Before starting Cargo, check for active jobs and usable artifacts. Reuse the toolchain, Cargo cache, target directory, features and profile across iterations. Avoid `cargo clean` unless a specific cache problem warrants it.
 - Batch related edits. Run the smallest check that exercises the change: name the part and the tests to `cargo verify` in one invocation. Confirm the expected tests actually ran. Repeat a passing check only when its inputs or dependencies change.

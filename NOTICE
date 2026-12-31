@@ -4,7 +4,7 @@ OpenArchiStudio
 Portions of OpenArchiStudio are based on BIMCraft.
 https://github.com/IPedrax/BIMCraft
 Original upstream base: 59b9c9b6265d4d59e5aefaf8dcb5c8f3561a65e1
-This branch also links BIMCraft's Rust engine and localization library
+OpenArchiStudio also links BIMCraft's Rust engine and localization library
 under the MIT license. The Git entry upstream/BIMCraft pins the revision.
 
 Copyright (c) 2026 IPedrax and the BIMCraft contributors

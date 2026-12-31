@@ -1,13 +1,16 @@
 # Importing and linking CAD drawings
 
-A consultant's or surveyor's DXF drawing can be brought into a project and drawn under the model in the plans of a level, to trace walls over and to check against. A project
-holds each drawing once, an import element places it, plans draw and snap to it, and the desktop brings one in (Insert > Import
-CAD, Link CAD). A DWG comes in as the DXF it becomes (below); DXF export, exploding an import into detail lines (which waits on detail lines, issue #58), and
-images and PDFs as underlays are still to come.
+Use **Insert → Import CAD** or **Link CAD** to place a drawing under a floor plan. You can trace walls and snap
+to the drawing. A project stores a drawing once and can place it several times. The DWG reader converts its input
+to DXF. See [export](export.md) for writing drawings.
 
 ## The reader
 
-`dxf.rs` reads ASCII DXF of any version from Autodesk's public DXF reference: pairs of a group code and a value, read in
+OpenArchiStudio uses the [pinned BIMCraft reader](../bimcraft.md) through `crates/formats/src/dxf.rs`.
+LEADER brings in the line and optional arrowhead. MULTILEADER and MLEADER can also carry branches, a landing
+and multiple lines of text. These appear as graphics in the imported drawing.
+
+The reader takes ASCII DXF as pairs of a group code and a value, read in
 sections. From the header it takes `$INSUNITS` (the drawing's unit, `Dxf::unit` and `Dxf::scale`, mm to each of its units),
 `$ACADVER` and `$LTSCALE`; from the tables its layers (colour, off when the colour is negative, frozen by flag, linetype, line
 weight) and its linetypes' dash patterns; from the blocks section the blocks; and from the entities section what model space

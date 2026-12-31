@@ -8,12 +8,12 @@ rust-version = "1.99"
 publish = false
 
 # A workspace of its own, left out of the root one (`exclude` there). Rune needs `[patch.crates-io]` forks of winit, wgpu-hal and
-# naga, and cargo applies a patch to every crate in a workspace. The root workspace has no winit or wgpu left to clash with, so the two
-# could be joined later; for now this one keeps its own lock and its own toolchain pin. Nothing in the root workspace depends on this
+# naga, and cargo applies a patch to every crate in a workspace. The egui desktop uses the root workspace's winit and wgpu.
+# Rune keeps its own lock and its own toolchain pin. Nothing in the root workspace depends on this
 # crate, and it depends on the core and the i18n crate by path. docs/areas/rune-ui.md says why.
 [workspace]
 
-# The desktop app: the release packages carry this binary as `openarchistudio` (the name the installers, the updater and the .desktop file know).
+# Experimental desktop. Release packages build the egui binary from apps/openarchistudio.
 [[bin]]
 name = "openarchistudio"
 path = "src/main.rs"

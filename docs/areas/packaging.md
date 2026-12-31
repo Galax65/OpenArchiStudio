@@ -2,7 +2,9 @@
 
 ## Build channels
 
-Every push to `dev` or `bimcraft` builds the editor and CLI for all three platforms on GitHub-hosted Linux runners.
+The [Release workflow](../../.github/workflows/release.yml) builds the egui editor and CLI on GitHub-hosted Linux
+runners for all three platforms. Pushes to `dev` publish the normal development preview with the pinned BIMCraft
+libraries. Pushes to `bimcraft` publish a separate experimental preview.
 The [development preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/dev-latest) and the
 [BIMCraft integration preview](https://github.com/OpenArchiStudio/OpenArchiStudio/releases/tag/bimcraft-latest) each contain the Windows x64
 portable ZIP, Linux x86_64 AppImage and tarball, and the universal macOS DMG and CLI ZIP. Each download has a SHA-256 file.
@@ -14,9 +16,21 @@ belongs to `main` and uses the exact tag version for the binaries and all platfo
 before publishing. A branch merge alone never publishes a stable version. A manual run builds artifacts only.
 Re-run failed jobs on the original tag to retry an interrupted release.
 
-The preview base is the highest stable `vMAJOR.MINOR.PATCH` tag reachable from `main`, or `0.1.0` before the first tag.
+The preview base is the highest stable `vMAJOR.MINOR.PATCH` tag reachable from OpenArchiStudio's `main`.
+Before the first stable tag, it comes from `[workspace.package].version` in the root [Cargo.toml](../../Cargo.toml).
 The editor and CLI report a version such as `0.1.0-dev+g123456789abc` or `0.1.0-bimcraft+g123456789abc`. The download uses a dot in place of the plus
-sign. The runner updates the manifest and lockfile only in its checkout.
+sign. [Version stamping](../../ci/package-version.sh) changes OpenArchiStudio packages in the runner's checkout.
+BIMCraft keeps its own version and revision. Its tags never determine the version of OpenArchiStudio.
+
+## Checking a development build
+
+Pushes to `dev` start Release. The regular [CI workflow](../../.github/workflows/ci.yml) runs on pull requests and
+pushes to `main`. To test the development branch, run `gh workflow run ci.yml --ref dev` with the default inputs.
+For an [engine trial](../bimcraft.md), specify `bimcraft_revision` instead. A trial affects only that CI run.
+
+Check the commit shown in each run against the head of `dev` and the `dev-latest` tag. Check the five packages
+against their SHA-256 files and the commit suffix in the filenames. The Windows ZIP contains both programs.
+Run `OpenArchiStudio.exe --version` and `openarchistudio-cli.exe --version` from the extracted directory.
 
 ## macOS capacity
 

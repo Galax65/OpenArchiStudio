@@ -4,6 +4,14 @@ The goal: from an edit to its test result in the least time, with the machine st
 the decisions, the measurements and what is left, so the work can go on from here. How the checks run is in
 [crates/verify/CLAUDE.md](../crates/verify/CLAUDE.md).
 
+## Current dependency layout
+
+The seven local crates below still form the OpenArchiStudio core. Two of them, `geometry` and `formats`, also
+use `bimcraft-core` from the [pinned submodule](bimcraft.md). The root workspace excludes the upstream workspace.
+The editor and CLI share the same library build. The separate Rune workspace has its own lockfile.
+Initialize the submodule before running Cargo. A pin change reaches both local crates and the editor, CLI and
+import tests above them. The measurements below describe the revisions on which they were taken.
+
 ## What was wrong
 
 Measured on 2026-12-26 at `0a3e8c680`: 28 threads, 32 GB, Windows, `x86_64-pc-windows-gnu`, rustc 1.100.1.

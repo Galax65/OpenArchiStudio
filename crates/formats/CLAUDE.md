@@ -5,7 +5,8 @@ hostile: finite numbers, capped counts, memory from the budget (`memory.rs`), an
 
 - `cloud.rs`, `cloud/`: point clouds read (PTS, XYZ, PLY, LAS, LAZ, E57) and indexed for zoom ([point clouds](../../docs/areas/point-clouds.md)). LAZ is the
   `laz` feature, which the core turns on.
-- `dxf.rs`: DXF drawings read from the public reference ([CAD import](../../docs/areas/cad-import.md)). `mesh_in.rs`: OBJ and glTF
+- `dxf.rs` exposes the [BIMCraft reader](../../docs/bimcraft.md) and checks drawing metadata against its limits.
+  DWG conversion feeds the same [CAD import](../../docs/areas/cad-import.md) path. `mesh_in.rs`: OBJ and glTF
   ([objects](../../docs/areas/objects.md#imported-3d-models)). `pdf_in.rs`: placed PDFs. `step.rs`: STEP files. `survey.rs`: `ifc_survey`, an IFC file
   counted without its names ([IFC import](../../docs/areas/ifc-import.md#what-a-file-holds-ifc_survey)).
 - `osm.rs`, `map.rs`, `geo.rs`, `world.rs`, `places.rs`: OpenStreetMap's buildings, the map and its places ([OSM](../../docs/areas/osm-import.md)). `crs.rs`: map

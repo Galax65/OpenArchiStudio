@@ -1,11 +1,11 @@
 # Export
 
-Every file the project is written out as, other than its own `.arch`, goes through one engine: `crates/model/src/export/`.
-The `export` command, `save` to an `.ifc` or a `.pdf`, and the desktop's File > Export… all call it, so a format added there
-reaches every front end. An export, and a `.tarch` template, is a copy: it leaves the session with its own file and its unsaved
-changes (`Session::dirty`). Only saving a project file (`.arch`, `.json`) sets the session's file and makes it clean.
+The [export engine](../../crates/exchange/src/export/mod.rs) in `openarchistudio-exchange` serves the `export` command,
+`save` to an IFC or PDF file and the desktop's **File → Export** action. The formats and model crates supply the
+shared page and naming types. An export or a `.tarch` template leaves the current file and its unsaved changes
+(`Session::dirty`) in place. Saving a project as `.arch` sets the current file and marks the session clean.
 
-## The engine (`openarchistudio-core`)
+## The engine (`openarchistudio-exchange`)
 
 - **A source and a format.** A source is a view (a plan, a section, an elevation, a 3D view), a sheet, a schedule, or the
   whole project (`Kind`). A format (`Format`, one file each in `export/formats/`) says what content it takes (`Takes`: a
