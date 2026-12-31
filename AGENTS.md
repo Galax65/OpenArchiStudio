@@ -1,5 +1,11 @@
 # OpenArchiStudio
 
+## Check BIMCraft before editing
+
+- Start every change and PR review with the [BIMCraft reuse check](docs/bimcraft.md#before-editing). Compare the pinned code, current upstream `main`, tests and pending work for the task. This includes tooling and CI. Do it once per related batch, before designing a local solution.
+- Reuse a suitable library API directly. If a reviewed upstream change solves the task, advance the submodule pin and adapt the callers together. Keep the pin for unrelated or unsafe changes. Never merge the engine's Git history into this repository.
+- In the handoff or PR, identify the upstream revision and relevant code, what was reused or why local work remains, and what was verified. Flag an offline comparison.
+
 ## Engineering rules
 
 - Archicad is the supported external BIM authoring application for project and library migration. The Revit reader has been removed. Keep RVT, RFA and Revit shared parameter TXT files out of features, build dependencies and verification plans. Keep independent exchange formats such as IFC and DWG.

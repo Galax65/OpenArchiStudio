@@ -22,6 +22,37 @@ new pin. Commit or save any work inside the submodule first. An archive of the o
 engine. After checkout and `cargo fetch --locked`, builds can use cached sources offline. The installed editor
 and CLI have no dependency on a second installation, a Git checkout or network access.
 
+## Before editing
+
+Start at the repository root. Read the recorded pin even if the nested checkout is on a different commit.
+Initialize a missing checkout as above. Fetching reads upstream without moving the checkout.
+
+```sh
+git ls-tree HEAD upstream/BIMCraft
+git -C upstream/BIMCraft status --short --branch
+git -C upstream/BIMCraft fetch --no-tags origin main
+git -C upstream/BIMCraft rev-parse FETCH_HEAD
+git -C upstream/BIMCraft diff --stat <pin> FETCH_HEAD
+git -C upstream/BIMCraft grep -in -E '<symbol>|<task terms>' <pin> FETCH_HEAD -- crates ci .github docs
+```
+
+Replace the placeholders with the recorded SHA and the terms of the task. Search for behavior as well as names.
+Trace callers and regression tests in both trees. For example, look at material priorities in both wall engines,
+or compare the CI test groups with the test binaries in this workspace. Check relevant PRs and issues here and
+in [BIMCraft](https://github.com/IPedrax/BIMCraft/pulls) for work in progress. A shallow checkout can compare
+trees even when it lacks intervening commits. Fetch the missing history before judging ancestry or adopting changes.
+If offline, use the pin and available local refs and report what could not be refreshed.
+
+1. If the pin already provides the behavior, call it through the existing library boundary. Remove duplicate
+   local logic when the same inputs, outputs and tests are covered.
+2. If upstream has a useful fix, review the **whole** range from the pin to the candidate. Prefer a compatible
+   `main` tip, or a smaller published revision if later changes conflict. Follow the [update steps](#updating-the-engine-or-sending-a-fix-upstream).
+   Record the old and new SHA, the benefit and the checks. Leave unrelated updates out of the change.
+3. If only the upstream application has it, adapt the idea to our model and test the difference. Check licensing
+   and attribution before reusing source. Keep a shared engine fix upstream and local integration here.
+   Never depend on an unmerged PR, a private commit or a moving branch. Coordinate contributions within the
+   user's authorization.
+
 ## Where a change belongs
 
 - The root workspace declares a path dependency on `bimcraft-core`, which uses `bimcraft-i18n`. The two direct
