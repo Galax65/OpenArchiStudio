@@ -2635,6 +2635,65 @@ fn section_walls<'a>(
     walls
 }
 
+/// The layers of the walls that meet others at section `v`'s line, where it cuts them: along it from its start and up, those of
+/// each wall by their place in its type. A wall no join changes isn't among them.
+fn joined_walls(
+    m: &Model,
+    work: &SectionWork,
+    (v, u): (&Section, P2),
+    (first, last): (f64, f64),
+    look: &Look,
+) -> std::collections::BTreeMap<Id, Vec<(usize, Vec<P2>)>> {
+    let index = view3d::joined_index(m, look.joins);
+    let skinned = |id: Id| look.shows(id) && !look.no_fill(id, true) && !hides_layers_of(m, look, id);
+    let mut out = std::collections::BTreeMap::new();
+    for (id, _) in section_walls(m, &m.lookup(), v, first, last) {
+        let Some(strata) = Some(id).filter(|id| skinned(*id)).and_then(|id| walls::run_on::strata(m, id, Some(&index), &skinned)) else {
+            continue;
+        };
+        let own = work.solids.in_range(work.ranges.get(&id).cloned().unwrap_or(0..0));
+        let mut rings: std::collections::BTreeMap<usize, Vec<Vec<P2>>> = std::collections::BTreeMap::new();
+        let mut whole = true;
+        for s in own.filter(|s| s.owner() == id && s.seen_in(look) && look.forms_show(s.vis(), true)) {
+            for (piece, layer) in view3d::layered_at(m, s.clone(), &strata) {
+                for ring in piece.cuts(v.start + u * first, u, last - first) {
+                    let Some(k) = layer else {
+                        whole = false;
+                        continue;
+                    };
+                    rings.entry(k).or_default().push(ring.into_iter().map(|q| P2(q.0 + first, q.1)).collect());
+                }
+            }
+        }
+        // One that couldn't be cut in its layers is drawn as it was.
+        if whole {
+            let of = |(k, rings)| walls::run_on::stitched(rings).into_iter().map(move |r| (k, r));
+            out.insert(id, rings.into_iter().flat_map(of).collect());
+        }
+    }
+    out
+}
+
+/// The lines round the layers of `wall`, one of `met` ([`joined_walls`]): between two of its own, and where one ends on a stronger
+/// one of another material in another wall.
+fn joined_lines(m: &Model, wall: Id, met: &std::collections::BTreeMap<Id, Vec<(usize, Vec<P2>)>>) -> Vec<Vec<P2>> {
+    let own = met.get(&wall).map(Vec::as_slice).unwrap_or_default();
+    let mut out = Vec::new();
+    for (k, ring) in own {
+        let near = |(_, r): &&(usize, Vec<P2>)| {
+            let (a, b) = (geom::ring_box(ring, 1.0), geom::ring_box(r, 0.0));
+            a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+        };
+        let next: Vec<&[P2]> = own.iter().filter(near).filter(|(o, _)| o > k).map(|(_, r)| r.as_slice()).collect();
+        out.extend(walls::run_on::against(ring, &next));
+        let stronger = |other: Id, o: usize| matches!(walls::run_on::over(m, (other, o), (wall, *k)), (true, false));
+        let others = met.iter().filter(|(id, _)| **id != wall).flat_map(|(id, rings)| rings.iter().map(move |r| (*id, r)));
+        let others: Vec<&[P2]> = others.filter(|(id, r)| near(r) && stronger(*id, r.0)).map(|(_, (_, r))| r.as_slice()).collect();
+        out.extend(walls::run_on::against(ring, &others));
+    }
+    out
+}
+
 /// Bounds of external data used by cached level/model extents. Names and floating
 /// point bits suffice: no scan points, drawing entities or old models are retained.
 struct ExtentSources {
@@ -3868,10 +3927,18 @@ fn section_base_cancellable(
         .map(|(s, _)| s)
         .collect();
     let near: Vec<&view3d::Solid> = near.into_iter().filter(|s| !hides_layers_of(m, &look, s.owner())).chain(split.iter()).collect();
+    // Walls that meet others there are cut in their layers, each as the priorities of the materials leave it, in both walls.
+    let met =
+        if cut_at_line && d.detail != Detail::Coarse { joined_walls(m, work, (&v, u), (first, last), &look) } else { Default::default() };
+    for (id, rings) in &met {
+        let flush = |(_, ring): &(usize, Vec<P2>)| junctions::Cut { owner: *id, source: None, pane: 0, flush: true, ring: ring.clone() };
+        cuts.entry(*id).or_default().extend(rings.iter().map(flush));
+    }
     // An object's form whose Visibility Settings keep it out of this view's cut isn't cut (F8).
     for s in near
         .iter()
         .filter(|s| cut_at_line && !matches!(m.elements.get(s.owner()), Some(Element::Mass(_))) && look.forms_show(s.vis(), true))
+        .filter(|s| !met.contains_key(&s.owner()))
     {
         if cancelled() {
             return None;
@@ -3893,7 +3960,7 @@ fn section_base_cancellable(
             } else {
                 // A shell's layers are cut one by one, and drawn as one: which is which is told by its source.
                 let source = s.layer().map(|k| (k, None));
-                cuts.entry(s.owner()).or_default().push(junctions::Cut { owner: s.owner(), source, pane: s.pane(), ring });
+                cuts.entry(s.owner()).or_default().push(junctions::Cut { owner: s.owner(), source, pane: s.pane(), flush: false, ring });
             }
         }
     }
@@ -3929,7 +3996,7 @@ fn section_base_cancellable(
             }
             for ring in rings {
                 let ring = ring.into_iter().map(|q| P2(q.0 + first, q.1)).collect();
-                cuts.entry(*id).or_default().push(junctions::Cut { owner: *id, source: None, pane: 0, ring });
+                cuts.entry(*id).or_default().push(junctions::Cut { owner: *id, source: None, pane: 0, flush: false, ring });
             }
         }
     }
@@ -4007,6 +4074,21 @@ fn section_base_cancellable(
             continue;
         }
         d.owner = Some(wall);
+        if let Some(rings) = met.get(&wall) {
+            for (k, ring) in rings {
+                let (Some(layer), [x0, _, x1, _]) = (layers.get(*k), geom::ring_box(ring, 0.0)) else { continue };
+                let room = (x1 - x0) * d.view.scale;
+                cut_layer(&mut d, m, layer, ring, P2(1.0, 0.0), room);
+            }
+            if !look.no_dividers.contains(&wall) {
+                d.part(Part::Pattern);
+                for line in joined_lines(m, wall, &met) {
+                    d.line(&line, Pen::PROJECTION, INK, false);
+                }
+                d.part(Part::Cut);
+            }
+            continue;
+        }
         // A slanted wall's layers lean across the section with it.
         if w.slant != 0.0 && w.slant.is_finite() {
             let cut = cuts.get(&wall).map_or(&[][..], Vec::as_slice);

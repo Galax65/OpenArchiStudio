@@ -51,6 +51,9 @@ pub(crate) struct Cut {
     pub owner: Id,
     pub source: Option<(usize, Option<usize>)>,
     pub pane: u32,
+    /// Of a wall drawn in layers that meet others' ([`crate::view3d::layered_at`]): between two such there is no outline, only the
+    /// lines of their layers.
+    pub flush: bool,
     pub ring: Vec<P2>,
 }
 
@@ -100,6 +103,9 @@ pub(crate) fn resolve(m: &Model, look: &Look, pens: u32, pieces: impl IntoIterat
         let (a, b) = (&keys[source[i]], &keys[source[j]]);
         if a.group != b.group {
             return false;
+        }
+        if input[source[i]].flush && input[source[j]].flush {
+            return true;
         }
         let (id, other) = (outlines[i].0, outlines[j].0);
         if input[source[i]].pane == input[source[j]].pane && a.material == b.material && (a.material.is_some() || id == other) {

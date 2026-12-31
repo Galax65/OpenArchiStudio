@@ -246,7 +246,7 @@ struct Parts {
 fn element_tris(m: &Model, elements: &[(Id, &Element)], index: &crate::walls::Index) -> HashMap<Id, Vec<Tri>> {
     let made = |chunk: &[(Id, &Element)]| {
         let mut tris = Vec::new();
-        for solid in in_view(m, chunk, Some(index)).into_iter().flat_map(|s| layered(m, s)) {
+        for solid in in_view(m, chunk, Some(index)).into_iter().flat_map(|s| layered(m, s, index)) {
             solid.tris(&mut tris);
         }
         tris

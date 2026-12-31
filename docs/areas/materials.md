@@ -25,17 +25,22 @@ values. Existing layer assignments stay as they are. Imported Archicad projects 
 - **Building Materials** (`crates/ui-egui/src/constructions.rs`) edits the building materials alone, as one undo step.
 - **Edit Type** lists the building materials before the surfaces for a layer, and shows each layer's priority, a dash where it has none.
 
-### Where walls meet in a plan
+### Where walls meet
 
-A plan ends each layer of a wall by its building material's priority (`walls/run_on.rs` in the model crate, adapted from BIMCraft's;
-drawn by `render.rs`). A wall that ends on another's side runs each layer on through that wall's weaker layers, at most to the far side
+A plan, a section and the 3D view end each layer of a wall by its building material's priority (`walls/run_on.rs` in the model crate,
+adapted from BIMCraft's; drawn by `render.rs` and `view3d/joins.rs`). A wall that ends on another's side runs each layer on through that wall's weaker layers, at most to the far side
 of its core, never into the finish behind it. At a corner the stronger core runs on and the finishes go round. Where walls cross, the
 stronger layer goes through. The weaker layer loses the shared place; of two of one priority, the wall with the lower GUID keeps it, and
 at a corner they mitre. One material reads as one, and two different ones have a line between them, also at one priority.
 
 Only straight, upright walls that allow joins and have a building material in every layer take part, and only against walls whose
 layers the view draws. A wall with an edited profile, framing, saved contacts or solid cuts keeps its layers as they were, and nothing
-runs on into a door or a window. Outlines, rooms, quantities, dimensions, sections and the 3D view are unchanged.
+runs on into a door or a window. Outlines, rooms, quantities and dimensions are unchanged.
+
+A section, the 3D view and a section box's faces ask for the same layers at every height (`run_on::strata`): the wall is taken in
+stretches between the bases, tops, doors and windows of the walls it meets, and each stretch is cut as a plan through its middle is. So
+over a low partition the layers it runs through are whole again. A section draws no outline between such walls, only the lines of their
+layers. In the 3D view a hidden wall still shapes the layers of its neighbours, as it does their ends; plans and sections leave it out.
 
 ## Patterns
 
