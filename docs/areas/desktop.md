@@ -1060,7 +1060,8 @@ A text field keeps its letters but allows Save, Save As, Open, New, Find, Settin
 menus keep all global bindings away.
 `BimApp::keys` checks bindings before the tool's contextual keys, and a binding that finds nothing to run reports it in the status bar rather than falling through.
 Tests: `tests/shortcuts_kept.rs` and the unit tests in `shortcuts.rs`. Match Properties is the `match_properties`
-command; with one element selected the window remembers its type for the next one drawn, with several it gives the others of the first's category its type.
+command; with one element selected the window remembers its type for the next one drawn, with several it gives the others of the first's category its type. Every
+setting, not the type alone, is [the eyedropper's and the syringe's](#the-eyedropper-and-the-syringe).
 The user-facing format and the ЙЦУКЕН table are described in [`shortcuts.md`](shortcuts.md).
 
 Annotation dialogs and draw tools. Manage > Annotation Settings lists Line Weights, Line Styles, Line Patterns (Line Styles on its
@@ -1250,6 +1251,23 @@ Selection off in Modify, hold Space to select by surface even with an active sel
 Space keeps its usual editing action. Shift+Space temporarily enables picking by surface in either profile.
 With the Empty set Shift only takes away, and Space alone does
 nothing for Quick Selection. Sketches and the object editor keep Ctrl to add and Shift to take away.
+
+### The eyedropper and the syringe
+
+Archicad's Parameter Transfer (`transfer.rs`). Alt+click takes the settings of an element (`BimApp::pick_up_parameters`), which are then
+those of the tool that makes its kind: its type, a wall's or a column's top and a wall's location line, a door's, a window's or a
+component's object and values, a detail line's style and markers. Ctrl+Alt+click (⌘+Option+click on a Mac) gives an element of the same
+kind all that was taken, as one undo step (`inject_parameters`). By the pointer an eyedropper or a syringe shows while the keys are held.
+Both work in plans, sections, sheets, schedules and the 3D view, with Modify or a tool that has no point down
+(`transfers_over_tool`); the selection and the tool in hand stay as they are. The toolbar's Pick Up Parameters and Inject Parameters do the
+same with the selection: from its first element, into all of it. They are actions with no key of their own, which Keyboard Shortcuts can give.
+
+What a setting is, is the core's (`openarchistudio_core::transfer`, the commands `pick_up_settings` and `inject_settings`): never where an
+element is, its shape, what it is attached to, its Mark or its Element ID. A roof's pitch and a stair's dimensions are its shape. What was
+taken is kept after its element changes or goes. A top linked to a level goes as many storeys up from the other element's own.
+
+Alt keeps its other uses: a drag with it pans the 3D view, a click on the triad sets the work plane, and in Find and Select, waiting for an
+example, Alt+click is the example's. A box drawn with it selects. With the Empty set of shortcuts Alt+click selects, as in BIMCraft.
 
 ## The action panel
 

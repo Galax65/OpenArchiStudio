@@ -1,0 +1,156 @@
+//! The eyedropper and the syringe, Archicad's Parameter Transfer: Alt+click takes an element's settings and makes them those the
+//! next one of its kind is drawn with; Ctrl+Alt+click (⌘+Alt on a Mac) gives them to the element clicked. What a setting is, and
+//! the change, are the core's (`pick_up_settings`, `inject_settings`).
+
+use std::collections::BTreeMap;
+
+use egui::{Modifiers, Pos2, Rect, Ui, vec2};
+use openarchistudio_core::model::{Element, Id, Location};
+use openarchistudio_core::transfer::{TOP_STOREYS, level_up};
+use openarchistudio_i18n::msg;
+use serde_json::{Value, json};
+
+use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
+use crate::style::pal;
+use crate::{BimApp, Status};
+
+/// What a click takes or gives, by the keys held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Transfer {
+    PickUp,
+    Inject,
+}
+
+/// What the eyedropper holds: the reply of `pick_up_settings`.
+#[derive(Default)]
+pub(crate) struct Held(Option<Value>);
+
+impl BimApp {
+    /// The eyedropper or the syringe, by the keys held, where a click selects.
+    pub(crate) fn transfer_keys(&self, mods: Modifiers) -> Option<Transfer> {
+        let on = mods.alt && !mods.shift && self.archicad_selection() && self.sketch.is_none() && !self.outline_pending;
+        on.then_some(if mods.command { Transfer::Inject } else { Transfer::PickUp })
+    }
+
+    /// The eyedropper's or the syringe's click on `found`; false where the keys held are neither's.
+    pub(crate) fn transfer_click(&mut self, found: &[Id], mods: Modifiers) -> bool {
+        match self.transfer_keys(mods) {
+            Some(Transfer::PickUp) => self.pick_up_parameters(found.first().copied()),
+            Some(Transfer::Inject) => self.inject_parameters(found),
+            None => return false,
+        }
+        true
+    }
+
+    /// Takes the settings of `from`, and sets the tool that makes its like to them.
+    pub(crate) fn pick_up_parameters(&mut self, from: Option<Id>) {
+        let Some((id, category)) = from.and_then(|id| Some((id, self.session.model.elements.get(id)?.category()))) else {
+            self.status = Status { text: t(msg!("Pick Up Parameters: click an element, or select one first.")).into(), error: true };
+            return;
+        };
+        let Some(reply) = self.run("pick_up_settings", json!({"from": id})) else { return };
+        self.take_defaults(id, &reply["settings"]);
+        self.ac.transfer = Held(Some(reply));
+        let text = tf("Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another.", &[&kind(category)]);
+        self.status = Status { text, error: false };
+    }
+
+    /// Gives `ids` what the eyedropper holds.
+    pub(crate) fn inject_parameters(&mut self, ids: &[Id]) {
+        let error = |text: &str| Status { text: t(text).into(), error: true };
+        let Some(held) = &self.ac.transfer.0 else {
+            self.status = error(msg!("Inject Parameters: pick up an element's parameters first, with Alt+click."));
+            return;
+        };
+        if ids.is_empty() {
+            self.status = error(msg!("Inject Parameters: click an element, or select some first."));
+            return;
+        }
+        let category = held["category"].as_str().unwrap_or_default().to_owned();
+        let model = &self.session.model;
+        if !ids.iter().any(|id| model.elements.get(*id).is_some_and(|e| e.category() == category)) {
+            let text = tf("Inject Parameters: the parameters held ({}) go only to elements of the same kind.", &[&kind(&category)]);
+            self.status = Status { text, error: true };
+            return;
+        }
+        let mut params = held.clone();
+        params["ids"] = json!(ids);
+        if let Some(reply) = self.run("inject_settings", params) {
+            let n = reply["modified"].as_array().map_or(0, Vec::len);
+            self.status = Status { text: tf("Parameters given to {} element(s)", &[&n.to_string()]), error: false };
+        }
+    }
+
+    /// What the tools keep of `settings`, those of element `id`: its type, and what their Info Box shows.
+    fn take_defaults(&mut self, id: Id, settings: &Value) {
+        let m = std::sync::Arc::clone(&self.session.model);
+        let Some(e) = m.elements.get(id) else { return };
+        let word = |k: &str| settings[k].as_str().map(str::to_owned);
+        let category = e.category();
+        if let (Some(object), Some(variant)) = (word("object"), word("variant")) {
+            if matches!(e, Element::Component(_) | Element::Door(_) | Element::Window(_)) {
+                let values: BTreeMap<String, Value> =
+                    settings["values"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+                self.ac.objects.set_inputs(category, &object, &variant, values);
+            }
+            match e {
+                Element::Component(_) => self.component = Some((object, variant)),
+                _ => {
+                    self.opening_objects.insert(category, object);
+                    self.types.insert(category, variant);
+                }
+            }
+        } else if let Some(name) = word("type").or_else(|| word("variant")) {
+            self.opening_objects.remove(category);
+            self.types.insert(category, name);
+        }
+        let top = || -> (Option<Option<Id>>, Option<String>) {
+            let level = match e {
+                Element::Wall(w) => w.level,
+                Element::Column(c) | Element::StructuralColumn(c) => c.level,
+                _ => return (None, None),
+            };
+            match settings[TOP_STOREYS].as_u64().and_then(|n| usize::try_from(n).ok()) {
+                // Up to the next level, on whichever storey it is drawn.
+                Some(1) => (None, None),
+                Some(n) => (level_up(&m, level, n).and_then(|g| m.elements.id(g)).map(Some), None),
+                None => (Some(None), settings["height"].as_f64().map(|h| m.units.length(h))),
+            }
+        };
+        match e {
+            Element::Wall(_) => {
+                let (to, height) = top();
+                self.wall_top = to;
+                self.wall_height = height.unwrap_or_else(|| self.wall_height.clone());
+                self.wall_location = settings["location"].as_str().and_then(Location::from_name).unwrap_or_default();
+            }
+            Element::Column(_) => {
+                let (to, height) = top();
+                self.column_top = to;
+                self.column_height = height.unwrap_or_else(|| self.column_height.clone());
+            }
+            Element::DetailLine(l) => {
+                self.line_style.clone_from(&l.style);
+                self.line_markers = [l.start_marker, l.end_marker];
+            }
+            _ => {}
+        }
+    }
+}
+
+fn kind(category: &str) -> String {
+    crate::lang::category(category, false)
+}
+
+/// The eyedropper or the syringe by the pointer at `at`, while its keys are held.
+pub(crate) fn cursor(ui: &Ui, at: Pos2, transfer: Transfer) {
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("transfer-cursor")));
+    let r = Rect::from_center_size(at + vec2(19., 18.), vec2(20., 20.));
+    painter.rect_filled(r, 4., pal().surface);
+    let icon = match transfer {
+        Transfer::PickUp => Icon::Eyedropper,
+        Transfer::Inject => Icon::Syringe,
+    };
+    icons::paint(&painter, icon, r.shrink(1.), pal().accent_ink);
+}

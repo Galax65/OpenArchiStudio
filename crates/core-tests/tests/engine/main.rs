@@ -57,4 +57,5 @@ mod steel_tests;
 mod survey_tests;
 mod sweep_payloads;
 mod tests;
+mod transfer_tests;
 mod work_plane_tests;

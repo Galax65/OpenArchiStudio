@@ -166,6 +166,7 @@ mod templates;
 #[cfg(test)]
 mod tests;
 mod titlebar;
+mod transfer;
 mod triad;
 mod typeprops;
 mod underlay;

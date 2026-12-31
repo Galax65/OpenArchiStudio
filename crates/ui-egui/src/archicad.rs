@@ -83,6 +83,7 @@ pub(crate) struct Workspace {
     pub leave_boundary: Option<crate::sketch::AfterBoundary>,
     pub multiple_loops: bool,
     pub wand: crate::wand::Wand,
+    pub transfer: crate::transfer::Held,
     pub book: Option<crate::layouts::Dialog>,
     pub guides: crate::canvas::Guides,
     pub gesture: transform::Gesture,
@@ -111,6 +112,11 @@ impl BimApp {
     /// Reserve Space in Modify for picking by surface when Quick Selection is off.
     pub(crate) fn space_selects(&self) -> bool {
         self.archicad_selection() && self.ac.nodes_only && self.tool == Tool::Modify && self.sketch.is_none()
+    }
+
+    /// Whether a click with `mods` is the eyedropper's or the syringe's though a tool is in hand, one with no point down yet.
+    pub(crate) fn transfers_over_tool(&self, mods: Modifiers) -> bool {
+        self.transfer_keys(mods).is_some() && waits_for_its_first_point(&self.tool)
     }
 
     pub(crate) fn temporary_magnet(&self, ui: &Ui) -> bool {
@@ -340,6 +346,8 @@ impl BimApp {
                         (Icon::MirrorDraw, "Mirror Draw Axis"),
                         (Icon::Offset, "Offset"),
                         (Icon::Split, "Split"),
+                        (Icon::Eyedropper, "Pick Up Parameters"),
+                        (Icon::Syringe, "Inject Parameters"),
                     ] {
                         if button(ui, icon, label) {
                             if label == "Mirror Draw Axis" {

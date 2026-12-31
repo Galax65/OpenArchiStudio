@@ -25,6 +25,11 @@ pub(super) fn check() {
         ("select_instances", json!({"category":"wall", "type":"Generic - 200mm", "within":[100000]})),
         ("select_instances", json!({"ids":[100000], "within":"invalid"})),
         ("select_instances", json!({"object":[], "type":true})),
+        ("pick_up_settings", json!({"from":100000})),
+        ("pick_up_settings", json!({"from":{}})),
+        ("inject_settings", json!({"category":"wall", "ids":[100002], "settings":{"height":-1e300, "top_storeys":null, "slant":89.9}})),
+        ("inject_settings", json!({"category":"wall", "ids":[100002], "settings":{"top_storeys":u64::MAX, "params":7, "type":[]}})),
+        ("inject_settings", json!({"category":[], "ids":[100002], "settings":{}})),
         // Elevation label types, with their real keys, and the labels that name them.
         ("spot_elevation_type", json!({"name":"Metres 3", "units":"m", "decimals":3, "symbol":"triangle", "font":"Arial"})),
         ("level_type", json!({"name":"GB/T 50001", "units":"m", "decimals":3, "show_name":true, "symbol":"triangle"})),

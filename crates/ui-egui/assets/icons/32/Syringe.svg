@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<title>Syringe</title>
+<g transform="translate(-0.46 -0.46) scale(1.3830)">
+<g fill="none" stroke="#353535" stroke-width="0.99" stroke-linecap="round" stroke-linejoin="round">
+<path d="M12.9 6.1 18.1 11.3 10.6 18.8 5.4 13.6Z" fill="#dededc"/>
+<path d="M17.2 3.3l3.7 3.7 M19 5.2l-3.5 3.5 M8 16.2 3.5 20.7" fill="none"/>
+<path d="M10.7 8.3l1.8 1.8 M8.3 10.7l1.8 1.8" fill="none"/>
+</g>
+</g>
+</svg>

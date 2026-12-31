@@ -1,0 +1,185 @@
+//! What one element hands another of its category, Archicad's Parameter Transfer: its settings, never where it is, its shape,
+//! what it is attached to or what tells it apart. The eyedropper reads them ([`settings`]) and the syringe gives another
+//! element those it doesn't have yet ([`changes`]).
+
+use serde_json::{Map, Value, json};
+
+use crate::ids::{Guid, Id};
+use crate::model::{Element, Model, Wall};
+
+/// Values of parameters that name one element: they stay its own.
+const IDENTITY: [&str; 2] = ["Element ID", "Mark"];
+
+/// How many storeys up its top is, in place of its `top_level`: on another storey the same count is another level.
+pub const TOP_STOREYS: &str = "top_storeys";
+
+/// The settings of `category` besides its type and its parameters, each with what it is where a file leaves it out.
+fn extras(category: &str) -> Option<Vec<(&'static str, Value)>> {
+    let off = || json!(false);
+    Some(match category {
+        "wall" => vec![
+            ("location", json!("centre")),
+            ("reference_offset", json!(0.0)),
+            ("slant", json!(0.0)),
+            ("room_bounding", json!(true)),
+            ("base_offset", json!(0.0)),
+            ("top_offset", json!(0.0)),
+        ],
+        "column" | "structuralcolumn" => {
+            vec![("room_bounding", json!(true)), ("base_offset", json!(0.0)), ("top_offset", json!(0.0))]
+        }
+        "floor" => vec![("offset", json!(0.0)), ("structural", off()), ("pattern_angle", json!(0.0))],
+        "ceiling" | "roof" => vec![("offset", json!(0.0))],
+        "toposolid" => vec![("interval", json!(1000.0)), ("pattern_angle", json!(0.0))],
+        "door" | "window" => vec![("sill", json!(0.0)), ("frame_offset", json!(0.0)), ("slanted", off())],
+        "beam" | "stripfooting" => vec![("justify", json!("top"))],
+        "pipe" | "duct" | "conduit" | "cabletray" => vec![("justify", json!("top")), ("system", json!(""))],
+        "morph" => vec![("material", json!("")), ("surface", Value::Null), ("shadow", json!(crate::object::visibility::Shadow::default()))],
+        "text" => vec![("lettering", Value::Null), ("size", Value::Null), ("align", json!("left")), ("readable", off())],
+        "line" => vec![("style", json!("")), ("start_marker", Value::Null), ("end_marker", Value::Null)],
+        "region" => vec![
+            ("line_style", Value::Null),
+            ("foreground_pen", Value::Null),
+            ("background_pen", Value::Null),
+            ("border_pen", Value::Null),
+            ("overlay", off()),
+            ("pattern_angle", json!(0.0)),
+        ],
+        // What is no element of the building or of a drawing: a view, a sheet, a file, a group.
+        "sheet" | "viewport" | "schedule" | "planview" | "detail" | "view3d" | "link" | "pointcloud" | "cadimport" | "image"
+        | "projectinfo" | "modelgroup" | "detailgroup" | "level" => return None,
+        _ => Vec::new(),
+    })
+}
+
+/// The settings of element `id`, by field, each whether the file writes it or not; none for what has none to give.
+pub fn settings(m: &Model, id: Id) -> Option<Map<String, Value>> {
+    let e = m.elements.get(id)?;
+    let extras = extras(e.category())?;
+    let Value::Object(all) = serde_json::to_value(e).ok()? else { return None };
+    let mut out: Map<String, Value> =
+        ["type", "object", "variant"].iter().filter_map(|k| Some(((*k).to_owned(), all.get(*k)?.clone()))).collect();
+    for (key, unsaid) in extras {
+        out.insert(key.to_owned(), all.get(key).cloned().unwrap_or(unsaid));
+    }
+    // A room's parameters are what the room is.
+    if let Some(params) = e.params().filter(|_| !matches!(e, Element::Room(_))) {
+        let shared: Map<String, Value> =
+            params.iter().filter(|(k, _)| !IDENTITY.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        out.insert(params_key(e).to_owned(), Value::Object(shared));
+    }
+    match e {
+        Element::Wall(w) => {
+            top(m, w.level, w.top_level, height_of(m, w), &mut out);
+            // Measured from project zero, its base says nothing on another storey.
+            if w.base_unlinked {
+                out.remove("base_offset");
+            }
+        }
+        Element::Column(c) | Element::StructuralColumn(c) => {
+            let height = match c.top_level {
+                Some(t) => m.elevation(t) + c.top_offset - m.elevation(c.level) - c.base_offset,
+                None => c.height,
+            };
+            top(m, c.level, c.top_level, height, &mut out);
+        }
+        _ => {}
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn params_key(e: &Element) -> &'static str {
+    match e {
+        Element::Component(_) | Element::Annotation(_) | Element::Door(_) | Element::Window(_) => "values",
+        _ => "params",
+    }
+}
+
+fn height_of(m: &Model, w: &Wall) -> f64 {
+    match w.top_level {
+        Some(t) => m.elevation(t) + w.top_offset - m.own_base(w),
+        None => w.height,
+    }
+}
+
+/// Where a top is: so many storeys up, or at a height. The height is told of both, for a storey with none so far over it.
+fn top(m: &Model, level: Guid, to: Option<Guid>, height: f64, out: &mut Map<String, Value>) {
+    out.insert("height".into(), json!(height));
+    out.insert(TOP_STOREYS.into(), json!(to.and_then(|to| storeys_up(m, level, to))));
+}
+
+fn storeys_up(m: &Model, from: Guid, to: Guid) -> Option<usize> {
+    let levels = m.levels();
+    let at = |g: Guid| levels.iter().position(|(id, _)| m.guid(*id) == g);
+    at(to)?.checked_sub(at(from)?).filter(|n| *n > 0)
+}
+
+/// The level `storeys` over `level`.
+pub fn level_up(m: &Model, level: Guid, storeys: usize) -> Option<Guid> {
+    let levels = m.levels();
+    let at = levels.iter().position(|(id, _)| m.guid(*id) == level)?;
+    levels.get(at.checked_add(storeys)?).map(|(id, _)| m.guid(*id))
+}
+
+/// What `modify` is to change of element `id` to give it `given` ([`settings`] of another of its category): only what it hasn't
+/// yet. An error names a field that is no setting of its category.
+pub fn changes(m: &Model, id: Id, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    let (Some(e), Some(own)) = (m.elements.get(id), settings(m, id)) else {
+        return Err(format!("element {id} has no settings to give it"));
+    };
+    let mut out = Map::new();
+    for (key, value) in given {
+        match key.as_str() {
+            // An element of a type of the project's own has no object.
+            "object" | "type" | "variant" => {}
+            // A base measured from project zero stays where it is.
+            "base_offset" if matches!(e, Element::Wall(w) if w.base_unlinked) => continue,
+            k if own.contains_key(k) => {}
+            k => return Err(format!("`{k}` is not a setting of a {}", e.category())),
+        }
+        if own.get(key) == Some(value) || matches!(key.as_str(), "height" | TOP_STOREYS) {
+            continue;
+        }
+        let value = match (value, own.get(key)) {
+            // Whole, not laid over: what the other one hasn't goes.
+            (Value::Object(new), Some(Value::Object(old))) if key == params_key(e) => {
+                let mut all: Map<String, Value> = old.keys().map(|k| (k.clone(), Value::Null)).collect();
+                all.extend(new.iter().filter(|(k, _)| !IDENTITY.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())));
+                Value::Object(all)
+            }
+            _ => value.clone(),
+        };
+        out.insert(key.clone(), value);
+    }
+    // One of an object put on a type of the project's own lets its object go.
+    if matches!(e, Element::Door(_) | Element::Window(_)) && given.contains_key("variant") && !given.contains_key("object") {
+        out.insert("object".into(), Value::Null);
+    }
+    let level = match e {
+        Element::Wall(w) => Some((w.level, w.top_level)),
+        Element::Column(c) | Element::StructuralColumn(c) => Some((c.level, c.top_level)),
+        _ => None,
+    };
+    if let Some((level, now)) = level
+        && let Some(storeys) = given.get(TOP_STOREYS)
+    {
+        let to = match storeys {
+            Value::Null => None,
+            n => {
+                let n = n.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > 0);
+                level_up(m, level, n.ok_or_else(|| format!("`{TOP_STOREYS}` is a count of storeys above 0, or null"))?)
+            }
+        };
+        if to != now {
+            out.insert("top_level".into(), json!(to));
+        }
+        if to.is_none() {
+            // At a height of its own the offset from a level has nothing to be from.
+            out.remove("top_offset");
+            if let Some(h) = given.get("height").filter(|h| to != now || own.get("height") != Some(h)) {
+                out.insert("height".into(), h.clone());
+            }
+        }
+    }
+    Ok(out)
+}

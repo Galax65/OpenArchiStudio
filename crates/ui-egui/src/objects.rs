@@ -104,6 +104,11 @@ impl Library {
         self.dialog.is_some() || self.replacement.is_some()
     }
 
+    /// The values the next object of `category` is placed with, while it is this one.
+    pub(crate) fn set_inputs(&mut self, category: &'static str, object: &str, variant: &str, values: BTreeMap<String, Value>) {
+        self.inputs.insert(category, PlacementInputs { object: object.to_owned(), variant: variant.to_owned(), values });
+    }
+
     fn inputs(&self, category: &str, key: &str, variant: &str) -> Option<&BTreeMap<String, Value>> {
         self.inputs.get(category).filter(|v| v.object == key && v.variant == variant).map(|v| &v.values)
     }

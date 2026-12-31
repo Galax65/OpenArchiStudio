@@ -852,6 +852,10 @@ impl BimApp {
         // Only edit through the model generation being displayed. A stale picture must never
         // lend a reference to geometry from a newer snapshot.
         let fresh = self.cut.shown.as_ref().is_some_and(|(m, v, ..)| *v == id && Arc::ptr_eq(m, &model));
+        let transfer = self.transfer_keys(ui.input(|i| i.modifiers)).filter(|_| self.tool == Tool::Modify && !self.passive);
+        if let (Some(transfer), Some(q)) = (transfer, local) {
+            crate::transfer::cursor(ui, rect.min + egui::vec2(q.0, q.1), transfer);
+        }
         if self.vertical_tools(ui, &p, rect, view, id, local, clicked.filter(|_| fresh), hovered) {
             self.context_menu(&response);
             self.nav_bar(ui, rect, id);
@@ -883,7 +887,7 @@ impl BimApp {
                 if let Some(ids) = completed {
                     self.ac.selection_corner = None;
                     let group = self.group_picks(&model, &ids, true);
-                    self.pick_up(group, click_modifiers(ui));
+                    self.pick_up_boxed(group, click_modifiers(ui));
                 } else if found.is_empty() || self.ac.marquee {
                     self.begin_selection_box(q, click_modifiers(ui));
                 } else {

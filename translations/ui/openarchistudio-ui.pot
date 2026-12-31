@@ -13562,6 +13562,22 @@ msgstr ""
 msgid "Inherit pen"
 msgstr ""
 
+#: crates/core/src/commands.rs
+msgid "Inject Parameters"
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: click an element, or select some first."
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: pick up an element's parameters first, with Alt+click."
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Inject Parameters: the parameters held ({}) go only to elements of the same kind."
+msgstr ""
+
 #: crates/parametric/src/object.rs
 msgid "Inner Bottom Casing"
 msgstr ""
@@ -19694,8 +19710,16 @@ msgstr ""
 msgid "Parameters exported: {}."
 msgstr ""
 
+#: crates/ui-egui/src/transfer.rs
+msgid "Parameters given to {} element(s)"
+msgstr ""
+
 #: crates/ui-egui/src/parameters.rs
 msgid "Parameters in {}"
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another."
 msgstr ""
 
 #: crates/ui-egui/src/parameters.rs
@@ -20127,6 +20151,14 @@ msgstr ""
 
 #: crates/ui-egui/src/coordinates.rs
 msgid "Pick Point and Specify"
+msgstr ""
+
+#: crates/core/src/commands.rs
+msgid "Pick Up Parameters"
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Pick Up Parameters: click an element, or select one first."
 msgstr ""
 
 #: crates/ui-egui/src/draw.rs
@@ -33352,6 +33384,7 @@ msgid "not loaded"
 msgstr ""
 
 #: crates/parametric/src/library.rs
+#: crates/ui-egui/src/transfer.rs
 msgid "object"
 msgstr ""
 
@@ -33740,6 +33773,10 @@ msgstr ""
 msgid "two types are named `{}`"
 msgstr ""
 
+#: crates/ui-egui/src/transfer.rs
+msgid "type"
+msgstr ""
+
 #: crates/ui-egui/src/shape.rs
 msgid "type the elevation first"
 msgstr ""
@@ -33750,6 +33787,10 @@ msgstr ""
 
 #: crates/ui-egui/src/asset_manager.rs
 msgid "used {}×"
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "variant"
 msgstr ""
 
 #: crates/model/src/graphics.rs

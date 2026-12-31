@@ -2637,6 +2637,7 @@ impl BimApp {
         let pasting = self.tool == Tool::Paste && sketch_z.is_none() && !picking;
         let paste_plane = pasting.then(|| model.work_plane(active).resolve(&model).ok()).flatten();
         let paste_box = paste_plane.and_then(|_| self.paste_extent(&openarchistudio_core::clipboard::Frame::ThreeD));
+        let transfer = (self.transfer_keys(ui.input(|i| i.modifiers)), self.transfers_over_tool(click_modifiers(ui)));
         let wall_preview = self.wall_preview();
         let magnet = self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
@@ -2644,6 +2645,8 @@ impl BimApp {
         let o = &mut self.orbit;
         o.detail_most = self.scan_points;
         (o.rect, o.ppp) = (rect, ppp);
+        // The eyedropper's and the syringe's click takes what is under it, as Shift's does.
+        let (transfer, over_tool) = (transfer.0, over_tool || transfer.1);
         o.show_view(&model, active);
         // The camera changed elsewhere than by the hand in this view (dragged on a plan, a command, undo): the picture stands
         // from the model afresh, so the old one it showed isn't written back over the change.
@@ -3134,7 +3137,10 @@ impl BimApp {
             .filter(|id| !trimming || model.wall(*id).is_some());
         let hovered = overlay.or(node).or(contour).or(hovered);
         self.canvas.contours.hovered = hovered;
-        if modify
+        let transfer = transfer.filter(|_| (modify || over_tool) && !flying && !self.passive);
+        if let (Some(transfer), Some(at)) = (transfer, hover) {
+            crate::transfer::cursor(ui, at, transfer);
+        } else if modify
             && magnet
             && (temporary || hovered.is_some())
             && !flying
@@ -4010,7 +4016,7 @@ impl BimApp {
             Some(_) if let Some(ids) = box_end => {
                 self.ac.selection_corner = None;
                 let found = self.group_picks(&model, &ids, true);
-                self.pick_up(found, click_modifiers(ui));
+                self.pick_up_boxed(found, click_modifiers(ui));
                 self.canvas.chain_clear();
             }
             Some(found) if modify && (self.ac.marquee || (found.is_none() && self.canvas.chain_members().is_empty())) => {
@@ -4105,7 +4111,7 @@ impl BimApp {
         }
         if let Some(found) = boxed_ids {
             let found = self.group_picks(&model, &found, true);
-            self.pick_up(found, click_modifiers(ui));
+            self.pick_up_boxed(found, click_modifiers(ui));
         }
         if let Some(surface) = sketch_z {
             let plane = Plane { cam, rect, ppp, surface };
