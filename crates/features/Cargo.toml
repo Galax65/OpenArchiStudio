@@ -40,6 +40,8 @@ zerocopy = { version = "0.8", features = ["derive"] }
 # and integration tests as well. Only test selections use this crate.
 [target.'cfg(target_os = "linux")'.dependencies]
 ab_glyph_rasterizer = "0.1"
+# The Linux window enables ahash's default runtime RNG as well.
+ahash = "0.8"
 libc = "0.2"
 num-traits = { version = "0.2", features = ["i128"] }
 phf = { version = "0.13", features = ["macros"] }
