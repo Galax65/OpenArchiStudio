@@ -24,6 +24,7 @@ no model, lower.
 ## Building elements
 
 - `walls.rs` (`walls/index.rs`): faces, mitred caps, outlines; `walls/compound.rs`: compound walls' cores at square corners;
+  `walls/run_on.rs`: where a plan ends each layer at a join, by its material's priority ([materials](../../docs/areas/materials.md));
   `walls/slant.rs`, `walls/profile.rs`: slanted, profiled walls. `curtain.rs`, `curtain/surface.rs`: [curtain walls](../../docs/areas/curtain-walls.md).
   `shells.rs`: [shells](../../docs/areas/shells.md). `morphs.rs`: [morphs](../../docs/areas/morphs.md); `morphs/plan.rs`: one edited in a plan. `stairs.rs`, `ramps.rs`, `railings.rs`; `framing.rs`: wood framing worked out, never stored.
   `doors.rs`: sectional and roller equipment. `massing.rs`: what an element made from a mass remembers ([masses](../../docs/areas/massing.md)).
