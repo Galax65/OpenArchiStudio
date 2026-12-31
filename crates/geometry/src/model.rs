@@ -3,6 +3,7 @@
 pub use crate::ids::FIRST_ID;
 pub use crate::ids::Guid;
 pub use crate::ids::Id;
+pub use bimcraft_core::model::MIN_SECTION_BOX;
 
 /// Wall ends closer than this join, in mm.
 pub const TOL: f64 = 1.0;

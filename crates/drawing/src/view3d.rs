@@ -137,9 +137,6 @@ impl PictureScale {
     }
 }
 
-/// Where faces meet.
-pub const EDGE: Rgb = Rgb(48, 48, 48);
-
 /// What a level's plane is outlined in.
 const DATUM: Rgb = Rgb(60, 100, 150);
 
@@ -1840,58 +1837,6 @@ fn raster_points(
     }
     pixels.into_iter().map(AtomicU64::into_inner).collect()
 }
-
-/// How much eye-dome lighting darkens: Potree's 300 at a strength of 1.
-const DOME: f64 = 300.0;
-
-/// How lit each pixel of a picture whose depths are `depth` is by eye-dome lighting, 0 to 1: of its four neighbours two pixels
-/// off, how far (in the log of the distance from the eye) it lies behind those nearer, averaged, and shaded by `exp(-DOME x)`.
-/// A depth is nearness as a picture keeps it: `d² / a - d` in perspective, with the eye `eye` from the target, else mm toward
-/// the camera, where the distance is taken from an eye `span` mm before the nearest thing in the picture (ten widths of the
-/// view, so a surface's slope across it isn't a step). A pixel with nothing at it, or whose neighbours all lie behind it, is
-/// lit whole.
-pub fn eye_dome(depth: &[f32], (w, h): (usize, usize), eye: Option<f64>, span: f64) -> Vec<f32> {
-    let near = depth.iter().copied().filter(|z| z.is_finite()).fold(f32::NEG_INFINITY, f32::max);
-    // The distance from the eye, mm, which the log is taken of.
-    let far = |z: f32| -> Option<f64> {
-        if !z.is_finite() {
-            return None;
-        }
-        let z = f64::from(z);
-        let a = match eye {
-            Some(e) if z + e > 0.0 => e * e / (z + e),
-            Some(_) => return None,
-            None => f64::from(near) - z + span.max(1.0),
-        };
-        (a > 0.0).then(|| a.ln())
-    };
-    let logs: Vec<Option<f64>> = depth.iter().map(|&z| far(z)).collect();
-    let mut out = vec![1.0f32; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let k = y * w + x;
-            let Some(Some(me)) = logs.get(k) else { continue };
-            let (mut sum, mut n) = (0.0, 0);
-            for (dx, dy) in [(2_i64, 0_i64), (-2, 0), (0, 2), (0, -2)] {
-                let (nx, ny) = (x as i64 + dx, y as i64 + dy);
-                if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
-                    continue;
-                }
-                n += 1;
-                if let Some(Some(them)) = logs.get(ny as usize * w + nx as usize) {
-                    sum += (me - them).max(0.0);
-                }
-            }
-            if n > 0 {
-                out[k] = (-(sum / f64::from(n)) * DOME).exp() as f32;
-            }
-        }
-    }
-    out
-}
-
-/// The most points a picture draws, as Revit's density does: past it, every so many of each scan's.
-pub const DRAWN: usize = 2_000_000;
 
 /// How wide a point is drawn, px.
 pub(crate) const DOT: usize = 2;
@@ -4713,39 +4658,8 @@ fn levels_in(levels: &[(Id, String, [P3; 4])], (lo, hi): (P3, P3)) -> Vec<(Id, S
         .collect()
 }
 
-/// The middle of each face of section box `(lo, hi)`, where its grips are: west, east, south, north, bottom and top.
-pub fn box_grips((lo, hi): (P3, P3)) -> [P3; 6] {
-    let mid: P3 = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
-    std::array::from_fn(|k| {
-        let mut p = mid;
-        p[k / 2] = if k.is_multiple_of(2) { lo[k / 2] } else { hi[k / 2] };
-        p
-    })
-}
-
 fn box_corners((lo, hi): (P3, P3)) -> [P3; 8] {
     std::array::from_fn(|n| std::array::from_fn(|i| if n >> i & 1 == 0 { lo[i] } else { hi[i] }))
-}
-
-/// The twelve edges of section box `(lo, hi)`.
-pub fn box_edges(section: (P3, P3)) -> Vec<[P3; 2]> {
-    let c = box_corners(section);
-    (0..8).flat_map(|n| (0..3).filter(move |i| n >> i & 1 == 0).map(move |i| [c[n], c[n | 1 << i]])).collect()
-}
-
-/// Section box `b` with face `k` (as [`box_grips`] orders them) moved `by` mm along its axis, to 10 mm, stopping
-/// [`MIN_SECTION_BOX`](crate::model::MIN_SECTION_BOX) short of the face across from it.
-pub fn move_box_face((mut lo, mut hi): (P3, P3), k: usize, by: f64) -> (P3, P3) {
-    let (i, gap) = (k / 2 % 3, crate::model::MIN_SECTION_BOX);
-    let round = |v: f64| (v / 10.0).round() * 10.0;
-    if by.is_finite() {
-        if k.is_multiple_of(2) {
-            lo[i] = round(lo[i] + by).min(hi[i] - gap);
-        } else {
-            hi[i] = round(hi[i] + by).max(lo[i] + gap);
-        }
-    }
-    (lo, hi)
 }
 
 /// What a wireframe draws of the edge from `a` to `b` in a picture of `(w, h)` pixels: its ends in the picture, what lies
@@ -5031,9 +4945,6 @@ pub struct PlaneMark {
     pub edge: [u8; 4],
     pub edge_width: f64,
 }
-
-/// How much nearer than a mark, in pixels' worth of depth, a surface must be to hide it: the card's `MARK_SLACK`.
-pub const MARK_SLACK: f64 = 0.5;
 
 /// `c` laid over `under`, both premultiplied and 0 to 255, unclamped: the card blends a pixel's marks so, then lays them over
 /// the picture once.

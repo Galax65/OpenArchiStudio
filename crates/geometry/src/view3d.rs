@@ -1,7 +1,6 @@
 //! What `view3d` has for the crates below `openarchistudio-drawing`, which holds the rest of it.
 
-/// A model point in mm: x east, y north, z up.
-pub type P3 = [f64; 3];
+pub use bimcraft_core::view3d::{DRAWN, EDGE, MARK_SLACK, P3, box_edges, box_grips, eye_dome, move_box_face};
 
 pub fn add(a: P3, b: P3) -> P3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]

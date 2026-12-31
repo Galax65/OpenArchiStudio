@@ -66,9 +66,6 @@ use std::f64::consts::PI;
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
-/// The least a section box runs on each axis, mm.
-pub const MIN_SECTION_BOX: f64 = 10.0;
-
 /// Height of a plan view's cut plane above its level, unless its view range says otherwise; rooms
 /// find the walls that bound them at this height.
 pub const CUT_HEIGHT: f64 = 1200.0;
