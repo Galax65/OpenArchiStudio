@@ -4984,6 +4984,10 @@ msgstr "Nhấp một cạnh của hình chiếu bằng mái: cạnh đó dựng 
 msgid "Click an edge to draw it in the line style in the Options Bar; <By Category> puts it back."
 msgstr "Nhấp một cạnh để vẽ nó bằng kiểu nét trên thanh tùy chọn; <Theo danh mục> sẽ trả lại như cũ."
 
+#: crates/ui-egui/src/draw.rs
+msgid "Click an edge to take its whole outline, or inside a closed area to take that."
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Click an element to tag it with its type, a door's or window's with its mark, or with the field in Label."
 msgstr "Nhấp một cấu kiện để gắn nhãn theo kiểu của nó, nhãn cửa đi hoặc cửa sổ theo ký hiệu, hoặc theo trường trong Nhãn."
@@ -12598,6 +12602,10 @@ msgstr ""
 msgid "Highlight what's under the cursor"
 msgstr "Tô sáng đối tượng dưới con trỏ"
 
+#: crates/ui-egui/src/lib.rs
+msgid "Hold Space to select by surface. Shift adds or removes. Ctrl+Shift+Space turns or flips the selection."
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Hollow arrow"
 msgstr ""
@@ -15371,6 +15379,14 @@ msgstr ""
 msgid "Made the Steel List and the Steel Summary."
 msgstr ""
 
+#: crates/model/src/draw.rs
+msgid "Magic Wand"
+msgstr ""
+
+#: crates/ui-egui/src/draw.rs
+msgid "Magic Wand: click an edge to take its whole outline, or inside a closed area to take that"
+msgstr ""
+
 #: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Magnification"
 msgstr ""
@@ -17859,6 +17875,10 @@ msgstr ""
 #: crates/ui-egui/src/inquiry.rs
 msgid "Nothing has that ID or GUID: {}"
 msgstr "Không có gì có ID hoặc GUID đó: {}"
+
+#: crates/ui-egui/src/wand.rs
+msgid "Nothing here has an outline or closes an area round this point."
+msgstr ""
 
 #: crates/ui-egui/src/browser.rs
 msgid "Nothing here yet."
@@ -27758,6 +27778,10 @@ msgstr "Phiên Co-Work đã kết thúc: {}. Dự án ở đây chỉ còn đọ
 msgid "The Internal Origin is the file's own 0, 0, 0: it never moves. Move the Project Base Point or the Survey Point."
 msgstr ""
 
+#: crates/ui-egui/src/draw.rs
+msgid "The Magic Wand works in plans."
+msgstr ""
+
 #: crates/ui-egui/src/coordinates.rs
 msgid "The Project Base Point and the Survey Point go back on the internal origin."
 msgstr ""
@@ -28225,6 +28249,10 @@ msgstr ""
 
 #: crates/ui-egui/src/sketch.rs
 msgid "The outline is unfinished. What would you like to do with the lines you drew?"
+msgstr ""
+
+#: crates/ui-egui/src/wand.rs
+msgid "The outline taken is open: draw the lines that close it."
 msgstr ""
 
 #: crates/ui-egui/src/publisher.rs

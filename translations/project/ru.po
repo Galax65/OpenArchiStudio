@@ -1234,7 +1234,7 @@ msgstr "Табурет"
 
 #: crates/core/src/commands/materials.rs
 msgid "Surface"
-msgstr ""
+msgstr "Покрытие"
 
 #: crates/model/src/schedule.rs
 msgid "Surface Area"

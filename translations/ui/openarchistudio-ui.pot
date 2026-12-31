@@ -12763,6 +12763,10 @@ msgstr ""
 msgid "Highlight what's under the cursor"
 msgstr ""
 
+#: crates/ui-egui/src/lib.rs
+msgid "Hold Space to select by surface. Shift adds or removes. Ctrl+Shift+Space turns or flips the selection."
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Hollow arrow"
 msgstr ""
