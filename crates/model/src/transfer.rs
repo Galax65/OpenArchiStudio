@@ -69,6 +69,10 @@ pub fn settings(m: &Model, id: Id) -> Option<Map<String, Value>> {
         out.insert(params_key(e).to_owned(), Value::Object(shared));
     }
     match e {
+        // A project type explicitly clears an object. Leaving the setting out keeps the target's object.
+        Element::Door(o) | Element::Window(o) => {
+            out.insert("object".into(), json!(o.object));
+        }
         Element::Wall(w) => {
             top(m, w.level, w.top_level, height_of(m, w), &mut out);
             // Measured from project zero, its base says nothing on another storey.
@@ -130,8 +134,6 @@ pub fn changes(m: &Model, id: Id, given: &Map<String, Value>) -> Result<Map<Stri
     let mut out = Map::new();
     for (key, value) in given {
         match key.as_str() {
-            // An element of a type of the project's own has no object.
-            "object" | "type" | "variant" => {}
             // A base measured from project zero stays where it is.
             "base_offset" if matches!(e, Element::Wall(w) if w.base_unlinked) => continue,
             k if own.contains_key(k) => {}
@@ -140,32 +142,38 @@ pub fn changes(m: &Model, id: Id, given: &Map<String, Value>) -> Result<Map<Stri
         if own.get(key) == Some(value) || matches!(key.as_str(), "height" | TOP_STOREYS) {
             continue;
         }
-        let value = match (value, own.get(key)) {
-            // Whole, not laid over: what the other one hasn't goes.
-            (Value::Object(new), Some(Value::Object(old))) if key == params_key(e) => {
-                let mut all: Map<String, Value> = old.keys().map(|k| (k.clone(), Value::Null)).collect();
-                all.extend(new.iter().filter(|(k, _)| !IDENTITY.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())));
-                Value::Object(all)
+        let value = if key == params_key(e) {
+            let Some(new) = value.as_object() else { return Err(format!("`{key}` must be an object")) };
+            let mut edits = Map::new();
+            if let Some(old) = own[key].as_object() {
+                for k in old.keys().filter(|k| !new.contains_key(*k)) {
+                    edits.insert(k.clone(), Value::Null);
+                }
             }
-            _ => value.clone(),
+            for (k, v) in new {
+                if !IDENTITY.contains(&k.as_str()) && own[key].get(k) != Some(v) {
+                    edits.insert(k.clone(), v.clone());
+                }
+            }
+            if edits.is_empty() {
+                continue;
+            }
+            Value::Object(edits)
+        } else {
+            value.clone()
         };
         out.insert(key.clone(), value);
-    }
-    // One of an object put on a type of the project's own lets its object go.
-    if matches!(e, Element::Door(_) | Element::Window(_)) && given.contains_key("variant") && !given.contains_key("object") {
-        out.insert("object".into(), Value::Null);
     }
     let level = match e {
         Element::Wall(w) => Some((w.level, w.top_level)),
         Element::Column(c) | Element::StructuralColumn(c) => Some((c.level, c.top_level)),
         _ => None,
     };
-    if let Some((level, now)) = level
-        && let Some(storeys) = given.get(TOP_STOREYS)
-    {
-        let to = match storeys {
-            Value::Null => None,
-            n => {
+    if let Some((level, now)) = level {
+        let to = match given.get(TOP_STOREYS) {
+            None => now,
+            Some(Value::Null) => None,
+            Some(n) => {
                 let n = n.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n > 0);
                 level_up(m, level, n.ok_or_else(|| format!("`{TOP_STOREYS}` is a count of storeys above 0, or null"))?)
             }
@@ -176,7 +184,9 @@ pub fn changes(m: &Model, id: Id, given: &Map<String, Value>) -> Result<Map<Stri
         if to.is_none() {
             // At a height of its own the offset from a level has nothing to be from.
             out.remove("top_offset");
-            if let Some(h) = given.get("height").filter(|h| to != now || own.get("height") != Some(h)) {
+            // Unlinking without a replacement height keeps the effective height, not a stale stored value.
+            let h = given.get("height").unwrap_or(&own["height"]);
+            if to != now || own.get("height") != Some(h) {
                 out.insert("height".into(), h.clone());
             }
         }

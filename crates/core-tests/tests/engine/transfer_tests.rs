@@ -91,6 +91,9 @@ fn a_linked_top_goes_as_many_storeys_up_on_another_storey() {
     let top = wall(&mut s, 0.0, json!({"level": levels[2], "height": 1000}));
     run(&mut s, "inject_settings", json!({"from": a, "ids": [top]}));
     assert_eq!((&raw(&s, top)["top_level"], &raw(&s, top)["height"]), (&Value::Null, &height));
+    let before = run(&mut s, "pick_up_settings", json!({"from": b}));
+    run(&mut s, "inject_settings", json!({"category": "wall", "ids": [b], "settings": {"top_storeys": null}}));
+    assert_eq!((&raw(&s, b)["top_level"], &raw(&s, b)["height"]), (&Value::Null, &before["settings"]["height"]));
 }
 
 #[test]
@@ -106,6 +109,10 @@ fn settings_picked_up_outlive_their_element_and_one_left_out_is_kept() {
     picked["ids"] = json!([b]);
     run(&mut s, "inject_settings", picked);
     assert_eq!((&el(&s, b)["type"], &el(&s, b)["height"]), (&json!("Exterior - 300mm"), &json!(1500.0)));
+    let height = json!({"ids": [b], "category": "wall", "settings": {"height": 2100.0}});
+    assert_eq!(run(&mut s, "inject_settings", height.clone())["modified"], json!([b]));
+    assert_eq!(el(&s, b)["height"], 2100.0);
+    assert_eq!(run(&mut s, "inject_settings", height)["modified"], json!([]));
 }
 
 #[test]
@@ -118,6 +125,7 @@ fn windows_lines_texts_and_fills_hand_over_what_is_theirs() {
     run(&mut s, "inject_settings", json!({"from": a, "ids": [b]}));
     let to = el(&s, b);
     assert_eq!((&to["sill"], &to["offset"], &to["flip_facing"]), (&json!(1400.0), &json!(3500.0), &json!(true)));
+    assert_eq!(run(&mut s, "inject_settings", json!({"from": a, "ids": [b]}))["modified"], json!([]));
 
     let line = |s: &mut Session, y: f64| made(s, "detail_line", json!({"view": level, "points": [[0, y], [900, y]]}));
     let (a, b) = (line(&mut s, 9000.0), line(&mut s, 9500.0));
@@ -180,6 +188,7 @@ fn what_cannot_be_transferred_is_refused_and_changes_nothing() {
         json!({"from": 9_999_999, "ids": [b]}),
         json!({"from": a, "ids": [b], "settings": {}}),
         json!({"category": "wall", "settings": {"start": [0, 0]}, "ids": [b]}),
+        json!({"category": "wall", "settings": {"params": null}, "ids": [b]}),
         json!({"category": "wall", "settings": {"type": "No such type"}, "ids": [b]}),
         json!({"category": "wall", "settings": {"top_storeys": -1}, "ids": [b]}),
         json!({"category": "wall", "settings": {"top_storeys": u64::MAX, "height": -5}, "ids": [b]}),
