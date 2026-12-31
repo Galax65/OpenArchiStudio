@@ -170,14 +170,15 @@ fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
         std::fs::write(dir.path().join(format!("Rail {i:02}.xml")), part).unwrap();
     }
     tx.send(Some(vec![dir.path().to_owned()])).unwrap();
-    let wait = |h: &mut Harness<BimApp>, done: &dyn Fn(&Harness<BimApp>) -> bool| {
+    let wait = |h: &mut Harness<BimApp>, stage: &str, done: &dyn Fn(&Harness<BimApp>) -> bool| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while !done(h) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(2));
             h.step();
         }
-        assert!(done(h));
+        assert!(done(h), "timed out waiting for {stage}");
     };
-    wait(&mut h, &|h| h.query_by_label("Select All").is_some());
+    wait(&mut h, "the library list", &|h| h.query_by_label("Select All").is_some());
     let objects = h.state().session.model.objects.len();
     // The one looked at is read, the others are names still.
     // Clicked without waiting for the window to settle: it doesn't while a spinner turns.
@@ -191,15 +192,21 @@ fn a_library_of_many_parts_is_listed_and_the_chosen_ones_read_and_brought_in() {
     let disabled = h.get_by_label("Import · 60").accesskit_node().is_disabled();
     drop(hold);
     assert!(disabled, "the preview still owns the reader");
+    // Let each read finish before the next click. Completing the first preview can move the controls,
+    // and its badge alone does not mean the row we click next has been read.
+    wait(&mut h, "the initial preview", &|h| h.query_by_label("Ready to import · 1").is_some());
+    h.run_steps(5);
     click(&mut h, "Clear selection");
     click(&mut h, "Rail 03");
-    wait(&mut h, &|h| h.query_all_by_label("Ready to import").count() > 0);
+    wait(&mut h, "the Rail 03 preview", &|h| h.query_by_label("Ready to import · 2").is_some());
+    h.run_steps(5);
+    assert!(h.query_all_by_label("Ready to import").count() > 0);
     assert!(h.query_all_by_label("Not read yet").count() > 0);
     assert_eq!(h.state().session.model.objects.len(), objects);
     click(&mut h, "Select All");
-    wait(&mut h, &|h| h.query_by_label("Import · 60").is_some_and(|button| !button.accesskit_node().is_disabled()));
+    wait(&mut h, "the import button", &|h| h.query_by_label("Import · 60").is_some_and(|button| !button.accesskit_node().is_disabled()));
     click(&mut h, "Import · 60");
-    wait(&mut h, &|h| h.state().session.model.objects.len() == objects + 59);
+    wait(&mut h, "the 59 valid parts", &|h| h.state().session.model.objects.len() == objects + 59);
     assert!(h.state().session.model.objects.contains_key("Rail 59") && !h.state().session.model.objects.contains_key("Rail 07"));
     // The one that isn't ready stays on the list.
     h.run();
