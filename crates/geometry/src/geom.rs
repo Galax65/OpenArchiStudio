@@ -3,8 +3,8 @@
 //! the project origin. The local cuts provide both sides of a construction joint.
 
 pub use bimcraft_core::geom::{
-    P2, SelectBox, Similarity, dist_to_segment, edge_grips, inner_point, line_intersection, micron, middle, move_edge, parallel,
-    param_on_segment, ray_hit, without_fins,
+    P2, SelectBox, Similarity, clip, contains, corners, dist_to_segment, edge_grips, grow, hull, inner_point, line_intersection, micron,
+    middle, move_edge, parallel, param_on_segment, perimeter, ray_hit, ring_box, ring_edges, without_fins,
 };
 
 mod cut;
@@ -122,6 +122,20 @@ mod tests {
         // Half over the edge: what is left is the other half.
         let edge = vec![P2(2.0, -1.0), P2(6.0, -1.0), P2(6.0, 5.0), P2(2.0, 5.0)];
         assert!((subtract_convex(&ring, &edge).iter().map(|p| area(p)).sum::<f64>() - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn drawing_queries_treat_an_edge_and_a_strict_crossing_differently() {
+        let tri = [(0., 0., 10.), (4., 0., 14.), (0., 4., 18.)];
+        assert_eq!(depth_at(tri, (1., 1.)), Some(13.));
+        assert_eq!(depth_at(tri, (2., 2.)), Some(16.));
+        assert_eq!(depth_at(tri, (3., 3.)), None);
+        assert_eq!(depth_at([tri[0]; 3], (0., 0.)), None);
+        let across = |x| crossing(P2(0., 0.), P2(4., 0.), P2(x, -1.), P2(x, 1.));
+        assert_eq!(across(1.), Some(0.25));
+        assert_eq!(across(0.), None);
+        assert_eq!(across(4.), None);
+        assert_eq!(crossing(P2(0., 0.), P2(4., 0.), P2(1., 0.), P2(3., 0.)), None);
     }
 
     #[test]

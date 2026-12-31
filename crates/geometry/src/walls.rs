@@ -57,6 +57,23 @@ mod tests {
     }
 
     #[test]
+    fn stations_extend_past_both_ends_but_projection_stays_on_the_wall() {
+        for sweep in [0., 90., -90., 240., -240.] {
+            let axis = Axis::new(P2(200., 100.), P2(4200., 100.), sweep);
+            let end = axis.length();
+            for s in [-200., end / 3., end + 300.] {
+                for off in [-75., 125.] {
+                    let p = axis.at(s, off);
+                    let (along, left) = axis.station(p);
+                    assert!((along - s).abs() < 1e-8 && (left - off).abs() < 1e-8, "{sweep} at {s}");
+                    let (on, left) = axis.project(p);
+                    assert!((on - s.clamp(0., end)).abs() < 1e-8 && (left - off).abs() < 1e-8);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn arcs_turn_left_for_a_positive_sweep_and_measure_along_themselves() {
         // From west to east turning left a half circle: it bulges south.
         let a = Axis::new(P2(0.0, 0.0), P2(4000.0, 0.0), 180.0);

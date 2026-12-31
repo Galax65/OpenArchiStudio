@@ -2,46 +2,6 @@
 
 use super::*;
 
-/// A counter-clockwise ring grown outward by `d`: each edge moved out, the corners where they meet.
-pub fn grow(ring: &[P2], d: f64) -> Vec<P2> {
-    let n = ring.len();
-    let pt = |i: usize| ring.get(i % n.max(1)).copied().unwrap_or_default();
-    // An edge moved out: to its right, going counter-clockwise.
-    let out = |a: P2, b: P2| {
-        let shift = (b - a).unit().perp() * -d;
-        (a + shift, b + shift)
-    };
-    (0..n)
-        .map(|i| {
-            let ((a, b), (c, e)) = (out(pt(i + n - 1), pt(i)), out(pt(i), pt(i + 1)));
-            line_intersection(a, b, c, e).unwrap_or(b)
-        })
-        .collect()
-}
-
-/// The convex hull round `points`, counter-clockwise (Andrew's monotone chain).
-pub fn hull(mut points: Vec<P2>) -> Vec<P2> {
-    points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    points.dedup_by(|a, b| a.dist(*b) < 1e-9);
-    if points.len() < 3 {
-        return points;
-    }
-    let mut out: Vec<P2> = Vec::with_capacity(points.len() + 1);
-    for pass in [false, true] {
-        let start = out.len();
-        let chain: Box<dyn Iterator<Item = &P2>> = if pass { Box::new(points.iter().rev()) } else { Box::new(points.iter()) };
-        for &p in chain {
-            while out.len() >= start + 2 && out.get(out.len() - 2).zip(out.last()).is_some_and(|(a, b)| (*b - *a).cross(p - *a) <= 0.0) {
-                out.pop();
-            }
-            out.push(p);
-        }
-        // Each chain's last point starts the other.
-        out.pop();
-    }
-    out
-}
-
 /// A simple ring cut into triangles, as indices into it, each counter-clockwise: ear clipping.
 /// A ring that crosses itself gets the ears there are; a point repeated in a row is one corner.
 pub fn triangulate(ring: &[P2]) -> Vec<[usize; 3]> {
@@ -72,22 +32,6 @@ pub fn triangulate(ring: &[P2]) -> Vec<[usize; 3]> {
         left.remove(k);
     }
     out
-}
-
-/// The part of a ring where `f` is zero or more, side by side (Sutherland-Hodgman): exact for an
-/// `f` that's linear, which cuts it along a line.
-pub fn clip(ring: &[P2], f: impl Fn(P2) -> f64) -> Vec<P2> {
-    let mut kept = Vec::with_capacity(ring.len() + 2);
-    for (a, b) in ring_edges(ring) {
-        let (fa, fb) = (f(a), f(b));
-        if fa >= 0.0 {
-            kept.push(a);
-        }
-        if (fa >= 0.0) != (fb >= 0.0) {
-            kept.push(a + (b - a) * (fa / (fa - fb)));
-        }
-    }
-    kept
 }
 
 /// The half-planes of a convex ring, as (point, edge) pairs for which the ring lies to the left, whichever way round it was given.
