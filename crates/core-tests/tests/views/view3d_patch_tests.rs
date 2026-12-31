@@ -479,3 +479,35 @@ fn random_edits_of_a_tower_are_patches_as_the_whole_scene_and_mesh() {
         assert!(kept.made.patches > 2, "{:?}", kept.made);
     });
 }
+
+#[test]
+fn an_edit_of_a_wall_that_runs_on_into_another_makes_both_again() {
+    let mut s = Session::new();
+    for (name, priority) in [("Plaster", 100), ("Block", 700), ("Partition block", 600)] {
+        s.execute("material", &json!({"name": name, "building": {"priority": priority}})).unwrap();
+    }
+    for (name, core) in [("Outer", "Block"), ("Inner", "Partition block")] {
+        let layers = json!([
+            {"function": "structure", "material": core, "thickness": 200},
+            {"function": "finish", "material": "Plaster", "thickness": 60}
+        ]);
+        s.execute("type", &json!({"category": "wall", "name": name, "layers": layers})).unwrap();
+    }
+    let mut wall = |a: [f64; 2], b: [f64; 2], kind: &str| {
+        s.execute("wall", &json!({"points": [a, b], "type": kind, "location": "center"})).unwrap()["ids"][0].as_u64().unwrap() as Id
+    };
+    for i in 0..40 {
+        let y = 20_000.0 + 3000.0 * f64::from(i);
+        wall([0.0, y], [6000.0, y], "Outer");
+    }
+    wall([0.0, 0.0], [6000.0, 0.0], "Outer");
+    let stem = wall([3000.0, -3000.0], [3000.0, 0.0], "Inner");
+    let mut kept = Kept::of(&s);
+    kept.step = 4;
+    kept.run(&mut s, "move", &json!({"ids": [stem], "by": [700, 0]}));
+    kept.run(&mut s, "move", &json!({"ids": [stem], "by": [0, -900]}));
+    kept.run(&mut s, "undo", &json!({}));
+    kept.run(&mut s, "modify", &json!({"id": stem, "height": 1500}));
+    kept.run(&mut s, "delete", &json!({"ids": [stem]}));
+    assert!(kept.made.patches >= 4, "{:?}", kept.made);
+}

@@ -10,7 +10,6 @@ use super::P3;
 use super::Solid;
 use super::cross;
 use super::dot;
-use super::layered_with;
 use super::mix;
 use super::mul;
 use super::outline;
@@ -179,6 +178,7 @@ impl CapSource {
         let mut pieces = Vec::new();
         let bodies = m.elements.iter().filter(|(id, e)| matches!(e, Element::Morph(_)) && members.is_none_or(|of| of.contains(id)));
         let bodies: Vec<Solid> = bodies.flat_map(|(id, _)| crate::view3d::morph_bodies(m, *id)).collect();
+        let index = super::joined_index(m, joins);
         for solid in for_view(m, members, joins, cancelled)?.into_iter().chain(bodies) {
             if cancelled() {
                 return None;
@@ -187,7 +187,7 @@ impl CapSource {
             if matches!(solid, Solid::Mesh { cut: false, .. }) || matches!(m.elements.get(owner), Some(Element::Mass(_))) {
                 continue;
             }
-            for (solid, layer) in layered_with(m, solid) {
+            for (solid, layer) in super::layered_joined(m, solid, &index) {
                 let corners = solid.corners();
                 let Some((lo, hi)) = corners.iter().fold(None, |b: Option<(P3, P3)>, p| {
                     let (lo, hi) = b.unwrap_or((*p, *p));
@@ -311,7 +311,13 @@ impl CapSource {
                         continue;
                     }
                     let ring: Vec<P2> = if geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
-                    pieces.push(crate::render::junctions::Cut { owner, source: Some((*i, p.layer)), pane: p.solid.pane(), ring });
+                    pieces.push(crate::render::junctions::Cut {
+                        owner,
+                        source: Some((*i, p.layer)),
+                        pane: p.solid.pane(),
+                        flush: false,
+                        ring,
+                    });
                 }
                 let section = crate::render::junctions::resolve(m, look, pens, pieces, 0.);
                 let at3 = |q: P2| lift(axis, at, q);

@@ -27,6 +27,7 @@ pub use caps::CapTri;
 pub use caps::Caps;
 pub use fragments::FragmentStats;
 pub use fragments::SectionCache;
+pub use joins::layered_at;
 pub use openarchistudio_model::view3d::*;
 use patch::Part;
 pub use patch::Patched;
@@ -45,6 +46,7 @@ pub mod cache;
 pub mod document;
 
 pub mod gpu;
+mod joins;
 mod lining;
 mod stories;
 
@@ -858,14 +860,30 @@ fn over(layer: u32, outer: u32) -> u32 {
 /// The model's solids split into their material layers, used by the layer oracle tests.
 #[cfg(any(test, feature = "oracles"))]
 pub fn shaded(m: &Model) -> Vec<Solid> {
-    solids(m).into_iter().flat_map(|s| layered(m, s)).collect()
+    let index = m.wall_index();
+    solids(m).into_iter().flat_map(|s| layered(m, s, &index)).collect()
 }
 
-fn layered(m: &Model, s: Solid) -> Vec<Solid> {
-    layered_with(m, s).into_iter().map(|(s, _)| s).collect()
+/// `s` in its layers, a wall's ending where it meets others by their materials' priorities ([`joins`]), its joins those of `index`.
+fn layered(m: &Model, s: Solid, index: &walls::Index) -> Vec<Solid> {
+    layered_joined(m, s, index).into_iter().map(|(s, _)| s).collect()
 }
 
-/// [`layered`], each piece with the place of its layer among its type's, none where it has no layers. A wall's layer carries its
+fn layered_joined(m: &Model, s: Solid, index: &walls::Index) -> Vec<(Solid, Option<usize>)> {
+    if m.wall(s.owner()).is_none() {
+        return layered_with(m, s);
+    }
+    let strata = walls::run_on::strata_kept(m, s.owner(), Some(index));
+    if strata.is_empty() { layered_with(m, s) } else { layered_at(m, s, &strata) }
+}
+
+/// The walls' index of `m` in the layer combination `joins`.
+pub(crate) fn joined_index(m: &Model, joins: u32) -> Arc<walls::Index> {
+    let index = m.wall_index();
+    if joins == 0 { index } else { Arc::new((*index).clone().for_layers(joins)) }
+}
+
+/// `s` in its layers as its type has them, each piece with the place of its layer among its type's, none where it has no layers. A wall's layer carries its
 /// function in its visibility bits ([`crate::object::visibility::with_layer`]): a view hiding Walls > Finish leaves it out. A
 /// framing member is no layer's: Walls > Framing shows and hides it.
 pub fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
@@ -879,6 +897,16 @@ pub fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
         }
     }
     out
+}
+
+/// The surface a layer of a wall shows.
+fn wall_surface(m: &Model, l: &Layer) -> u32 {
+    let finish = m.materials.get(&l.material).and_then(|v| v.building.as_ref()).map(|b| b.finish.as_str());
+    skin(m, finish.filter(|name| !name.is_empty() && m.materials.contains_key(*name)).unwrap_or(&l.material))
+}
+
+fn layer_colour(m: &Model, l: &Layer, or: Rgb) -> Rgb {
+    m.materials.get(&l.material).map_or(or, |x| Rgb(x.color[0], x.color[1], x.color[2]))
 }
 
 fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
@@ -908,19 +936,8 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     // At a return, a layer's exposed end and a painted face can cover the
     // same plane. Group them by the named surface, never just by RGB.
     let wall = m.wall(s.owner()).is_some();
-    let surface = |l: &Layer| {
-        if !wall {
-            return skin(m, &l.material);
-        }
-        let name = m
-            .materials
-            .get(&l.material)
-            .and_then(|v| v.building.as_ref())
-            .map(|b| b.finish.as_str())
-            .filter(|name| !name.is_empty() && m.materials.contains_key(*name));
-        skin(m, name.unwrap_or(&l.material))
-    };
-    let colour = |l: &Layer, or: Rgb| m.materials.get(&l.material).map_or(or, |x| Rgb(x.color[0], x.color[1], x.color[2]));
+    let surface = |l: &Layer| if wall { wall_surface(m, l) } else { skin(m, &l.material) };
+    let colour = |l: &Layer, or: Rgb| layer_colour(m, l, or);
     // A framing member is in its own material, in the structure layer it stands in.
     if crate::object::visibility::framing(s.vis()) == Some(true) {
         let layer = match m.elements.get(s.owner()) {
@@ -1493,7 +1510,7 @@ fn ready(m: &Model, rules: &HashMap<Id, Rule>, id: Id, mut own: Vec<Tri>) -> Rea
 
 /// The elements of `solids`, each [`ready`], in their order: one element's triangles are those of its solids that come one
 /// after another, and an element whose solids come in two runs is put twice, as it always was.
-fn ready_all(m: &Model, solids: Vec<Solid>) -> Vec<Ready> {
+fn ready_all(m: &Model, solids: Vec<Solid>, index: &walls::Index) -> Vec<Ready> {
     let rules = rules_of(m, solids.iter().map(Solid::owner));
     let mut out = Vec::new();
     let mut element: Vec<Tri> = Vec::new();
@@ -1507,7 +1524,7 @@ fn ready_all(m: &Model, solids: Vec<Solid>) -> Vec<Ready> {
             tris = rest;
         }
     };
-    for solid in solids.into_iter().flat_map(|s| layered(m, s)) {
+    for solid in solids.into_iter().flat_map(|s| layered(m, s, index)) {
         if element.first().is_some_and(|t| t.owner != solid.owner()) {
             put(std::mem::take(&mut element), &mut out);
         }
@@ -2069,14 +2086,15 @@ impl Scene {
         // batch's are made ready.
         let mut carried: Vec<Solid> = Vec::new();
         let mut waiting: Vec<Vec<Ready>> = Vec::new();
+        let index = joined_index(m, joins);
         let make = |solids: Vec<Solid>| -> Vec<Vec<Ready>> {
             let runs = by_elements(solids, 48);
             match pool {
                 Some(pool) if runs.len() > 1 => {
                     use rayon::prelude::*;
-                    pool.install(|| runs.into_par_iter().with_max_len(1).map(|run| ready_all(m, run)).collect())
+                    pool.install(|| runs.into_par_iter().with_max_len(1).map(|run| ready_all(m, run, &index)).collect())
                 }
-                _ => runs.into_iter().map(|run| ready_all(m, run)).collect(),
+                _ => runs.into_iter().map(|run| ready_all(m, run, &index)).collect(),
             }
         };
         let put = |made: &mut Making, ready: Vec<Vec<Ready>>| {
@@ -2202,8 +2220,9 @@ impl Scene {
         let own = |id: Id, at: &std::ops::Range<usize>| solids.painted(at.clone()).filter(move |s| s.owner() == id && s.seen_in(look));
         let (w, h) = (cam.width.clamp(1, MAX_SIDE) as usize, cam.height.clamp(1, MAX_SIDE) as usize);
         let project = cam.projector();
+        let index = joined_index(m, look.joins);
         let make = |(id, _, at): &Boxed3, components: &mut crate::component_geometry::Components, tris: &mut Vec<Tri>| {
-            section_object(m, *id, at.clone(), solids, look, components, tris);
+            section_object(m, *id, at.clone(), (solids, &index), look, components, tris);
         };
         if let Some(again) = again {
             // Only those that may lie where the edit is on the screen.
@@ -2263,7 +2282,7 @@ impl Scene {
                     let Some((id, _, at)) = boxes.get(i) else { continue };
                     if tiles.may_show_on(clip, screens.get(i).and_then(Option::as_ref)) {
                         let mut outer = Vec::new();
-                        for solid in own(*id, at).flat_map(|s| layered(m, s)) {
+                        for solid in own(*id, at).flat_map(|s| layered(m, s, &index)) {
                             solid.tris(&mut outer);
                         }
                         outer_surfaces(m, *id, &mut outer);
@@ -2688,7 +2707,7 @@ fn section_object(
     m: &Model,
     id: Id,
     at: std::ops::Range<usize>,
-    solids: &PreparedSolids,
+    (solids, index): (&PreparedSolids, &walls::Index),
     look: &Look,
     components: &mut crate::component_geometry::Components,
     tris: &mut Vec<Tri>,
@@ -2699,7 +2718,7 @@ fn section_object(
         _ => solids.painted(at).filter(|s| s.owner() == id && s.seen_in(look)).collect(),
     };
     let mut own = Vec::new();
-    for solid in made.into_iter().flat_map(|s| layered(m, s)) {
+    for solid in made.into_iter().flat_map(|s| layered(m, s, index)) {
         solid.tris(&mut own);
     }
     outer_surfaces(m, id, &mut own);

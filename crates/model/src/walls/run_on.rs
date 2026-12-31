@@ -3,10 +3,10 @@
 //! as far as the far side of its core, never into the finish behind it. At a corner each wall's core ends within the other's,
 //! the stronger running on, and the finishes of both go round it. Two alike walls keep their mitre.
 //!
-//! Only the layers a plan draws end so ([`skins`]): a wall's outline, rooms, quantities and dimensions keep the ends
+//! Only drawn layers end so, a plan's ([`skins`]) and those of a section or of the 3D view ([`strata`]): a wall's outline, rooms, quantities and dimensions keep the ends
 //! [`super::cap`] gives. A wall with a layer of no building material takes no part.
 
-use super::{Arm, Index, arms, boundaries, end_geometry, faces, layer_geometry_at, minus};
+use super::{Arm, Index, arms, boundaries, end_geometry, faces, hole, layer_geometry_at, minus, outline_at_in};
 use crate::geom::{self, P2};
 use crate::ids::Guid;
 use crate::model::{Element, Function, Id, Layer, Model, Wall};
@@ -17,6 +17,8 @@ const PAST: f64 = 0.1;
 const ON: f64 = 0.01;
 /// The least two walls turn at a corner, or one from the other it ends on: the sine of the angle between them.
 const LEAST_TURN: f64 = 0.2;
+/// The most heights a wall's layers are worked out at; one with more keeps them as they are.
+const MOST_STRATA: usize = 64;
 
 /// A layer of the wall another runs into, by how far the way across it lies.
 #[derive(Clone, Copy, Debug)]
@@ -55,12 +57,89 @@ struct End {
 }
 
 /// Wall layers as a plan cuts them where walls meet.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Skins {
     /// What is left of each layer, by its place in the wall's type.
     pub rings: Vec<(usize, Vec<P2>)>,
     /// The lines between two layers, and between a layer and a stronger one of another material in another wall.
     pub lines: Vec<Vec<P2>>,
+}
+
+/// Between two heights, a wall's layers as the walls it meets there leave them.
+#[derive(Clone, Debug)]
+pub struct Stratum {
+    /// From where to where; the lowest and the highest have no end.
+    pub z: (f64, f64),
+    /// None where the joins leave its layers as they are.
+    pub skins: Option<Skins>,
+    /// What of its layers lies past its own outline, in another wall.
+    pub beyond: Vec<(usize, Vec<P2>)>,
+}
+
+/// Wall `id`'s layers from its base to its top, cut as [`skins`] has them: one stratum for each stretch of its height the walls
+/// it meets, and the doors and windows in them, are the same. None where no join changes them.
+pub fn strata(m: &Model, id: Id, index: Option<&Index>, shown: &dyn Fn(Id) -> bool) -> Option<Vec<Stratum>> {
+    let w = m.wall(id).filter(|w| takes(m, w))?;
+    let (base, top) = (m.base_z(w), m.top_z(w));
+    let thickest = m.types.wall.values().map(|t| t.thickness).filter(|t| t.is_finite()).fold(0.0, f64::max);
+    let reach = geom::ring_box(&outline_at_in(m, id, index, (base + top) / 2.0), thickest);
+    let mut heights = vec![base, top];
+    for other in m.lookup().walls_near_at(&[(reach, base, top)], thickest + 1.0) {
+        let Some(o) = m.wall(other).filter(|o| other != id && takes(m, o)) else { continue };
+        heights.extend([m.base_z(o), m.top_z(o)]);
+        let axis = o.axis();
+        for e in m.lookup().referrers(&m.guid(other)).filter_map(|k| m.elements.get(k)) {
+            let (Element::Door(at) | Element::Window(at)) = e else { continue };
+            let Some(h) = hole(m, o, e, at) else { continue };
+            if meets(geom::ring_box(&[axis.at(h.s0, 0.0), axis.at(h.s1, 0.0)], thickest), reach) {
+                heights.extend([h.bottom, h.top]);
+            }
+        }
+    }
+    heights.retain(|z| z.is_finite() && (base..=top).contains(z));
+    heights.sort_by(f64::total_cmp);
+    heights.dedup_by(|a, b| *a - *b < 0.5);
+    if heights.len() > MOST_STRATA {
+        return None;
+    }
+    let mut out: Vec<Stratum> = Vec::new();
+    for z in heights.windows(2) {
+        let &[lo, hi] = z else { continue };
+        let middle = (lo + hi) / 2.0;
+        let skins = skins(m, id, index, middle, shown);
+        if let Some(last) = out.last_mut().filter(|l| l.skins == skins) {
+            last.z.1 = hi;
+            continue;
+        }
+        let own = outline_at_in(m, id, index, middle);
+        let rings = skins.iter().flat_map(|s| &s.rings);
+        let past = rings.flat_map(|(k, r)| minus(std::slice::from_ref(r), &own).into_iter().map(|r| (*k, r)));
+        let beyond = past.filter(|(_, r)| geom::area(r).abs() > 1.0).collect();
+        out.push(Stratum { z: (lo, hi), skins, beyond });
+    }
+    if out.iter().all(|s| s.skins.is_none()) {
+        return None;
+    }
+    if let Some(first) = out.first_mut() {
+        first.z.0 = f64::NEG_INFINITY;
+    }
+    if let Some(last) = out.last_mut() {
+        last.z.1 = f64::INFINITY;
+    }
+    Some(out)
+}
+
+/// [`strata`] of the model whole, kept until the elements, the types or the materials change.
+pub fn strata_kept(m: &Model, id: Id, index: Option<&Index>) -> std::sync::Arc<Vec<Stratum>> {
+    let combination = index.map_or(0, |i| i.combination);
+    m.derived.wall_strata(m, (id, combination), || strata(m, id, index, &|_| true).unwrap_or_default())
+}
+
+/// Whether layer `a` keeps the place where it and layer `b` of another wall meet, and whether they are of one material.
+pub fn over(m: &Model, a: (Id, usize), b: (Id, usize)) -> (bool, bool) {
+    let of = |(id, k): (Id, usize)| m.type_layers("wall", &m.wall(id)?.type_name).get(k);
+    let rank = |x: (Id, usize)| Some((strength(m, of(x)?)?, std::cmp::Reverse(m.guid(x.0))));
+    (rank(a) > rank(b), of(a).map(|l| &l.material) == of(b).map(|l| &l.material))
 }
 
 /// A layer of a wall in the plan, its end where it runs on to.
@@ -175,8 +254,48 @@ fn meets(a: [f64; 4], b: [f64; 4]) -> bool {
     a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
+/// The most pieces of a layer looked at to be put together.
+const MOST_STITCHED: usize = 200;
+
+/// `rings` with those that share a whole edge put together, so that no seam shows between them.
+pub fn stitched(rings: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
+    if rings.len() > MOST_STITCHED {
+        return rings;
+    }
+    let turned = |r: Vec<P2>| if geom::area(&r) < 0.0 { r.into_iter().rev().collect() } else { r };
+    let mut out: Vec<Vec<P2>> = Vec::new();
+    for ring in rings {
+        let mut ring: Vec<P2> = turned(ring);
+        while let Some((at, both)) = out.iter().enumerate().find_map(|(i, o)| Some((i, stitch(o, &ring)?))) {
+            out.swap_remove(at);
+            ring = both;
+        }
+        out.push(ring);
+    }
+    out
+}
+
+/// Two rings that turn one way as one, where they share a whole edge.
+fn stitch(a: &[P2], b: &[P2]) -> Option<Vec<P2>> {
+    let same = |p: P2, q: P2| p.dist(q) < ON;
+    let (i, j) = geom::ring_edges(a).enumerate().find_map(|(i, (p, q))| {
+        let j = geom::ring_edges(b).position(|(r, s)| same(p, s) && same(q, r))?;
+        Some((i, j))
+    })?;
+    // Round `a` from the edge's end to its start, then round `b` between them.
+    let round = a.iter().cycle().skip(i + 1).take(a.len());
+    let all: Vec<P2> = round.chain(b.iter().cycle().skip(j + 2).take(b.len().checked_sub(2)?)).copied().collect();
+    let n = all.len();
+    let bends = |k: usize| {
+        let (Some(p), Some(q), Some(r)) = (all.get((k + n - 1) % n), all.get(k), all.get((k + 1) % n)) else { return false };
+        geom::dist_to_segment(*q, *p, *r) > 1e-3
+    };
+    let ring: Vec<P2> = (0..n).filter(|k| bends(*k)).filter_map(|k| all.get(k)).copied().collect();
+    ((geom::area(&ring) - geom::area(a) - geom::area(b)).abs() < 1.0).then_some(ring)
+}
+
 /// The stretches of `ring`'s edges that lie against one of `others`, joined end to end.
-fn against(ring: &[P2], others: &[&[P2]]) -> Vec<Vec<P2>> {
+pub fn against(ring: &[P2], others: &[&[P2]]) -> Vec<Vec<P2>> {
     let ccw = geom::area(ring) > 0.0;
     let mut runs: Vec<Vec<P2>> = Vec::new();
     for (a, b) in geom::ring_edges(ring) {
@@ -509,5 +628,21 @@ impl End {
         made.extend(rest);
         made.dedup_by(|a, b| a.dist(*b) < 1e-6);
         (made.len() >= 3 && geom::area(&made) * geom::area(ring) > 0.0).then_some(made)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_that_share_an_edge_are_one_and_others_stay() {
+        let part = |x: f64, w: f64| vec![P2(x, 0.0), P2(x + w, 0.0), P2(x + w, 10.0), P2(x, 10.0)];
+        let mut back = part(30.0, 5.0);
+        back.reverse();
+        let made = stitched(vec![part(0.0, 10.0), back, part(10.0, 20.0), part(50.0, 5.0)]);
+        let mut areas: Vec<(usize, f64)> = made.iter().map(|r| (r.len(), geom::area(r))).collect();
+        areas.sort_by(|a, b| a.1.total_cmp(&b.1));
+        assert_eq!(areas, [(4, 50.0), (4, 350.0)]);
     }
 }
