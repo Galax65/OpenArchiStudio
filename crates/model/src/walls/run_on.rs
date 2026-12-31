@@ -81,11 +81,16 @@ pub struct Stratum {
 pub fn strata(m: &Model, id: Id, index: Option<&Index>, shown: &dyn Fn(Id) -> bool) -> Option<Vec<Stratum>> {
     let w = m.wall(id).filter(|w| takes(m, w))?;
     let (base, top) = (m.base_z(w), m.top_z(w));
-    let thickest = m.types.wall.values().map(|t| t.thickness).filter(|t| t.is_finite()).fold(0.0, f64::max);
+    let thickest = index.map_or_else(|| m.wall_index().thickest(), Index::thickest);
     let reach = geom::ring_box(&outline_at_in(m, id, index, (base + top) / 2.0), thickest);
     let mut heights = vec![base, top];
+    let combination = index.map_or(0, |i| i.combination);
     for other in m.lookup().walls_near_at(&[(reach, base, top)], thickest + 1.0) {
         let Some(o) = m.wall(other).filter(|o| other != id && takes(m, o)) else { continue };
+        // Walls excluded by intersection group cannot split this wall into additional strata.
+        if !m.layers_join(combination, id, other) {
+            continue;
+        }
         heights.extend([m.base_z(o), m.top_z(o)]);
         let axis = o.axis();
         for e in m.lookup().referrers(&m.guid(other)).filter_map(|k| m.elements.get(k)) {
@@ -129,7 +134,7 @@ pub fn strata(m: &Model, id: Id, index: Option<&Index>, shown: &dyn Fn(Id) -> bo
     Some(out)
 }
 
-/// [`strata`] of the model whole, kept until the elements, the types or the materials change.
+/// [`strata`] of the model whole, kept until elements, types, materials or project layers change.
 pub fn strata_kept(m: &Model, id: Id, index: Option<&Index>) -> std::sync::Arc<Vec<Stratum>> {
     let combination = index.map_or(0, |i| i.combination);
     m.derived.wall_strata(m, (id, combination), || strata(m, id, index, &|_| true).unwrap_or_default())
@@ -158,8 +163,8 @@ pub fn skins(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(Id
     let reach = round(&own)?;
     let combination = index.map_or(0, |i| i.combination);
     let mut others: Vec<Skin> = Vec::new();
-    // The lookup finds walls by their location lines, whose faces may be a wall's thickness away.
-    let thickest = m.types.wall.values().map(|t| t.thickness).filter(|t| t.is_finite()).fold(0.0, f64::max);
+    // The lookup finds location lines. A reference offset can put a face more than a wall's thickness away.
+    let thickest = index.map_or_else(|| m.wall_index().thickest(), Index::thickest);
     for other in m.lookup().walls_near_at(&[(reach, m.base_z(w), m.top_z(w))], thickest + 1.0) {
         let Some(o) = m.wall(other).filter(|o| other != id && m.base_z(o) <= z && z < m.top_z(o) && takes(m, o)) else { continue };
         if !shown(other) || !m.layers_join(combination, id, other) {

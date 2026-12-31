@@ -876,23 +876,47 @@ type KeptFar = (
 /// A wall's framing as [`crate::framing::wall`] answers it.
 type Framed = Result<Option<Arc<crate::framing::Framing>>, String>;
 
-/// The elements' token and version, the types and materials, and each wall's lines.
-type KeptLines = (
-    u64,
-    u64,
-    crate::shared::Identity<crate::model::Types>,
-    crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
-    HashMap<crate::model::Id, LayerLines>,
-);
+/// Wall ends depend on layer membership and intersection groups even when the combination's number stays the same.
+struct WallLayers<K, V> {
+    elements: (u64, u64),
+    types: crate::shared::Identity<crate::model::Types>,
+    materials: crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
+    layers: crate::shared::Identity<crate::project_layers::Book>,
+    entries: HashMap<K, Arc<V>>,
+}
 
-/// As [`KeptLines`], each wall's strata.
-type KeptStrata = (
-    u64,
-    u64,
-    crate::shared::Identity<crate::model::Types>,
-    crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
-    HashMap<(crate::model::Id, u32), Strata>,
-);
+impl<K: Eq + std::hash::Hash, V> WallLayers<K, V> {
+    fn get(cache: &Mutex<Option<Self>>, m: &crate::model::Model, key: K, make: impl FnOnce() -> V) -> Arc<V> {
+        let elements = m.elements.state();
+        let current = |k: &Self| {
+            k.elements == elements && k.types.is_of(&m.types) && k.materials.is_of(&m.materials) && k.layers.is_of(&m.project_layers)
+        };
+        if let Ok(now) = cache.lock()
+            && let Some(value) = now.as_ref().filter(|k| current(k)).and_then(|k| k.entries.get(&key))
+        {
+            return Arc::clone(value);
+        }
+        let made = Arc::new(make());
+        if let Ok(mut now) = cache.lock() {
+            if !now.as_ref().is_some_and(current) {
+                *now = Some(Self {
+                    elements,
+                    types: m.types.identity(),
+                    materials: m.materials.identity(),
+                    layers: m.project_layers.identity(),
+                    entries: HashMap::new(),
+                });
+            }
+            if let Some(kept) = now.as_mut() {
+                kept.entries.insert(key, Arc::clone(&made));
+            }
+        }
+        made
+    }
+}
+
+type KeptLines = WallLayers<Id, Vec<Vec<crate::geom::P2>>>;
+type KeptStrata = WallLayers<(Id, u32), Vec<crate::walls::run_on::Stratum>>;
 
 type Strata = Arc<Vec<crate::walls::run_on::Stratum>>;
 
@@ -1208,57 +1232,24 @@ impl Derived {
         made
     }
 
-    /// Wall `id`'s layer lines in `m`, worked out by `make` and kept until the elements, the types or the materials change.
+    /// Wall `id`'s layer lines in `m`, kept while its [`WallLayers`] inputs stay the same.
     pub(crate) fn layer_lines(
         &self,
         m: &crate::model::Model,
         id: crate::model::Id,
         make: impl FnOnce() -> Vec<Vec<crate::geom::P2>>,
     ) -> LayerLines {
-        let state = m.elements.state();
-        let of = |k: &KeptLines| (k.0, k.1) == state && k.2.is_of(&m.types) && k.3.is_of(&m.materials);
-        if let Ok(now) = self.layer_lines.lock()
-            && let Some(kept) = now.as_ref().filter(|k| of(k))
-            && let Some(lines) = kept.4.get(&id)
-        {
-            return Arc::clone(lines);
-        }
-        let made = Arc::new(make());
-        if let Ok(mut now) = self.layer_lines.lock() {
-            if !now.as_ref().is_some_and(of) {
-                *now = Some((state.0, state.1, m.types.identity(), m.materials.identity(), HashMap::new()));
-            }
-            if let Some(kept) = now.as_mut() {
-                kept.4.insert(id, Arc::clone(&made));
-            }
-        }
-        made
+        KeptLines::get(&self.layer_lines, m, id, make)
     }
 
-    /// What `make` works out of a wall's layers in `m`, under `key`, kept until the elements, the types or the materials change.
+    /// What `make` works out of a wall's layers in `m`, by wall and layer combination.
     pub(crate) fn wall_strata(
         &self,
         m: &crate::model::Model,
         key: (crate::model::Id, u32),
         make: impl FnOnce() -> Vec<crate::walls::run_on::Stratum>,
     ) -> Strata {
-        let state = m.elements.state();
-        let of = |k: &KeptStrata| (k.0, k.1) == state && k.2.is_of(&m.types) && k.3.is_of(&m.materials);
-        if let Ok(now) = self.strata.lock()
-            && let Some(strata) = now.as_ref().filter(|k| of(k)).and_then(|k| k.4.get(&key))
-        {
-            return Arc::clone(strata);
-        }
-        let made = Arc::new(make());
-        if let Ok(mut now) = self.strata.lock() {
-            if !now.as_ref().is_some_and(of) {
-                *now = Some((state.0, state.1, m.types.identity(), m.materials.identity(), HashMap::new()));
-            }
-            if let Some(kept) = now.as_mut() {
-                kept.4.insert(key, Arc::clone(&made));
-            }
-        }
-        made
+        KeptStrata::get(&self.strata, m, key, make)
     }
 
     /// Let go of the kept plans, tables, anchors, tags and framing: what a model on its way into the undo history need not carry.

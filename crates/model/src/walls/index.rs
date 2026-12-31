@@ -181,7 +181,7 @@ impl Index {
     }
 
     /// The greatest wall thickness or distance from the axis to a face, 0 with none.
-    fn thickest(&self) -> f64 {
+    pub(super) fn thickest(&self) -> f64 {
         self.thicknesses.keys().next_back().map_or(0.0, |b| f64::from_bits(*b))
     }
 

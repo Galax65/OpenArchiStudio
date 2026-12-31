@@ -120,6 +120,25 @@ fn a_stronger_core_runs_through_the_other_walls_skins_in_3d() {
 }
 
 #[test]
+fn changing_intersection_groups_refreshes_cached_wall_joins() {
+    let (mut s, host, stem) = tee(3000.0);
+    let m = s.model_mut();
+    let index = walls::Index::new(m);
+    let layer = m.project_layer(host);
+    let strata = |m: &openarchistudio_core::model::Model| walls::run_on::strata_kept(m, stem, Some(&index));
+    let joined = strata(m);
+    assert!(!joined.is_empty());
+    assert!(std::sync::Arc::ptr_eq(&joined, &strata(m)));
+    let lines = walls::layer_lines_kept(m, stem);
+    m.project_layers.catalogue.combinations.entry(0).or_default().set_intersection_group(layer, 0);
+    assert!(strata(m).is_empty());
+    assert_eq!(*walls::layer_lines_kept(m, stem), walls::layer_lines(m, stem));
+    assert!(!std::sync::Arc::ptr_eq(&lines, &walls::layer_lines_kept(m, stem)));
+    m.project_layers.catalogue.combinations.entry(0).or_default().set_intersection_group(layer, 1);
+    assert!(!strata(m).is_empty());
+}
+
+#[test]
 fn only_as_high_as_the_other_wall_stands() {
     let (s, host, stem) = tee(1200.0);
     let made = made(&s);
