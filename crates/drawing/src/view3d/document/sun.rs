@@ -90,8 +90,8 @@ impl Map {
         if map.faces.is_empty() {
             return None;
         }
-        for j in 0..2 {
-            map.cell[j] = SIDE as f64 / (high[j] - map.min[j]).max(1.);
+        for (j, upper) in high.iter().take(2).enumerate() {
+            map.cell[j] = SIDE as f64 / (upper - map.min[j]).max(1.);
         }
         for (i, face) in map.faces.iter().enumerate() {
             let [x0, y0, x1, y1] = map.rect(&face.p);
