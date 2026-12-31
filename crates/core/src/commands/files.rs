@@ -225,7 +225,8 @@ fn read_archicad(s: &Session, path: &Path, command: &str) -> Result<(Arc<Model>,
     for element in imported.model.elements.values() {
         *counts.entry(element.category()).or_default() += 1;
     }
-    let reply = json!({"path": path, "name": imported.model.name, "format": ext(path).to_ascii_uppercase(), "elements": counts,
+    let start = imported.start.and_then(|g| imported.model.elements.id(g));
+    let reply = json!({"path": path, "name": imported.model.name, "start": start, "format": ext(path).to_ascii_uppercase(), "elements": counts,
         "proxies": imported.proxies, "skipped_drawings": imported.skipped_drawings,
         "skipped_elements": imported.skipped_elements, "compatibility": imported.compatibility});
     Ok((imported.model, reply))
@@ -1387,6 +1388,7 @@ fn archicad_project_extensions_open_unsaved_and_insert_without_writing_the_sourc
             let mut source = Session::new();
             source.execute("wall", &json!({"points":[[0, 0], [4000, 0]]}))?;
             Ok(crate::engine::Imported {
+                start: Some(source.model.guid(100001)),
                 model: source.model,
                 proxies: 0,
                 skipped_drawings: 1,
@@ -1397,6 +1399,7 @@ fn archicad_project_extensions_open_unsaved_and_insert_without_writing_the_sourc
         let opened = s.execute("open", &params).unwrap();
         assert_eq!(opened["format"], format);
         assert_eq!(opened["elements"]["wall"], 1);
+        assert_eq!(opened["start"], 100001);
         assert!(s.path.is_none() && s.dirty());
         assert!(s.execute("save", &params).unwrap_err().contains("read-only"));
         let mut into = Session::new();

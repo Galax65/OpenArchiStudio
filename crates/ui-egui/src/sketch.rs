@@ -152,6 +152,15 @@ pub struct Sketch {
     pub(crate) chain_active: bool,
 }
 
+impl Sketch {
+    /// Whether it draws a new floor, ceiling, roof or shaft with no line down yet: only the tool taken up so far.
+    pub(crate) fn waits_for_its_first_line(&self) -> bool {
+        use crate::contour::ContourTarget::{Ceiling, Floor, Roof, Shaft};
+        self.lines.is_empty()
+            && matches!(&self.of, Of::Contour(draft) if matches!(draft.target, Floor { .. } | Ceiling { .. } | Roof { .. } | Shaft { .. }))
+    }
+}
+
 /// How many changes of a sketch Ctrl+Z can take back.
 const UNDO: usize = 100;
 
