@@ -6771,6 +6771,12 @@ impl BimApp {
             if big_button(ui, Icon::Materials, "Materials", self.materials_dialog.is_some(), tip).clicked() {
                 self.materials_dialog = Some(materials::MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref()));
             }
+            let tip = msg!(
+                "Building Materials: what the layers of walls, floors and roofs are built of, and the priority that says which goes through where they meet"
+            );
+            if big_button(ui, Icon::Materials, "Building Materials", self.constructions.is_some(), tip).clicked() {
+                self.constructions = Some(constructions::Dialog::new(&self.session.model));
+            }
             let tip = msg!("Add a saved material or object to this project");
             if big_button(ui, Icon::Favorite, "Favorites", self.favorites_dialog.is_some(), tip).clicked() {
                 self.open_favorites();

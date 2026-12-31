@@ -671,6 +671,13 @@ impl Reflectance {
     }
 }
 
+impl BuildingMaterial {
+    /// One not described yet, showing the surface `finish`: a priority in the middle of the scale, drawn with the first pen on paper.
+    pub fn new(finish: String) -> Self {
+        Self { finish, priority: 500, foreground: 1, background: -1, collisions: true, ..Self::default() }
+    }
+}
+
 impl Material {
     pub fn follow_finish(&mut self, finish: &Self) {
         self.color = finish.color;

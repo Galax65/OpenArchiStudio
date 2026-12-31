@@ -5,6 +5,22 @@ with New (Custom or Standard Color), Duplicate, Delete, a search and a star on e
 each switch between Pattern and Image. The
 right is its cube and its parameters. Every change is a `material` command.
 
+## Surfaces and building materials
+
+A material is a **surface**, how things look, until its `Material::building` (`BuildingMaterial`) makes it a **building material**, what
+a layer is built of. A building material has an intersection priority (0 to 999, the higher goes through where elements meet), and its
+colour, texture and surface patterns are those of the surface its `finish` names (`Material::follow_finish`). A surface has no priority.
+
+The `material` command's `building` merges over what the material has. A surface given one with no `finish` keeps its look: the command
+adds a surface of that look, named after it (`Brick (Surface)`), and whatever showed the material shows that surface. The starter
+materials are surfaces.
+
+- **Materials** lists both. A building material's row ends with its priority; Make Building Material gives a surface one. What comes from
+  its surface is greyed, with a link to the surface. Options > Element Attributes > Surfaces… opens the same window as **Surfaces**, with
+  Surfaces only ticked (`MaterialsDialog::surfaces`).
+- **Building Materials** (`crates/ui-egui/src/constructions.rs`) edits the building materials alone, as one undo step.
+- **Edit Type** lists the building materials before the surfaces for a layer, and shows each layer's priority, a dash where it has none.
+
 ## Patterns
 
 A material's surface and its cut each show a **foreground** over a **background** (`Material::surface`, `cut`, `surface_pattern`,

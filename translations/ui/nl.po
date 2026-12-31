@@ -88,6 +88,10 @@ msgstr ""
 msgid "0 makes a flat face"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "0 to 999: where elements meet, the higher one goes through"
+msgstr ""
+
 #: crates/ui-egui/src/cowork.rs
 msgid "0.0.0.0 listens on every address of this machine's. From outside this network, guests need the port forwarded to it, which is for you to set up."
 msgstr "0.0.0.0 luistert op elk adres van deze machine. Van buiten dit netwerk moeten gasten de poort ernaartoe doorsturen, wat je zelf instelt."
@@ -759,6 +763,10 @@ msgstr "Een station"
 #: crates/ui-egui/src/properties.rs
 msgid "A structural grid near the cursor lends its own line and direction; off, grids cast nothing"
 msgstr "Een constructief stramien bij de cursor geeft zijn eigen lijn en richting door; uit, stramienen projecteren niets"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A surface: no priority"
+msgstr ""
 
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-rune/src/object/sketch/finish.rs
@@ -3470,6 +3478,10 @@ msgstr "Vermogensbehoefte van het gebouw"
 msgid "Building Materials"
 msgstr ""
 
+#: crates/ui-egui/src/lib.rs
+msgid "Building Materials: what the layers of walls, floors and roofs are built of, and the priority that says which goes through where they meet"
+msgstr ""
+
 #: crates/ui-egui/src/archicad.rs
 msgid "Building Materials…"
 msgstr ""
@@ -4523,6 +4535,10 @@ msgstr ""
 #: crates/ui-egui/src/dialog.rs
 msgid "Choose folder"
 msgstr "Map kiezen"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Choose from Materials…"
+msgstr ""
 
 #: crates/ui-egui/src/browser_org.rs
 msgid "Choose how to group each tree independently."
@@ -11842,6 +11858,10 @@ msgstr "Geef een API-sleutel op in de instellingen van de assistent, of stel {} 
 msgid "Give each material a unique name."
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "Give it a priority where elements meet. It keeps its look, as a surface of its own"
+msgstr ""
+
 #: crates/ui-egui/src/site/mod.rs
 msgid "Give the area first: the query is made from its box."
 msgstr "Geef eerst het gebied op: de query wordt opgebouwd uit de omhullende rechthoek ervan."
@@ -13763,6 +13783,10 @@ msgstr "Items, één per regel:"
 msgid "Its Project Base Point on this project's, turned as the two base points are"
 msgstr "Het projectbasispunt ervan op dat van dit project, gedraaid zoals de twee basispunten staan"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Its colour, texture and surface patterns are this surface's"
+msgstr ""
+
 #: crates/ui-egui/src/cad.rs
 #: crates/ui-egui/src/clouds.rs
 msgid "Its coordinates are the site's (a survey's): it goes where the active location puts them, turned to match"
@@ -15399,6 +15423,10 @@ msgstr "Adaptief maken"
 #: crates/ui-egui/src/editor/document.rs
 msgid "Make Adaptive: the points selected become placement points, numbered in the order selected; adaptive already, they go back to reference points"
 msgstr "Adaptief maken: de geselecteerde punten worden plaatsingspunten, genummerd in de volgorde van selectie; zijn ze al adaptief, dan worden ze weer referentiepunten"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Make Building Material"
+msgstr ""
 
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Make Button"
@@ -17446,6 +17474,10 @@ msgstr "Geen printers"
 msgid "No printers: {}"
 msgstr "Geen printers: {}"
 
+#: crates/ui-egui/src/properties.rs
+msgid "No priority"
+msgstr ""
+
 #: crates/ui-egui/src/start.rs
 msgid "No recent projects yet"
 msgstr "Nog geen recente projecten"
@@ -17694,6 +17726,10 @@ msgstr "Niet geladen"
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Not a binding: \"{}\""
 msgstr "Geen binding: \"{}\""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Not a building material: in Materials, Make Building Material gives it a priority"
+msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Not a key: \"{}\""
@@ -18805,6 +18841,10 @@ msgstr "Opties:"
 #: crates/ui-rune/src/object/dialogs/param.rs
 msgid "Or a heading of its own:"
 msgstr "Of een eigen kop:"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Or make one of a material the project has: pick it in Materials, then Make Building Material."
+msgstr ""
 
 #: crates/ui-egui/src/classification.rs
 msgid "Or paste an answer:"
@@ -21186,6 +21226,10 @@ msgstr "Afdrukset {} opgeslagen."
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Priority"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Priority {}"
 msgstr ""
 
 #: crates/ui-egui/src/settings.rs
@@ -26898,8 +26942,21 @@ msgstr "Oppervlak, {}"
 msgid "Surface, {}°"
 msgstr "Oppervlak, {}°"
 
+#: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/properties.rs
+msgid "Surfaces"
+msgstr ""
+
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Surfaces and materials"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Surfaces are how things look; building materials, which have a priority, are left out"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Surfaces only"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
@@ -31467,6 +31524,10 @@ msgstr "Waar komen de geplakte elementen?"
 msgid "Where elements are outside the project's codes, and each discipline's code: choose it, lay amendments over it and change a rule for this project. A table or a list is shown here, not edited."
 msgstr "Waar elementen niet aan de bouwvoorschriften van het project voldoen, en het bouwvoorschrift van elke discipline: kies het, leg er aanvullingen over en wijzig een regel voor dit project. Een tabel of lijst wordt hier getoond, niet bewerkt."
 
+#: crates/ui-egui/src/properties.rs
+msgid "Where elements meet, the layer with the higher priority goes through"
+msgstr ""
+
 #: crates/ui-egui/src/clouds.rs
 msgid "Where its file's coordinates put it, as the survey placed it"
 msgstr "Waar de coördinaten van het bestand het plaatsen, zoals de opmeting het plaatste"
@@ -34331,6 +34392,10 @@ msgstr "{}: `{}` is geen lengte"
 #: crates/ui-rune/src/object/dialogs/param.rs
 msgid "{}: `{}` isn't a number"
 msgstr "{}: `{}` is geen getal"
+
+#: crates/ui-egui/src/materials.rs
+msgid "{}: building material, priority {}"
+msgstr ""
 
 #: crates/ui-rune/src/tooling.rs
 msgid "{}: click a face of a mass."

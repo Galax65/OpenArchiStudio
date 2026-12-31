@@ -88,6 +88,10 @@ msgstr ""
 msgid "0 makes a flat face"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "0 to 999: where elements meet, the higher one goes through"
+msgstr ""
+
 #: crates/ui-egui/src/cowork.rs
 msgid "0.0.0.0 listens on every address of this machine's. From outside this network, guests need the port forwarded to it, which is for you to set up."
 msgstr ""
@@ -775,6 +779,10 @@ msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "A structural grid near the cursor lends its own line and direction; off, grids cast nothing"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "A surface: no priority"
 msgstr ""
 
 #: crates/ui-egui/src/editor/sketch.rs
@@ -3502,7 +3510,13 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/lang.rs
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Building Materials"
+msgstr ""
+
+#: crates/ui-egui/src/lib.rs
+msgid "Building Materials: what the layers of walls, floors and roofs are built of, and the priority that says which goes through where they meet"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
@@ -4560,6 +4574,10 @@ msgstr ""
 
 #: crates/ui-egui/src/dialog.rs
 msgid "Choose folder"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Choose from Materials…"
 msgstr ""
 
 #: crates/ui-egui/src/browser_org.rs
@@ -11988,6 +12006,10 @@ msgstr ""
 msgid "Give each material a unique name."
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+msgid "Give it a priority where elements meet. It keeps its look, as a surface of its own"
+msgstr ""
+
 #: crates/ui-egui/src/site/mod.rs
 msgid "Give the area first: the query is made from its box."
 msgstr ""
@@ -13778,6 +13800,7 @@ msgid "Intersection of Morphs"
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
+#: crates/ui-egui/src/materials.rs
 msgid "Intersection priority"
 msgstr ""
 
@@ -13929,6 +13952,10 @@ msgstr ""
 
 #: crates/ui-egui/src/links.rs
 msgid "Its Project Base Point on this project's, turned as the two base points are"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Its colour, texture and surface patterns are this surface's"
 msgstr ""
 
 #: crates/ui-egui/src/cad.rs
@@ -15575,6 +15602,10 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 msgid "Make Adaptive: the points selected become placement points, numbered in the order selected; adaptive already, they go back to reference points"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Make Building Material"
 msgstr ""
 
 #: crates/ui-egui/src/pyaddins.rs
@@ -17642,6 +17673,10 @@ msgstr ""
 msgid "No printers: {}"
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
+msgid "No priority"
+msgstr ""
+
 #: crates/ui-egui/src/start.rs
 msgid "No recent projects yet"
 msgstr ""
@@ -17890,6 +17925,10 @@ msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Not a binding: \"{}\""
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Not a building material: in Materials, Make Building Material gives it a priority"
 msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
@@ -19012,6 +19051,10 @@ msgstr ""
 #: crates/ui-egui/src/editor/types_dialog.rs
 #: crates/ui-rune/src/object/dialogs/param.rs
 msgid "Or a heading of its own:"
+msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Or make one of a material the project has: pick it in Materials, then Make Building Material."
 msgstr ""
 
 #: crates/ui-egui/src/classification.rs
@@ -21409,7 +21452,12 @@ msgid "Print set {} saved."
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Priority"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Priority {}"
 msgstr ""
 
 #: crates/ui-egui/src/settings.rs
@@ -27213,8 +27261,21 @@ msgstr ""
 msgid "Surface, {}°"
 msgstr ""
 
+#: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/properties.rs
+msgid "Surfaces"
+msgstr ""
+
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Surfaces and materials"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Surfaces are how things look; building materials, which have a priority, are left out"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Surfaces only"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
@@ -31818,6 +31879,10 @@ msgstr ""
 msgid "Where elements are outside the project's codes, and each discipline's code: choose it, lay amendments over it and change a rule for this project. A table or a list is shown here, not edited."
 msgstr ""
 
+#: crates/ui-egui/src/properties.rs
+msgid "Where elements meet, the layer with the higher priority goes through"
+msgstr ""
+
 #: crates/ui-egui/src/clouds.rs
 msgid "Where its file's coordinates put it, as the survey placed it"
 msgstr ""
@@ -34702,6 +34767,10 @@ msgstr ""
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-rune/src/object/dialogs/param.rs
 msgid "{}: `{}` isn't a number"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "{}: building material, priority {}"
 msgstr ""
 
 #: crates/ui-rune/src/tooling.rs

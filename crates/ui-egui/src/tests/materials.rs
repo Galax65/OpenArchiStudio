@@ -302,3 +302,132 @@ fn materials_screenshots() {
         }
     }
 }
+
+#[test]
+fn a_material_of_the_project_is_made_a_building_material_and_given_a_priority() {
+    let mut h = app(BOX);
+    open_materials(&mut h);
+    press(&mut h, "Brick");
+    assert!(h.query_by_role_and_label(Role::SpinButton, "Intersection priority").is_none(), "a surface has none");
+    press(&mut h, "Make Building Material");
+    let building = |h: &Harness<BimApp>| h.state().session.model.materials["Brick"].building.clone().unwrap();
+    assert_eq!(building(&h).priority, 500);
+    // The list says which are building materials, and their priority.
+    assert!(h.query_by_label("Brick: building material, priority 500").is_some());
+    assert!(h.query_by_label("Brick (Surface): building material, priority 500").is_none());
+    let field = h.get_by_role_and_label(Role::SpinButton, "Intersection priority");
+    field.focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_role_and_label(Role::SpinButton, "Intersection priority").type_text("720");
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(building(&h).priority, 720, "{}", h.state().status.text);
+    // Its look is its surface's: one click away.
+    press(&mut h, "Brick (Surface)");
+    assert!(h.query_by_label("Make Building Material").is_some());
+}
+
+#[test]
+fn surfaces_opens_a_window_of_that_name_with_the_surfaces_alone() {
+    let mut h = app(BOX);
+    h.state_mut().run("material", json!({"name": "Brick", "building": {"priority": 700}}));
+    let model = h.state().session.model.clone();
+    h.state_mut().materials_dialog = Some(crate::materials::MaterialsDialog::surfaces(&model, None));
+    h.run();
+    assert!(h.query_by_role_and_label(Role::Window, "Surfaces").is_some() || h.query_by_label("Surfaces").is_some());
+    assert!(h.query_by_label("Brick").is_none() && h.query_by_label("Brick (Surface)").is_some());
+    pick(&mut h, Role::CheckBox, "Surfaces only");
+    assert!(h.query_by_label("Brick").is_some() && h.query_by_label("Materials").is_some());
+    // Leaving the building materials out picks the surface of the one picked.
+    press(&mut h, "Brick");
+    pick(&mut h, Role::CheckBox, "Surfaces only");
+    assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").value().as_deref(), Some("Brick (Surface)"));
+}
+
+#[test]
+fn building_materials_keeps_a_cut_drawn_in_code_and_shows_each_priority() {
+    let mut h = app(BOX);
+    h.state_mut().run("material", json!({"name": "Brick", "building": {"priority": 700}}));
+    let cut = h.state().session.model.materials["Brick"].cut;
+    assert_ne!(cut, openarchistudio_core::model::Pattern::None);
+    let model = h.state().session.model.clone();
+    h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
+    h.run();
+    assert!(h.query_by_label("700").is_some(), "the number is in the row");
+    type_into(&mut h, "Name", "Clay brick");
+    press(&mut h, "OK");
+    let m = &h.state().session.model.materials["Clay brick"];
+    assert_eq!((m.cut, m.building.as_ref().map(|b| b.priority)), (cut, Some(700)));
+}
+
+#[test]
+fn building_materials_with_none_leads_to_the_projects_materials() {
+    let mut h = app(BOX);
+    let model = h.state().session.model.clone();
+    h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
+    h.run();
+    press(&mut h, "Choose from Materials…");
+    assert!(h.state().constructions.is_none() && h.state().materials_dialog.is_some());
+}
+
+#[test]
+fn edit_type_tells_building_materials_from_surfaces() {
+    let mut h = wide(BOX);
+    h.state_mut().run("material", json!({"name": "Brick", "building": {"priority": 700}}));
+    let layers = json!([{"function": "structure", "material": "Brick", "thickness": 200},
+        {"function": "finish", "material": "Plaster", "thickness": 15}]);
+    let id = h.state().session.model.elements.iter().find(|(_, e)| e.category() == "wall").map(|(id, _)| *id).unwrap();
+    let wall = h.state().session.model.wall(id).unwrap().type_name.clone();
+    h.state_mut().run("type", json!({"category": "wall", "name": wall, "layers": layers}));
+    h.state_mut().selection = vec![id];
+    h.run();
+    press(&mut h, "Edit Type");
+    assert!(h.query_by_label("Priority 700").is_some());
+    assert!(h.query_by_label("No priority").is_some(), "a surface has none, and the row says so");
+}
+
+/// The windows that tell building materials from surfaces, light and dark: `OPENARCHISTUDIO_MATERIALS_DUMP` names the folder.
+#[test]
+fn pictures_of_the_material_windows() {
+    let Some(folder) = std::env::var_os("OPENARCHISTUDIO_MATERIALS_DUMP") else { return };
+    let folder = std::path::PathBuf::from(folder);
+    for (dark, look) in [(false, "light"), (true, "dark")] {
+        let mut h = wide(BOX);
+        if dark {
+            h.ctx.set_theme(egui::Theme::Dark);
+        }
+        let shot = |h: &mut Harness<BimApp>, name: &str| {
+            h.run();
+            h.render().unwrap().save(folder.join(format!("{name}-{look}.png"))).unwrap();
+        };
+        let empty = h.state().session.model.clone();
+        h.state_mut().constructions = Some(crate::constructions::Dialog::new(&empty));
+        shot(&mut h, "building-materials-none");
+        h.state_mut().constructions = None;
+        for (name, priority) in [("Brick", 700), ("Concrete", 900), ("Insulation", 300)] {
+            h.state_mut().run("material", json!({"name": name, "building": {"priority": priority}}));
+        }
+        let model = h.state().session.model.clone();
+        h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
+        shot(&mut h, "building-materials");
+        h.state_mut().constructions = None;
+        open_materials(&mut h);
+        press(&mut h, "Brick");
+        shot(&mut h, "materials");
+        pick(&mut h, Role::CheckBox, "Surfaces only");
+        shot(&mut h, "surfaces");
+        h.state_mut().materials_dialog = None;
+        let id = model.elements.iter().find(|(_, e)| e.category() == "wall").map(|(id, _)| *id).unwrap();
+        let wall = model.wall(id).unwrap().type_name.clone();
+        let layers = json!([{"function": "structure", "material": "Brick", "thickness": 200},
+            {"function": "finish", "material": "Plaster", "thickness": 15}]);
+        h.state_mut().run("type", json!({"category": "wall", "name": wall, "layers": layers}));
+        h.state_mut().selection = vec![id];
+        h.run();
+        press(&mut h, "Edit Type");
+        shot(&mut h, "edit-type");
+        h.get_all_by_role_and_label(Role::ComboBox, "Material").next().unwrap().click();
+        shot(&mut h, "edit-type-list");
+    }
+}

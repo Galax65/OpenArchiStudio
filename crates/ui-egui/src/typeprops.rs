@@ -15,7 +15,7 @@ use crate::properties::{combo, group_header};
 use crate::style::{dialog_room, dialog_row, pal, semibold};
 
 /// Every Type Properties dialog's width, so that each looks the same, and a layered type's layers fit.
-pub(crate) const WIDTH: f32 = 580.0;
+pub(crate) const WIDTH: f32 = 634.0;
 
 /// How tall a row of the table is.
 const ROW: f32 = 26.0;

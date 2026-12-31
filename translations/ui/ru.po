@@ -88,6 +88,10 @@ msgstr "Укажите 0, чтобы группировать по полном�
 msgid "0 makes a flat face"
 msgstr "0 — плоская грань"
 
+#: crates/ui-egui/src/materials.rs
+msgid "0 to 999: where elements meet, the higher one goes through"
+msgstr ""
+
 #: crates/ui-egui/src/cowork.rs
 msgid "0.0.0.0 listens on every address of this machine's. From outside this network, guests need the port forwarded to it, which is for you to set up."
 msgstr "Адрес 0.0.0.0 включает прослушивание на всех адресах компьютера. Для подключения гостей извне сети потребуется настроить переадресацию порта."
@@ -759,6 +763,10 @@ msgstr "Положение сечения"
 #: crates/ui-egui/src/properties.rs
 msgid "A structural grid near the cursor lends its own line and direction; off, grids cast nothing"
 msgstr "Рядом с курсором появляется направляющая вдоль координационной оси. Если выключить параметр, оси не будут создавать направляющие"
+
+#: crates/ui-egui/src/materials.rs
+msgid "A surface: no priority"
+msgstr ""
 
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-rune/src/object/sketch/finish.rs
@@ -3470,6 +3478,10 @@ msgstr "Расчётная нагрузка здания"
 msgid "Building Materials"
 msgstr "Строительные материалы"
 
+#: crates/ui-egui/src/lib.rs
+msgid "Building Materials: what the layers of walls, floors and roofs are built of, and the priority that says which goes through where they meet"
+msgstr ""
+
 #: crates/ui-egui/src/archicad.rs
 msgid "Building Materials…"
 msgstr "Строительные материалы…"
@@ -4523,6 +4535,10 @@ msgstr "Рабочая плоскость вида не принадлежит �
 #: crates/ui-egui/src/dialog.rs
 msgid "Choose folder"
 msgstr "Выберите папку"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Choose from Materials…"
+msgstr ""
 
 #: crates/ui-egui/src/browser_org.rs
 msgid "Choose how to group each tree independently."
@@ -11842,6 +11858,10 @@ msgstr "Введите ключ API в настройках ассистента
 msgid "Give each material a unique name."
 msgstr "Введите уникальное имя для каждого материала."
 
+#: crates/ui-egui/src/materials.rs
+msgid "Give it a priority where elements meet. It keeps its look, as a surface of its own"
+msgstr ""
+
 #: crates/ui-egui/src/site/mod.rs
 msgid "Give the area first: the query is made from its box."
 msgstr "Сначала задайте область. Её границы определяют запрос."
@@ -13763,6 +13783,10 @@ msgstr "По одному элементу в строке:"
 msgid "Its Project Base Point on this project's, turned as the two base points are"
 msgstr "Совместить базовые точки проектов с учётом их поворота"
 
+#: crates/ui-egui/src/materials.rs
+msgid "Its colour, texture and surface patterns are this surface's"
+msgstr ""
+
 #: crates/ui-egui/src/cad.rs
 #: crates/ui-egui/src/clouds.rs
 msgid "Its coordinates are the site's (a survey's): it goes where the active location puts them, turned to match"
@@ -15399,6 +15423,10 @@ msgstr "Сделать адаптивным"
 #: crates/ui-egui/src/editor/document.rs
 msgid "Make Adaptive: the points selected become placement points, numbered in the order selected; adaptive already, they go back to reference points"
 msgstr "Сделать выбранные точки точками размещения с нумерацией в порядке выбора. Адаптивные точки снова станут опорными"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Make Building Material"
+msgstr ""
 
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Make Button"
@@ -17446,6 +17474,10 @@ msgstr "Нет принтеров"
 msgid "No printers: {}"
 msgstr "Нет принтеров. {}"
 
+#: crates/ui-egui/src/properties.rs
+msgid "No priority"
+msgstr ""
+
 #: crates/ui-egui/src/start.rs
 msgid "No recent projects yet"
 msgstr "Недавних проектов пока нет"
@@ -17694,6 +17726,10 @@ msgstr "Не загружено"
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Not a binding: \"{}\""
 msgstr "Недопустимое сочетание «{}»"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Not a building material: in Materials, Make Building Material gives it a priority"
+msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Not a key: \"{}\""
@@ -18805,6 +18841,10 @@ msgstr "Параметры:"
 #: crates/ui-rune/src/object/dialogs/param.rs
 msgid "Or a heading of its own:"
 msgstr "Или собственный заголовок:"
+
+#: crates/ui-egui/src/constructions.rs
+msgid "Or make one of a material the project has: pick it in Materials, then Make Building Material."
+msgstr ""
 
 #: crates/ui-egui/src/classification.rs
 msgid "Or paste an answer:"
@@ -21187,6 +21227,10 @@ msgstr "Набор для печати «{}» сохранён."
 #: crates/ui-egui/src/constructions.rs
 msgid "Priority"
 msgstr "Приоритет"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Priority {}"
+msgstr ""
 
 #: crates/ui-egui/src/settings.rs
 msgid "Processor"
@@ -26898,9 +26942,22 @@ msgstr "Поверхность, {}"
 msgid "Surface, {}°"
 msgstr "Поверхность, {}°"
 
+#: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/properties.rs
+msgid "Surfaces"
+msgstr ""
+
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Surfaces and materials"
 msgstr "Покрытия и материалы"
+
+#: crates/ui-egui/src/materials.rs
+msgid "Surfaces are how things look; building materials, which have a priority, are left out"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "Surfaces only"
+msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
 msgid "Surfaces…"
@@ -30869,6 +30926,14 @@ msgstr "Отсечь элементы по диапазону этажей"
 #: crates/ui-egui/src/select_title_block/filters.rs
 msgid "The first story cannot be above the last story."
 msgstr "Первый этаж не может быть выше последнего."
+
+#: crates/ui-egui/src/properties.rs
+msgid "Where elements meet, the layer with the higher priority goes through"
+msgstr ""
+
+#: crates/ui-egui/src/materials.rs
+msgid "{}: building material, priority {}"
+msgstr ""
 
 #: crates/ui-egui/src/select_title_block/sketch.rs
 msgctxt "model-view"
