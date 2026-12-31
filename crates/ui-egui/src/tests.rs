@@ -7993,6 +7993,7 @@ mod vertical_tools;
 mod view_controls;
 mod view_house;
 mod wall_shapes;
+mod wand;
 mod window;
 mod work_plane_based;
 mod working3d;

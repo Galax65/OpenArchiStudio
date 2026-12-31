@@ -163,6 +163,7 @@ pub fn icon(s: Shape) -> Icon {
         Shape::PartialEllipse => Icon::PartialEllipse,
         Shape::Polyline => Icon::Polyline,
         Shape::PickLines => Icon::PickLines,
+        Shape::Wand => Icon::MagicWand,
         Shape::PickFaces => Icon::PickFaces,
     }
 }
@@ -186,6 +187,7 @@ pub fn tip(s: Shape) -> &'static str {
         Shape::PartialEllipse => msg!("Partial Ellipse: click the ends of its axis, then how far it bulges"),
         Shape::Polyline => msg!("Polyline: one line through every point clicked; Enter finishes it, the first point again closes it"),
         Shape::PickLines => msg!("Pick Lines: click a line, a wall or a grid to draw along it (beside it, with Offset)"),
+        Shape::Wand => msg!("Magic Wand: click an edge to take its whole outline, or inside a closed area to take that"),
         Shape::PickFaces => msg!("Pick Faces: click a face of a mass for a wall on it, as tall as the mass"),
     }
 }
@@ -332,6 +334,7 @@ impl BimApp {
             .into_iter()
             .filter(|s| !profile || matches!(s, Shape::Line | Shape::Polyline))
             .filter(|s| !curtain || crate::profile::straight(*s))
+            .filter(|s| *s != Shape::Wand || self.wand_offered())
             .filter(|s| match target {
                 Target::Wall => s.for_walls(),
                 Target::Detail | Target::Sketch => s.for_lines(),
@@ -456,6 +459,11 @@ impl BimApp {
             return None;
         }
         let (shape, o) = (self.shape(), self.draw_options());
+        // In a plan its click is the wand's own (`wand.rs`).
+        if shape == Shape::Wand {
+            self.status = Status { text: t(msg!("The Magic Wand works in plans.")).into(), error: true };
+            return None;
+        }
         let tangent = self.points().and_then(|pts| pts.first().copied()).or(Some(p)).and_then(|start| self.tangent_at(start));
         if shape == Shape::TangentArc && self.points().is_some_and(Vec::is_empty) && self.tangent_at(p).is_none() {
             self.status = Status { text: t("Tangent End Arc starts at the end of a line: click one.").into(), error: true };
@@ -640,7 +648,7 @@ impl BimApp {
             let made = self.fillet_curves().zip(radius).and_then(|((a, b), r)| draw::fillet_lines(&a, &b, r));
             return made.map(|(a, arc, b)| vec![a, arc, b]).unwrap_or_default();
         }
-        if matches!(shape, Shape::Line | Shape::PickLines) || (points.is_empty() && shape.clicks(&o) > 1) {
+        if matches!(shape, Shape::Line | Shape::PickLines | Shape::Wand) || (points.is_empty() && shape.clicks(&o) > 1) {
             return Vec::new();
         }
         let tangent = points.first().copied().and_then(|s| self.tangent_at(s));
@@ -690,6 +698,7 @@ impl BimApp {
             (Shape::Polyline, 0) => msg!("Click where the polyline starts."),
             (Shape::Polyline, _) => msg!("Click its next point; Enter finishes it, the first point again closes it. Esc cancels."),
             (Shape::PickLines, _) => msg!("Click a line, a wall or a grid to draw along it."),
+            (Shape::Wand, _) => msg!("Click an edge to take its whole outline, or inside a closed area to take that."),
             (Shape::PickFaces, _) => msg!("Click a face of a mass: a wall stands on it."),
         })
     }

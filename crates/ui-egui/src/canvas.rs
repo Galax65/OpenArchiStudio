@@ -3903,7 +3903,12 @@ impl BimApp {
                         if temporary && self.tool == Tool::Modify {
                             click.shift = false;
                         }
-                        self.click(&model, (level, key), &view, q, found, click);
+                        if self.wand_in_hand() {
+                            let shown = || d.owners.iter().flatten().copied().collect();
+                            self.wand_click(view.mm(q), f64::from(PICK) / view.scale, shown);
+                        } else {
+                            self.click(&model, (level, key), &view, q, found, click);
+                        }
                     }
                     // A snap override typed was for that point.
                     self.snap_once = None;
@@ -4169,6 +4174,17 @@ impl BimApp {
             sk.paint(&p, |q| pos(rect.min, view.px(q)), over, cursor, &self.sketch_lit(), &chain);
             if let (Some(q), Some(c)) = (local, cursor) {
                 self.sketch_preview(&p, &view, rect.min, q, c, hovered);
+            }
+        }
+        // What a click of the Magic Wand takes.
+        if self.wand_in_hand()
+            && let Some(q) = local
+        {
+            let shown = || d.owners.iter().flatten().copied().collect();
+            let found = self.wand_at(view.mm(q), f64::from(PICK) / view.scale, shown);
+            for c in found.iter().flat_map(|f| f.outline.iter().chain(f.holes.iter().flatten())) {
+                let line = c.points().into_iter().map(|q| pos(rect.min, view.px(q))).collect();
+                p.add(Shape::line(line, Stroke::new(2.5, canvas_pal().accent)));
             }
         }
         p.extend(crop);
@@ -6255,7 +6271,7 @@ impl BimApp {
         }
         // A shape other than a line: its points, then the walls along what they make.
         if matches!(self.tool, Tool::Wall(_)) && self.shape() != draw::Shape::Line {
-            if matches!(self.shape(), draw::Shape::PickLines | draw::Shape::PickFaces) {
+            if matches!(self.shape(), draw::Shape::PickLines | draw::Shape::Wand | draw::Shape::PickFaces) {
                 return;
             }
             if let Some(made) = self.shape_click(p) {

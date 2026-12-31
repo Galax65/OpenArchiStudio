@@ -33,6 +33,7 @@ pub(crate) struct Workspace {
     pub selection_corner: Option<(f32, f32)>,
     pub leave_boundary: Option<crate::sketch::AfterBoundary>,
     pub multiple_loops: bool,
+    pub wand: crate::wand::Wand,
     pub book: Option<crate::layouts::Dialog>,
     pub guides: crate::canvas::Guides,
     pub gesture: transform::Gesture,
@@ -475,8 +476,14 @@ impl BimApp {
                 self.set_shape(target, method);
             }
         }
+        if !profile && !curtain && self.wand_offered() {
+            let wand = Method::Wand;
+            if mode_button(ui, draw::icon(wand), wand.label(), drawing && shape == wand) {
+                self.set_shape(target, wand);
+            }
+        }
         // A shape picked from the rest stands beside the usual ones, pressed as they are; a click on it lists the rest again.
-        let more = if drawing && !methods.contains(&shape) {
+        let more = if drawing && !methods.contains(&shape) && shape != Method::Wand {
             mode_response(ui, draw::icon(shape), shape.label(), true)
         } else {
             dropdown(ui, "Draw")

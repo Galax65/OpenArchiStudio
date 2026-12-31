@@ -15,7 +15,7 @@ pub use openarchistudio_drawing::{
     scale, schedule, scope_box, selection, selection_groups, shared, shared_parameters, sheet, shell, shells, shortcuts, site, skeleton,
     sketch, snap, solid_cuts, solid_operations, spots, stairs, standard_colors, standards, steel, step, storm, styles, sun, survey,
     symbol_set, table, takeoff, text, texture, timber, title_starters, titleblock, triad, triangulation, underlay, units, view_range,
-    view3d, wall_section, walls, water, workplane, world, xlsx,
+    view3d, wall_section, walls, wand, water, workplane, world, xlsx,
 };
 pub mod bcf;
 pub mod commands;

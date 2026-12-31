@@ -139,5 +139,6 @@ pub mod view3d;
 pub mod view_range;
 pub mod wall_section;
 pub mod walls;
+pub mod wand;
 pub mod water;
 pub mod workplane;

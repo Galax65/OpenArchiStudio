@@ -14,7 +14,7 @@ pub use openarchistudio_model::{
     rebar_detail, reinforce, renovation, reservoir, roof_joints, rooms, runs, scale, schedule, scope_box, selection, selection_groups,
     shared, shared_parameters, shell, shells, shortcuts, site, skeleton, sketch, snap, solid_cuts, solid_operations, spots, stairs,
     standard_colors, standards, steel, step, storm, styles, sun, survey, symbol_set, takeoff, text, texture, timber, triangulation, units,
-    view_range, wall_section, walls, water, workplane, world, xlsx,
+    view_range, wall_section, walls, wand, water, workplane, world, xlsx,
 };
 pub mod alignment;
 pub mod dims3d;

@@ -230,6 +230,7 @@ icon_names! {
     PartialEllipse,
     Polyline,
     PickLines,
+    MagicWand,
     JoinPolyline,
     ExplodePolyline,
     CurtainGridVertical,
@@ -2262,6 +2263,17 @@ pub fn outlines(icon: Icon, compact: bool) -> Vec<Outline> {
             // A line, and the pointer that picks it.
             g.line(&[(3.0, 7.0), (21.0, 7.0)]);
             g.closed(&[(9.0, 10.0), (9.0, 20.5), (11.8, 17.7), (13.6, 21.0), (15.4, 20.1), (13.7, 16.8), (17.5, 16.8)]);
+        }
+        Icon::MagicWand => {
+            // The wand, and the spark at its tip.
+            g.line(&[(3.0, 21.0), (13.0, 11.0)]);
+            g.line(&[(16.0, 2.5), (16.0, 5.5)]);
+            g.line(&[(18.5, 8.0), (21.5, 8.0)]);
+            g.line(&[(18.0, 6.0), (20.5, 3.5)]);
+            if !compact {
+                g.line(&[(18.0, 10.0), (20.0, 12.0)]);
+                g.line(&[(12.0, 4.0), (14.0, 6.0)]);
+            }
         }
         Icon::JoinPolyline => {
             // Two lines meeting at one grip: one line now.
