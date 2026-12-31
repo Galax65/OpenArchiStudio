@@ -3510,6 +3510,8 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/lang.rs
+#: crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Building Materials"
 msgstr ""
 
@@ -13798,6 +13800,7 @@ msgid "Intersection of Morphs"
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
+#: crates/ui-egui/src/materials.rs
 msgid "Intersection priority"
 msgstr ""
 
@@ -21449,6 +21452,7 @@ msgid "Print set {} saved."
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Priority"
 msgstr ""
 
