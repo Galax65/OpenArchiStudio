@@ -2587,7 +2587,7 @@ pub(crate) fn primary_release(ui: &Ui) -> Option<Pos2> {
 }
 
 /// The modifier keys held at the last primary-button release (else now): Ctrl adds to the
-/// selection, Shift takes away.
+/// selection, Shift takes away, or in Archicad's way does both (`BimApp::selection_keys`).
 pub(crate) fn click_modifiers(ui: &Ui) -> Modifiers {
     ui.input(|i| {
         i.events
@@ -3181,8 +3181,10 @@ impl BimApp {
         self.cowork_seen.pointer = local.map(|q| (key, view.mm(q)));
         // Clicks carry their modifiers even when no key event came with them, as a test's or a synthesized event's do.
         let mods = click_modifiers(ui);
-        let magnet = self.ac.magnet(ui);
-        let temporary = crate::archicad::Workspace::temporary_magnet(ui);
+        let magnet = self.magnet(ui);
+        let temporary = self.temporary_magnet(ui);
+        let over_tool = self.selects_over_tool(mods);
+        let selecting = self.tool == Tool::Modify || over_tool;
         let shape = self.shape();
         let pipeline = self.card.canvas();
         // The window drawn on the processor moves the last drawing too, while a worker makes the next: making one each frame cost
@@ -3253,13 +3255,13 @@ impl BimApp {
             });
             by_node.or_else(|| d.pick_all_edges(q, STICK).first().copied())
         };
-        let node = local.filter(|_| !magnet && self.tool == Tool::Modify && !sketching).and_then(node_at);
+        let node = local.filter(|_| !magnet && selecting && !sketching).and_then(node_at);
         if node.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        let under = match (&self.tool, local) {
-            (Tool::Modify, Some(_)) if !sketching && !magnet => picks(node.as_slice(), false),
-            (Tool::Modify, Some(q)) if !sketching => {
+        let under = match local {
+            Some(_) if selecting && !sketching && !magnet => picks(node.as_slice(), false),
+            Some(q) if selecting && !sketching => {
                 let ranked = d.pick_all_ranked(q, STICK);
                 let picked = picks(&ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>(), false);
                 let ranked: BTreeMap<Id, f64> = ranked.into_iter().collect();
@@ -3552,6 +3554,8 @@ impl BimApp {
                 return d.pick_all(q, PICK).into_iter().find(|id| model.wall(*id).is_some());
             }
             match &tool {
+                _ if over_tool && !magnet => picks(node_at(q).as_slice(), false).first().copied(),
+                _ if over_tool => picks(&d.pick_all(q, STICK), false).first().copied(),
                 Tool::Modify if sketching => None,
                 Tool::Modify if !magnet => picks(node_at(q).as_slice(), false).first().copied(),
                 Tool::Modify => picks(&d.pick_all(q, STICK), false).first().copied(),
@@ -3642,6 +3646,7 @@ impl BimApp {
         };
         let hovered = match (&tool, local) {
             (Tool::Modify, Some(_)) if !self.outline_pending => c.chain_seed().or_else(|| c.under.get(c.cycle).copied()),
+            (_, Some(_)) if over_tool => c.under.get(c.cycle).copied(),
             (_, Some(q)) => under_at(q),
             _ => None,
         }
@@ -3857,6 +3862,8 @@ impl BimApp {
                 && (self.ac.selection_corner.is_some() || self.ac.marquee || (found.is_none() && self.canvas.chain_members().is_empty()))
             {
                 self.box_click(q, click_modifiers(ui), |from, to, crossing| picks(&d.in_box(from, to, crossing), true));
+            } else if over_tool && let Some(id) = found {
+                self.pick_up(vec![id], mods);
             } else if self.roof_edge_edit.is_some() {
                 let hit = self.roof_edge_edit.as_ref().and_then(|edit| edit.hit(at, |q| pos(rect.min, view.px(P2(q[0], q[1])))));
                 self.roof_edge_pick(hit, click_modifiers(ui));
@@ -3900,7 +3907,8 @@ impl BimApp {
                         self.dimension_segment = None;
                         self.dimension_segment_hover = None;
                         let mut click = click_modifiers(ui);
-                        if temporary && self.tool == Tool::Modify {
+                        // Held for Quick Selection, not to take away; in Archicad's way it adds all the same.
+                        if temporary && self.tool == Tool::Modify && !self.archicad_selection() {
                             click.shift = false;
                         }
                         self.click(&model, (level, key), &view, q, found, click);
@@ -4753,7 +4761,9 @@ impl BimApp {
         if self.group_pick_up(&found) {
             return;
         }
-        self.merge_selection(self.picked_members(found), mods);
+        let found = self.picked_members(found);
+        let mods = self.selection_keys(&found, mods);
+        self.merge_selection(found, mods);
     }
 
     /// Picking with a tool can change the document. Selection by criteria

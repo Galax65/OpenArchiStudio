@@ -8252,6 +8252,9 @@ impl BimApp {
                 msg!("Space flips the hand or facing; the flip controls on the plan do the same.")
             }
             Tool::Modify if self.selection_has_no_swing() => msg!("This door has no swing to flip."),
+            Tool::Modify if self.archicad_selection() => {
+                msg!("Click to select, Tab for what's underneath, Shift adds or takes away; drag to box or to move.")
+            }
             Tool::Modify => msg!("Click to select, Tab for what's underneath, Ctrl adds, Shift takes away; drag to box or to move."),
             Tool::Wall(chain) if chain.is_empty() => msg!("Click to enter the wall's start point; Q pins a guide there."),
             Tool::Wall(_) => msg!(

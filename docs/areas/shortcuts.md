@@ -82,6 +82,9 @@ F2 returns to the plan even with a Navigator row selected. Use **Rename** in the
 Projection changes use the same project setting as Properties. They can be undone.
 The navigation keys follow [Archicad 27's navigation guide](https://help.graphisoft.com/AC/27/INT/_AC27_Help/030_Interaction/030_Interaction-2.htm).
 
+The starting set also decides [the keys held while selecting](desktop.md#the-keys-held-while-selecting): Archicad's Shift, which adds and
+takes away, for every set but Empty.
+
 ### Keyboard presets
 
 The Keyboard Shortcuts dialog has a **Keyboard presets** block, apart from the filters. It lists the

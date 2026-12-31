@@ -1230,6 +1230,16 @@ take no click: an element is taken by its nodes and edges alone, a text by nine 
 sides and the centre (`Drawing::text_points_of`, shown on a selected text). The 3D view does the same once the index near picks look
 through is made; until then what its pixel shows is taken.
 
+### The keys held while selecting
+
+With the Archicad set of shortcuts, and a Custom one, Shift adds what is not selected and takes away what is
+(`BimApp::selection_keys`), by a click or a box, in plans, sections, sheets, the 3D view and a schedule's rows. A box, or a group, that
+is only partly selected is added; one all selected is taken away. Ctrl (⌘) still adds. Shift+click also selects while a tool that makes
+something is in hand and none of its points is down (`BimApp::selects_over_tool`), in plans and the 3D view; after the first point
+Shift keeps the drawing square. With Quick Selection off, Space held turns it on for Modify while nothing is selected, and Shift+Space
+always does: with something selected Space alone turns or flips it. With the Empty set Shift only takes away, and Space alone does
+nothing for Quick Selection. Sketches and the object editor keep Ctrl to add and Shift to take away.
+
 ## The action panel
 
 Archicad's pet palette (`canvas/contours.rs`; what an edit makes is the core's `contour.rs`, and the command `edit_contour`).
