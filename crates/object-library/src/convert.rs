@@ -88,6 +88,8 @@ pub(super) enum Derived {
 #[derive(Default)]
 pub(super) struct Sections {
     #[cfg(feature = "archicad")]
+    pub(super) workers: Option<std::sync::Arc<placed::Workers>>,
+    #[cfg(feature = "archicad")]
     previous: Option<gdl::Reviews>,
     #[cfg(feature = "archicad")]
     questions: Option<std::rc::Rc<std::cell::RefCell<gdl::Questions>>>,
@@ -174,7 +176,9 @@ fn read(
     let mut kept = BTreeSet::new();
     let mut issues = Vec::new();
     #[cfg(feature = "archicad")]
-    let loaded = gdl::Loaded::with_reviews(_sections.previous.take());
+    let mut loaded = gdl::Loaded::with_reviews(_sections.previous.take());
+    #[cfg(feature = "archicad")]
+    loaded.workers.clone_from(&_sections.workers);
     #[cfg(feature = "archicad")]
     let mut stopped = [false; 2];
     #[cfg(feature = "archicad")]

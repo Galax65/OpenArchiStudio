@@ -88,6 +88,20 @@ pub const fn max_fill_loops(points: usize) -> usize {
     if points <= MAX_COMPACT_FILL_POINTS { 512 } else { MAX_LOOPS }
 }
 
+/// The project reader polls cancellation and reports progress on its own
+/// thread. Workers share counters only, never the caller's closures.
+pub struct LibraryWatch<'a> {
+    pub cancelled: &'a dyn Fn() -> bool,
+    /// Placements processed, placements found in the libraries, calculation steps.
+    pub converting: &'a dyn Fn(usize, usize, usize),
+}
+
+impl<'a> LibraryWatch<'a> {
+    pub fn new(cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self { cancelled, converting: &|_, _, _| {} }
+    }
+}
+
 /// Leave capacity for interactive work. Conversion and validation run in
 /// separate phases, with at most one in-flight definition per worker.
 /// Use at most half the available processors, up to eight workers. The

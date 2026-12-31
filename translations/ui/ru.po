@@ -3498,6 +3498,10 @@ msgstr "Оболочка здания"
 msgid "Building codes"
 msgstr "Строительные нормы"
 
+#: crates/archicad/src/lib.rs
+msgid "Building columns, morphs, shells and beams"
+msgstr "Построение колонн, морфов, оболочек и балок"
+
 #: crates/ui-egui/src/start.rs
 msgid "Building information modelling, open and free."
 msgstr "Свободное и бесплатное информационное моделирование зданий."
@@ -3509,12 +3513,28 @@ msgid "Building material"
 msgstr "Строительный материал"
 
 #: crates/archicad/src/lib.rs
-msgid "Building model geometry"
-msgstr "Построение геометрии модели"
+msgid "Building object geometry"
+msgstr "Построение геометрии объектов"
+
+#: crates/archicad/src/lib.rs
+msgid "Building roofs"
+msgstr "Построение крыш"
+
+#: crates/archicad/src/lib.rs
+msgid "Building stairs and railings"
+msgstr "Построение лестниц и ограждений"
 
 #: crates/formats/src/cloud/index.rs
 msgid "Building the index"
 msgstr "Построение индекса"
+
+#: crates/archicad/src/lib.rs
+msgid "Building walls and slabs"
+msgstr "Построение стен и перекрытий"
+
+#: crates/archicad/src/lib.rs
+msgid "Building windows, doors and openings"
+msgstr "Построение окон, дверей и проёмов"
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Built-in"
@@ -3702,6 +3722,10 @@ msgstr "Вычисляемое значение"
 #: crates/ui-egui/src/properties.rs
 msgid "Calculated Value…"
 msgstr "Вычисляемое значение…"
+
+#: crates/archicad/src/hatch.rs
+msgid "Calculation steps: {}"
+msgstr "Шагов расчёта — {}"
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
@@ -4441,6 +4465,10 @@ msgstr "Проверка чертежей…"
 #: crates/ui-egui/src/start.rs
 msgid "Checking for updates…"
 msgstr "Проверка обновлений…"
+
+#: crates/archicad/src/lib.rs
+msgid "Checking library objects"
+msgstr "Проверка библиотечных объектов"
 
 #: crates/core/src/commands/files.rs
 #: crates/exchange/src/import.rs
@@ -6466,6 +6494,10 @@ msgstr "Преобразовать в эскиз"
 #: crates/ui-egui/src/lib.rs
 msgid "Convert to Sketch: turn every riser into a line you can drag by its ends, to match an odd shape"
 msgstr "Преобразовать подступенки в линии эскиза. Перетаскивайте их концы для создания лестницы нестандартной формы"
+
+#: crates/archicad/src/hatch.rs
+msgid "Converting library objects"
+msgstr "Расчёт библиотечных объектов"
 
 #: crates/ui-egui/src/codes.rs
 msgid "Cooling design temperature"
@@ -15167,6 +15199,10 @@ msgstr "Загрузка 3D-вида на видеокарту…"
 msgid "Loading layers and project settings"
 msgstr "Загрузка слоёв и параметров проекта"
 
+#: crates/archicad/src/hatch.rs
+msgid "Loading textures"
+msgstr "Загрузка текстур"
+
 #: crates/model/src/codes.rs
 msgid "Loads and Combinations"
 msgstr "Нагрузки и сочетания"
@@ -21065,6 +21101,10 @@ msgid "Preparing layouts and drawings"
 msgstr "Подготовка макетов и чертежей"
 
 #: crates/archicad/src/lib.rs
+msgid "Preparing object surfaces"
+msgstr "Подготовка покрытий объектов"
+
+#: crates/archicad/src/lib.rs
 msgid "Preparing views and attributes"
 msgstr "Подготовка видов и реквизитов"
 
@@ -21874,13 +21914,33 @@ msgstr "Чтение дверей и окон"
 msgid "Reading elements"
 msgstr "Чтение элементов"
 
+#: crates/archicad/src/hatch.rs
+msgid "Reading embedded library files"
+msgstr "Чтение файлов вложенной библиотеки"
+
+#: crates/archicad/src/lib.rs
+msgid "Reading fills and surfaces"
+msgstr "Чтение штриховок и покрытий"
+
 #: crates/exchange/src/import.rs
 msgid "Reading floors"
 msgstr "Чтение перекрытий"
 
+#: crates/archicad/src/hatch.rs
+msgid "Reading libraries"
+msgstr "Чтение библиотек"
+
 #: crates/exchange/src/import.rs
 msgid "Reading masses"
 msgstr "Чтение форм"
+
+#: crates/archicad/src/lib.rs
+msgid "Reading materials"
+msgstr "Чтение материалов"
+
+#: crates/archicad/src/hatch.rs
+msgid "Reading object parameters"
+msgstr "Чтение параметров объектов"
 
 #: crates/ui-egui/src/objects/import.rs
 msgid "Reading objects and dependencies…"
@@ -36929,3 +36989,7 @@ msgstr "Верх"
 #: crates/ui-egui/src/notes.rs
 #~ msgid "Use type font"
 #~ msgstr "Шрифт типа текста"
+
+#: crates/archicad/src/lib.rs
+#~ msgid "Building model geometry"
+#~ msgstr "Построение геометрии модели"

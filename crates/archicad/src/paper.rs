@@ -181,8 +181,8 @@ impl Project<'_> {
         self.progress.phase(
             openarchistudio_i18n::ui_msg!("Preparing layouts and drawings"),
             (db.ids("master").len() + db.ids("layout").len()) as u64,
-            75,
             90,
+            93,
         );
         for &id in db.ids("master") {
             self.progress.check()?;

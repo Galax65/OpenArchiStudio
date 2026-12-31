@@ -21,6 +21,14 @@ use crate::popup::Modal;
 use crate::style::pal;
 use crate::{BimApp, Status};
 
+fn count_text(count: u64) -> String {
+    let mut digits = count.to_string();
+    for i in (1..digits.len()).rev().skip(2).step_by(3) {
+        digits.insert(i, '\u{2009}');
+    }
+    digits
+}
+
 /// Files at least this big open on a thread of their own, with the box.
 pub(crate) const IN_BACKGROUND: u64 = 16 << 20;
 /// Repetitions compress well. Even 10,000 placed tables fit in a 443 KB archive.
@@ -250,7 +258,7 @@ impl BimApp {
     /// The box over the window while a project is read: its stage, a bar for what is counted, and Cancel.
     pub(crate) fn opening_box(&mut self, ctx: &Context) {
         let Some(job) = &self.opening else { return };
-        let (stage, done) = job.progress.now();
+        let progress = job.progress.snapshot();
         let cancelled = job.progress.cancelled();
         let seconds = job.since.elapsed().as_secs();
         let mut cancel = false;
@@ -266,18 +274,39 @@ impl BimApp {
             crate::popup::body(ui, |ui| {
                 ui.add(egui::Label::new(RichText::new(tf(doing, &[&job.file])).strong()).truncate());
                 ui.add_space(6.0);
-                let words = if cancelled {
-                    t("Cancelling…").to_string()
+                let stage = if cancelled {
+                    msg!("Cancelling…")
+                } else if progress.name.is_empty() {
+                    msg!("Starting")
                 } else {
-                    t(if stage.is_empty() { msg!("Starting") } else { stage }).to_string()
+                    progress.name
                 };
-                ui.label(RichText::new(format!("{words} · {seconds} s")).color(pal().muted));
+                ui.horizontal(|ui| {
+                    if cancelled || progress.count.is_none() {
+                        ui.spinner();
+                    }
+                    ui.label(t(stage));
+                });
                 ui.add_space(4.0);
-                let bar = match done {
+                let bar = match progress.fraction {
                     Some(f) => ProgressBar::new(f).show_percentage(),
                     None => ProgressBar::new(0.0).animate(true),
                 };
                 ui.add(bar.desired_width(ui.available_width()));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if !cancelled {
+                        if let Some((done, total)) = progress.count {
+                            ui.strong(format!("{} / {}", count_text(done), count_text(total)));
+                        }
+                        if let Some((label, count)) = progress.detail {
+                            ui.label(RichText::new(tf(label, &[&count_text(count)])).color(pal().muted));
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(format!("{:02}:{:02}", seconds / 60, seconds % 60)).color(pal().muted));
+                    });
+                });
             });
             crate::popup::footer(ui, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {

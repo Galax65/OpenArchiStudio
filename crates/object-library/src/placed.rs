@@ -3,6 +3,8 @@
 use super::*;
 use serde_json::{Value, json};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 mod counters;
 
 /// A part's GUID and revision.
@@ -226,7 +228,24 @@ pub fn placed_parts(
     partial: &mut dyn FnMut(u128, &str),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<Key, Vec<Placed>>> {
-    with_assets(paths, tables, &mut [], project, partial, cancelled, None)
+    with_assets(paths, tables, &mut [], project, partial, LibraryWatch::new(cancelled), None)
+}
+
+#[derive(Default)]
+pub(super) struct Workers {
+    stop: AtomicBool,
+    done: AtomicUsize,
+    steps: AtomicUsize,
+}
+
+impl Workers {
+    pub(super) fn statement(&self) -> Result<()> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        self.steps.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 pub(super) fn with_assets(
@@ -235,9 +254,10 @@ pub(super) fn with_assets(
     globals: &mut ModelGlobals<'_>,
     project: &[(u128, String, &[u8])],
     partial: &mut dyn FnMut(u128, &str),
-    cancelled: &dyn Fn() -> bool,
+    watch: LibraryWatch<'_>,
     images: Option<&mut BTreeMap<String, Vec<u8>>>,
 ) -> Result<BTreeMap<Key, Vec<Placed>>> {
+    let cancelled = watch.cancelled;
     let lower = |(guid, revision): &Key| (guid.to_ascii_lowercase(), revision.to_ascii_lowercase());
     let ids = tables.keys().map(|key| lower(key).0).collect();
     let existing: Vec<_> = paths.iter().filter(|p| p.exists()).map(PathBuf::as_path).collect();
@@ -283,18 +303,28 @@ pub(super) fn with_assets(
         let fields = entry.part.as_ref().and_then(|part| part.parameters).unwrap_or(1).max(1);
         std::cmp::Reverse(u64::from(fields) * table.len().min(MOST) as u64)
     });
-    let (next, stop) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
+    let total = work.iter().map(|(_, _, table)| table.len()).sum::<usize>();
+    let workers = Arc::new(Workers::default());
+    let next = AtomicUsize::new(0);
     let made = std::sync::Mutex::new(BTreeMap::new());
     let step = || {
-        while !stop.load(std::sync::atomic::Ordering::Relaxed)
-            && let Some((key, entry, table)) = work.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        while !workers.stop.load(Ordering::Relaxed)
+            && let Some((key, entry, table)) = work.get(next.fetch_add(1, Ordering::Relaxed))
         {
-            let own = versions(&catalog, entry, table, &stop);
+            let own = versions(&catalog, entry, table, &workers);
             if let Ok(mut made) = made.lock() {
                 made.insert((*key).clone(), own);
             }
         }
     };
+    let mut last = None;
+    let mut report = || {
+        let current = (workers.done.load(Ordering::Relaxed), workers.steps.load(Ordering::Relaxed));
+        if total > 0 && last.replace(current) != Some(current) {
+            (watch.converting)(current.0, total, current.1);
+        }
+    };
+    report();
     std::thread::scope(|scope| -> Result<()> {
         let mut running = Vec::new();
         for _ in 0..openarchistudio_oas::library_parallelism().min(work.len()) {
@@ -306,7 +336,9 @@ pub(super) fn with_assets(
         }
         while running.iter().any(|thread| !thread.is_finished()) {
             if cancelled() {
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                workers.stop.store(true, Ordering::Relaxed);
+            } else {
+                report();
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -315,6 +347,7 @@ pub(super) fn with_assets(
     if cancelled() {
         return Err("cancelled".into());
     }
+    report();
     let rows = made.into_inner().map_err(|_| "a part could not be read")?;
     if let Some(images) = images {
         let tiles = rows.values().flatten().map(|(row, _)| row);
@@ -421,9 +454,12 @@ impl Table<'_> {
     }
 }
 
-fn versions(catalog: &Catalog, entry: &Entry, tables: &TablesById, stop: &std::sync::atomic::AtomicBool) -> Vec<Placed> {
-    let Ok(scripts) = source::load(entry) else { return Vec::new() };
-    variants(catalog, entry, tables, stop, scripts, KEEP_TABLES)
+fn versions(catalog: &Catalog, entry: &Entry, tables: &TablesById, workers: &Arc<Workers>) -> Vec<Placed> {
+    let Ok(scripts) = source::load(entry) else {
+        workers.done.fetch_add(tables.len(), Ordering::Relaxed);
+        return Vec::new();
+    };
+    variants(catalog, entry, tables, workers, scripts, KEEP_TABLES)
 }
 
 /// A sampled difference only schedules a replay. All remaining tables still
@@ -446,11 +482,11 @@ fn variants(
     catalog: &Catalog,
     entry: &Entry,
     tables: &TablesById,
-    stop: &std::sync::atomic::AtomicBool,
+    workers: &Arc<Workers>,
     mut defaults: source::Scripts,
     mut room: usize,
 ) -> Vec<Placed> {
-    let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+    let stopped = || workers.stop.load(Ordering::Relaxed);
     let Some(mut part) = entry.part.clone() else { return Vec::new() };
     let sizes = sizes(part.is_opening());
     let mut same = BTreeMap::<&[u8], BTreeMap<String, Vec<u128>>>::new();
@@ -499,6 +535,8 @@ fn variants(
     let mut like = None;
     let mut recovered = BTreeSet::new();
     let mut sections = convert::Sections::for_variants(valid);
+    sections.workers = Some(Arc::clone(workers));
+    let mut remaining = tables.len();
     while made.len() < MOST && !stopped() {
         // Same stable order as sorting all (table, wall) pairs by count.
         // max_by_key takes the last tie, so visit table keys in reverse.
@@ -645,6 +683,8 @@ fn variants(
             }
             !table.walls.is_empty()
         });
+        remaining -= placed.len();
+        workers.done.fetch_add(placed.len(), Ordering::Relaxed);
         if let (Some(outputs), Some(def)) = (outputs, &mut result.definition) {
             outputs.apply(def, &mut placed);
         }
@@ -686,6 +726,8 @@ fn variants(
     drop(shapes);
     if !stopped() {
         counters::combine(&mut made, &controls);
+        // Include invalid tables and placements left out by the variant limit.
+        workers.done.fetch_add(remaining, Ordering::Relaxed);
     }
     for (result, placed) in &mut made {
         if let Some(definition) = result.get_mut("definition") {
@@ -814,9 +856,11 @@ mod tests {
                 defaults.scalar("reach", "length", 500.).unwrap();
                 defaults.by_role.insert("3DSC".into(), "block reach,1,1".into());
                 defaults.by_role.insert("2DSC".into(), "line2 0,0,reach,0".into());
-                let stop = std::sync::atomic::AtomicBool::new(false);
-                let read = |room| variants(&Catalog::default(), &entry, &tables, &stop, defaults.clone(), room);
+                let workers = Arc::new(Workers::default());
+                let read = |room| variants(&Catalog::default(), &entry, &tables, &workers, defaults.clone(), room);
                 let kept = read(KEEP_TABLES);
+                assert_eq!(workers.done.load(Ordering::Relaxed), tables.len());
+                assert!(workers.steps.load(Ordering::Relaxed) > 0);
                 assert_eq!(kept, read(0));
                 assert_eq!(kept, read(retained(&defaults)));
                 assert_eq!(kept.len(), 1);
@@ -829,10 +873,10 @@ mod tests {
                 assert!(parameters.iter().any(|p| p["name"] == "Input_reach" && p["value"].as_f64() == Some(1300.)));
                 let tied = TablesById::from([(1, table(0.9)), (2, table(1.3))]);
                 let expected = if tied[&1].0 < tied[&2].0 { 900. } else { 1300. };
-                let result = variants(&Catalog::default(), &entry, &tied, &stop, defaults.clone(), 0);
+                let result = variants(&Catalog::default(), &entry, &tied, &workers, defaults.clone(), 0);
                 let parameters = result[0].0["definition"]["parameters"].as_array().unwrap();
                 assert!(parameters.iter().any(|p| p["name"] == "Input_reach" && p["value"].as_f64() == Some(expected)));
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                workers.stop.store(true, Ordering::Relaxed);
                 assert!(read(0).is_empty());
             })
             .unwrap()

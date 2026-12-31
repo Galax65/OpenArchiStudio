@@ -199,6 +199,7 @@ impl Program {
 /// The macros a part calls and their scripts taken apart, kept from one attempt at it to the next.
 #[derive(Default)]
 pub(in crate::convert) struct Loaded {
+    pub(in crate::convert) workers: Option<std::sync::Arc<crate::placed::Workers>>,
     pub(super) reviews: std::cell::RefCell<Reviews>,
     variants: bool,
     pub(super) macros: std::cell::RefCell<BTreeMap<MacroKey, LoadedMacro>>,
@@ -1605,7 +1606,8 @@ impl Variables {
             .keys()
             .filter(|key| !self.contains_key(*key) || (key.starts_with(cells::OPEN) && self.get(*key) != early.get(*key)))
             .chain(self.keys().filter(|key| !early.contains_key(*key)));
-        let lengths = cells::uneven(shared, test, only.cloned(), [early, &self.values]).unwrap_or_default();
+        let branches = [early, &self.values].map(cells::Branch::original);
+        let lengths = cells::uneven(shared, test, only.cloned(), branches).unwrap_or_default();
         for key in early.keys().chain(self.values.keys()).cloned().collect::<BTreeSet<_>>() {
             let joined = match (early.get(&key), self.get(&key)) {
                 (a, now) if a == now => continue,
@@ -1651,17 +1653,7 @@ impl Variables {
         };
         let mut columns = BTreeMap::new();
         let lengths = if listed(&yes) || listed(&no) {
-            let after = |changes: &Changes| {
-                let mut vars = self.values.clone();
-                for (key, value) in changes {
-                    match value {
-                        Some(value) => vars.insert(key.clone(), value.clone()),
-                        None => vars.remove(key),
-                    };
-                }
-                vars
-            };
-            let branches = [&after(&yes), &after(&no)];
+            let branches = [&yes, &no].map(|changes| cells::Branch { values: &self.values, changes });
             let written = || yes.keys().chain(no.keys()).cloned();
             columns = cells::columns(shared, test, written(), branches)?;
             cells::uneven(shared, test, written(), branches)?
@@ -1853,6 +1845,9 @@ impl Context<'_> {
         let (mut dead, mut back) = (None, None);
         while let Some((head @ (line, code), rest)) = lines.split_first() {
             b.step()?;
+            if let Some(workers) = &self.loaded.workers {
+                workers.statement()?;
+            }
             *n = *line;
             b.vars.insert("nsp".into(), scope.buffer.count(&b.shared, &b.guard)?);
             if scope.counted {

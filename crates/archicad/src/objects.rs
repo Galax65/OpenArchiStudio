@@ -260,7 +260,7 @@ impl Project<'_> {
         self.session.model_mut().project_layers.symbols.insert(native_guid(id), symbol);
     }
 
-    pub(super) fn objects(&mut self) -> Result<()> {
+    pub(super) fn objects(&mut self, placed: Vec<(Id, Id)>) -> Result<()> {
         let db = self.db;
         let known = std::cell::OnceCell::new();
         for &id in db.ids("object") {
@@ -268,7 +268,6 @@ impl Project<'_> {
                 self.report.skip("object", id, "ambiguous part");
             }
         }
-        let placed = self.placed_parts()?;
         let mut grids: HashSet<_> = self
             .session
             .model
@@ -279,132 +278,134 @@ impl Project<'_> {
                 _ => None,
             })
             .collect();
-        self.progress.step((db.ids("object").len() - placed.len()) as u64);
         for (id, part) in placed {
             self.progress.check()?;
+            self.place_object(id, part, &known, &mut grids);
             self.progress.step(1);
-            let (v, part) = (db.get(id), &part);
-            let p = match Params::load(db, *part, "object") {
-                Ok(p) => p,
-                Err(e) => {
-                    self.report.skip("object", id, &e);
-                    continue;
-                }
-            };
-            if grid::is_grid(&p) {
-                if let Err(why) = self.place_grid(id, *part, &mut grids) {
-                    self.report.skip("grid", id, &why);
-                }
-                continue;
-            }
-            if let Some(drawn) = self.library_object(id, v, &p) {
-                self.report.partial(id, "translated library object");
-                self.plan_symbol(id, v, &p, drawn);
-                continue;
-            }
-            let cylinder = p.has("radius_1")
-                && p.has("length")
-                && p.has("dist_x")
-                && (p.get("radius_1") * 2. - p.get("b")).abs() < 0.001
-                && p.get("length") > 0.;
-            let horizontal = cylinder && p.get("dist_x") > 0.001 && p.get("zzyzx") == 0.;
-            let placement = || -> Result<_> {
-                let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
-                let [x, y, a, z, w, mut d] =
-                    [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
-                let [l, r, b, t] = if db.many(v, "bounds").is_empty() {
-                    let previous = known.get_or_init(|| anchors(db)).get(&anchor_id(db.get(*part), w)?);
-                    let [u, j] = match previous {
-                        Some(anchor) => *anchor,
-                        None => input_anchor(&p, w, d),
-                    }
-                    .ok_or("no verified insertion anchor")?;
-                    let width = if w.abs() < 1e-8 { d } else { w };
-                    let dx = f64::from(u) * width * if v.byte(124)? == 0 { 0.5 } else { -0.5 };
-                    let dy = f64::from(j) * d * 0.5;
-                    let (s, c) = a.sin_cos();
-                    let (cx, cy) = (x + dx * c - dy * s, y + dx * s + dy * c);
-                    let (hw, hd) = ((width * c.abs() + d * s.abs()) * 0.5, (width * s.abs() + d * c.abs()) * 0.5);
-                    [cx - hw, cx + hw, cy - hd, cy + hd]
-                } else {
-                    bounds_record(db.one(v, "bounds")?, x, y)?
-                };
-                let (w, h) = if cylinder && horizontal {
-                    (w, p.get("b"))
-                } else if cylinder && w.abs() < 1e-8 {
-                    (d, p.get("length"))
-                } else {
-                    (w, p.first(&["fullheight", "zzyzx"], 0.))
-                };
-                require(w > 0.001 && w < 100. && d > 0.001 && d < 100. && h > 1. && h < 1e5, "component size")?;
-                let mirrored = v.byte(124)? != 0;
-                let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
-                let lo = p.get("ac_bottomlevel");
-                let mut offset = z * 1000. + if (p.get("ac_toplevel") - lo - h).abs() < 0.1 { lo } else { 0. };
-                if horizontal {
-                    offset -= h * 0.5;
-                }
-                let mut centre = [500. * (l + r), 500. * (b + t)];
-                if p.get("ifc_subtype") == 33. {
-                    match p.get("ifc_predefinedtype") as u32 {
-                        10 => {
-                            if p.get("icornercisterntype") > 0. {
-                                d = d.max(t - b - 0.02);
-                            }
-                            centre = [1000. * (x + a.sin() * d / 2.), 1000. * (y - a.cos() * d / 2.)];
-                        }
-                        8 => offset += (p.get("h_stand") - p.first(&["frontheightfrombottom"], h * 0.22)).max(0.),
-                        5 if p.get("hcountertop") > 0. => offset = z * 1000. + p.get("hcountertop") - h,
-                        _ => {}
-                    }
-                }
-                let item = json!({"at":centre.map(round),"level":native_guid(self.levels[level].source),"offset":round(offset),"angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
-                let span = if angle == 0. && !mirrored { (y - b) * 1000. } else { 0. };
-                Ok((item, round(w * 1000.), round(d * 1000.), h, span))
-            };
-            let (item, w, d, h, span) = match placement() {
-                Ok(value) => value,
-                Err(why) => {
-                    self.report.skip("object", id, &why);
-                    // Retain a size type without inventing a position.
-                    let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
-                    if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
-                        let mut shape = Shape {
-                            source: library::main_guid(db.get(*part)),
-                            dims: json!({"Width":w,"Depth":d,"Height":h}),
-                            ..Shape::default()
-                        };
-                        shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
-                        self.objects.register("generic", "Габарит", shape, None);
-                    }
-                    continue;
-                }
-            };
-            let shape =
-                Shape { source: library::main_guid(db.get(*part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
-            let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
-            let mat = coat(v).unwrap_or(p.get("gs_prim_mat") as usize);
-            let (category, name) = if cylinder && (horizontal || p.get("dist_x") < 0.001) {
-                obj.cylinder(horizontal, mat);
-                ("generic", if horizontal { "Цилиндр горизонтальный" } else { "Цилиндр" })
-            } else if p.has("drawrubik") && p.get("drawrubik") == 0. && p.get("gs_rotation") == 0. {
-                let finish = obj.surface(mat);
-                obj.block([0., 1., 0., 1.], 0, 1, finish);
-                ("generic", "Блок")
-            } else if obj.grille() {
-                ("generic", "Решётка")
-            } else {
-                obj.assemble(span)
-            };
-            if name == "Габарит" {
-                self.objects.proxies += 1;
-            }
-            self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
-            let shape = obj.shape;
-            self.plan_symbol(id, v, &p, Drawn { symbolic: !shape.symbols.is_empty(), ..Default::default() });
-            self.objects.register(category, name, shape, Some((id, item)));
         }
         Ok(())
+    }
+
+    fn place_object(&mut self, id: Id, part: Id, known: &std::cell::OnceCell<Anchors>, grids: &mut HashSet<String>) {
+        let db = self.db;
+        let v = db.get(id);
+        let p = match Params::load(db, part, "object") {
+            Ok(p) => p,
+            Err(e) => {
+                self.report.skip("object", id, &e);
+                return;
+            }
+        };
+        if grid::is_grid(&p) {
+            if let Err(why) = self.place_grid(id, part, grids) {
+                self.report.skip("grid", id, &why);
+            }
+            return;
+        }
+        if let Some(drawn) = self.library_object(id, v, &p) {
+            self.report.partial(id, "translated library object");
+            self.plan_symbol(id, v, &p, drawn);
+            return;
+        }
+        let cylinder = p.has("radius_1")
+            && p.has("length")
+            && p.has("dist_x")
+            && (p.get("radius_1") * 2. - p.get("b")).abs() < 0.001
+            && p.get("length") > 0.;
+        let horizontal = cylinder && p.get("dist_x") > 0.001 && p.get("zzyzx") == 0.;
+        let placement = || -> Result<_> {
+            let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
+            let [x, y, a, z, w, mut d] = [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
+            let [l, r, b, t] = if db.many(v, "bounds").is_empty() {
+                let previous = known.get_or_init(|| anchors(db)).get(&anchor_id(db.get(part), w)?);
+                let [u, j] = match previous {
+                    Some(anchor) => *anchor,
+                    None => input_anchor(&p, w, d),
+                }
+                .ok_or("no verified insertion anchor")?;
+                let width = if w.abs() < 1e-8 { d } else { w };
+                let dx = f64::from(u) * width * if v.byte(124)? == 0 { 0.5 } else { -0.5 };
+                let dy = f64::from(j) * d * 0.5;
+                let (s, c) = a.sin_cos();
+                let (cx, cy) = (x + dx * c - dy * s, y + dx * s + dy * c);
+                let (hw, hd) = ((width * c.abs() + d * s.abs()) * 0.5, (width * s.abs() + d * c.abs()) * 0.5);
+                [cx - hw, cx + hw, cy - hd, cy + hd]
+            } else {
+                bounds_record(db.one(v, "bounds")?, x, y)?
+            };
+            let (w, h) = if cylinder && horizontal {
+                (w, p.get("b"))
+            } else if cylinder && w.abs() < 1e-8 {
+                (d, p.get("length"))
+            } else {
+                (w, p.first(&["fullheight", "zzyzx"], 0.))
+            };
+            require(w > 0.001 && w < 100. && d > 0.001 && d < 100. && h > 1. && h < 1e5, "component size")?;
+            let mirrored = v.byte(124)? != 0;
+            let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
+            let lo = p.get("ac_bottomlevel");
+            let mut offset = z * 1000. + if (p.get("ac_toplevel") - lo - h).abs() < 0.1 { lo } else { 0. };
+            if horizontal {
+                offset -= h * 0.5;
+            }
+            let mut centre = [500. * (l + r), 500. * (b + t)];
+            if p.get("ifc_subtype") == 33. {
+                match p.get("ifc_predefinedtype") as u32 {
+                    10 => {
+                        if p.get("icornercisterntype") > 0. {
+                            d = d.max(t - b - 0.02);
+                        }
+                        centre = [1000. * (x + a.sin() * d / 2.), 1000. * (y - a.cos() * d / 2.)];
+                    }
+                    8 => offset += (p.get("h_stand") - p.first(&["frontheightfrombottom"], h * 0.22)).max(0.),
+                    5 if p.get("hcountertop") > 0. => offset = z * 1000. + p.get("hcountertop") - h,
+                    _ => {}
+                }
+            }
+            let item = json!({"at":centre.map(round),"level":native_guid(self.levels[level].source),"offset":round(offset),"angle":(angle*1e7).round()/1e7,"mirrored":mirrored});
+            let span = if angle == 0. && !mirrored { (y - b) * 1000. } else { 0. };
+            Ok((item, round(w * 1000.), round(d * 1000.), h, span))
+        };
+        let (item, w, d, h, span) = match placement() {
+            Ok(value) => value,
+            Err(why) => {
+                self.report.skip("object", id, &why);
+                // Retain a size type without inventing a position.
+                let [w, d, h] = ["a", "b", "zzyzx"].map(|k| p.get(k));
+                if [w, d, h].iter().all(|&x| x > 0. && x <= 1e6) {
+                    let mut shape = Shape {
+                        source: library::main_guid(db.get(part)),
+                        dims: json!({"Width":w,"Depth":d,"Height":h}),
+                        ..Shape::default()
+                    };
+                    shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Depth / 2", "Depth / 2"], "");
+                    self.objects.register("generic", "Габарит", shape, None);
+                }
+                return;
+            }
+        };
+        let shape = Shape { source: library::main_guid(db.get(part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
+        let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
+        let mat = coat(v).unwrap_or(p.get("gs_prim_mat") as usize);
+        let (category, name) = if cylinder && (horizontal || p.get("dist_x") < 0.001) {
+            obj.cylinder(horizontal, mat);
+            ("generic", if horizontal { "Цилиндр горизонтальный" } else { "Цилиндр" })
+        } else if p.has("drawrubik") && p.get("drawrubik") == 0. && p.get("gs_rotation") == 0. {
+            let finish = obj.surface(mat);
+            obj.block([0., 1., 0., 1.], 0, 1, finish);
+            ("generic", "Блок")
+        } else if obj.grille() {
+            ("generic", "Решётка")
+        } else {
+            obj.assemble(span)
+        };
+        if name == "Габарит" {
+            self.objects.proxies += 1;
+        }
+        self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
+        let shape = obj.shape;
+        self.plan_symbol(id, v, &p, Drawn { symbolic: !shape.symbols.is_empty(), ..Default::default() });
+        self.objects.register(category, name, shape, Some((id, item)));
     }
 }
 

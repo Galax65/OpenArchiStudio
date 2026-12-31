@@ -1,5 +1,6 @@
 //! Library parts read by the translator and brought into a project, as the command line and the desktop do.
 use openarchistudio_core::{engine::Session, model::Model, object::Kind};
+use openarchistudio_objects::LibraryWatch;
 use serde_json::{Value, json};
 
 #[cfg(test)]
@@ -957,7 +958,7 @@ fn embedded_result(
         &mut [],
         project,
         &mut |id, _| partial.push(id),
-        &|| false,
+        LibraryWatch::new(&|| false),
     )
     .unwrap();
     (objects.remove(&key).unwrap_or_default(), partial)
@@ -1023,7 +1024,7 @@ fn embedded_gsm_keeps_the_two_library_globals_out_of_the_instance_and_the_varian
         &mut options,
         &project,
         &mut |id, _| partial.push(id),
-        &|| false,
+        LibraryWatch::new(&|| false),
     )
     .unwrap();
     assert!(partial.is_empty());
@@ -1090,7 +1091,7 @@ fn embedded_gsm_labels_library_globals_by_guid_for_each_saved_combination_withou
         &mut panels,
         &project,
         &mut |_, _| {},
-        &|| false,
+        LibraryWatch::new(&|| false),
     )
     .unwrap();
     assert!(objects.is_empty());
@@ -1164,6 +1165,7 @@ fn a_placed_part_keeps_the_values_its_project_gave_it() {
         std::collections::BTreeMap::from([(key(revision), std::collections::BTreeMap::from(placed))])
     };
     let names = std::collections::BTreeSet::new();
+    let counts = std::cell::Cell::new((0, 0, 0));
     let read = |revision| {
         openarchistudio_objects::library_assets(
             std::slice::from_ref(&path),
@@ -1172,10 +1174,11 @@ fn a_placed_part_keeps_the_values_its_project_gave_it() {
             &mut [],
             &[],
             &mut |_, _| {},
-            &|| false,
+            LibraryWatch { cancelled: &|| false, converting: &|done, total, steps| counts.set((done, total, steps)) },
         )
     };
     let (_, parts) = read(2).unwrap();
+    assert!(matches!(counts.get(), (4, 4, 1..)));
     // What chooses another body makes another object. The size and the finish are values of the same one, whichever way the
     // script came to it.
     let found = &parts[&key(2)];
@@ -1191,7 +1194,10 @@ fn a_placed_part_keeps_the_values_its_project_gave_it() {
     assert_eq!(three.1.keys().collect::<Vec<_>>(), [&13]);
     // Another revision of the part is another part.
     assert!(read(4).unwrap().1.is_empty());
-    assert!(openarchistudio_objects::library_assets(&[path], &names, &tables(2), &mut [], &[], &mut |_, _| {}, &|| true).is_err());
+    assert!(
+        openarchistudio_objects::library_assets(&[path], &names, &tables(2), &mut [], &[], &mut |_, _| {}, LibraryWatch::new(&|| true))
+            .is_err()
+    );
 }
 
 fn library_container(files: &[(&str, &[u8])]) -> Vec<u8> {

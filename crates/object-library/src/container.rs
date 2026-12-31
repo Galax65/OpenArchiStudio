@@ -68,11 +68,11 @@ pub fn library_assets(
     globals: &mut placed::ModelGlobals<'_>,
     project: &[(u128, String, &[u8])],
     partial: &mut dyn FnMut(u128, &str),
-    cancelled: &dyn Fn() -> bool,
+    watch: LibraryWatch<'_>,
 ) -> Result<(Pictures, BTreeMap<Key, Vec<placed::Placed>>)> {
-    let mut found = pictures(paths, names, false, cancelled)?;
+    let mut found = pictures(paths, names, false, watch.cancelled)?;
     let mut tiles = Pictures::new();
-    let placed = placed::with_assets(paths, tables, globals, project, partial, cancelled, Some(&mut tiles))?;
+    let placed = placed::with_assets(paths, tables, globals, project, partial, watch, Some(&mut tiles))?;
     for (name, data) in tiles {
         // NUL is excluded from a library path. Do not mix these with
         // page fills or surfaces resolved by the original reader.

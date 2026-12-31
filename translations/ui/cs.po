@@ -3497,6 +3497,10 @@ msgstr ""
 msgid "Building codes"
 msgstr ""
 
+#: crates/archicad/src/lib.rs
+msgid "Building columns, morphs, shells and beams"
+msgstr ""
+
 #: crates/ui-egui/src/start.rs
 msgid "Building information modelling, open and free."
 msgstr "Informační modelování staveb (BIM), otevřené a svobodné."
@@ -3508,11 +3512,27 @@ msgid "Building material"
 msgstr ""
 
 #: crates/archicad/src/lib.rs
-msgid "Building model geometry"
+msgid "Building object geometry"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building roofs"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building stairs and railings"
 msgstr ""
 
 #: crates/formats/src/cloud/index.rs
 msgid "Building the index"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building walls and slabs"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building windows, doors and openings"
 msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
@@ -3701,6 +3721,10 @@ msgstr "Vypočítaná hodnota"
 #: crates/ui-egui/src/properties.rs
 msgid "Calculated Value…"
 msgstr "Vypočítaná hodnota…"
+
+#: crates/archicad/src/hatch.rs
+msgid "Calculation steps: {}"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
@@ -4440,6 +4464,10 @@ msgstr ""
 #: crates/ui-egui/src/start.rs
 msgid "Checking for updates…"
 msgstr "Kontrola aktualizací…"
+
+#: crates/archicad/src/lib.rs
+msgid "Checking library objects"
+msgstr ""
 
 #: crates/core/src/commands/files.rs
 #: crates/exchange/src/import.rs
@@ -6464,6 +6492,10 @@ msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Convert to Sketch: turn every riser into a line you can drag by its ends, to match an odd shape"
+msgstr ""
+
+#: crates/archicad/src/hatch.rs
+msgid "Converting library objects"
 msgstr ""
 
 #: crates/ui-egui/src/codes.rs
@@ -15166,6 +15198,10 @@ msgstr ""
 msgid "Loading layers and project settings"
 msgstr ""
 
+#: crates/archicad/src/hatch.rs
+msgid "Loading textures"
+msgstr ""
+
 #: crates/model/src/codes.rs
 msgid "Loads and Combinations"
 msgstr ""
@@ -21064,6 +21100,10 @@ msgid "Preparing layouts and drawings"
 msgstr ""
 
 #: crates/archicad/src/lib.rs
+msgid "Preparing object surfaces"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
 msgid "Preparing views and attributes"
 msgstr ""
 
@@ -21873,12 +21913,32 @@ msgstr ""
 msgid "Reading elements"
 msgstr ""
 
+#: crates/archicad/src/hatch.rs
+msgid "Reading embedded library files"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Reading fills and surfaces"
+msgstr ""
+
 #: crates/exchange/src/import.rs
 msgid "Reading floors"
 msgstr ""
 
+#: crates/archicad/src/hatch.rs
+msgid "Reading libraries"
+msgstr ""
+
 #: crates/exchange/src/import.rs
 msgid "Reading masses"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Reading materials"
+msgstr ""
+
+#: crates/archicad/src/hatch.rs
+msgid "Reading object parameters"
 msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs

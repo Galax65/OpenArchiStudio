@@ -12,6 +12,8 @@ pub use binary::view_parameters;
 #[cfg(feature = "archicad")]
 pub use container::{library_assets, tile_names};
 #[cfg(feature = "archicad")]
+pub use openarchistudio_oas::LibraryWatch;
+#[cfg(feature = "archicad")]
 pub use placed::placed_parts;
 mod convert;
 #[cfg(feature = "archicad")]

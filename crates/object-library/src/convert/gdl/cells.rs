@@ -187,12 +187,7 @@ pub(super) fn whole(b: &Builder, formula: &str) -> Option<BTreeSet<i64>> {
 
 /// The cells `head` has: what its keys say after it, up to the bracket.
 fn cells(vars: &BTreeMap<String, String>, head: &str) -> BTreeSet<i64> {
-    let mut found = BTreeSet::new();
-    for prefix in FIELDS {
-        let start = format!("{prefix}{head}");
-        found.extend(descendants(vars, start.clone()).filter_map(|(name, _)| name[start.len()..].split_once(']')?.0.parse::<i64>().ok()));
-    }
-    found
+    Branch::original(vars).indices(head).collect()
 }
 
 /// What an index that is `formula` may be in a list that starts with `head`.
@@ -231,15 +226,45 @@ fn holders(name: &str) -> impl Iterator<Item = (&str, i64)> {
     name.match_indices('[').filter_map(|(at, _)| Some((&name[..at], name[at + 1..].split_once(']')?.0.parse().ok()?)))
 }
 
-/// How long a list is as far as it is written: up to its last cell, or what the inputs make of it.
-fn length(vars: &BTreeMap<String, String>, list: &str) -> String {
-    let last = || cells(vars, &format!("{list}[")).last().copied().unwrap_or(0).to_string();
-    vars.get(&format!("{OPEN}{list}")).cloned().unwrap_or_else(last)
+/// Only array dimensions and the presence of cells matter at a join. Read
+/// through each arm's writes without copying all the variables twice.
+#[derive(Clone, Copy)]
+pub(super) struct Branch<'a> {
+    pub values: &'a BTreeMap<String, String>,
+    pub changes: &'a flow::Changes,
 }
 
-/// Whether a list grows as it is written.
-fn grows(vars: &BTreeMap<String, String>, list: &str) -> bool {
-    vars.get(&format!("array:{list}")).is_none_or(|size| size.split(',').next() == Some("0"))
+impl<'a> Branch<'a> {
+    pub(super) fn original(values: &'a BTreeMap<String, String>) -> Self {
+        static EMPTY: flow::Changes = BTreeMap::new();
+        Self { values, changes: &EMPTY }
+    }
+
+    fn get(self, key: &str) -> Option<&'a String> {
+        self.changes.get(key).map_or_else(|| self.values.get(key), Option::as_ref)
+    }
+
+    fn keys(self, start: String) -> impl Iterator<Item = &'a String> {
+        let unchanged = descendants(self.values, start.clone()).filter_map(move |(k, _)| (!self.changes.contains_key(k)).then_some(k));
+        let changed = self.changes.range(start.clone()..).take_while(move |(k, _)| k.starts_with(&start));
+        unchanged.chain(changed.filter_map(|(k, v)| v.as_ref().map(|_| k)))
+    }
+
+    fn indices(self, head: &str) -> impl Iterator<Item = i64> {
+        FIELDS.iter().flat_map(move |prefix| {
+            let start = format!("{prefix}{head}");
+            let offset = start.len();
+            self.keys(start).filter_map(move |name| name[offset..].split_once(']')?.0.parse::<i64>().ok())
+        })
+    }
+
+    fn length(self, list: &str) -> String {
+        self.get(&format!("{OPEN}{list}")).cloned().unwrap_or_else(|| self.indices(&format!("{list}[")).max().unwrap_or(0).to_string())
+    }
+
+    fn grows(self, list: &str) -> bool {
+        self.get(&format!("array:{list}")).is_none_or(|size| size.split(',').next() == Some("0"))
+    }
 }
 
 /// A temporary matrix can start empty and receive a table on one branch.
@@ -250,7 +275,7 @@ pub(super) fn columns(
     shared: &Shared,
     test: &str,
     written: impl Iterator<Item = String>,
-    branches: [&BTreeMap<String, String>; 2],
+    branches: [Branch<'_>; 2],
 ) -> Result<BTreeMap<String, String>> {
     let mut shapes = BTreeMap::new();
     for key in written.filter(|k| k.starts_with("array:")).collect::<BTreeSet<_>>() {
@@ -263,8 +288,8 @@ pub(super) fn columns(
         // zero columns only while the table on that path is genuinely empty.
         if branches.into_iter().zip([a, b]).any(|(vars, width)| {
             width == "0"
-                && (vars.contains_key(&format!("{OPEN}{name}"))
-                    || FIELDS.iter().any(|prefix| descendants(vars, format!("{prefix}{name}[")).next().is_some()))
+                && (vars.get(&format!("{OPEN}{name}")).is_some()
+                    || FIELDS.iter().any(|prefix| vars.keys(format!("{prefix}{name}[")).next().is_some()))
         }) {
             continue;
         }
@@ -285,7 +310,7 @@ pub(super) fn uneven(
     shared: &Shared,
     test: &str,
     written: impl Iterator<Item = String>,
-    [yes, no]: [&BTreeMap<String, String>; 2],
+    [yes, no]: [Branch<'_>; 2],
 ) -> Result<Vec<(String, String)>> {
     let mut lists = BTreeSet::new();
     for name in written {
@@ -298,8 +323,8 @@ pub(super) fn uneven(
     }
     let mut found = Vec::new();
     for list in lists {
-        let (a, c) = (length(yes, &list), length(no, &list));
-        if a != c && (grows(yes, &list) || grows(no, &list)) {
+        let (a, c) = (yes.length(&list), no.length(&list));
+        if a != c && (yes.grows(&list) || no.grows(&list)) {
             found.push((format!("{OPEN}{list}"), shared.keep(format!("if({test},{a},{c})"))?));
         }
     }
@@ -330,7 +355,7 @@ pub(super) fn write(b: &mut Builder, name: String, value: Binding) -> Result<()>
         return Err("dynamic array index".into());
     }
     let list = head.strip_suffix('[').unwrap_or(head);
-    let before = length(&b.vars, list);
+    let before = Branch::original(&b.vars).length(list);
     let had = cells(&b.vars, head);
     for k in &found {
         b.step()?;
@@ -351,7 +376,7 @@ pub(super) fn write(b: &mut Builder, name: String, value: Binding) -> Result<()>
         };
         value.set(&mut b.vars, cell)?;
     }
-    if grows(&b.vars, list) && (b.vars.contains_key(&format!("{OPEN}{list}")) || !found.iter().all(|k| had.contains(k))) {
+    if Branch::original(&b.vars).grows(list) && (b.vars.contains_key(&format!("{OPEN}{list}")) || !found.iter().all(|k| had.contains(k))) {
         lengthen(b, list, &before, formula)?;
     }
     Ok(())

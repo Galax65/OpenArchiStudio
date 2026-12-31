@@ -3498,6 +3498,10 @@ msgstr "Gebouwschil"
 msgid "Building codes"
 msgstr "Bouwvoorschriften"
 
+#: crates/archicad/src/lib.rs
+msgid "Building columns, morphs, shells and beams"
+msgstr ""
+
 #: crates/ui-egui/src/start.rs
 msgid "Building information modelling, open and free."
 msgstr "Building information modelling, open en gratis."
@@ -3509,12 +3513,28 @@ msgid "Building material"
 msgstr ""
 
 #: crates/archicad/src/lib.rs
-msgid "Building model geometry"
+msgid "Building object geometry"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building roofs"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building stairs and railings"
 msgstr ""
 
 #: crates/formats/src/cloud/index.rs
 msgid "Building the index"
 msgstr "De index wordt opgebouwd"
+
+#: crates/archicad/src/lib.rs
+msgid "Building walls and slabs"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Building windows, doors and openings"
+msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Built-in"
@@ -3702,6 +3722,10 @@ msgstr "Berekende waarde"
 #: crates/ui-egui/src/properties.rs
 msgid "Calculated Value…"
 msgstr "Berekende waarde…"
+
+#: crates/archicad/src/hatch.rs
+msgid "Calculation steps: {}"
+msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/lib.rs
@@ -4441,6 +4465,10 @@ msgstr ""
 #: crates/ui-egui/src/start.rs
 msgid "Checking for updates…"
 msgstr "Controleren op updates…"
+
+#: crates/archicad/src/lib.rs
+msgid "Checking library objects"
+msgstr ""
 
 #: crates/core/src/commands/files.rs
 #: crates/exchange/src/import.rs
@@ -6466,6 +6494,10 @@ msgstr "Omzetten naar schets"
 #: crates/ui-egui/src/lib.rs
 msgid "Convert to Sketch: turn every riser into a line you can drag by its ends, to match an odd shape"
 msgstr "Omzetten naar schets: elke optrede wordt een lijn die je aan de uiteinden kunt slepen, om een afwijkende vorm te volgen"
+
+#: crates/archicad/src/hatch.rs
+msgid "Converting library objects"
+msgstr ""
 
 #: crates/ui-egui/src/codes.rs
 msgid "Cooling design temperature"
@@ -15167,6 +15199,10 @@ msgstr "3D-weergave wordt naar de grafische kaart geladen…"
 msgid "Loading layers and project settings"
 msgstr ""
 
+#: crates/archicad/src/hatch.rs
+msgid "Loading textures"
+msgstr ""
+
 #: crates/model/src/codes.rs
 msgid "Loads and Combinations"
 msgstr "Belastingen en combinaties"
@@ -21065,6 +21101,10 @@ msgid "Preparing layouts and drawings"
 msgstr ""
 
 #: crates/archicad/src/lib.rs
+msgid "Preparing object surfaces"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
 msgid "Preparing views and attributes"
 msgstr ""
 
@@ -21874,13 +21914,33 @@ msgstr "Deuren en ramen lezen"
 msgid "Reading elements"
 msgstr "Elementen lezen"
 
+#: crates/archicad/src/hatch.rs
+msgid "Reading embedded library files"
+msgstr ""
+
+#: crates/archicad/src/lib.rs
+msgid "Reading fills and surfaces"
+msgstr ""
+
 #: crates/exchange/src/import.rs
 msgid "Reading floors"
 msgstr "Vloeren lezen"
 
+#: crates/archicad/src/hatch.rs
+msgid "Reading libraries"
+msgstr ""
+
 #: crates/exchange/src/import.rs
 msgid "Reading masses"
 msgstr "Massa's lezen"
+
+#: crates/archicad/src/lib.rs
+msgid "Reading materials"
+msgstr ""
+
+#: crates/archicad/src/hatch.rs
+msgid "Reading object parameters"
+msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs
 msgid "Reading objects and dependencies…"

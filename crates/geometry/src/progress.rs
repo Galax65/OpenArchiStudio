@@ -26,6 +26,17 @@ struct Stage {
     name: &'static str,
     total: u64,
     range: Option<(u8, u8)>,
+    detail: Option<(&'static str, u64)>,
+}
+
+/// One consistent reading of a job. Counts belong to this stage, even when
+/// the fraction estimates progress across the whole file.
+#[derive(Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub name: &'static str,
+    pub fraction: Option<f32>,
+    pub count: Option<(u64, u64)>,
+    pub detail: Option<(&'static str, u64)>,
 }
 
 impl Progress {
@@ -35,14 +46,14 @@ impl Progress {
 
     /// A new stage, `total` steps long (0: not counted).
     pub fn stage(&self, stage: &'static str, total: u64) {
-        self.begin(Stage { name: stage, total, range: None });
+        self.begin(Stage { name: stage, total, ..Stage::default() });
     }
 
     /// The estimated share of a multi-stage job, in percent. Uncounted
     /// stages hold at their start instead of resetting the whole bar.
     pub fn phase(&self, name: &'static str, total: u64, start: u8, end: u8) {
         debug_assert!(start <= end && end <= 100);
-        self.begin(Stage { name, total, range: Some((start, end)) });
+        self.begin(Stage { name, total, range: Some((start, end)), ..Stage::default() });
     }
 
     fn begin(&self, next: Stage) {
@@ -64,15 +75,29 @@ impl Progress {
         self.done.fetch_add(n, Ordering::Relaxed);
     }
 
+    /// Publish the worker pool's absolute counters together. A single item
+    /// may take many operations, whose total cannot be known in advance.
+    pub fn report(&self, done: u64, detail: &'static str, operations: u64) {
+        if let Ok(mut stage) = self.stage.lock() {
+            self.done.store(done, Ordering::Relaxed);
+            stage.detail = Some((detail, operations));
+        }
+    }
+
     /// Fraction of the whole job when known, otherwise of the current stage.
     pub fn now(&self) -> (&'static str, Option<f32>) {
-        let Ok(stage) = self.stage.lock() else { return ("", None) };
+        let current = self.snapshot();
+        (current.name, current.fraction)
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let Ok(stage) = self.stage.lock() else { return Snapshot::default() };
         let done = self.done.load(Ordering::Relaxed).min(stage.total);
         let fraction = (stage.total > 0).then(|| (done as f64 / stage.total as f64) as f32);
         let progress = stage
             .range
             .map_or(fraction, |(start, end)| Some((f32::from(start) + f32::from(end - start) * fraction.unwrap_or_default()) / 100.));
-        (stage.name, progress)
+        Snapshot { name: stage.name, fraction: progress, count: (stage.total > 0).then_some((done, stage.total)), detail: stage.detail }
     }
 
     /// Asks the command to stop at the next place it looks.
@@ -103,6 +128,12 @@ mod tests {
         assert_eq!(p.now(), ("Reading elements", Some(0.25)));
         p.step(10);
         assert_eq!(p.now().1, Some(1.0), "never past the whole");
+        assert_eq!(p.snapshot().count, Some((4, 4)));
+        p.phase("Objects", 4, 20, 60);
+        p.report(1, "Passes", 12);
+        assert_eq!(p.snapshot(), Snapshot { name: "Objects", fraction: Some(0.3), count: Some((1, 4)), detail: Some(("Passes", 12)) });
+        p.phase("Views", 0, 60, 60);
+        assert_eq!(p.snapshot(), Snapshot { name: "Views", fraction: Some(0.6), ..Snapshot::default() });
         assert!(p.check().is_ok());
         p.cancel();
         assert_eq!(p.check(), Err(CANCELLED.to_string()));

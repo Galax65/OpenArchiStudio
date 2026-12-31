@@ -1629,7 +1629,7 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     let mut retained = budget.left().unwrap_or(u64::MAX);
     let mut seen = HashSet::new();
     let mut db = Records::default();
-    progress.phase(openarchistudio_i18n::ui_msg!("Reading elements"), rows.len() as u64, 3, 20);
+    progress.phase(openarchistudio_i18n::ui_msg!("Reading elements"), rows.len() as u64, 3, 9);
     for (i, size, tag, expected) in rows {
         require(i >= pos, "overlapping allocations")?;
         pos = i + size as u64;

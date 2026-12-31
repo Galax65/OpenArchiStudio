@@ -68,7 +68,7 @@ pub type LibraryReader = fn(
     &mut ModelGlobals<'_>,
     &[(u128, String, &[u8])],
     &mut dyn FnMut(u128, &str),
-    &dyn Fn() -> bool,
+    openarchistudio_oas::LibraryWatch<'_>,
 ) -> Result<(std::collections::BTreeMap<String, Vec<u8>>, PlacedParts), String>;
 
 /// How a command from outside the binary runs: a plugin's function, which needs the instance it lives in.

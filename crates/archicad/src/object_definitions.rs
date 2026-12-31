@@ -359,8 +359,8 @@ impl ObjectDefinitions {
         progress.phase(
             openarchistudio_i18n::ui_msg!("Placing library objects"),
             (self.definitions.len() + self.instances.len()) as u64,
-            49,
-            62,
+            83,
+            87,
         );
         for object in self.definitions.drain(..) {
             progress.check()?;

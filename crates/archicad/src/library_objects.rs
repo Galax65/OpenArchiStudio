@@ -184,19 +184,24 @@ pub(super) fn accepts_tiles(definition: &Value, coated: bool) -> bool {
 
 impl LibraryObjects {
     /// The whole translations. `coat` says which surface a placement has all over, if any.
+    pub fn add(&mut self, (mut row, placed): openarchistudio_core::engine::PlacedPart, coat: impl Fn(Id) -> Option<usize>, options: &Book) {
+        if row["whole"] != true || row["definition"].is_null() {
+            return;
+        }
+        let coated = placed.keys().any(|&id| coat(id).is_some());
+        if let Ok(mut part) = Part::new(row["definition"].take(), coated) {
+            part.seeds = options.view_seeds(&part.object);
+            let index = self.parts.len();
+            self.parts.push(part);
+            self.placed.extend(placed.into_iter().map(|(id, values)| (id, (index, values))));
+        }
+    }
+
+    #[cfg(test)]
     pub fn new(found: openarchistudio_core::engine::PlacedParts, coat: impl Fn(Id) -> Option<usize>, options: &Book) -> Self {
         let mut all = Self::default();
-        for (row, placed) in found.into_values().flatten() {
-            if row["whole"] != true || row["definition"].is_null() {
-                continue;
-            }
-            let coated = placed.keys().any(|&id| coat(id).is_some());
-            if let Ok(mut part) = Part::new(row["definition"].clone(), coated) {
-                part.seeds = options.view_seeds(&part.object);
-                let index = all.parts.len();
-                all.parts.push(part);
-                all.placed.extend(placed.into_iter().map(|(id, values)| (id, (index, values))));
-            }
+        for row in found.into_values().flatten() {
+            all.add(row, &coat, options);
         }
         all
     }

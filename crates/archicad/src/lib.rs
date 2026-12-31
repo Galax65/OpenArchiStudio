@@ -48,6 +48,7 @@ use openarchistudio_core::{
     model::{Model, Reflectance},
     progress::Progress,
 };
+use openarchistudio_i18n::ui_msg;
 use rof::{Data, Id, Records};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -124,7 +125,7 @@ fn records(source: &Path, progress: &Progress) -> Result<Records> {
 
 fn records_with_cancel(source: &Path, progress: &Progress, cancelled: &dyn Fn() -> bool) -> Result<Records> {
     progress.check()?;
-    progress.phase(openarchistudio_i18n::ui_msg!("Reading the file"), 0, 0, 3);
+    progress.phase(ui_msg!("Reading the file"), 0, 0, 3);
     let input = std::fs::File::open(source).map_err(|e| e.to_string())?;
     rof::decode(input, progress, cancelled)
 }
@@ -141,12 +142,12 @@ pub fn read(source: &Path, progress: Arc<Progress>, reader: Option<openarchistud
     progress.check()?;
     let model = project.session.model_mut();
     progress.check()?;
-    progress.phase(openarchistudio_i18n::ui_msg!("Checking the project"), model.elements.len() as u64, 97, 99);
+    progress.phase(ui_msg!("Checking the project"), model.elements.len() as u64, 97, 99);
     model.resolve();
     sync_attributes(model);
     model.check_with_progress(Some(&progress)).map_err(|e| format!("PLN: {e}"))?;
     progress.check()?;
-    progress.phase(openarchistudio_i18n::ui_msg!("Finalizing the project"), 0, 99, 99);
+    progress.phase(ui_msg!("Finalizing the project"), 0, 99, 99);
     let compatibility = project.report.report(&db, model);
     Ok(Imported {
         model: project.session.model,
@@ -697,30 +698,15 @@ impl<'a> Project<'a> {
     }
     fn build(&mut self, source: &Path) -> Result<()> {
         let db = self.db;
-        let kinds = [
-            "wall",
-            "floor",
-            "stair",
-            "railing",
-            "roof",
-            "multi-roof",
-            "column",
-            "morph",
-            "shell",
-            "beam",
-            "window",
-            "door",
-            "opening",
-            "skylight",
-        ];
-        let count = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
         self.progress.phase(
-            openarchistudio_i18n::ui_msg!("Building model geometry"),
-            (count + db.ids("surface").len() + db.ids("object").len()) as u64,
-            20,
-            49,
+            ui_msg!("Reading fills and surfaces"),
+            (db.ids("fill-definition").len() + db.ids("surface").len()) as u64,
+            9,
+            10,
         );
-        let (pictures, mut placed, tiles) = self.fill_attributes(source)?;
+        let parts = self.placed_parts()?;
+        let (pictures, mut placed, tiles) = self.fill_attributes(source, &parts)?;
+        self.progress.phase(ui_msg!("Reading materials"), (db.ids("surface").len() + db.ids("building").len()) as u64, 72, 73);
         self.attributes(pictures)?;
         let locations = db.ids("project-location");
         if let Some(&id) = locations.first() {
@@ -743,6 +729,7 @@ impl<'a> Project<'a> {
             }
         }
         self.line_types()?;
+        self.progress.phase(ui_msg!("Preparing object surfaces"), 0, 73, 73);
         // Each photo and drawing-data record may still supply a picture
         // when we load the sheets. Optional object surfaces come last.
         let coat = |id| if db.is(id, "skylight") { None } else { objects::coat(db.get(id)) };
@@ -755,8 +742,14 @@ impl<'a> Project<'a> {
             coat,
             || self.progress.check(),
         )?;
-        self.library = library_objects::LibraryObjects::new(placed, coat, &self.session.model.model_options);
-        self.objects()?;
+        self.progress.phase(ui_msg!("Checking library objects"), placed.values().map(Vec::len).sum::<usize>() as u64, 73, 75);
+        for row in placed.into_values().flatten() {
+            self.progress.check()?;
+            self.library.add(row, coat, &self.session.model.model_options);
+            self.progress.step(1);
+        }
+        self.progress.phase(ui_msg!("Building object geometry"), parts.len() as u64, 75, 78);
+        self.objects(parts)?;
         if pending.has_surfaces() {
             pending.install(self.session.model_mut(), &self.objects);
         }
@@ -768,8 +761,22 @@ impl<'a> Project<'a> {
                 self.report.skip(kind, id, "unsupported class");
             }
         }
-        for kind in kinds {
-            for &id in db.ids(kind) {
+        // Preserve host-before-opening order. Each group counts its own
+        // records, including those diagnosed and skipped by the reader.
+        let groups: [(&str, &[&str]); 5] = [
+            (ui_msg!("Building walls and slabs"), &["wall", "floor"]),
+            (ui_msg!("Building stairs and railings"), &["stair", "railing"]),
+            (ui_msg!("Building roofs"), &["roof", "multi-roof"]),
+            (ui_msg!("Building columns, morphs, shells and beams"), &["column", "morph", "shell", "beam"]),
+            (ui_msg!("Building windows, doors and openings"), &["window", "door", "opening", "skylight"]),
+        ];
+        let mut count = 0;
+        for (index, (name, kinds)) in groups.into_iter().enumerate() {
+            let total = kinds.iter().map(|k| db.ids(k).len()).sum::<usize>();
+            count += total;
+            let start = 78 + index as u8;
+            self.progress.phase(name, total as u64, start, start + 1);
+            for (kind, id) in kinds.iter().flat_map(|&kind| db.ids(kind).iter().map(move |&id| (kind, id))) {
                 self.progress.check()?;
                 let v = db.get(id);
                 let result = if kind == "opening" {
@@ -802,41 +809,61 @@ impl<'a> Project<'a> {
             }
         }
         self.progress.check()?;
-        self.progress.phase(openarchistudio_i18n::ui_msg!("Preparing views and attributes"), 0, 62, 62);
+        self.progress.phase(ui_msg!("Preparing views and attributes"), 5, 87, 88);
         self.source_parameters()?;
+        self.progress.step(1);
         self.element_marks()?;
+        self.progress.step(1);
         self.category_values()?;
+        self.progress.step(1);
         self.column_joins()?;
+        self.progress.step(1);
         self.saved_views()?;
+        self.progress.step(1);
         // A witness can snap to a plan line or the edge of a fill in
         // an elevation. Install these hosts before binding any chain.
         self.progress.check()?;
-        self.progress.phase(openarchistudio_i18n::ui_msg!("Preparing graphics and dimensions"), 0, 68, 68);
+        self.progress.phase(ui_msg!("Preparing graphics and dimensions"), 4, 88, 90);
         let owners = self.dimension_sources()?;
+        self.progress.step(1);
         self.palettes()?;
+        self.progress.step(1);
         let ink = self.model_graphics()?;
+        self.progress.step(1);
         self.document_dimensions(owners)?;
+        self.progress.step(1);
         self.book(ink)?;
         self.progress.check()?;
-        self.progress.phase(openarchistudio_i18n::ui_msg!("Loading layers and project settings"), 0, 90, 90);
+        self.progress.phase(ui_msg!("Loading layers and project settings"), 7, 93, 94);
         self.publishers()?;
+        self.progress.step(1);
         self.graphic_attributes()?;
+        self.progress.step(1);
         for &id in db.ids("arc") {
             if self.session.model.elements.get(native_guid(id)).is_none() {
                 self.report.skip("arc", id, "unresolved drawing or curve");
             }
         }
         let (schedule_layers, working_layers) = self.project_layers()?;
+        self.progress.step(1);
         self.selection_groups()?;
+        self.progress.step(1);
         self.classifications()?;
+        self.progress.step(1);
         self.project_properties()?;
+        self.progress.step(1);
         self.project_resources(&schedule_layers)?;
+        self.progress.step(1);
         self.progress.check()?;
-        self.progress.phase(openarchistudio_i18n::ui_msg!("Joining model elements"), 0, 94, 94);
+        self.progress.phase(ui_msg!("Joining model elements"), 4, 94, 97);
         self.wall_trims()?;
+        self.progress.step(1);
         let pairs = self.wall_joins()?;
+        self.progress.step(1);
         self.solid_joins(&pairs)?;
+        self.progress.step(1);
         self.settle_layers();
+        self.progress.step(1);
         let structure = layers::model_window_options(db).and_then(|v| views::structure_option(db, v).ok().flatten());
         layers::working_view(self.session.model_mut(), working_layers, settings, layers::model_window_edges(db), structure)
     }
@@ -874,7 +901,6 @@ impl<'a> Project<'a> {
                     {
                         mat.surface_pattern = Some(fill.clone());
                     }
-                    self.progress.step(1);
                 } else {
                     let surface = building_surface(v, start)?;
                     if let Err(why) = self.building_attribute(v, start, index, surface, name) {
@@ -882,6 +908,7 @@ impl<'a> Project<'a> {
                     }
                     require(self.materials.insert(index, surface).is_none(), "ambiguous material")?;
                 }
+                self.progress.step(1);
             }
         }
         Ok(())

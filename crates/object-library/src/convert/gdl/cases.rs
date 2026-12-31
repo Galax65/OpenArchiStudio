@@ -491,6 +491,9 @@ impl Cases<'_, '_> {
 pub(in crate::convert) struct ChoiceAnswers {
     formulas: BTreeMap<String, Vec<Answer>>,
     bytes: usize,
+    /// One bit per selector in the current input domain, one word per
+    /// local (bounded by MAX_NAMES). Reset with the answers on rollback.
+    selectors: Vec<u64>,
 }
 
 struct Answer {
@@ -533,10 +536,54 @@ fn evaluate_choice(shared: &Shared, terms: &mut Terms<'_>, formula: &str, name: 
     values[asked]
 }
 
-fn selector<'a>(shared: &'a Shared, references: Vec<&str>) -> Option<(&'a str, &'a [f64])> {
+/// Many guards ask which of the same few selectors an expression reads.
+/// A local can reuse its predecessors' dependencies, independent of the
+/// guard and of the values at which the expression will be evaluated.
+fn selector_bits(shared: &Shared, limits: &InputLimits, formulas: &[&str]) -> Option<u64> {
+    if limits.choices.len() > u64::BITS as usize {
+        return None;
+    }
+    let list = shared.list.borrow();
+    let mut saved = shared.choice_answers.borrow_mut();
+    let dependencies = |text: &str, previous: &[u64]| {
+        let mut bits = 0;
+        for word in words(text) {
+            if let Some(number) = word.strip_prefix("Value_") {
+                let i = number.parse::<usize>().ok()?.checked_sub(1)?;
+                // Forward references may resolve later. Leave them to the
+                // ordinary graph walk, including any noncanonical spelling.
+                if list.get(i)?.0 != word {
+                    return None;
+                }
+                bits |= previous.get(i)?;
+            }
+            if let Some(i) = limits.choices.keys().position(|key| key == word) {
+                bits |= 1u64 << i;
+            }
+        }
+        Some(bits)
+    };
+    for (_, text) in list.get(saved.selectors.len()..)? {
+        let bits = dependencies(text, &saved.selectors)?;
+        saved.selectors.push(bits);
+    }
+    formulas.iter().try_fold(0, |bits, text| Some(bits | dependencies(text, &saved.selectors)?))
+}
+
+fn choices_read<'a>(shared: &Shared, limits: &'a InputLimits, formulas: &[&str]) -> impl Iterator<Item = (&'a String, &'a Vec<f64>)> {
+    let selected = selector_bits(shared, limits, formulas).ok_or_else(|| shared.reads(formulas.to_vec()));
+    limits.choices.iter().enumerate().filter_map(move |(i, item)| {
+        let used = match &selected {
+            Ok(bits) => bits & (1u64 << i) != 0,
+            Err(names) => names.contains(item.0),
+        };
+        used.then_some(item)
+    })
+}
+
+fn selector<'a>(shared: &'a Shared, references: &[&str]) -> Option<(&'a str, &'a [f64])> {
     let limits = shared.limits.as_ref().filter(|s| s.profile && !s.choices.is_empty())?;
-    let names = shared.reads(references);
-    let mut keys = limits.choices.iter().filter(|(k, _)| names.contains(*k));
+    let mut keys = choices_read(shared, limits, references);
     let (name, choices) = keys.next()?;
     if keys.next().is_some() || choices.is_empty() || choices.len() > WAYS {
         return None;
@@ -547,7 +594,7 @@ fn selector<'a>(shared: &'a Shared, references: Vec<&str>) -> Option<(&'a str, &
 /// A conditional projection on a profile can only be checked early if
 /// every admitted value of a single selector decides its guard.
 pub(super) fn profile_choice(shared: &Shared, guard: &str) -> bool {
-    let Some((name, choices)) = selector(shared, vec![guard]) else {
+    let Some((name, choices)) = selector(shared, &[guard]) else {
         return false;
     };
     let list = shared.list.borrow();
@@ -555,17 +602,14 @@ pub(super) fn profile_choice(shared: &Shared, guard: &str) -> bool {
 }
 
 pub(super) fn mentions_profile(shared: &Shared, formula: &str) -> bool {
-    shared
-        .limits
-        .as_ref()
-        .is_some_and(|s| s.profile && !s.choices.is_empty() && shared.reads(vec![formula]).iter().any(|k| s.choices.contains_key(k)))
+    shared.limits.as_ref().is_some_and(|s| s.profile && !s.choices.is_empty() && choices_read(shared, s, &[formula]).next().is_some())
 }
 
 /// In a dialog search a long list of exclusions may stand for a
 /// single admitted value. Shorten it only when every admitted choice
 /// yields exactly that truth table. The final VALUES is checked again.
 pub(super) fn simple_choice(shared: &Shared, test: &str) -> Option<String> {
-    let (name, choices) = selector(shared, vec![test])?;
+    let (name, choices) = selector(shared, &[test])?;
     let list = shared.list.borrow();
     let mut halves = [Vec::new(), Vec::new()];
     for &choice in choices {
@@ -589,7 +633,7 @@ pub(super) fn simple_choice(shared: &Shared, test: &str) -> Option<String> {
 /// A guard can leave just one possible stack depth for a finite
 /// selector. Anything unknown must keep the original drawing stopped.
 fn selected(shared: &Shared, guard: &str, formula: &str) -> Option<f64> {
-    let (name, choices) = selector(shared, vec![guard, formula])?;
+    let (name, choices) = selector(shared, &[guard, formula])?;
     let list = shared.list.borrow();
     let mut result = None;
     for &value in choices {
@@ -613,10 +657,9 @@ pub(super) fn excluded_by_choices(shared: &Shared, guard: &Option<String>, test:
         return false;
     }
     let both = guard.as_ref().map_or_else(|| test.to_owned(), |g| format!("and({g},{test})"));
-    let names = shared.reads(vec![&both]);
     let list = shared.list.borrow();
     let mut left = WAYS;
-    for (name, choices) in limits.choices.iter().filter(|(k, _)| names.contains(*k)) {
+    for (name, choices) in choices_read(shared, limits, &[&both]) {
         if choices.is_empty() || choices.len() > left {
             return false;
         }
@@ -916,11 +959,17 @@ fn branch_search_placed_profile_shares_only_resolved_selector_questions_in_one_p
     let mut shared = Shared { on: true, ..Default::default() };
     let mut limits = InputLimits { profile: true, ..Default::default() };
     limits.choices.insert("Input_grid".into(), vec![1., 3.]);
+    limits.choices.insert("Input_side".into(), vec![0., 1.]);
     shared.use_limits(Some(limits.into()));
     assert_eq!(at_choice(&shared, &shared.list.borrow(), "Value_1", "Input_grid", 1.), None);
     assert!(shared.choice_answers.borrow().formulas.is_empty());
     let test = shared.named("(Input_grid)=(1)".into(), 0).unwrap();
     assert!(profile_choice(&shared, &test));
+    let nested = shared.named(format!("if({test},1,2)"), 0).unwrap();
+    assert_eq!(selector(&shared, &[&nested]).unwrap().0, "Input_grid");
+    assert!(selector(&shared, &[&nested, "Input_side"]).is_none());
+    assert!(selector(&shared, &["Value_01"]).is_none());
+    assert_eq!(shared.choice_answers.borrow().selectors.len(), 2);
     let bytes = shared.choice_answers.borrow().bytes;
     assert!(bytes > 0);
     assert!(!excluded_by_choices(&shared, &None, &test));
@@ -930,6 +979,13 @@ fn branch_search_placed_profile_shares_only_resolved_selector_questions_in_one_p
     assert_eq!(at_choice(&shared, &shared.list.borrow(), &test, "Input_other", 1.), None);
     shared.use_limits(None);
     assert!(shared.choice_answers.borrow().formulas.is_empty());
+    assert!(shared.choice_answers.borrow().selectors.is_empty());
+    let mut wide = InputLimits { profile: true, ..Default::default() };
+    for i in 0..=64 {
+        wide.choices.insert(format!("Input_{i:02}"), vec![1., 2.]);
+    }
+    shared.use_limits(Some(wide.into()));
+    assert_eq!(selector(&shared, &["Input_64"]).unwrap().0, "Input_64");
 }
 
 #[test]

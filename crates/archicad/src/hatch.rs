@@ -319,6 +319,7 @@ impl Project<'_> {
     pub(super) fn fill_attributes(
         &mut self,
         source: &Path,
+        parts: &[(Id, Id)],
     ) -> Result<(SurfacePictures, openarchistudio_core::engine::PlacedParts, object_tiles::Pictures)> {
         let mut tiles = object_tiles::Pictures::new();
         for &(id, why) in &self.db.archive_issues {
@@ -350,6 +351,7 @@ impl Project<'_> {
                 }
                 Err(reason) => self.report.skip("fill definition", id, &reason),
             }
+            self.progress.step(1);
         }
         let mut surfaces = SurfacePictures::new();
         let mut linked: BTreeMap<String, Vec<Id>> = BTreeMap::new();
@@ -365,10 +367,13 @@ impl Project<'_> {
                 Ok(None) => {}
                 Err(why) => self.report.partial(id, &why),
             }
+            self.progress.step(1);
         }
         let mut placed = openarchistudio_core::engine::PlacedParts::new();
         let mut tables = openarchistudio_core::engine::PlacedTables::new();
         let db = self.db;
+        let total = parts.len() + db.ids("skylight").len() + db.ids("door").len() + db.ids("window").len();
+        self.progress.phase(ui_msg!("Reading object parameters"), total as u64, 10, 11);
         let (mut options, mut globals) = library::model_globals(db, self.progress, |id, issue| self.report.partial(id, issue))?;
         let need_panels = !globals.is_empty();
         let mut wanted = |id: Id, part: Id, wall: Value| {
@@ -378,14 +383,17 @@ impl Project<'_> {
                 tables.entry(key).or_default().insert(id, (table.to_vec(), wall));
             }
         };
-        for (id, part) in self.placed_parts()? {
+        for &(id, part) in parts {
+            self.progress.check()?;
             wanted(id, part, Value::Null);
+            self.progress.step(1);
         }
         for &id in db.ids("skylight") {
             self.progress.check()?;
             if let Ok(part) = db.link(db.get(id), "part") {
                 wanted(id, part, Value::Null);
             }
+            self.progress.step(1);
         }
         let mut hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
         for kind in ["door", "window"] {
@@ -394,6 +402,7 @@ impl Project<'_> {
                 if let Ok(part) = db.link(db.get(id), "part") {
                     wanted(id, part, hosts.placed(db, id, part, kind));
                 }
+                self.progress.step(1);
             }
         }
         if !requests.is_empty() || !tables.is_empty() || need_panels {
@@ -401,6 +410,7 @@ impl Project<'_> {
             let mut pictures = LibraryPictures::default();
             let mut embedded_complete = true;
             let mut parts = Vec::new();
+            self.progress.phase(ui_msg!("Reading embedded library files"), db.ids("library-entry").len() as u64, 11, 12);
             for &id in self.db.ids("library-entry") {
                 self.progress.check()?;
                 match embedded::file(self.db.get(id)) {
@@ -425,21 +435,32 @@ impl Project<'_> {
                         self.report.partial(id, &why);
                     }
                 }
+                self.progress.step(1);
             }
             let missing: std::collections::BTreeSet<_> = requests.keys().filter(|s| !local.contains_key(*s)).cloned().collect();
             let bytes = if let Some(read) = self.session.library_reader.filter(|_| !missing.is_empty() || !tables.is_empty() || need_panels)
             {
+                let progress = self.progress;
+                progress.phase(ui_msg!("Reading libraries"), 0, 12, 13);
                 let (libraries, complete) = library_sources(source);
+                let watch = openarchistudio_oas::LibraryWatch {
+                    cancelled: &|| progress.cancelled(),
+                    converting: &|done, total, steps| {
+                        if done == 0 && steps == 0 {
+                            progress.phase(ui_msg!("Converting library objects"), total as u64, 13, 71);
+                        }
+                        progress.report(done as u64, ui_msg!("Calculation steps: {}"), steps as u64);
+                    },
+                };
                 let (mut artwork, converted) =
-                    read(&libraries, &missing, &tables, &mut globals, &parts, &mut |id, issue| self.report.partial(id, issue), &|| {
-                        self.progress.cancelled()
-                    })?;
+                    read(&libraries, &missing, &tables, &mut globals, &parts, &mut |id, issue| self.report.partial(id, issue), watch)?;
                 placed = converted;
                 tiles = pictures.tiles(&placed, &mut artwork, embedded_complete, complete);
                 artwork
             } else {
                 BTreeMap::new()
             };
+            self.progress.phase(ui_msg!("Loading textures"), requests.len() as u64, 71, 72);
             // Share the decode budget between unique tiles, reserving room
             // for the project artwork and avoiding a cutoff by name order.
             let side = (64 * 1024 * 1024 / (bytes.len() + local.len()).max(1)).isqrt().min(openarchistudio_core::texture::MAX_SIDE);
@@ -479,6 +500,7 @@ impl Project<'_> {
                         self.report.partial(id, "image fill retained without its library picture");
                     }
                 }
+                self.progress.step(1);
             }
         }
         for panel in globals {
