@@ -3183,7 +3183,7 @@ impl BimApp {
         let mods = click_modifiers(ui);
         let magnet = self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
-        let over_tool = self.selects_over_tool(mods);
+        let over_tool = self.selects_over_tool(mods) || self.transfers_over_tool(mods);
         let selecting = self.tool == Tool::Modify || over_tool;
         let shape = self.shape();
         let pipeline = self.card.canvas();
@@ -3788,7 +3788,7 @@ impl BimApp {
                     }
                     Drag::Box(from) => {
                         let found = picks(&d.in_box(from, q, q.0 < from.0), true);
-                        self.pick_up(found, click_modifiers(ui))
+                        self.pick_up_boxed(found, click_modifiers(ui))
                     }
                 }
             }
@@ -4332,7 +4332,10 @@ impl BimApp {
                 self.canvas.chain_clear();
             }
         }
-        if self.tool == Tool::Modify
+        let transfer = self.transfer_keys(ui.input(|i| i.modifiers)).filter(|_| selecting && !self.passive);
+        if let (Some(transfer), Some(q)) = (transfer, local) {
+            crate::transfer::cursor(ui, pos(rect.min, q), transfer);
+        } else if self.tool == Tool::Modify
             && magnet
             && (temporary || hovered.is_some())
             && let Some(q) = local
@@ -4360,6 +4363,10 @@ impl BimApp {
     }
 
     pub(crate) fn begin_selection_box(&mut self, q: (f32, f32), mods: Modifiers) {
+        // The eyedropper and the syringe take an element: with none there, no box begins.
+        if self.transfer_click(&[], mods) {
+            return;
+        }
         // A plain click in empty space clears the old selection immediately.
         // Shift and Ctrl keep it for subtraction and addition at the second corner.
         if !mods.shift && !mods.command {
@@ -4766,8 +4773,15 @@ impl BimApp {
             .collect()
     }
 
+    /// What a selection box takes: selected, whatever the eyedropper's and the syringe's keys, which are a click's.
+    pub(crate) fn pick_up_boxed(&mut self, found: Vec<Id>, mods: Modifiers) {
+        if !self.capture_find_example(&found, mods) {
+            self.pick_up(found, Modifiers { alt: false, ..mods });
+        }
+    }
+
     pub(crate) fn pick_up(&mut self, found: Vec<Id>, mods: Modifiers) {
-        if self.capture_find_example(&found, mods) {
+        if self.capture_find_example(&found, mods) || self.transfer_click(&found, mods) {
             return;
         }
         // Edit Hosts' Add or Remove: the stair, ramp or floor picked joins the railing's hosts or leaves them.

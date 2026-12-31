@@ -248,6 +248,8 @@ mod structure;
 
 mod styles;
 
+mod transfer;
+
 mod types;
 
 use adaptive::*;
@@ -284,6 +286,7 @@ use stairways::*;
 use standards::*;
 pub use structure::*;
 pub(crate) use styles::*;
+use transfer::*;
 use types::*;
 
 type R = Result<Value, String>;
@@ -2943,6 +2946,26 @@ pub static ALL: &[Command] = &[
         "{from: id, ids: [id,…]} gives the elements in `ids` the type of `from` (and, for components, its object). \
          Only elements of `from`'s category take it, the rest come back in `skipped`. Returns {modified, skipped}",
         match_properties,
+    ),
+    other(
+        "pick_up_settings",
+        ui_msg!("Pick Up Parameters"),
+        "{from: id or GUID} reads an element's settings, as Archicad's eyedropper does: {category, settings}. They are its type (an \
+         object and its `variant`), its values of parameters, and what else its category sets: a wall's `location`, \
+         `reference_offset`, `slant`, `room_bounding`, `base_offset`, `top_offset`, `height` and `top_storeys` (how many storeys up its \
+         top is, null at a height of its own); a door's or a window's `sill`; a filled region's pens. Where it is, its shape, what it is \
+         attached to, its Mark and its Element ID are not among them. Changes nothing",
+        pick_up_settings,
+    ),
+    edit(
+        "inject_settings",
+        ui_msg!("Inject Parameters"),
+        "{ids: [id,…], from: id or GUID | category, settings: {…}} gives elements the settings of another, as Archicad's syringe does: \
+         those `from` has now, or `category` and `settings` as `pick_up_settings` returned them (leave out the settings to keep). Only \
+         elements of the same category take them, the rest come back in `skipped`. A top linked to a level goes as many storeys up from \
+         the element's own, or stands at the same height where there are none. A wall given another `location` keeps its line and moves \
+         across it. `match_properties` gives the type alone. Returns {modified, skipped}; an element that had them all is in neither",
+        inject_settings,
     ),
     edit(
         "pin",

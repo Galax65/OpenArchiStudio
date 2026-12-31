@@ -172,7 +172,7 @@ impl BimApp {
                 p.task = None;
             }
         }
-        self.pick_up(found, mods);
+        self.pick_up_boxed(found, mods);
     }
 
     pub(super) fn capture_find_example(&mut self, found: &[Id], mods: Modifiers) -> bool {
