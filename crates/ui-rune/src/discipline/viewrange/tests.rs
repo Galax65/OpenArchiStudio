@@ -28,8 +28,10 @@ fn it_opens_on_one_plan_with_its_four_planes_and_says_why_it_will_not_on_none_or
     let cut = d.choice(1).expect("the cut plane's list");
     assert_eq!(cut.options.len(), 1, "the cut plane is measured from the plan's own level alone");
     let top = d.choice(0).expect("the top's list");
-    assert_eq!(top.options.len(), m.levels().len() + 1, "every level by name, and Unlimited");
-    assert!(top.options.last().is_some_and(|o| o == "Unlimited"));
+    let mut expected: Vec<_> = m.levels().into_iter().map(|(_, l)| l.name.clone()).collect();
+    expected.extend(["Unlimited", "Project Zero", "Level Above", "Level Above × 2"].map(String::from));
+    assert_eq!(top.options, expected);
+    assert_eq!(top.current.map(|i| top.options[i].as_str()), Some("Level Above"));
     assert!(d.title().starts_with("View Range"), "{}", d.title());
     assert!(ViewRangeDialog::open(m, &[]).err().unwrap_or_default().contains("one plan"));
     let all: Vec<Id> = m.levels().into_iter().map(|(id, _)| id).collect();
@@ -69,17 +71,23 @@ fn a_plane_measured_from_another_level_is_that_level_by_name_and_unlimited_has_n
     let mut app = App::sample();
     let id = level(&app);
     let mut d = open(&app);
-    let last = d.choice(2).map_or(0, |c| c.options.len().saturating_sub(1));
+    let unlimited =
+        |d: &ViewRangeDialog, i| d.choice(i).and_then(|c| c.options.iter().position(|o| o == "Unlimited")).expect("an Unlimited option");
+    let bottom = unlimited(&d, 2);
+    let depth = unlimited(&d, 3);
     // Nothing is above Unlimited, so the view depth under it is Unlimited too.
-    d.choose(2, last, &mut app);
-    d.choose(3, last, &mut app);
+    d.choose(2, bottom, &mut app);
+    d.choose(3, depth, &mut app);
     type_in(&mut d, 2, "999999");
     assert_eq!(d.press("ok", 0, &mut app), Outcome::Close, "an Unlimited bottom ignores its offset: {:?}", d.error());
-    assert_eq!(app.session.model.view_range_of(id).plane(Plane::Bottom).0, Base::Unlimited);
+    let saved = app.session.model.view_range_of(id);
+    assert_eq!(saved.plane(Plane::Bottom), (Base::Unlimited, 0.0));
+    assert_eq!(saved.plane(Plane::Depth), (Base::Unlimited, 0.0));
     let reopened = open(&app);
-    assert_eq!(reopened.choice(2).and_then(|c| c.current), Some(last), "Unlimited is what the plan holds, so it is the one shown");
+    assert_eq!(reopened.choice(2).and_then(|c| c.current), Some(unlimited(&reopened, 2)));
+    assert_eq!(reopened.choice(3).and_then(|c| c.current), Some(unlimited(&reopened, 3)));
     d.choose(2, 99, &mut app);
-    assert_eq!(d.choice(2).and_then(|c| c.current), Some(last), "a choice that is not there changes nothing");
+    assert_eq!(d.choice(2).and_then(|c| c.current), Some(bottom), "a choice that is not there changes nothing");
 }
 
 #[test]

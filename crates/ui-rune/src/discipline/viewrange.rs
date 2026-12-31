@@ -1,5 +1,5 @@
-//! View Range, as Revit's dialog and egui's `viewrange.rs` have it, for one plan: the four planes (Top, Cut Plane, Bottom, View Depth), each a level it is
-//! measured from and an offset over it. The cut plane is always over the plan's own level; the others are measured from any level by name, or are Unlimited.
+//! View Range edits Top, Cut Plane, Bottom and View Depth for one plan. The cut plane uses the plan's level.
+//! The other planes can use a named level, project zero, a relative story or an unlimited extent.
 //! OK and Apply run `modify` on the plan with its `view_range`; the core keeps the planes in order and says which is out of place against which, and its
 //! words are shown in the dialog. A view template that controls the range shows it and does not change it. Several plans at once (measured from the level of
 //! each) and the picture egui shows are not here. Opened by the palette's View Range row (`App::open_view_range`), not from Find.
@@ -41,8 +41,7 @@ fn range_json(r: &ViewRange) -> Value {
 /// The most levels a list offers.
 const MOST_LEVELS: usize = 500;
 
-/// What plane `p` of a plan of `level` may be measured from, in the order the list shows them: the cut plane its own level alone, the others every level
-/// low to high and then Unlimited.
+/// The cut plane uses its own level. Other lists offer named levels first, then Unlimited, Project Zero and relative stories.
 fn bases(m: &Model, p: Plane, level: Guid) -> Vec<Base> {
     match p {
         Plane::Cut => vec![Base::Level(level)],
