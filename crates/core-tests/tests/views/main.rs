@@ -73,5 +73,6 @@ mod view3d_screen_tests;
 mod view3d_tests;
 mod view3d_update_tests;
 mod view_range_tests;
+mod wall_skin_tests;
 mod work_plane_dialog_tests;
 mod workplane_tests;

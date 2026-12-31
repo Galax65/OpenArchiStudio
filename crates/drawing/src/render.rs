@@ -6295,6 +6295,8 @@ pub(crate) fn plan_raw(
     // its own structure band over the end of the other's members.
     let standing: Vec<(Id, &crate::model::Wall)> =
         all().filter_map(|(id, e)| if let Element::Wall(w) = e { Some((*id, w)) } else { None }).collect();
+    // Whose layers are drawn, each of them: only these end by their materials' priorities where they meet.
+    let skinned = |id: Id| shown(id) && !look.no_fill(id, true) && !hides_layers_of(m, &look, id);
     let framed_walls = apart::each(
         &mut d,
         &standing,
@@ -6308,6 +6310,7 @@ pub(crate) fn plan_raw(
             }
             d.owner = Some(id);
             let geometry = walls::layer_geometry_at(m, id, index, Some(range.cut));
+            let skins = skinned(id).then(|| walls::run_on::skins(m, id, index, range.cut, &skinned)).flatten();
             // Cut the same gap through every skin and divider.
             let mut masks = columns.clone();
             if let Some(holes) = gaps.get(&id) {
@@ -6336,13 +6339,21 @@ pub(crate) fn plan_raw(
                 let along = if m.materials.get(&layer.material).is_some_and(|v| v.building.is_some()) { direction } else { P2(1., 0.) };
                 let origin = axis.at(0., 0.);
                 let offset = rings.iter().flatten().map(|q| (*q - origin).dot(along.perp())).reduce(f64::min).unwrap_or_default();
+                let rings = match &skins {
+                    Some(s) => s.rings.iter().filter(|(i, _)| *i == k).map(|(_, r)| r.clone()).collect(),
+                    None => rings,
+                };
                 for piece in outside_columns(rings, &masks) {
                     cut_layer_at(d, m, layer, &piece, along, room, origin + along.perp() * offset);
                 }
             }
             // The lines between the layers are detail, as the hatching is: a cut's weight is its outline's.
             d.part(Part::Pattern);
-            for line in shown_interfaces(&geometry, layers, &look).filter(|_| !look.no_dividers.contains(&id)) {
+            let lines: Vec<&[P2]> = match &skins {
+                Some(s) => s.lines.iter().map(Vec::as_slice).collect(),
+                None => shown_interfaces(&geometry, layers, &look).collect(),
+            };
+            for line in lines.into_iter().filter(|_| !look.no_dividers.contains(&id)) {
                 for part in lines_outside_columns(line, &masks) {
                     d.line(&part, Pen::PROJECTION, INK, false);
                 }
