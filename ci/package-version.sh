@@ -19,7 +19,8 @@ case "$1" in
       # Main can have a release merge commit that isn't on dev yet.
       # Only use stable tags reachable from main, never dev-latest or an RC.
       tags=$(git tag --merged origin/main --sort=-version:refname --list 'v*')
-      version=0.1.0
+      # Before the first stable tag, use the OpenArchiStudio workspace version.
+      version=$base
       while read -r tag; do
         if [[ ${tag#v} =~ $stable ]]; then
           version=${tag#v}
