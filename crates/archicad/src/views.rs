@@ -557,6 +557,34 @@ fn drawing_polygon(v: Data<'_>, frame: [P2; 2], n: usize) -> Result<Vec<P2>> {
     Ok(polygon)
 }
 
+/// Linked views and drawings resolved by name use the same clipping geometry.
+fn drawing_outline(v: Data<'_>, frame: [P2; 2], plan: bool) -> Result<Vec<P2>> {
+    let n = v.int(177)?;
+    Ok(if v.int(181)? != 0 {
+        require(n == 5 && v.int(181)? == 4, "unsupported drawing arcs")?;
+        let P2(w, h) = frame[1] - frame[0];
+        for i in 0..4 {
+            let [x, y] = v.point(205 + 16 * i)?;
+            let (x, y) = ((x - frame[0].0) / w - 0.5, (y - frame[0].1) / h - 0.5);
+            let at = 301 + 16 * i;
+            let start = v.int(at)?;
+            require(
+                (1..=4).contains(&start)
+                    && v.int(at + 4)? == start + 1
+                    && (v.number(at + 8)? - std::f64::consts::FRAC_PI_2).abs() < 1e-8
+                    && (x.hypot(y) - 0.5).abs() < 1e-6
+                    && (w - h).abs() < 0.0001,
+                "noncircular drawing arcs",
+            )?;
+        }
+        openarchistudio_core::sheet::ellipse_frame()
+    } else if n != 5 || plan {
+        drawing_polygon(v, frame, n)?
+    } else {
+        Vec::new()
+    })
+}
+
 /// Whether a drawing has no frame of its own yet. Until Archicad first updates a drawing on its sheet, the record keeps
 /// two inches square round the source origin at any scale, and nobody has cropped it.
 pub(super) fn never_updated(v: Data<'_>) -> Result<bool> {
@@ -572,8 +600,7 @@ pub(super) fn never_updated(v: Data<'_>) -> Result<bool> {
 pub(super) fn plan_frame(v: Data<'_>, scale: f64) -> Result<(P2, [P2; 2], Vec<P2>)> {
     let frame = pair(v, 145)?;
     let [x, y] = v.point(120)?;
-    require(v.int(181)? == 0, "unsupported drawing arcs")?;
-    let polygon = drawing_polygon(v, frame, v.int(177)?)?;
+    let polygon = drawing_outline(v, frame, true)?;
     Ok(((frame[0] + frame[1]) * 0.5, frame.map(|p| (p - P2(x, y)) * scale), polygon))
 }
 
@@ -583,7 +610,8 @@ fn plan_frames_use_the_actual_outline_instead_of_the_corner_count() {
     let outline = |corners: &[[f64; 2]]| {
         let mut bytes = vec![0; 205];
         bytes.extend(corners.iter().flatten().flat_map(|x| x.to_le_bytes()));
-        drawing_polygon(Data(&bytes), frame, corners.len())
+        bytes[177] = corners.len() as u8;
+        drawing_outline(Data(&bytes), frame, true)
     };
     assert!(outline(&[[-1., 0.], [-1., 0.5], [1., 0.5], [1., 0.], [-1., 0.]]).unwrap().is_empty());
     assert_eq!(
@@ -2142,30 +2170,7 @@ impl Project<'_> {
                 || matches!(m.elements.get(source),Some(Element::View3D(v)) if v.document.is_some()),
             "missing live projection",
         )?;
-        let n = v.int(177)?;
-        let polygon = if v.int(181)? != 0 {
-            require(n == 5 && v.int(181)? == 4, "unsupported drawing arcs")?;
-            let P2(w, h) = frame[1] - frame[0];
-            for i in 0..4 {
-                let [x, y] = v.point(205 + 16 * i)?;
-                let (x, y) = ((x - frame[0].0) / w - 0.5, (y - frame[0].1) / h - 0.5);
-                let at = 301 + 16 * i;
-                let start = v.int(at)?;
-                require(
-                    (1..=4).contains(&start)
-                        && v.int(at + 4)? == start + 1
-                        && (v.number(at + 8)? - std::f64::consts::FRAC_PI_2).abs() < 1e-8
-                        && (x.hypot(y) - 0.5).abs() < 1e-6
-                        && (w - h).abs() < 0.0001,
-                    "noncircular drawing arcs",
-                )?;
-            }
-            openarchistudio_core::sheet::ellipse_frame()
-        } else if n != 5 || m.plan_view(source).is_some() {
-            drawing_polygon(v, frame, n)?
-        } else {
-            Vec::new()
-        };
+        let polygon = drawing_outline(v, frame, m.plan_view(source).is_some())?;
         require(angle == 0., "rotated plan frame")?;
         let frame = match m.elements.get(source) {
             Some(Element::Schedule(sc)) if scale == 1. && polygon.is_empty() => {

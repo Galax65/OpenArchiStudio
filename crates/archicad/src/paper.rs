@@ -354,9 +354,13 @@ impl Project<'_> {
                     require(position.angle()? == 0., "rotated drawing")?;
                     Ok((item.text(101)?.trim().to_owned(), point(view, 120)?, position.scale()?.round() as u32))
                 };
-                let Ok((name, at, scale)) = drawing() else {
-                    skipped += 1;
-                    continue;
+                let (name, at, scale) = match drawing() {
+                    Ok(drawing) => drawing,
+                    Err(e) => {
+                        self.report.skip("drawing", db.link(db.get(key), "drawing").unwrap_or(key), &e);
+                        skipped += 1;
+                        continue;
+                    }
                 };
                 if !self.levels.values().any(|l| l.name == name) && !views.contains(&name) {
                     let facing = match name.split_whitespace().next().unwrap_or_default() {
