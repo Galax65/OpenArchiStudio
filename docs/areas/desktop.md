@@ -944,6 +944,14 @@ Floor goes into sketch mode at once, in a plan as in 3D, as Revit's does (`set_t
 (`walls_outline_panel`), which puts the outline the level's walls enclose, and its courtyards, in the sketch as lines to edit
 (`floor_outline`): what the tool's one click inside the walls made before.
 
+Magic Wand (`Shape::Wand`, `wand.rs`). A shape of the Draw panel and the Info Box, in plans, for walls, detail lines and every sketch
+(floors, ceilings, roofs, shafts, filled regions, Edit Boundary). The core's `wand::Wand` reads the edges of what the view shows,
+whatever element they are of. By an edge a click takes the outline it is part of, arcs kept: a slab's, a roof's or a fill's loop; for a
+wall or a detail line, the others that follow it end to end, along the walls' location lines. Away from every edge it takes the smallest
+area the edges close round the pointer, arcs as short lines, the walls standing free inside it as holes. The outline shows before the
+click. A sketch that one closed outline is enough for is finished at once, unless Multiple contours is on; an open one stays in the sketch
+to be closed. It has no key: in Archicad it is Space, which here already turns an Offset or Pick Walls' face to the other side.
+
 Unhide. Only Reveal Hidden Elements lets what a view hides be picked, so the Modify tab's View panel offers Unhide Element and Unhide Category for a selection
 `BimApp::hidden_selection` finds the active view hiding: the elements hidden one by one, and the categories hidden whole. They run `graphics` with `show_elements` or `show`
 (`unhide_selection`), the selection stays, and with nothing of it hidden Unhide Element opens the Elements tab as before and Unhide Category says so.

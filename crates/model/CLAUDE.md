@@ -28,7 +28,7 @@ no model, lower.
   `shells.rs`: [shells](../../docs/areas/shells.md). `morphs.rs`: [morphs](../../docs/areas/morphs.md); `morphs/plan.rs`: one edited in a plan. `stairs.rs`, `ramps.rs`, `railings.rs`; `framing.rs`: wood framing worked out, never stored.
   `doors.rs`: sectional and roller equipment. `massing.rs`: what an element made from a mass remembers ([masses](../../docs/areas/massing.md)).
   `hosting.rs`, `workplane.rs`: hosted components, reference planes, work planes. `component_geometry.rs`: object geometry reused in an operation; `derived/values.rs`: an object's values, box and plan marks, kept by type and values.
-  `cut_bodies.rs`: bodies cut from others, kept by what they were cut from. `contour.rs`: an outline, a line or a wall edited by its nodes and edges.
+  `cut_bodies.rs`: bodies cut from others, kept by what they were cut from. `contour.rs`: an outline, a line or a wall edited by its nodes and edges. `wand.rs`: the outline at a point of what a view shows, the Magic Wand's.
   `shell.rs`: OpenStreetMap buildings' shells. Area: [levels, walls and roofs](../../docs/areas/levels-walls-roofs.md).
 - `runs.rs`: beams, pipes, conduits and the other straight runs. `profiles.rs`: steel sections. `glue.rs`: a strip footing glued to its wall.
   `rebar.rs`, `reinforce.rs`, `rebar_detail.rs`: bars, bars by rules, a member's sets of bars ([rebar detail](../../docs/areas/rebar-detail.md)). `steel.rs`,

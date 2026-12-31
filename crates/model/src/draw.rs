@@ -57,6 +57,8 @@ pub enum Shape {
     Polyline,
     /// A copy of a line, an edge or a wall's location line, picked.
     PickLines,
+    /// The Magic Wand: the outline of what is drawn, or of the area it closes, picked ([`crate::wand`]).
+    Wand,
     /// A wall on the face of a mass, picked: Revit's Pick Faces, for walls only.
     PickFaces,
 }
@@ -83,7 +85,7 @@ pub const MAX_SIDES: usize = 360;
 
 impl Shape {
     /// Every shape, in the Draw panel's order.
-    pub const ALL: [Shape; 17] = [
+    pub const ALL: [Shape; 18] = [
         Shape::Line,
         Shape::Rectangle,
         Shape::RotatedRectangle,
@@ -100,6 +102,7 @@ impl Shape {
         Shape::PartialEllipse,
         Shape::Polyline,
         Shape::PickLines,
+        Shape::Wand,
         Shape::PickFaces,
     ];
 
@@ -122,6 +125,7 @@ impl Shape {
             Shape::PartialEllipse => ui_msg!("Partial Ellipse"),
             Shape::Polyline => ui_msg!("Polyline"),
             Shape::PickLines => ui_msg!("Pick Lines"),
+            Shape::Wand => ui_msg!("Magic Wand"),
             Shape::PickFaces => ui_msg!("Pick Faces"),
         }
     }
@@ -150,7 +154,7 @@ impl Shape {
     /// Whether the Options Bar has an Offset for it: beside the points clicked, or a closed shape grown or shrunk all
     /// round. A spline and a fillet take none.
     pub fn takes_offset(self) -> bool {
-        !matches!(self, Shape::Spline | Shape::FitSpline | Shape::Fillet)
+        !matches!(self, Shape::Spline | Shape::FitSpline | Shape::Fillet | Shape::Wand)
     }
 
     /// Whether, chained, the next starts where it ended.
@@ -166,7 +170,7 @@ impl Shape {
             Shape::Line | Shape::Rectangle | Shape::TangentArc | Shape::Spline | Shape::FitSpline | Shape::Polyline => 2,
             Shape::Inscribed | Shape::Circumscribed | Shape::Circle => 1 + sized,
             Shape::RotatedRectangle | Shape::Arc | Shape::CentreArc | Shape::Ellipse | Shape::PartialEllipse => 3,
-            Shape::Fillet | Shape::PickLines | Shape::PickFaces => 0,
+            Shape::Fillet | Shape::PickLines | Shape::Wand | Shape::PickFaces => 0,
         }
     }
 }

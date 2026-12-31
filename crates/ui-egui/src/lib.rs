@@ -173,6 +173,7 @@ mod updates;
 mod view_house;
 mod view_worker;
 mod wall_section;
+mod wand;
 pub mod window;
 mod workplane;
 mod zoom;
