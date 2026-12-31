@@ -562,6 +562,7 @@ fn drawing_outline(v: Data<'_>, frame: [P2; 2], plan: bool) -> Result<Vec<P2>> {
     let n = v.int(177)?;
     Ok(if v.int(181)? != 0 {
         require(n == 5 && v.int(181)? == 4, "unsupported drawing arcs")?;
+        require(v.0.len() >= 301 + 4 * 16, "truncated drawing arcs")?;
         let P2(w, h) = frame[1] - frame[0];
         for i in 0..4 {
             let [x, y] = v.point(205 + 16 * i)?;
@@ -619,6 +620,20 @@ fn plan_frames_use_the_actual_outline_instead_of_the_corner_count() {
         vec![P2(0., 0.), P2(1., 0.), P2(0.5, 1.), P2(0., 1.)]
     );
     assert!(outline(&[[-1., 0.], [1., 0.], [0., 0.5], [-1., 0.5]]).is_err());
+    // Four consecutive quarter arcs on a square frame make a circle.
+    let mut bytes = vec![0; 301];
+    bytes[177] = 5;
+    bytes[181] = 4;
+    for (i, (x, y)) in [(1.0_f64, 0.0_f64), (0., 1.), (-1., 0.), (0., -1.)].into_iter().enumerate() {
+        let at = 205 + 16 * i;
+        bytes[at..at + 8].copy_from_slice(&x.to_le_bytes());
+        bytes[at + 8..at + 16].copy_from_slice(&y.to_le_bytes());
+        bytes.extend((i as u32 + 1).to_le_bytes());
+        bytes.extend((i as u32 + 2).to_le_bytes());
+        bytes.extend(std::f64::consts::FRAC_PI_2.to_le_bytes());
+    }
+    let circle = drawing_outline(Data(&bytes), [P2(-1000., -1000.), P2(1000., 1000.)], true).unwrap();
+    assert_eq!(circle, openarchistudio_core::sheet::ellipse_frame());
 }
 
 #[test]
