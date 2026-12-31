@@ -159,6 +159,16 @@ impl Buffer {
         Ok(())
     }
 
+    /// Scripts can write NSP, so check the current slot even when the
+    /// queue is empty. Most statements need neither a new key nor a value.
+    pub(super) fn sync_count(&self, b: &mut Builder) -> Result<()> {
+        if self.now.len == 0 && self.ways.is_empty() && b.vars.get("nsp").is_some_and(|s| s == "0") {
+            return Ok(());
+        }
+        b.vars.insert("nsp".into(), self.count(&b.shared, &b.guard)?);
+        Ok(())
+    }
+
     /// How many values are left, as a formula.
     pub(super) fn count(&self, shared: &Shared, guard: &Option<String>) -> Result<String> {
         // NSP is also read without GET or USE. A guard may already have

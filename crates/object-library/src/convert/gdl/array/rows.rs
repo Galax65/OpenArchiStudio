@@ -154,7 +154,7 @@ impl Context<'_> {
             if !self.block(b, scope, body, depth, line)?.runs() || !self.block(b, scope, &tail[..1], depth, line)?.runs() {
                 return Err(OTHER.to_owned());
             }
-            b.vars.insert("nsp".into(), scope.buffer.count(&b.shared, &b.guard)?);
+            scope.buffer.sync_count(b)?;
             let mut limit = 64;
             self.each_way(b, scope, command, |ctx, b, scope| {
                 limit = limit.min(ctx.row_path(b, scope, source, &pitch)?);

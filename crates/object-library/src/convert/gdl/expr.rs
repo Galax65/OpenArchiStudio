@@ -28,6 +28,36 @@ pub(super) fn rhs(b: &Builder, s: &str) -> Result<String> {
     parser(b, s)?.complete()
 }
 
+/// Every operand ends here, most often at the end of the expression,
+/// a comma or a closing bracket. Check a longer operator before its prefix.
+fn operator(tail: &str) -> Option<(&'static str, u8)> {
+    let starts = |word: &str| tail.get(..word.len()).is_some_and(|s| s.eq_ignore_ascii_case(word));
+    Some(match tail.as_bytes() {
+        [b'@', ..] => ("@", 0),
+        [b'|', ..] => ("|", 1),
+        [b'&', ..] => ("&", 2),
+        [b'<', b'=', ..] => ("<=", 3),
+        [b'>', b'=', ..] => (">=", 3),
+        [b'<', b'>', ..] => ("<>", 3),
+        [b'<', ..] => ("<", 3),
+        [b'>', ..] => (">", 3),
+        [b'=', ..] => ("=", 3),
+        [b'#', ..] => ("#", 3),
+        [b'+', ..] => ("+", 4),
+        [b'-', ..] => ("-", 4),
+        [b'*', b'*', ..] => ("**", 7),
+        [b'%', ..] => ("%", 5),
+        [b'*', ..] => ("*", 5),
+        [b'/', ..] => ("/", 5),
+        [b'^', ..] => ("^", 7),
+        [b'e' | b'E', ..] if starts("exor") => ("exor", 0),
+        [b'o' | b'O', ..] if starts("or") => ("or", 1),
+        [b'a' | b'A', ..] if starts("and") => ("and", 2),
+        [b'm' | b'M', ..] if starts("mod") => ("mod", 5),
+        _ => return None,
+    })
+}
+
 /// Only publish additional outputs after the whole expression has been read successfully.
 pub(super) fn rhs_with_outputs(b: &mut Builder, s: &str) -> Result<String> {
     let mut p = parser(b, s)?;
@@ -1161,33 +1191,7 @@ impl<'a> Parser<'a> {
         };
         loop {
             let tail = self.tail.trim_start();
-            let Some((op, level)) = [
-                ("exor", 0),
-                ("@", 0),
-                ("|", 1),
-                ("&", 2),
-                ("or", 1),
-                ("and", 2),
-                ("<=", 3),
-                (">=", 3),
-                ("<>", 3),
-                ("<", 3),
-                (">", 3),
-                ("=", 3),
-                ("#", 3),
-                ("+", 4),
-                ("-", 4),
-                ("**", 7),
-                ("mod", 5),
-                ("%", 5),
-                ("*", 5),
-                ("/", 5),
-                ("^", 7),
-            ]
-            .into_iter()
-            .find(|(op, _)| tail.get(..op.len()).is_some_and(|s| s.eq_ignore_ascii_case(op))) else {
-                break;
-            };
+            let Some((op, level)) = operator(tail) else { break };
             if level < minimum {
                 break;
             }
@@ -1243,6 +1247,12 @@ mod tests {
         Binding::Number("7".into()).set(&mut b.vars, key.clone()).unwrap();
         assert!(matches!(Binding::read(&mut b, &upper).unwrap(), Binding::Number(v) if v == "7"));
         assert!(!b.vars.contains_key(&format!("{}{key}", labels::INPUT)));
+        b.vars.open_branch();
+        Binding::Number("7".into()).set(&mut b.vars, key.clone()).unwrap();
+        Binding::Number("8".into()).set(&mut b.vars, key.clone()).unwrap();
+        let writes = b.vars.finish_branch().unwrap();
+        assert_eq!(b.vars[&key], "7");
+        assert_eq!(writes[&key].as_deref(), Some("8"));
         assert!(target(&b, &format!("{key}a")).is_err());
     }
 

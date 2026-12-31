@@ -1440,6 +1440,17 @@ impl std::ops::Deref for Variables {
 
 #[cfg(feature = "archicad")]
 impl Variables {
+    /// A binding writes the slot even when the new value equals the old
+    /// one. Move the old value into the journal on the first write.
+    fn assign(&mut self, key: String, value: String) {
+        if let Some(changes) = self.branches.last_mut() {
+            let old = self.values.insert(key.clone(), value);
+            changes.entry(key).or_insert(old);
+        } else {
+            self.values.insert(key, value);
+        }
+    }
+
     fn insert(&mut self, key: String, value: String) {
         if self.values.get(&key) == Some(&value) {
             return;

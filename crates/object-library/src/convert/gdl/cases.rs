@@ -170,7 +170,9 @@ struct Cases<'a, 'b> {
     tells: Vec<(bool, u64)>,
     /// The least and the most each can be, whatever the inputs.
     spans: Vec<Span>,
-    named: BTreeMap<String, usize>,
+    // The question and its local definitions outlive this one graph.
+    // Share their text, including clauses reached through an alias.
+    named: BTreeMap<&'a str, usize>,
     /// What stands to its levels in the tests.
     inputs: Vec<(String, Vec<f64>)>,
 }
@@ -194,7 +196,7 @@ fn compared(op: &str, over: bool) -> Option<fn(f64, f64) -> f64> {
     })
 }
 
-impl Cases<'_, '_> {
+impl<'a> Cases<'a, '_> {
     fn push(&mut self, node: Node) -> Option<usize> {
         let tells = match &node {
             Node::Number(_) => (true, 0),
@@ -231,7 +233,7 @@ impl Cases<'_, '_> {
     }
 
     /// What `arm` can be where `test` holds, or where it does not. A choice that keeps something in bounds asks of the thing itself.
-    fn bound(&mut self, test: &str, arm: &str, holds: bool, depth: usize) -> Option<Span> {
+    fn bound(&mut self, test: &'a str, arm: &str, holds: bool, depth: usize) -> Option<Span> {
         let formula = self.terms.lookup(bare(test));
         let (a, op, b) = algebra::sides(bare(formula.unwrap_or(test)))?;
         let (own, other) = [(a, b), (b, a)].into_iter().find(|(own, _)| bare(own) == bare(arm) && numeric(own).is_none())?;
@@ -261,7 +263,7 @@ impl Cases<'_, '_> {
     }
 
     /// A formula that is asked whether it holds.
-    fn test(&mut self, text: &str, depth: usize) -> Option<usize> {
+    fn test(&mut self, text: &'a str, depth: usize) -> Option<usize> {
         let node = self.node(text, depth)?;
         match apart("<>", self.spans[node], (0., 0.)) {
             _ if self.tells[node].0 => Some(node),
@@ -270,7 +272,7 @@ impl Cases<'_, '_> {
         }
     }
 
-    fn node(&mut self, text: &str, depth: usize) -> Option<usize> {
+    fn node(&mut self, text: &'a str, depth: usize) -> Option<usize> {
         if let Some(x) = numeric(text) {
             return self.push(Node::Number(x));
         }
@@ -382,14 +384,14 @@ impl Cases<'_, '_> {
                 i
             }
         };
-        self.named.insert(text.to_owned(), node);
+        self.named.insert(text, node);
         Some(node)
     }
 
     /// What `test` is all of.
-    fn all_of(&mut self, test: &str, depth: usize, found: &mut Vec<String>, left: &mut usize) -> Option<()> {
+    fn all_of(&mut self, test: &'a str, depth: usize, found: &mut Vec<&'a str>, left: &mut usize) -> Option<()> {
         // A named conjunction can share both children with a previous one.
-        // Bound its expansion before allocating another copy of a clause.
+        // Bound its expansion even when the clauses share their storage.
         *left = left.checked_sub(1)?;
         if let Some(parts) = test.strip_prefix("and(").and_then(|test| test.strip_suffix(')'))
             && let Ok(parts) = arguments(parts)
@@ -399,7 +401,7 @@ impl Cases<'_, '_> {
         match self.terms.lookup(test) {
             Some(formula) if depth < 128 && formula.starts_with("and(") => self.all_of(formula, depth + 1, found, left),
             _ => {
-                found.push(test.to_owned());
+                found.push(test);
                 Some(())
             }
         }
@@ -482,6 +484,18 @@ impl Cases<'_, '_> {
             values[i] = value.filter(|x| x.is_finite());
         }
     }
+
+    fn constant(&self, asked: usize) -> Option<f64> {
+        match self.nodes[asked] {
+            Node::Number(x) => x.is_finite().then_some(x),
+            Node::Open => None,
+            _ => {
+                let mut values = vec![None; self.nodes.len()];
+                self.evaluate(&self.needed(asked, &[]), &vec![0.; self.inputs.len()], &mut values);
+                values[asked]
+            }
+        }
+    }
 }
 
 /// A guard can be checked for reachability, simplified for a dialog,
@@ -526,14 +540,12 @@ fn at_choice(shared: &Shared, list: &[Local], formula: &str, name: &str, value: 
 fn evaluate_choice(shared: &Shared, terms: &mut Terms<'_>, formula: &str, name: &str, value: f64) -> Option<f64> {
     let mut cases = Cases { shared, terms, nodes: vec![], tells: vec![], spans: vec![], named: BTreeMap::new(), inputs: vec![] };
     let bound = cases.push(Node::Number(value))?;
-    cases.named.insert(name.to_owned(), bound);
+    cases.named.insert(name, bound);
     let asked = cases.node(formula, 0)?;
     if cases.tells[asked] != (true, 0) {
         return None;
     }
-    let mut values = vec![None; cases.nodes.len()];
-    cases.evaluate(&cases.needed(asked, &[]), &vec![0.; cases.inputs.len()], &mut values);
-    values[asked]
+    cases.constant(asked)
 }
 
 /// Many guards ask which of the same few selectors an expression reads.
@@ -702,7 +714,7 @@ pub(super) fn separate(shared: &Shared, guard: &Option<String>, a: &str, b: &str
     if cases.all_of(test, 0, &mut parts, &mut left).is_none() {
         return false;
     }
-    for clause in &parts {
+    for &clause in &parts {
         let condition = cases.terms.lookup(bare(clause)).unwrap_or(clause);
         let Some((left, op, right)) = algebra::sides(bare(condition)) else { continue };
         if !matches!(op, "<" | "<=" | ">" | ">=") {
@@ -720,7 +732,7 @@ pub(super) fn separate(shared: &Shared, guard: &Option<String>, a: &str, b: &str
             known
         } else {
             let Some(i) = cases.push(Node::Open) else { return false };
-            cases.named.insert(key.to_owned(), i);
+            cases.named.insert(key, i);
             i
         };
         let span = &mut cases.spans[i];
@@ -773,9 +785,7 @@ fn ask(shared: &Shared, terms: &mut Terms<'_>, test: &str, formula: &str) -> Opt
     if inputs == 0 {
         // No surrounding test can constrain the result. Unresolved open
         // terms still return None, even under a non-empty guard.
-        let mut values = vec![None; cases.nodes.len()];
-        cases.evaluate(&cases.needed(asked, &[]), &vec![0.; cases.inputs.len()], &mut values);
-        return values[asked];
+        return cases.constant(asked);
     }
     // Additional conditions can only add levels, never remove them.
     if !cases.fits(inputs) {
@@ -784,7 +794,7 @@ fn ask(shared: &Shared, terms: &mut Terms<'_>, test: &str, formula: &str) -> Opt
     let mut parts = Vec::new();
     let mut left = PARTS;
     cases.all_of(test, 0, &mut parts, &mut left)?;
-    let mut parts: Vec<usize> = parts.iter().filter_map(|part| cases.test(part, 0)).collect();
+    let mut parts: Vec<usize> = parts.into_iter().filter_map(|part| cases.test(part, 0)).collect();
     // What has nothing to do with the formula says nothing of it, and what would take too many ways is left out.
     let mut known = Vec::new();
     while let Some(i) = parts.iter().position(|part| cases.tells[*part].1 & inputs != 0 && cases.fits(inputs | cases.tells[*part].1)) {

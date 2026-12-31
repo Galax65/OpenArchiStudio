@@ -1849,7 +1849,7 @@ impl Context<'_> {
                 workers.statement()?;
             }
             *n = *line;
-            b.vars.insert("nsp".into(), scope.buffer.count(&b.shared, &b.guard)?);
+            scope.buffer.sync_count(b)?;
             if scope.counted {
                 let mut paths = scope.paths.iter().rev().map(|(test, stack)| (test, stack.len() - 1));
                 let mut count = paths.next().map_or(scope.offsets.len() - 1, |(_, count)| count).to_string();
@@ -2017,7 +2017,7 @@ impl Context<'_> {
                     if !condition.to_ascii_lowercase().ends_with("then") {
                         return Err("expected THEN".into());
                     }
-                    let test = match expr(b, &condition[..condition.len() - 4]) {
+                    let mut test = match expr(b, &condition[..condition.len() - 4]) {
                         Err(why) if why.starts_with("undeclared dictionary") => {
                             self.warn("tests of a dictionary nobody has passed read as false");
                             "0".into()
@@ -2025,13 +2025,17 @@ impl Context<'_> {
                         test => b.shared.answered(test?),
                     };
                     // What the arms around this one say already.
-                    let known = if number(&test).is_err() { cases::settled(&b.shared, &b.guard, &test) } else { None };
-                    let mut test = known.map_or(test, |x| u8::from(x != 0.).to_string());
-                    if number(&test).is_err()
-                        && b.shared.limits.as_ref().is_some_and(|s| s.profile)
-                        && cases::excluded_by_choices(&b.shared, &None, &test)
-                    {
-                        test = "0".into();
+                    let mut value = numeric(&test);
+                    if value.is_none() {
+                        if let Some(x) = cases::settled(&b.shared, &b.guard, &test) {
+                            let truth = u8::from(x != 0.);
+                            test = truth.to_string();
+                            value = Some(f64::from(truth));
+                        } else if b.shared.limits.as_ref().is_some_and(|s| s.profile) && cases::excluded_by_choices(&b.shared, &None, &test)
+                        {
+                            test = "0".into();
+                            value = Some(0.);
+                        }
                     }
                     if scope.role == "3DSC"
                         && !scope.in_master
@@ -2043,11 +2047,12 @@ impl Context<'_> {
                         lines = after;
                         continue;
                     }
-                    if number(&test) == Ok(0.) && self.previews(b, scope.role, &condition[..condition.len() - 4], no)? {
+                    if value == Some(0.) && self.previews(b, scope.role, &condition[..condition.len() - 4], no)? {
                         test = "1".into();
+                        value = Some(1.);
                     }
                     b.shared.tests.borrow_mut().insert(positive(&test).0.to_owned());
-                    let exit = if let Ok(value) = number(&test) {
+                    let exit = if let Some(value) = value {
                         if value == 0. && scope.role == "2DSC" && alt.is_none() && no.is_empty() {
                             labels::optional_append(b, &condition[..condition.len() - 4], &rest[..i]);
                         }

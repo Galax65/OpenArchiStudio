@@ -212,7 +212,11 @@ impl Binding {
         if with_tag("string:", &name, |key| vars.remove(key)).is_some() {
             vars.remove(&format!("{}{name}", labels::INPUT));
         }
-        vars.remove(&name);
+        // A numeric assignment replaces this slot directly, including
+        // the original value in the enclosing branch's undo journal.
+        if !matches!(self, Self::Number(_) | Self::Surface(..)) {
+            vars.remove(&name);
+        }
         with_tag(SURFACE, &name, |key| vars.remove(key));
         with_tag(cells::OPEN, &name, |key| vars.remove(key));
         if with_tag("array:", &name, |key| vars.remove(key)).is_some() {
@@ -226,11 +230,11 @@ impl Binding {
         }
         match self {
             Self::Number(value) => {
-                vars.insert(name, value);
+                vars.assign(name, value);
             }
             Self::Surface(value, surface) => {
                 vars.insert(format!("{SURFACE}{name}"), surface);
-                vars.insert(name, value);
+                vars.assign(name, value);
             }
             Self::Text(value) => {
                 vars.insert(format!("string:{name}"), value);
@@ -1413,7 +1417,7 @@ impl Context<'_> {
         if has("wido_position") {
             self.warn("drawn as at the start of its wall");
         }
-        if *facts.ind.get_or_insert_with(|| calls(source, &["ind"]).next().is_some()) {
+        if *facts.ind.get_or_insert_with(|| first_call(source, &[*b"ind"]).is_some()) {
             self.warn("attributes asked for by name require mapping");
         }
         if has("glob_scale") {
@@ -1695,7 +1699,7 @@ impl Context<'_> {
         let result = self.run(b, item, &scripts, role, origin);
         scope.buffer = std::mem::take(&mut self.handed);
         b.vars = vars;
-        b.vars.insert("nsp".into(), scope.buffer.count(&b.shared, &b.guard)?);
+        scope.buffer.sync_count(b)?;
         b.surface = surface;
         let mut returned = result?.into_iter();
         for k in outputs {
@@ -2136,8 +2140,9 @@ impl Context<'_> {
         if matches!(op.as_str(), "preparefunction" | "closeaddonscope") {
             return scope.polygons.command(b, &op, &arguments(rest)?);
         }
-        let mut frame = offsets.last().cloned().ok_or("coordinate stack")?;
-        let [x, y, z] = frame.at.clone();
+        // Only drawing commands that change or take ownership of the
+        // coordinate frame need a copy of its formulas and transforms.
+        let frame = offsets.last().ok_or("coordinate stack")?;
         // SET is optional for these attribute directives. Preserve geometry
         // while recording the same style loss with either spelling.
         if op == "set"
@@ -2161,6 +2166,7 @@ impl Context<'_> {
             return scope.buffer.put(b, values);
         }
         if op == "call" {
+            let frame = frame.clone();
             return self.call(b, scope, frame, rest);
         }
         if BODIES.contains(&op.as_str()) && b.vars.get(WIRE).is_some_and(|wire| wire == "1") {
@@ -2220,7 +2226,7 @@ impl Context<'_> {
                 self.warn("projection of the model with other parameters requires mapping");
             }
             // From above at 270 degrees the model lies as in its own axes.
-            let own = frame == self.origins[1] && matches!(view.as_slice(), [code, angle, ..] if code == "3" && angle == "270");
+            let own = frame == &self.origins[1] && matches!(view.as_slice(), [code, angle, ..] if code == "3" && angle == "270");
             if !own {
                 self.warn("projection from another side or in turned axes requires mapping");
             }
@@ -2262,7 +2268,7 @@ impl Context<'_> {
                 "text2" | "richtext2" => scope.role == "2DSC",
                 _ => matches!(scope.role, "2DSC" | "3DSC"),
             };
-            if applicable && let Err(problem) = b.lettering(|b| labels::command(b, &frame, &op, rest, &mut scope.buffer)) {
+            if applicable && let Err(problem) = b.lettering(|b| labels::command(b, frame, &op, rest, &mut scope.buffer)) {
                 if b.size > b.byte_limit {
                     return Err(problem);
                 }
@@ -2284,7 +2290,7 @@ impl Context<'_> {
         if op == "fragment2" {
             let args = arguments(rest)?;
             let [index, current] = args[..] else { return Err("invalid arguments for fragment2".into()) };
-            return self.fragment(b, scope.entry, &frame, (!index.eq_ignore_ascii_case("all")).then_some(index), current.trim() == "1");
+            return self.fragment(b, scope.entry, frame, (!index.eq_ignore_ascii_case("all")).then_some(index), current.trim() == "1");
         }
         if op == "resol" {
             // It only says how fine a round body is, so no reason to stop.
@@ -2347,7 +2353,7 @@ impl Context<'_> {
         ) {
             let args = if op == "base" { Vec::new() } else { operands(b, rest, &mut scope.buffer)? };
             match op.as_str() {
-                "vert" | "vert{2}" | "teve" => scope.faces.point(&frame, &args, op == "teve")?,
+                "vert" | "vert{2}" | "teve" => scope.faces.point(frame, &args, op == "teve")?,
                 "edge" => scope.faces.edge(&args)?,
                 "pgon" => scope.faces.face(args.get(3..).ok_or("invalid face")?)?,
                 // After the wrap come the axes of a texture, or a place on it after each edge.
@@ -2381,7 +2387,7 @@ impl Context<'_> {
                         let edges: Vec<String> = match edges.len().checked_sub(count) {
                             Some(0) => edges.to_vec(),
                             Some(12) if wrap == 6 && b.tiles.is_some() => {
-                                scope.faces.picture_plane(&frame, &edges[..12]);
+                                scope.faces.picture_plane(frame, &edges[..12]);
                                 edges[12..].to_vec()
                             }
                             Some(12) if wrap & 0xff != 0 => edges[12..].to_vec(),
@@ -2400,7 +2406,7 @@ impl Context<'_> {
                 }
                 "vect" => {}
                 _ => {
-                    if let Err(why) = scope.faces.wrap(b, &frame, scope.first_form, &op, &args) {
+                    if let Err(why) = scope.faces.wrap(b, frame, scope.first_form, &op, &args) {
                         b.texture_issue = true;
                         self.warn(&format!("texture mapping: {why}"));
                     }
@@ -2566,7 +2572,7 @@ impl Context<'_> {
             && !self.hosted
             && self.stack.len() == 1
             && !b.in_pass
-            && let Some((point, projected)) = plan_point(b, &frame, rest)
+            && let Some((point, projected)) = plan_point(b, frame, rest)
         {
             if projected {
                 if b.projected_points.len() < openarchistudio_oas::MAX_LINE_POINTS {
@@ -2819,6 +2825,7 @@ impl Context<'_> {
             }
             return cells::write(b, key, result);
         }
+        let mut frame = frame.clone();
         if matches!(
             op.as_str(),
             "poly2"
@@ -3261,6 +3268,7 @@ impl Context<'_> {
                 return frame.extrude(b, json!({"profile":profile}), h);
             }
             ("sphere", [r]) => {
+                let [x, y, z] = &frame.at;
                 // An upright ball on the object's own XZ needs no placement.
                 let own = y == "0" && frame.radius(r, true).is_ok();
                 let (centre, r) = if own { ([x.as_str(), z.as_str()], frame.radius(r, true)?) } else { (["0", "0"], r.clone()) };
@@ -3350,37 +3358,39 @@ fn operands(b: &mut Builder, rest: &str, buffer: &mut queue::Buffer) -> Result<V
 
 /// Where a formula takes a value of the parameter buffer.
 fn taking(source: &str) -> Option<(usize, usize)> {
-    calls(source, &["get", "use"]).min()
+    first_call(source, &[*b"get", *b"use"])
 }
 
-/// Where a formula calls one of these functions, written in small letters.
-fn calls(source: &str, names: &'static [&'static str]) -> impl Iterator<Item = (usize, usize)> {
-    let lower = source.to_ascii_lowercase();
-    let found: Vec<_> = names.iter().flat_map(|word| lower.match_indices(word)).collect();
-    let found: Vec<_> = found
-        .into_iter()
-        .filter_map(|(start, word)| {
-            if source[..start].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '~' | '.' | '"' | '`' | '\'')) {
-                return None;
+/// Find the first GET, USE or IND without allocating a lowercase copy
+/// and two lists of matches for every operand. A match is ASCII, so
+/// both ends of the name are character boundaries even in Unicode text.
+fn first_call(source: &str, names: &[[u8; 3]]) -> Option<(usize, usize)> {
+    if !source.contains('(') {
+        return None;
+    }
+    source.as_bytes().windows(3).enumerate().find_map(|(start, word)| {
+        if !names.iter().any(|name| word.eq_ignore_ascii_case(name)) {
+            return None;
+        }
+        if source[..start].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '~' | '.' | '"' | '`' | '\'')) {
+            return None;
+        }
+        let rest = &source[start + word.len()..];
+        let open = start + word.len() + rest.len() - rest.trim_start().len();
+        if !source[open..].starts_with('(') {
+            return None;
+        }
+        let mut depth = 0_usize;
+        let close = source[open..].char_indices().find_map(|(i, c)| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
             }
-            let rest = &source[start + word.len()..];
-            let open = start + word.len() + rest.len() - rest.trim_start().len();
-            if !source[open..].starts_with('(') {
-                return None;
-            }
-            let mut depth = 0_usize;
-            let close = source[open..].char_indices().find_map(|(i, c)| {
-                match c {
-                    '(' => depth += 1,
-                    ')' => depth -= 1,
-                    _ => {}
-                }
-                (depth == 0).then_some(open + i)
-            })?;
-            Some((start, close + 1))
-        })
-        .collect();
-    found.into_iter()
+            (depth == 0).then_some(open + i)
+        })?;
+        Some((start, close + 1))
+    })
 }
 
 /// The number of a pen, that of an input where the script has it from one; [`OWN`], the placement's.
@@ -3627,6 +3637,9 @@ mod tests {
 
     #[test]
     fn placement_worker_slots_keep_buffer_operands_apart_from_script_names_on_every_path() {
+        assert_eq!(taking("λget(1) + my.use(2)"), None);
+        assert_eq!(taking("USE (1) + Get(2)"), Some((0, 7)));
+        assert_eq!(taking("Get(USE(1))"), Some((0, 11)));
         let (mut b, mut buffer) = (Builder::new(), queue::Buffer::default());
         b.vars.insert("value_taken_0".into(), "17".into());
         b.vars.insert("string:value_taken_1".into(), "script".into());
