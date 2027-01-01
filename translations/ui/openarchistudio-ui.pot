@@ -9858,7 +9858,6 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad.rs
-#: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-egui/src/transfer/sets.rs
 msgid "Element Transfer Settings"
 msgstr ""
@@ -13644,7 +13643,6 @@ msgid "Inherit pen"
 msgstr ""
 
 #: crates/core/src/commands.rs
-#: crates/ui-egui/src/shortcuts.rs
 msgid "Inject Parameters"
 msgstr ""
 
@@ -20301,7 +20299,6 @@ msgid "Pick Point and Specify"
 msgstr ""
 
 #: crates/core/src/commands.rs
-#: crates/ui-egui/src/shortcuts.rs
 msgid "Pick Up Parameters"
 msgstr ""
 

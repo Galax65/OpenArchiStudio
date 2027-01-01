@@ -388,6 +388,8 @@ impl Registry {
 
 /// A command's action kind: only the ones a shortcut can really run are bindable.
 const TOOL_COMMANDS: &[&str] = &[
+    "pick_up_settings",
+    "inject_settings",
     "wall",
     "door",
     "window",
@@ -442,6 +444,7 @@ const TOOL_COMMANDS: &[&str] = &[
 ];
 
 const DIALOG_COMMANDS: &[&str] = &[
+    "transfer_sets",
     "link",
     "purge",
     "units",
@@ -632,9 +635,6 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.view.layers", msg!("Layers"), Category::View, ActionKind::Dialog, "Layers"),
     ("ui.drawing_manager", msg!("Drawing Manager"), Category::View, ActionKind::Dialog, "Drawing Manager"),
     ("ui.drawing_update", msg!("Update Drawings"), Category::View, ActionKind::Immediate, "Update Drawings"),
-    ("ui.edit.pick_up_parameters", msg!("Pick Up Parameters"), Category::Edit, ActionKind::Tool, "Pick Up Parameters"),
-    ("ui.edit.inject_parameters", msg!("Inject Parameters"), Category::Edit, ActionKind::Tool, "Inject Parameters"),
-    ("ui.edit.transfer_settings", msg!("Element Transfer Settings"), Category::Edit, ActionKind::Dialog, "Element Transfer Settings"),
     ("ui.edit.element_settings", msg!("Element Settings"), Category::Edit, ActionKind::Dialog, "Element Settings"),
     ("ui.view.home", "Home", Category::View, ActionKind::Immediate, "Home"),
     ("ui.view.zoom_fit", "Zoom to Fit", Category::View, ActionKind::Immediate, "Zoom to Fit"),
@@ -877,6 +877,7 @@ fn command_category(id: &str, menu: Option<&str>) -> Category {
         }
     }
     match id {
+        "pick_up_settings" | "inject_settings" | "transfer_sets" => Category::Edit,
         "new"
         | "open"
         | "save"

@@ -1254,21 +1254,37 @@ nothing for Quick Selection. Sketches and the object editor keep Ctrl to add and
 
 ### The eyedropper and the syringe
 
-Archicad's Parameter Transfer (`transfer.rs`). Alt+click takes the settings of an element (`BimApp::pick_up_parameters`) and takes up the
-tool that makes its kind (Create Similar's choice, `BimApp::tool_like`; where no tool makes one, the tool in hand stays), set to them: its type, a wall's or a column's top and a wall's location line, a door's, a window's or a
-component's object and values, a detail line's style and markers. Ctrl+Alt+click (⌘+Option+click on a Mac) gives an element of the same
-kind all that was taken, as one undo step (`inject_parameters`). By the pointer an eyedropper or a syringe shows while the keys are held.
-Both work in plans, sections, sheets, schedules and the 3D view, with Modify or a tool that has no point down
-(`transfers_over_tool`), a Floor, Ceiling, Roof or Shaft tool whose contour has no line yet among them: there Ctrl+Z takes back what the
-syringe gave (`undo_given`). The syringe leaves the selection and the tool in hand as they are. The toolbar's Pick Up Parameters and Inject Parameters do the
-same with the selection, from its first element, into all of it, and leave Modify in hand. They are actions with no key of their own, which Keyboard Shortcuts can give.
+Hold **Alt** and click an element to sample it. The editor switches to the matching tool where available. It keeps
+the settings for each tool, including object inputs and layer, and fills the active criteria in Find and Select.
+**Ctrl+Alt+click** (**⌘+Option+click** on macOS) injects the last sample into an element of the same kind.
+Repeated clicks reuse the sample even if the original element has since changed or been deleted.
 
-What a setting is, is the core's (`openarchistudio_core::transfer`, the commands `pick_up_settings` and `inject_settings`): never where an
-element is, its shape, what it is attached to, its Mark or its Element ID. A roof's pitch and a stair's dimensions are its shape. What was
-taken is kept after its element changes or goes. A top linked to a level goes as many storeys up from the other element's own.
+The tip marks the pick point. The cursor is empty over the background, partly filled over an area, striped over an
+edge, partly striped on a wall reference line and full on its endpoint. A barred circle marks an incompatible target.
+In 3D the interior of a morph face transfers its visible surface. Pick an edge or node for the whole morph.
 
-Alt keeps its other uses: a drag with it pans the 3D view, a click on the triad sets the work plane, and in Find and Select, waiting for an
-example, Alt+click is the example's. A box drawn with it selects. With the Empty set of shortcuts Alt+click selects, as in BIMCraft.
+The toolbar and **Edit → Element Settings** also work without held keys. With no selection, press a button, then click
+once in the drawing. Escape cancels. With a selection, sample its first element or inject into all compatible editable
+elements in one undo step. The status reports skipped elements. The commands can be assigned shortcuts.
+
+**Transfer sets.** Click the set name beside the syringe or the arrow on the toolbar. All settings, Keep height and
+placement, Appearance only and Properties only are built in. In Element Transfer Settings, save a copy, then choose
+the groups to include for all tools or override them for an individual tool. Editing the set never changes the
+sample. Custom sets are saved with the project. XML import adds named copies on collision. The XML format is
+OpenArchiStudio's own. The active choice stays in the editor for subsequent injections.
+
+The same commands work in plan, sections, sheets, schedule rows and the 3D view before the first drawing point,
+including an empty contour. Undo takes back an injection made over that contour. A started contour, an Alt drag
+in 3D, Find and Select's explicit example picker and the Empty shortcut profile retain their own gestures.
+
+`pick_up_settings` reads a snapshot. `inject_settings` accepts its category and settings or a source ID, target
+`ids` and an optional `set` name. `transfer_sets` replaces the project sets. Direct placement commands accept
+`picked_defaults` for the extra settings applied inside the creation transaction. Shape, host, mark, element ID
+and storey stay with the target. A linked top is counted in storeys from the target base.
+
+See [Graphisoft's parameter transfer reference](https://help.graphisoft.com/AC/29/INT/_AC29_Help/030_Interaction/030_Interaction-98.htm)
+and [transfer set settings](https://help.graphisoft.com/AC/29/INT/_AC29_Help/030_Interaction/030_Interaction-99.htm).
+OpenArchiStudio's Favorites import materials and object definitions. They do not apply instance settings.
 
 ## The action panel
 
