@@ -24,48 +24,89 @@ pub(crate) enum Transfer {
 
 /// What the eyedropper holds: the reply of `pick_up_settings`.
 #[derive(Default)]
-pub(crate) struct Held(Option<Value>);
+pub(crate) struct Held {
+    reply: Option<Value>,
+    /// How many times the syringe gave it over a contour with no line down: what Ctrl+Z there takes back.
+    given: usize,
+}
+
+impl Held {
+    /// Another tool, and another contour: Ctrl+Z there is not for what was given before.
+    pub(crate) fn forget_given(&mut self) {
+        self.given = 0;
+    }
+}
 
 impl BimApp {
-    /// The eyedropper or the syringe, by the keys held, where a click selects.
+    /// The eyedropper or the syringe, by the keys held, where a click selects: with Modify, or a tool with no point down yet, one
+    /// that has only begun its contour (the Floor tool's) among them.
     pub(crate) fn transfer_keys(&self, mods: Modifiers) -> Option<Transfer> {
-        let on = mods.alt
-            && !mods.shift
-            && !self.passive
-            && self.archicad_selection()
-            && self.sketch.is_none()
-            && !self.outline_pending
-            && (self.tool == Tool::Modify || crate::archicad::waits_for_its_first_point(&self.tool));
+        let waits = crate::archicad::waits_for_its_first_point(&self.tool);
+        let ready = match &self.sketch {
+            Some(sketch) => waits && sketch.waits_for_its_first_line(),
+            None => waits || self.tool == Tool::Modify,
+        };
+        let on = mods.alt && !mods.shift && !self.passive && self.archicad_selection() && !self.outline_pending && ready;
         on.then_some(if mods.command { Transfer::Inject } else { Transfer::PickUp })
     }
 
     /// The eyedropper's or the syringe's click on `found`; false where the keys held are neither's.
     pub(crate) fn transfer_click(&mut self, found: &[Id], mods: Modifiers) -> bool {
         match self.transfer_keys(mods) {
-            Some(Transfer::PickUp) => self.pick_up_parameters(found.first().copied()),
+            Some(Transfer::PickUp) => self.pick_up_parameters(found.first().copied(), true),
             Some(Transfer::Inject) => self.inject_parameters(found),
             None => return false,
         }
         true
     }
 
-    /// Takes the settings of `from`, and sets the tool that makes its like to them.
-    pub(crate) fn pick_up_parameters(&mut self, from: Option<Id>) {
+    /// Takes the settings of `from`, and sets the tool that makes its like to them. With `arm`, as Alt+click does, that tool is taken up
+    /// too; the toolbar's button leaves Modify in hand, for the next element to be selected.
+    pub(crate) fn pick_up_parameters(&mut self, from: Option<Id>, arm: bool) {
         let Some((id, category)) = from.and_then(|id| Some((id, self.session.model.elements.get(id)?.category()))) else {
             self.status = Status { text: t(msg!("Pick Up Parameters: click an element, or select one first.")).into(), error: true };
             return;
         };
         let Some(reply) = self.run("pick_up_settings", json!({"from": id})) else { return };
+        let m = std::sync::Arc::clone(&self.session.model);
+        if let Some(e) = m.elements.get(id).filter(|_| arm) {
+            self.pick_up_tool(e);
+        }
         self.take_defaults(id, &reply["settings"]);
-        self.ac.transfer = Held(Some(reply));
-        let text = tf("Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another.", &[&kind(category)]);
+        self.ac.transfer = Held { reply: Some(reply), given: 0 };
+        // Why the tool could not begin here, as a floor's on an upright work plane, stays said.
+        let why = std::mem::take(&mut self.status);
+        let mut text = tf("Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another.", &[&kind(category)]);
+        if why.error {
+            text = format!("{text} {}", why.text);
+        }
         self.status = Status { text, error: false };
+    }
+
+    /// The tool that makes `e`, in place of the one in hand and of its contour, which has no line yet.
+    fn pick_up_tool(&mut self, e: &Element) {
+        let contour = self.sketch.as_ref().map(crate::sketch::Sketch::waits_for_its_first_line);
+        if contour == Some(false) || !BimApp::makes(e) {
+            return;
+        }
+        if contour.is_some() {
+            self.cancel_sketch();
+        }
+        self.take_tool_like(e);
+    }
+
+    /// Ctrl+Z over a contour with nothing of its own to take back: what the syringe gave over it, if it did.
+    pub(crate) fn undo_given(&mut self) {
+        if self.ac.transfer.given > 0 && self.sketch.as_ref().is_some_and(crate::sketch::Sketch::waits_for_its_first_line) {
+            self.ac.transfer.given -= 1;
+            self.run("undo", json!({}));
+        }
     }
 
     /// Gives `ids` what the eyedropper holds.
     pub(crate) fn inject_parameters(&mut self, ids: &[Id]) {
         let error = |text: &str| Status { text: t(text).into(), error: true };
-        let Some(held) = &self.ac.transfer.0 else {
+        let Some(held) = &self.ac.transfer.reply else {
             self.status = error(msg!("Inject Parameters: pick up an element's parameters first, with Alt+click."));
             return;
         };
@@ -84,6 +125,7 @@ impl BimApp {
         params["ids"] = json!(ids);
         if let Some(reply) = self.run("inject_settings", params) {
             let n = reply["modified"].as_array().map_or(0, Vec::len);
+            self.ac.transfer.given += usize::from(n > 0 && self.sketch.is_some());
             self.status = Status { text: tf("Parameters given to {} element(s)", &[&n.to_string()]), error: false };
         }
     }

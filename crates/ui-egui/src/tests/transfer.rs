@@ -31,11 +31,9 @@ fn alt_click_sets_what_the_next_wall_is_drawn_with() {
     let mut h = app(WALLS);
     let had = walls(&h);
     click(&mut h, B);
-    let selected = h.state().selection.clone();
     click_with(&mut h, A, PICK);
-    assert_eq!((h.state().tool.clone(), &h.state().selection), (Tool::Modify, &selected), "neither selects nor takes a tool");
+    assert_eq!(h.state().tool, Tool::Wall(Vec::new()), "the tool of what was clicked");
     assert!(!h.state().status.error, "{}", h.state().status.text);
-    tool(&mut h, "Wall");
     click(&mut h, P2(500.0, 1000.0));
     click(&mut h, P2(4500.0, 1000.0));
     let new = walls(&h).into_iter().find(|id| !had.contains(id));
@@ -50,6 +48,58 @@ fn alt_click_sets_what_the_next_wall_is_drawn_with() {
     click(&mut h, P2(4500.0, 2000.0));
     let last = walls(&h).into_iter().find(|id| !had.contains(id) && *id != new).unwrap();
     assert!(like(&h, had[1], last), "{:?}", wall(&h, last));
+}
+
+/// Alt+click on an element takes up the tool that makes its kind, whatever was in hand; on nothing it changes none.
+#[test]
+fn alt_click_takes_up_the_tool_of_what_it_is_on() {
+    let mut h = app(&format!(
+        "{WALLS}\n{}",
+        r#"floor {"boundary": [[0,-4000],[5000,-4000],[5000,-1500],[0,-1500]]}
+column {"at": [7000, 1000]}
+text {"view": "Level 1", "at": [7000, 3000], "text": "Note"}"#
+    ));
+    for (category, wanted) in [("window", Tool::Window), ("column", Tool::Column), ("text", Tool::Text), ("wall", Tool::Wall(Vec::new()))] {
+        let id = ids(&h, category)[0];
+        h.state_mut().pick_up_parameters(Some(id), true);
+        assert_eq!(h.state().tool, wanted, "{category}: {}", h.state().status.text);
+    }
+    h.run();
+    click_with(&mut h, P2(2500.0, 1500.0), PICK);
+    assert_eq!(h.state().tool, Tool::Wall(Vec::new()), "nothing there: the tool stays");
+}
+
+/// The Floor tool begins its contour at once: with no line down the eyedropper and the syringe still work over it.
+#[test]
+fn over_a_contour_with_no_line_both_keys_still_work() {
+    let mut h = app(&format!(
+        "{WALLS}\n{}",
+        r#"floor {"boundary": [[0,-4000],[2000,-4000],[2000,-1500],[0,-1500]], "offset": 150}
+floor {"boundary": [[3000,-4000],[5000,-4000],[5000,-1500],[3000,-1500]]}"#
+    ));
+    let [a, b] = ids(&h, "floor")[..] else { panic!() };
+    let offset = |h: &Harness<BimApp>, id: Id| match h.state().session.model.elements.get(id) {
+        Some(Element::Floor(f)) => f.offset,
+        _ => panic!(),
+    };
+    click_with(&mut h, P2(0.0, -3000.0), PICK);
+    assert!(h.state().sketch.is_some(), "the Floor tool's contour: {}", h.state().status.text);
+    click_with(&mut h, P2(5000.0, -3000.0), inject());
+    assert_eq!((offset(&h, a), offset(&h, b)), (150.0, 150.0), "{}", h.state().status.text);
+    assert!(h.state().sketch.as_ref().is_some_and(|s| s.lines.is_empty()), "no line was put down");
+    // Ctrl+Z takes back what was given, once: what came before is not the contour's to undo.
+    for _ in 0..2 {
+        h.state_mut().unsketch();
+        assert_eq!((ids(&h, "floor").len(), offset(&h, b)), (2, 0.0));
+    }
+    // The eyedropper leaves the empty contour for a wall's tool; once a line is down its keys are the contour's.
+    click_with(&mut h, A, PICK);
+    assert!(h.state().sketch.is_none());
+    assert_eq!(h.state().tool, Tool::Wall(Vec::new()));
+    click_with(&mut h, P2(0.0, -3000.0), PICK);
+    click(&mut h, P2(6000.0, 500.0));
+    click(&mut h, P2(8000.0, 500.0));
+    assert!(h.state().transfer_keys(PICK).is_none());
 }
 
 #[test]
@@ -88,7 +138,7 @@ fn a_window_hands_its_object_to_the_next_one_and_its_sill_to_another() {
         _ => panic!(),
     };
     assert_ne!(sill(&h, a), sill(&h, b));
-    h.state_mut().pick_up_parameters(Some(a));
+    h.state_mut().pick_up_parameters(Some(a), false);
     let Some(Element::Window(shown)) = h.state().session.model.elements.get(a).cloned() else { panic!() };
     assert_eq!(h.state().opening_pick("window"), (shown.object, Some(shown.type_name)));
     h.state_mut().inject_parameters(&[b]);
@@ -102,6 +152,7 @@ fn the_keys_work_in_3d_and_the_buttons_on_the_selection() {
     // The toolbar: from the first selected, into all selected.
     click(&mut h, A);
     press(&mut h, "Pick Up Parameters");
+    assert_eq!((h.state().tool.clone(), h.state().selection.clone()), (Tool::Modify, vec![a]), "the button takes up no tool");
     assert!(!h.state().status.error, "{}", h.state().status.text);
     click(&mut h, B);
     press(&mut h, "Inject Parameters");
@@ -121,6 +172,7 @@ fn the_keys_work_in_3d_and_the_buttons_on_the_selection() {
         h.run();
     };
     click3(&mut h, 0.0, 2300.0, PICK);
+    assert_eq!(h.state().tool, Tool::Wall(Vec::new()));
     assert!(!h.state().status.error, "{}", h.state().status.text);
     click3(&mut h, 3000.0, 2900.0, inject());
     assert!(like(&h, a, b), "{}", h.state().status.text);
