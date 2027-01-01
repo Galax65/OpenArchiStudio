@@ -254,11 +254,21 @@ impl ObjectDefinition {
             // A variant editor can also stage values on a type without local overrides.
             self.variant_inputs().filter_map(|p| Some((p.name.clone(), read(p, local.get(&p.name)?).ok()?))).collect()
         };
+        self.input_states_seeded(variant, local, wall, &seeds)
+    }
+
+    /// Evaluate a draft against the same view options as the placed object.
+    pub fn input_states_seeded(
+        &self,
+        variant: &str,
+        local: &BTreeMap<String, Value>,
+        wall: f64,
+        seeds: &BTreeMap<String, Val>,
+    ) -> BTreeMap<String, InputState> {
         // A pending edit may have tightened a bound beyond another field's value.
         // Keep showing the new limits so that the user can correct that field.
         let mut parsed = HashMap::new();
-        let values =
-            self.resolved_values(variant, local, wall, &seeds, &self.parameters_by_name(), (&mut parsed, None)).unwrap_or_default();
+        let values = self.resolved_values(variant, local, wall, seeds, &self.parameters_by_name(), (&mut parsed, None)).unwrap_or_default();
         self.states_with(&values, &mut parsed)
     }
 

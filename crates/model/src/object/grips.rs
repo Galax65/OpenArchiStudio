@@ -5,6 +5,8 @@ use super::{HEIGHT, InputRole, Kind, ObjectDefinition, Parameter, Val, WIDTH};
 use crate::geom::P2;
 use crate::model::{Element, Id, MAX_COORD, Model, Opening};
 pub use openarchistudio_parametric::object::grips::*;
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// One editable opening dimension, evaluated on the host. A continuous
 /// handle is unsuitable for a list of discrete choices or a locked field.
@@ -42,6 +44,57 @@ pub fn dimension_source<'a>(f: &'a ObjectDefinition, p: &'a Parameter) -> &'a Pa
 }
 
 impl Model {
+    /// A narrower imported opening can lower the maximum rise of an arch,
+    /// which can in turn limit a second detail. Fit only untouched auxiliary
+    /// lengths. The ordinary placement check still validates the entire result.
+    pub fn fit_opening_inputs(&self, opening: &Opening, draft: &mut BTreeMap<String, Value>, explicit: impl Fn(&str) -> bool) {
+        let Some(f) = opening.object.as_ref().and_then(|key| self.objects.get(key)) else { return };
+        if !f.library_id.starts_with("pln.") || ![WIDTH, HEIGHT].iter().any(|name| opening.params.get(*name) != draft.get(*name)) {
+            return;
+        }
+        let Some(base) = f.types.get(&opening.type_name) else { return };
+        let Some(wall) = self.wall(opening.host) else { return };
+        let dependent = f
+            .parameters
+            .iter()
+            .filter(|p| {
+                p.kind == Kind::Length
+                    && !matches!(p.name.as_str(), WIDTH | HEIGHT)
+                    && !p.reporting
+                    && p.formula.is_none()
+                    && p.input.as_ref().is_some_and(|i| i.dynamic_range() && i.choices.is_empty() && i.role.is_none())
+                    && !explicit(&p.name)
+            })
+            .collect::<Vec<_>>();
+        if dependent.is_empty() {
+            return;
+        }
+        let depth = self.opening_depth_at(wall, opening.offset);
+        let seeds = self.model_options.view_seeds(f);
+        // Bound the work even for cyclic ranges. A conflict is left to validation.
+        for _ in 0..dependent.len().min(8) {
+            let states = f.input_states_seeded(&opening.type_name, draft, depth, &seeds);
+            let mut changed = false;
+            for p in &dependent {
+                let Some(state) = states.get(&p.name).filter(|s| s.hidden && !s.locked) else { continue };
+                let default = base.get(&p.name).unwrap_or(&p.value);
+                let Some(value) = draft.get(&p.name).unwrap_or(default).as_f64() else { continue };
+                let adjusted = value.max(state.range.min.unwrap_or(value)).min(state.range.max.unwrap_or(f64::INFINITY));
+                if adjusted != value && adjusted.is_finite() {
+                    if Some(adjusted) == default.as_f64() {
+                        draft.remove(&p.name);
+                    } else {
+                        draft.insert(p.name.clone(), Value::from(adjusted));
+                    }
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
     pub fn object_plan_grips(&self, id: Id) -> Vec<PlanHandle> {
         self.placement_grips(id).unwrap_or_default()
     }

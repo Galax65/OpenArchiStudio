@@ -852,6 +852,10 @@ pub(crate) fn mode_button(ui: &mut Ui, icon: Icon, label: &str, selected: bool) 
 }
 
 pub(crate) fn mode_response(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
+    mode_response_with(ui, label, selected, |ui, at| crate::objects::controls::picture(ui, icon, at, 18., pal().text))
+}
+
+pub(crate) fn mode_response_with(ui: &mut Ui, label: &str, selected: bool, paint: impl FnOnce(&Ui, egui::Pos2)) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(31., 24.), Sense::click());
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, t(label)));
     let p = ui.painter();
@@ -867,7 +871,7 @@ pub(crate) fn mode_response(ui: &mut Ui, icon: Icon, label: &str, selected: bool
     if r.has_focus() {
         p.rect_stroke(rect, 0., style::focus_ring(), StrokeKind::Inside);
     }
-    crate::objects::controls::picture(ui, icon, rect.center(), 18., pal().text);
+    paint(ui, rect.center());
     r.on_hover_text(t(label))
 }
 fn group(ui: &mut Ui, label: &str, default: bool) -> bool {

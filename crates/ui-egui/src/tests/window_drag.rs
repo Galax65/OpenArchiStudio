@@ -204,6 +204,45 @@ object_place {"object":"local.light-pane","at":[4800,0],"values":{"Fixed":true}}
 }
 
 #[test]
+fn opening_panel_switches_from_a_corner_move_to_width_or_height_without_moving_the_sill() {
+    let mut h = with_library_window();
+    let id = ids(&h, "window")[0];
+    let base = Arc::clone(&h.state().session.model);
+    let original = opening(&base, id);
+    let size = base.opening_type(base.elements.get(id).unwrap()).unwrap();
+    let frame = base.opening_placement(&original).unwrap();
+    let corner = |dx: f64, dz: f64| {
+        std::array::from_fn(|i| frame.origin[i] - (size.width / 2. + dx) * frame.axes[0][i] + (size.height + dz) * frame.axes[2][i])
+    };
+    for (label, dx, dz) in [("Width", 160., 0.), ("Height", 0., 120.)] {
+        h.state_mut().selection = vec![id];
+        h.run();
+        let at = h.state().screen3(corner(0., 0.));
+        let to = h.state().screen3(corner(dx, dz));
+        window_click(&mut h, at);
+        assert!(h.state().orbit.placement_drag_active());
+        if let Ok(folder) = std::env::var("OPENARCHISTUDIO_DRAG_DUMP") {
+            std::fs::create_dir_all(&folder).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&folder).join("opening-panel.png")).unwrap();
+        }
+        h.get_by_role_and_label(Role::Button, label).click();
+        h.run();
+        assert!(Arc::ptr_eq(&base, &h.state().session.model));
+        deliver(&mut h, vec![Event::PointerMoved(to), button(to, true)]);
+        deliver(&mut h, vec![button(to, false)]);
+        let m = &h.state().session.model;
+        let changed = m.opening_type(m.elements.get(id).unwrap()).unwrap();
+        let o = opening(m, id);
+        assert!((changed.width - size.width - dx).abs() < 2.);
+        assert!((changed.height - size.height - dz).abs() < 2.);
+        assert!((o.offset - original.offset + dx / 2.).abs() < 1.);
+        assert_eq!(o.sill, original.sill);
+        h.state_mut().session.execute("undo", &json!({})).unwrap();
+        assert_eq!(opening(&h.state().session.model, id), original);
+    }
+}
+
+#[test]
 fn opening_size_handles_move_only_the_dragged_jamb_in_one_undo() {
     let mut h = with_library_window();
     let id = ids(&h, "window")[0];
@@ -223,17 +262,17 @@ fn opening_size_handles_move_only_the_dragged_jamb_in_one_undo() {
         if sign < 0. {
             assert_eq!(offered(&mut h, at, &["Resize with handles"]), ["Resize with handles"]);
             choose_item(&mut h, "Resize with handles");
-        } else {
-            h.state_mut().placement_action(crate::objects::QuickAction::Resize);
-            h.run();
         }
+        h.hover_at(at);
+        h.run();
         let scene = Arc::clone(&h.state().orbit.scene.as_ref().unwrap().1);
         let before = h.state().session.history().len();
         deliver(&mut h, vec![button(at, true)]);
-        for distance in [100., 125., 150.] {
+        // Cross the screen-space click threshold even on the foreshortened side.
+        for distance in [150., 165., 180.] {
             let next = h.state().screen3(point(distance));
             deliver(&mut h, vec![Event::PointerMoved(next)]);
-            assert!(h.state().orbit.placement_drag_active());
+            assert!(h.state().orbit.placement_drag_active(), "jamb {sign}, travel {} px", next.distance(at));
             assert!(Arc::ptr_eq(&scene, &h.state().orbit.scene.as_ref().unwrap().1));
             assert!(Arc::ptr_eq(&base, &h.state().session.model));
         }

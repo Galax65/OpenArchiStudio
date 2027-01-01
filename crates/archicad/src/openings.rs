@@ -396,7 +396,7 @@ impl Project<'_> {
                 s.dims["Glass"] = json!(p.first(&["gs_glass_thk"], 10.));
             }
             if arch {
-                s.dims["Shoulder"] = json!(spring);
+                arch_rise(s, height, spring);
             }
             if window
                 && arch
@@ -497,6 +497,13 @@ fn opening_cut(s: &mut Shape, p: &Params, height: f64, width: f64) -> Option<Str
     Some(if niche { "Ниша" } else { name }.into())
 }
 
+// Keep the rise when the head moves. An absolute spring line can end up
+// above a lowered head and invert the frame.
+fn arch_rise(s: &mut Shape, height: f64, spring: f64) {
+    s.dims["ArchRise"] = json!(height - spring);
+    s.derive([("Shoulder", "length", "Height - ArchRise")]);
+}
+
 fn curved(s: &mut Shape, window: bool, circle: bool, shallow: bool) -> &'static str {
     let shoulder = if circle { "Height / 2" } else { "Shoulder" };
     let point = |i: usize, inner: bool| {
@@ -560,7 +567,7 @@ fn curved_frame_cut_follows_both_sizes_and_leaves_the_wall_above_its_corners() {
             ..Default::default()
         };
         if !circle {
-            shape.dims["Shoulder"] = json!(if shallow { 1160 } else { 750 });
+            arch_rise(&mut shape, 1200., if shallow { 1160. } else { 750. });
         }
         if window {
             shape.dims["Sill Height"] = json!(400);
@@ -573,7 +580,7 @@ fn curved_frame_cut_follows_both_sizes_and_leaves_the_wall_above_its_corners() {
         let mut session = Session::new();
         objects.install(&mut session, &Progress::new(), &mut Compatibility::default()).unwrap();
         let def = &session.model.objects["Crown"];
-        for (width, height, wall) in [(1200., 1200., 240.), (1400., 1200., 280.), (1200., 1215., 420.)] {
+        for (width, height, wall) in [(1200., 1200., 240.), (1400., 1200., 280.), (1200., 1215., 420.), (1200., 1020., 240.)] {
             let input = BTreeMap::from([("Width".to_owned(), json!(width)), ("Height".to_owned(), json!(height))]);
             let values = def.values_in("Standard", &input, wall).unwrap();
             let voids = def.host_voids(&values).unwrap();

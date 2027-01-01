@@ -427,6 +427,9 @@ pub(super) fn modify(s: &mut Session, p: &Value) -> R {
             // Nulls on a replacement detach the previous object's overrides.
             let changed = edits.iter().filter(|(_, v)| same || !v.is_null());
             object.check_input_edits(variant, local, changed).map_err(|why| bad(c, format!("element {id}: {why}")))?;
+            if same && let (Element::Door(old) | Element::Window(old), Element::Door(new) | Element::Window(new)) = (e, &mut e2) {
+                m.fit_opening_inputs(old, &mut new.params, |name| edits.contains_key(name));
+            }
         }
         if let Element::Wall(w) = &mut e2
             && fields.contains_key("attach_top")

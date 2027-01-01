@@ -2872,12 +2872,18 @@ impl BimApp {
         if o.opening_size.as_ref().is_some_and(|s| !s.matches(&model, anchor_id)) {
             o.opening_size = None;
         }
-        if o.opening_size.is_none()
-            && let Some(id) = anchor_id
-            && !o.move_points.as_ref().is_some_and(|(key, s, _)| *key == id && s.ptr_eq(&scene_key))
+        if let Some(id) = anchor_id
+            && !o.move_points.as_ref().is_some_and(|(key, s, a)| {
+                *key == id && s.ptr_eq(&scene_key) && a.sizes.as_ref().is_none_or(|size| size.matches(&model, anchor_id))
+            })
         {
-            o.move_points = Some((id, scene_key, placement::anchors(&model, scene, id)));
+            let mut anchors = placement::anchors(&model, scene, id);
+            if anchors.sizes.is_some() && openarchistudio_core::groups::held(&model, &[id], self.session.group_scope().as_ref()).is_some() {
+                anchors.sizes = None;
+            }
+            o.move_points = Some((id, scene_key, anchors));
         }
+        let sizes = o.move_points.as_ref().filter(|(id, ..)| Some(*id) == anchor_id).and_then(|(_, _, a)| a.sizes.as_ref());
         let editable = single.filter(|&id| !model.is_pinned(id));
         if let Some(id) = editable
             && !o.handles.as_ref().is_some_and(|h| h.id == id && h.source.ptr_eq(&Arc::downgrade(&model)))
@@ -3016,6 +3022,8 @@ impl BimApp {
         {
             let grabbed = if let Some(size) = o.opening_size.take() {
                 size.begin(origin, |q| on_screen(&cam, rect, ppp, q), &cam, px(origin), false)
+            } else if let Some(drag) = sizes.and_then(|s| s.begin(origin, |q| on_screen(&cam, rect, ppp, q), &cam, px(origin), false)) {
+                Some(drag)
             } else {
                 single
                     .filter(|&id| !model.is_pinned(id))
@@ -3890,7 +3898,7 @@ impl BimApp {
         let click = click.filter(|at| !boxed.is_some_and(|b| modify && crate::section_box::grip_at(b, *at, screen).is_some()));
         let mut move_hit = None;
         if let Some(size) = &o.opening_size {
-            size.paint(&p, hover, screen);
+            size.paint(&p, hover, screen, true);
             if let Some(at) = click {
                 move_hit = size.begin(at, screen, &cam, px(at), true);
                 o.opening_size = None;
@@ -3936,7 +3944,13 @@ impl BimApp {
                     );
                 }
             }
-            if let Some(grab) = click.filter(|_| !by_contour).and_then(at_point) {
+            if let Some(size) = &anchors.sizes {
+                size.paint(&p, hover, screen, false);
+                move_hit = click.and_then(|at| size.begin(at, screen, &cam, px(at), true));
+            }
+            if move_hit.is_none()
+                && let Some(grab) = click.filter(|_| !by_contour).and_then(at_point)
+            {
                 move_hit = PlacementDrag::from_anchor(&model, id, grab);
             }
         }
@@ -4226,9 +4240,7 @@ impl BimApp {
                 _ => self.status = Status { text: crate::lang::t("click on the floor's top").into(), error: true },
             }
         }
-        if let (Some(drag), Some(cam)) = (&self.orbit.placement_drag, self.orbit.camera) {
-            drag.outline(&p, |q| on_screen(&cam, rect, self.orbit.ppp, q));
-        }
+        self.orbit.paint_placement(ui, &p, rect);
         self.paint_shaping(&p, &cam, rect);
         if let Some(board) = &board {
             self.paint_contour(&p, &Board { shows: Shows::Space { cam, ppp }, ..board.clone() });
@@ -4318,9 +4330,7 @@ impl BimApp {
     fn wait3d(&mut self, ui: &mut Ui, rect: Rect, words: &str, now: bool) {
         let p = ui.painter_at(rect);
         self.orbit.wait(ui.ctx(), &p, &self.card, rect, words, now);
-        if let (Some(drag), Some(cam)) = (&self.orbit.placement_drag, self.orbit.camera) {
-            drag.outline(&p, |q| on_screen(&cam, rect, self.orbit.ppp, q));
-        }
+        self.orbit.paint_placement(ui, &p, rect);
         self.nav_bar3d(ui, &p, rect);
     }
 

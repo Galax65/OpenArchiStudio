@@ -48,7 +48,7 @@ pub(super) fn selected_window(p: &egui::Painter, model: &Model, id: Id, screen: 
     p.galley(badge.min + vec2(6.0, 3.0), text, egui::Color32::WHITE);
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Edge {
     Jamb(f64),
     Head,
@@ -113,9 +113,11 @@ impl SizeControls {
             .map(|(h, _)| h)
     }
 
-    pub(super) fn paint(&self, painter: &egui::Painter, hover: Option<Pos2>, screen: impl Fn(P3) -> Pos2) {
-        let Some(ring) = window_ring(Some(self.ring), [0.; 3], &screen) else { return };
-        painter.add(egui::Shape::closed_line(ring.to_vec(), Stroke::new(2., pal().accent)));
+    pub(super) fn paint(&self, painter: &egui::Painter, hover: Option<Pos2>, screen: impl Fn(P3) -> Pos2, outline: bool) {
+        if outline {
+            let Some(ring) = window_ring(Some(self.ring), [0.; 3], &screen) else { return };
+            painter.add(egui::Shape::closed_line(ring.to_vec(), Stroke::new(2., pal().accent)));
+        }
         let hot = hover.and_then(|at| self.nearest(at, &screen));
         if hot.is_some() {
             painter.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -141,13 +143,91 @@ impl SizeControls {
         by_click: bool,
     ) -> Option<PlacementDrag> {
         let handle = self.nearest(at, screen)?;
-        let normal = [-self.axis.1, self.axis.0, self.axis.1 * self.up[0] - self.axis.0 * self.up[1]];
         // Start at the actual press, which can be several pixels off-centre.
-        let grab = cam.on(pixel, handle.at, normal)?;
-        let resize = Resize { handle: handle.clone(), normal, up: self.up, ring: self.ring };
+        let grab = cam.on(pixel, handle.at, self.normal())?;
+        self.stretch(handle, grab, by_click)
+    }
+
+    fn normal(&self) -> P3 {
+        [-self.axis.1, self.axis.0, self.axis.1 * self.up[0] - self.axis.0 * self.up[1]]
+    }
+
+    fn stretch(&self, handle: &SizeHandle, grab: P3, by_click: bool) -> Option<PlacementDrag> {
+        let resize = Resize { handle: handle.clone(), normal: self.normal(), up: self.up, ring: self.ring };
         let mut drag = PlacementDrag::new(&self.base.upgrade()?, self.id, Picked::Resize(Box::new(resize)), grab, self.axis);
         drag.by_click = by_click;
         Some(drag)
+    }
+
+    /// Switch operations at the original pick, without applying the pending
+    /// displacement. At a corner, stretch the jamb on that side of the opening.
+    pub(super) fn panel(&self, ui: &Ui, bounds: Rect, drag: &mut PlacementDrag, screen: impl Fn(P3) -> Pos2) {
+        if !drag.by_click || !self.matches(&drag.base, Some(drag.id)) {
+            return;
+        }
+        let current = match &drag.picked {
+            Picked::Window { .. } => None,
+            Picked::Resize(size) => Some(size.handle.edge),
+            _ => return,
+        };
+        let at = screen(drag.grab);
+        if !bounds.contains(at) {
+            return;
+        }
+        let side = self.handles.iter().filter(|h| matches!(h.edge, Edge::Jamb(_))).min_by(|a, b| {
+            let distance = |h: &SizeHandle| P2(h.at[0] - drag.grab[0], h.at[1] - drag.grab[1]).dot(self.axis).abs();
+            distance(a).total_cmp(&distance(b))
+        });
+        let head = self.handles.iter().find(|h| h.edge == Edge::Head);
+        let corner = at + vec2(if at.x + 126. > bounds.right() { -122. } else { 18. }, if at.y < bounds.top() + 56. { 22. } else { -54. });
+        let mut next = None;
+        egui::Area::new(egui::Id::new("opening-panel")).order(egui::Order::Middle).constrain_to(bounds).fixed_pos(corner).show(
+            ui.ctx(),
+            |ui| {
+                egui::Frame::popup(ui.style()).inner_margin(3).fill(pal().surface).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 1.;
+                        if crate::archicad::mode_button(ui, Icon::Move, msg!("Move"), current.is_none()) && current.is_some() {
+                            next = PlacementDrag::from_anchor(&drag.base, drag.id, drag.grab);
+                        }
+                        for (handle, axis, label) in [(side, vec2(1., 0.), msg!("Width")), (head, vec2(0., 1.), msg!("Height"))] {
+                            let Some(handle) = handle else { continue };
+                            let active = current == Some(handle.edge);
+                            let response = crate::archicad::mode_response_with(ui, label, active, |ui, at| {
+                                let ink = Stroke::new(1.6, pal().text);
+                                let wing = vec2(-axis.y, axis.x) * 3.5;
+                                ui.painter().line_segment([at - axis * 8., at + axis * 8.], ink);
+                                for d in [axis, -axis] {
+                                    let base = at + d * 4.5;
+                                    ui.painter().line_segment([base + wing, at + d * 8.], ink);
+                                    ui.painter().line_segment([base - wing, at + d * 8.], ink);
+                                }
+                            });
+                            if response.clicked() && !active {
+                                next = self.stretch(handle, drag.grab, true);
+                            }
+                        }
+                    });
+                });
+            },
+        );
+        if let Some(next) = next {
+            *drag = next;
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+impl Orbit {
+    pub(super) fn paint_placement(&mut self, ui: &Ui, p: &egui::Painter, rect: Rect) {
+        let (Some(drag), Some(cam)) = (&mut self.placement_drag, self.camera) else { return };
+        let screen = |q| on_screen(&cam, rect, self.ppp, q);
+        if let Some((_, _, anchors)) = &self.move_points
+            && let Some(sizes) = &anchors.sizes
+        {
+            sizes.panel(ui, rect, drag, screen);
+        }
+        drag.outline(p, screen);
     }
 }
 
@@ -541,9 +621,10 @@ pub(super) struct Grips {
 pub(super) struct Anchors {
     pub points: Vec<P3>,
     pub contours: Vec<Vec<P3>>,
+    pub sizes: Option<SizeControls>,
 }
 
-pub(super) fn anchors(m: &Model, scene: &Scene, id: Id) -> Anchors {
+pub(super) fn anchors(m: &Arc<Model>, scene: &Scene, id: Id) -> Anchors {
     let mut contours: Vec<Vec<P3>> = Vec::new();
     if let Some(Element::Floor(f)) = m.elements.get(id) {
         let plane = m.floor_top(f);
@@ -580,9 +661,9 @@ pub(super) fn anchors(m: &Model, scene: &Scene, id: Id) -> Anchors {
             vertices.dedup();
             vertices.into_iter().map(at).collect()
         };
-        return Anchors { points, contours };
+        return Anchors { points, contours, sizes: None };
     }
-    Anchors { points: move_points(m, scene, id), contours }
+    Anchors { points: move_points(m, scene, id), contours, sizes: SizeControls::new(m, id) }
 }
 
 fn move_points(m: &Model, scene: &Scene, id: Id) -> Vec<P3> {

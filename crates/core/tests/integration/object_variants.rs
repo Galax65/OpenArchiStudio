@@ -620,6 +620,43 @@ fn plan_grips_use_local_axes_and_keep_the_insertion_point() {
 }
 
 #[test]
+fn opening_jamb_edits_fit_imported_details_without_changing_the_variant() {
+    let mut s = Session::new();
+    s.execute(
+        "object",
+        &json!({
+            "name":"Lantern","library_id":"pln.lantern.sample","category":"window","types":{"Base":{}},
+            "parameters":[
+                {"name":"Width","value":1600,"input":{"id":"a"}},
+                {"name":"Height","value":1900,"input":{"id":"b"}},
+                {"name":"Inset","value":540,"input":{"id":"inset","hidden":"1","max_expr":"Rise - 100"}},
+                {"name":"Rise","value":650,"input":{"id":"rise","hidden":"1","max_expr":"Width / 2"}},
+                {"name":"Rail","value":300,"input":{"id":"rail","hidden":"1","max_expr":"Height / 2"}}
+            ],
+            "forms":[{"plane":"xz","profile":[["-Width / 2",0],["Width / 2",0],[0,"Height"]],"from":0,"to":40}]
+        }),
+    )
+    .unwrap();
+    let wall = s.execute("wall", &json!({"points":[[0,0],[9000,0]],"height":3500})).unwrap()["ids"][0].clone();
+    let [id, other] = [2300, 6200]
+        .map(|offset| s.execute("object_place", &json!({"object":"Lantern","wall":wall,"offset":offset})).unwrap()["id"].as_u64().unwrap());
+    let original = element_json(&s.model, id);
+    let neighbour = element_json(&s.model, other);
+    assert!(s.execute("object_edit", &json!({"id":id,"values":{"a":1000,"rise":600}})).is_err());
+    s.execute("object_edit", &json!({"id":id,"jamb":"end","values":{"a":1000}})).unwrap();
+    let info = s.execute("object_info", &json!({"id":id})).unwrap();
+    assert_eq!(info["local"]["Rise"], 500.);
+    assert_eq!(info["local"]["Inset"], 400.);
+    assert!(info["local"].get("Rail").is_none());
+    assert_eq!(element_json(&s.model, other), neighbour);
+    let (model, skipped) = Model::read(&s.model.to_archive_json().unwrap()).unwrap();
+    assert!(skipped.is_empty());
+    assert_eq!(element_json(&model, id), element_json(&s.model, id));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(element_json(&s.model, id), original);
+}
+
+#[test]
 fn opening_jamb_edits_keep_the_opposite_edge_and_validate_as_one_change() {
     let mut s = Session::new();
     let wall = s.execute("wall", &json!({"points":[[4000,6000],[4000,0]],"height":3500})).unwrap()["ids"][0].clone();

@@ -782,6 +782,13 @@ impl BimApp {
                                         f
                                     } else if f.allows_overrides() {
                                         params.extend(edits);
+                                        if !d.shared
+                                            && d.save_as.is_none()
+                                            && let Some(e @ (Element::Door(o) | Element::Window(o))) = instance
+                                            && e.object_ref() == Some((&d.object, &d.variant))
+                                        {
+                                            m.fit_opening_inputs(o, &mut params, |name| d.edits.get(name) != o.params.get(name));
+                                        }
                                         f
                                     } else {
                                         changed = f.clone();
