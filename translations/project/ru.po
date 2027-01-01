@@ -1739,7 +1739,7 @@ msgstr "Металл · светлый алюминий"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Stone · honed sand"
-msgstr "Камень · песочный шлифованный"
+msgstr "Камень · шлифованный песчаник"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Panel · raw fibre"
@@ -1775,7 +1775,7 @@ msgstr "Бетон · средней плотности"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Concrete · aerated slab"
-msgstr "Бетон · ячеистая плита"
+msgstr "Бетон · плита из ячеистого бетона"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Masonry · sandstone"
@@ -1787,11 +1787,11 @@ msgstr "Кладка · известняк"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Masonry · lightweight block"
-msgstr "Кладка · легкобетонный блок"
+msgstr "Кладка · блок из лёгкого бетона"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Masonry · aerated block"
-msgstr "Кладка · газобетонный блок"
+msgstr "Кладка · блок из автоклавного газобетона"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Masonry · mortar"
@@ -1803,11 +1803,11 @@ msgstr "Остекление · стеклопакет"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Timber · hardwood"
-msgstr "Дерево · твёрдая порода"
+msgstr "Дерево · древесина лиственных пород"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Lining · chipboard"
-msgstr "Обшивка · древесно-стружечная плита"
+msgstr "Обшивка · древесно-стружечная плита (ДСП)"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Lining · fibre cement"
@@ -1815,27 +1815,27 @@ msgstr "Обшивка · фиброцемент"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Lining · fibreboard"
-msgstr "Обшивка · древесноволокнистая плита"
+msgstr "Обшивка · древесноволокнистая плита (ДВП)"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Lining · wood wool slab"
-msgstr "Обшивка · фибролит"
+msgstr "Обшивка · фибролитовая плита"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Insulation · extruded polystyrene"
-msgstr "Изоляция · экструдированный пенополистирол"
+msgstr "Изоляция · экструдированный пенополистирол (XPS)"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Insulation · expanded polystyrene"
-msgstr "Изоляция · пенополистирол"
+msgstr "Изоляция · пенополистирол (EPS)"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Insulation · polyurethane board"
-msgstr "Изоляция · полиуретановая плита"
+msgstr "Изоляция · плита из пенополиуретана"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Insulation · phenolic board"
-msgstr "Изоляция · фенольная плита"
+msgstr "Изоляция · плита из фенольного пенопласта"
 
 #: crates/model/src/model/catalog/more.rs
 msgid "Finish · dense plaster"
