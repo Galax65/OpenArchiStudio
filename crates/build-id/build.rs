@@ -20,6 +20,7 @@ const SOURCE_INPUTS: &[&str] = &[
     "crates/exchange/Cargo.toml",
     "crates/exchange/src",
     "crates/formats/Cargo.toml",
+    "crates/formats/assets",
     "crates/formats/src",
     "crates/geometry/Cargo.toml",
     "crates/geometry/build.rs",

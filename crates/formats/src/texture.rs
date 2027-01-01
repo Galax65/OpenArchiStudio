@@ -429,19 +429,23 @@ impl PartialEq for Picture {
 /// Only immutable tiles shipped in the application can be referenced by key.
 /// A user's pictures always carry the original bytes, even with a matching name.
 #[derive(Serialize, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-enum PictureFile {
-    File { name: String, png: String },
-    BuiltIn { tile: FinishTile },
+struct PictureFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    png: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tile: Option<FinishTile>,
 }
 
 impl TryFrom<PictureFile> for Picture {
     type Error = String;
 
     fn try_from(f: PictureFile) -> Result<Picture, String> {
-        match f {
-            PictureFile::File { name, png } => Picture::from_project(name, unbase64(&png).ok_or("a picture's data isn't base64")?),
-            PictureFile::BuiltIn { tile } => Ok(tile.picture().clone()),
+        match (f.name, f.png, f.tile) {
+            (Some(name), Some(png), None) => Picture::from_project(name, unbase64(&png).ok_or("a picture's data isn't base64")?),
+            (None, None, Some(tile)) => Ok(tile.picture().clone()),
+            _ => Err("expected a picture file or a built-in tile".into()),
         }
     }
 }
@@ -449,8 +453,8 @@ impl TryFrom<PictureFile> for Picture {
 impl Serialize for Picture {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self.finish_tile() {
-            Some(tile) => PictureFile::BuiltIn { tile },
-            None => PictureFile::File { name: self.name.clone(), png: crate::commands::base64(&self.png) },
+            Some(tile) => PictureFile { name: None, png: None, tile: Some(tile) },
+            None => PictureFile { name: Some(self.name.clone()), png: Some(crate::commands::base64(&self.png)), tile: None },
         }
         .serialize(s)
     }

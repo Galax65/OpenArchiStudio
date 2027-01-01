@@ -49,10 +49,10 @@ fn fill_patterns_come_in_from_a_pat_file_and_go_out_to_one_undone_in_one_step() 
     let r = run(&mut s, "import_fill_patterns", json!({"text": text, "replace": true}));
     assert_eq!(r["imported"], json!(["Herringbone", "Crosshatch"]));
     assert_eq!(s.model.fill_patterns["Crosshatch"].lines, vec![HatchLine::simple(0.0, 3.0)]);
-    // Out again: every pattern but Solid fill, read back the same.
+    // PAT carries line patterns. Solid and percentage fills have no line definitions.
     let out = run(&mut s, "export_fill_patterns", json!({}));
     let back = openarchistudio_core::pat::read(out["text"].as_str().unwrap_or_default()).unwrap_or_default();
-    assert_eq!(back.patterns.len(), s.model.fill_patterns.len() - 1);
+    assert_eq!(back.patterns.len(), s.model.fill_patterns.values().filter(|p| !p.is_solid()).count());
     assert!(back.patterns.iter().all(|(n, p)| s.model.fill_patterns.get(n) == Some(p)));
     let one = run(&mut s, "export_fill_patterns", json!({"names": ["Herringbone"]}));
     assert!(one["text"].as_str().is_some_and(|t| t.contains("*Herringbone\n;%TYPE=MODEL\n45,0,0,0,100,200,-200")), "{one}");

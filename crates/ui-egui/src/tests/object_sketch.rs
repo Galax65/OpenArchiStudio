@@ -571,6 +571,8 @@ fn a_symbols_properties_pick_a_regions_pattern_and_set_a_colour() {
     h.run();
     h.get_by_label("Pattern 1").click();
     h.run();
+    h.get_all_by_label("Diagonal Up").last().expect("the project's pattern").scroll_to_me();
+    h.run();
     h.get_all_by_label("Diagonal Up").last().expect("the project's pattern").click();
     h.run();
     let symbol = |h: &Harness<BimApp>| editor(h).draft_object().unwrap().symbols[0].clone();

@@ -429,7 +429,9 @@ fn a_linked_image_is_listed_and_reloaded_and_an_imported_one_is_not() {
     assert_eq!(colour_at(&s, P2(0.0, 0.0)), Rgb(BLUE[0], BLUE[1], BLUE[2]));
     // The Asset Manager says where the picture is placed.
     let pictures = run(&mut s, "assets", json!({"kind": "pictures"}))["pictures"].clone();
-    let used = pictures.as_array().unwrap().iter().find(|p| p["uses"] == 2).unwrap_or_else(|| panic!("{pictures}")).clone();
+    let Some(openarchistudio_core::model::Element::Image(placed)) = s.model.elements.get(a) else { panic!("expected a placed image") };
+    let used = pictures.as_array().unwrap().iter().find(|p| p["name"] == placed.picture).unwrap_or_else(|| panic!("{pictures}"));
+    assert_eq!(used["uses"], 2);
     assert_eq!(used["used_by"][0], json!({"kind": "element", "id": a, "category": "image"}));
     // One brought in without `link` is imported: there is no file to read again.
     let c = run(&mut s, "image", json!({"path": dir.join("logo.png").to_string_lossy(), "width": 1000}))["id"].as_u64().unwrap();

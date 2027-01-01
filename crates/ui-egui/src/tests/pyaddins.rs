@@ -329,12 +329,24 @@ fn the_sample_changes_wall_types_picked_from_two_lists() {
         Some(crate::pyaddins::Field::Text(t)) => t.clone(),
         other => panic!("{other:?}"),
     };
-    assert_eq!((form(&h, "from_type"), form(&h, "to_type")), ("Timber Frame Exterior - 235mm".into(), "Timber Frame - 205mm".into()));
+    let types: Vec<_> = h
+        .state()
+        .session
+        .model
+        .library
+        .entries()
+        .filter(|(_, entry)| entry.kind.to_string() == "type:wall")
+        .take(2)
+        .map(|(_, entry)| entry.name.clone())
+        .collect();
+    assert_eq!([form(&h, "from_type"), form(&h, "to_type")].as_slice(), types.as_slice());
     // From: Generic, what the box's walls are; To: Exterior.
     let list = |h: &mut Harness<BimApp>, input: &str, pick: &str| {
         h.get_by_role_and_label(Role::ComboBox, input).scroll_to_me();
         h.run();
         h.get_by_role_and_label(Role::ComboBox, input).click();
+        h.run();
+        h.get_all_by_label(pick).last().unwrap().scroll_to_me();
         h.run();
         h.get_all_by_label(pick).last().unwrap().click();
         h.run();

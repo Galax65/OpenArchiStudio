@@ -6958,6 +6958,17 @@ impl Model {
     }
 
     pub fn with_stories(name: &str, language: Language, stories: StorySettings) -> Model {
+        Self::starter(name, language, stories, true)
+    }
+
+    /// Archicad supplies its own construction attributes. Keep the generic
+    /// types and surfaces needed by the tools, without any native stacks
+    /// referring to materials outside the imported attribute table.
+    pub fn for_archicad_import() -> Model {
+        Self::starter("Project", Language::English, StorySettings::default(), false)
+    }
+
+    fn starter(name: &str, language: Language, stories: StorySettings, native_attributes: bool) -> Model {
         let standard = match language {
             Language::Portuguese => Some(crate::standards::StandardRef::Builtin(crate::standards::TechnicalStandard::Nbr)),
             _ => None,
@@ -7079,15 +7090,6 @@ impl Model {
                     ..Material::default()
                 },
             );
-        }
-        // Ready for layers, without changing the existing surfaces or assigning
-        // new junction rules to the original wall and slab types.
-        for (name, code, priority) in [("Concrete", "BM-01", 800), ("Brick", "BM-02", 600), ("Insulation", "BM-03", 200)] {
-            let finish = language.word(name);
-            if let Some(mut material) = m.materials.get(finish).cloned() {
-                material.building = Some(BuildingMaterial { priority, code: code.into(), ..BuildingMaterial::new(finish.into()) });
-                m.materials.insert(format!("{finish} · {code}"), material);
-            }
         }
         // Ground and finishes shown by a picture: an image fill on their surfaces in plan, the same picture their texture in 3D,
         // each a tile `size` mm across and up (the pictures' sources are in `assets/materials/README.md` and NOTICE).
@@ -7338,7 +7340,9 @@ impl Model {
         m.types.stair = stair_types();
         m.types.ramp = ramp_types();
         crate::curtain::starter_types(&mut m);
-        catalog::install(&mut m, language);
+        if native_attributes {
+            catalog::install(&mut m, language);
+        }
         for i in 0..stories.count {
             m.insert(Element::Level(Level::new(language.story_name(i + 1), i as f64 * f64::from(stories.height))));
         }
@@ -7439,11 +7443,13 @@ impl Model {
 
     /// What names material `name` besides the types' layers: an object, or a component of one.
     pub fn material_user(&self, name: &str) -> Option<String> {
-        if let Some((n, _)) = self.materials.iter().find(|(_, m)| m.building.as_ref().is_some_and(|b| b.finish == name)) {
-            return Some(format!("building material `{n}`"));
-        }
-        if let Some((n, _)) = self.objects.iter().find(|(_, f)| f.materials().contains(&name)) {
-            return Some(format!("object `{n}`"));
+        let building = self.materials.iter().find(|(_, m)| m.building.as_ref().is_some_and(|b| b.finish == name));
+        let object = self.objects.iter().find(|(_, f)| f.materials().contains(&name));
+        match (building, object) {
+            (Some((b, _)), Some((o, _))) => return Some(format!("building material `{b}` and object `{o}`")),
+            (Some((n, _)), None) => return Some(format!("building material `{n}`")),
+            (None, Some((n, _))) => return Some(format!("object `{n}`")),
+            (None, None) => {}
         }
         let painted = |e: &Element| {
             e.params().and_then(|p| p.get(crate::paint::KEY)?.as_object()).is_some_and(|o| o.values().any(|v| v.as_str() == Some(name)))

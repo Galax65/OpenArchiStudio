@@ -814,9 +814,7 @@ fn material_reflectance_reads_only_the_three_percentage_words() {
 impl<'a> Project<'a> {
     fn new(db: &'a Records, progress: &'a Progress) -> Result<Self> {
         let Storeys { databases, levels } = Storeys::read(db)?;
-        let mut session = Session::new();
-        // Keep imported attribute indices local to this file.
-        session.model_mut().materials.retain(|_, material| material.building.is_none());
+        let mut session = Session::from_model(std::sync::Arc::new(Model::for_archicad_import()));
         session.model_mut().pen_sets = Default::default();
         for (i, level) in levels.values().enumerate() {
             require(level.elevation.is_finite(), "missing storey elevation")?;

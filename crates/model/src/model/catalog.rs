@@ -8,6 +8,13 @@ use crate::texture::{FinishTile, Kind, Texture};
 use openarchistudio_i18n::msg;
 
 pub(super) fn install(m: &mut Model, lang: Language) {
+    for (name, code, priority) in [("Concrete", "BM-01", 800), ("Brick", "BM-02", 600), ("Insulation", "BM-03", 200)] {
+        let finish = lang.word(name);
+        if let Some(mut material) = m.materials.get(finish).cloned() {
+            material.building = Some(BuildingMaterial { priority, code: code.into(), ..BuildingMaterial::new(finish.into()) });
+            m.materials.insert(format!("{finish} · {code}"), material);
+        }
+    }
     lines(m, lang);
     fills(m, lang);
     surfaces(m, lang);
