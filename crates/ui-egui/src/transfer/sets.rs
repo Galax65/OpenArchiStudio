@@ -202,7 +202,7 @@ impl Held {
             .fixed_pos(anchor.min)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).inner_margin(2.).show(ui, |ui| {
-                    self.popup = ui.menu_button(name(&self.set), |ui| self.set_menu(ui, sets)).inner.is_some();
+                    self.popup = ui.menu_button(name(&self.set).to_owned(), |ui| self.set_menu(ui, sets)).inner.is_some();
                 });
             });
         self.anchor = Some(response.response.rect);
