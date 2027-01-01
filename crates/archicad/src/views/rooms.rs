@@ -94,12 +94,36 @@ fn interior(region: &Region, seed: P2) -> Result<P2> {
 
 type Categories = BTreeMap<usize, String>;
 
+fn category(v: Data<'_>, id: Id, layout: Option<earlier::Layout>) -> Result<(usize, String)> {
+    let at = match layout {
+        Some(earlier::Layout::Short) if v.short(47)? == 3 => 52,
+        Some(earlier::Layout::Indexed) if v.short(47)? == 129 => 55,
+        _ => {
+            let (name, _, def) = overrides::zone(v, id)?;
+            return Ok((def.index as usize, name));
+        }
+    };
+    let name = v.text(at)?;
+    require(!name.trim().is_empty(), "empty zone category")?;
+    Ok((v.short(at + 4 + 2 * v.int(at)?)?, name))
+}
+
 fn room(v: Data<'_>, level: Guid, categories: &Categories) -> Result<Room> {
-    require(v.short(47)? == 130 && v.int(110)? <= 65536, "unsupported zone revision or element ID")?;
-    let at = 114 + 2 * v.int(110)?;
-    let type_name = categories.get(&v.int(at + 2)?).ok_or("missing zone category")?.clone();
-    let [x, y] = v.point(at + 16)?;
-    let name = at + 58;
+    // The short category and pen fields precede the seed. The two
+    // labels, height and calculated polygon keep their order after it.
+    let (identifier, compact) = match (v.short(47)?, v.short(49)?) {
+        (130, _) => (110, false),
+        (4, 130) => (124, false),
+        (4, 129) => (116, true),
+        (4, 3) => (83, true),
+        _ => return Err("unsupported zone revision".into()),
+    };
+    let length = v.int(identifier)?;
+    require(length <= 65536, "zone identifier length")?;
+    let at = identifier + 4 + 2 * length;
+    let (index, name) = if compact { (v.short(at)?, at + 50) } else { (v.int(at + 2)?, at + 58) };
+    let type_name = categories.get(&index).ok_or("missing zone category")?.clone();
+    let [x, y] = v.point(name - 42)?;
     let number = name + 6 + 2 * v.int(name)?;
     require(v.short(name - 2)? == 1 && v.short(number - 2)? == 1, "zone text fields")?;
     let name = v.text(name)?;
@@ -139,11 +163,12 @@ impl Zones {
         let db = project.db;
         let mut categories = Categories::new();
         let mut ambiguous = HashSet::new();
+        let layout = earlier::Layout::read(db);
         for &id in db.ids("zone-category") {
-            if let Ok((name, _, def)) = overrides::zone(db.get(id), id)
-                && categories.insert(def.index as usize, name).is_some()
+            if let Ok((index, name)) = category(db.get(id), id, layout)
+                && categories.insert(index, name).is_some()
             {
-                ambiguous.insert(def.index as usize);
+                ambiguous.insert(index);
             }
         }
         categories.retain(|key, _| !ambiguous.contains(key));
@@ -427,6 +452,27 @@ mod tests {
         v.extend([1, 0, 1, 0, 0, 0]);
         ring_table(&mut v, 15, true);
         v
+    }
+
+    #[test]
+    fn earlier_zones_retain_the_label_seed_category_and_hole() {
+        let original = zone();
+        let categories = Categories::from([(7, "Gallery".into())]);
+        for (revision, id, fields) in [(3, 83, 50), (129, 116, 50), (130, 124, 58)] {
+            let at = id + 6;
+            let mut b = vec![0; at + fields - 42];
+            b[47] = 4;
+            b[49] = revision;
+            b[id] = 1;
+            b[at + if fields == 50 { 0 } else { 2 }] = 7;
+            b.extend_from_slice(&original[132..]);
+            let r = room(Data(&b), native_guid(9), &categories).unwrap();
+            assert_eq!(r.type_name, "Gallery");
+            assert_eq!(r.number, "A-12");
+            assert_eq!(r.kept.unwrap().centre.unwrap().holes.len(), 1);
+            b[id] = 9;
+            assert!(room(Data(&b), native_guid(9), &categories).is_err());
+        }
     }
 
     #[test]

@@ -1329,9 +1329,24 @@ impl<'a> Project<'a> {
                 self.report.partial(id, detail);
                 (base, vec![plane.thickness])
             }
+            ("column", Some(layout)) if layout.short_indices() => {
+                let (material, dims, circle) = layout.column(v, &mut p, self.levels[&floor].elevation)?;
+                circular = circle;
+                self.report.partial(id, "column without veneer or surface overrides");
+                (material, dims)
+            }
+            ("beam", Some(layout)) if layout.short_indices() => {
+                let section = layout.beam(v, &mut p)?;
+                self.report.partial(id, "straight beam without end cuts or surface overrides");
+                section
+            }
             ("column" | "beam", _) => {
                 let col = kind == "column";
                 let segments = db.many(v, if col { "colseg" } else { "beamseg" });
+                let v = match layout {
+                    Some(layout) => layout.member(v, col)?,
+                    None => v,
+                };
                 let stack = if col && (segments.len() > 1 || v.int(113).is_ok_and(|n| n > 1)) {
                     Some(columns::read(db, v, &segments).inspect_err(|reason| self.report.partial(id, reason))?)
                 } else {
@@ -1343,9 +1358,16 @@ impl<'a> Project<'a> {
                     _ => return Err(format!("ambiguous or missing {} link", if col { "colseg" } else { "beamseg" })),
                 };
                 let segment = db.get(segment_id);
+                let segment = if let Some(layout) = layout {
+                    layout.header(segment, 47)?;
+                    Data(&segment.0[4..])
+                } else {
+                    segment
+                };
                 let [mut x, mut y, mut z, mut u, mut w, mut h] = v.point(if col { 119 } else { 123 })?;
                 let mut plan_arc = 0.;
-                let (base, dimensions) = if !col && segment.id(240).is_ok_and(|link| db.is(link, "beam-section")) {
+                let curvature = if layout.is_some() { 831 } else { 821 };
+                let (base, dimensions) = if !col && layout.is_none() && segment.id(240).is_ok_and(|link| db.is(link, "beam-section")) {
                     use openarchistudio_core::geom::P2;
                     require(v.short(821)? == 0 && (z - h).abs() < 0.001, "curved or sloping profiled beam")?;
                     let section = wall_sections::beam(db, v, segment_id)?;
@@ -1364,7 +1386,11 @@ impl<'a> Project<'a> {
                     let profile = if let Ok(circle) = db.one(segment, "circle-profile") {
                         require((circle.mm(79)? - circle.mm(87)?).abs() < 0.001, "elliptical section")?;
                         if !col {
-                            plan_arc = wall_sections::round_beam_turn(v, circle.mm(79)?)?;
+                            if layout.is_some() {
+                                require(v.short(curvature)? == 0, "unsupported circular beam curvature")?;
+                            } else {
+                                plan_arc = wall_sections::round_beam_turn(v, circle.mm(79)?)?;
+                            }
                         }
                         circular = true;
                         circle
@@ -1380,9 +1406,18 @@ impl<'a> Project<'a> {
                         p["height"] = json!(stack.top - z);
                         p["angle"] = json!(stack.angle);
                         column_steps = stack.steps;
+                    } else if !circular
+                        && v.int(113)? == 1
+                        && let (Ok(dx), Ok(dy)) = (v.number(481), v.number(489))
+                        && (dx.hypot(dy) - 1.).abs() < 1e-8
+                    {
+                        p["angle"] = json!(dy.atan2(dx).to_degrees().rem_euclid(360.));
                     }
                 } else {
-                    let rise = if v.short(821) == Ok(2) { v.mm(823)? } else { 0.0 };
+                    if layout.is_some() {
+                        require(matches!(v.short(curvature)?, 0 | 2), "unsupported beam curvature")?;
+                    }
+                    let rise = if v.short(curvature) == Ok(2) { v.mm(curvature + 2)? } else { 0.0 };
                     let justify = if circular || beam_section.is_some() { "centre" } else { "top" };
                     p = json!({"level":level,"points":[[x,y],[u,w]],"offset":z,"end_offset":h,"rise":rise,"justify":justify});
                     if plan_arc != 0. {

@@ -1790,6 +1790,10 @@ impl Project<'_> {
         Ok(())
     }
 
+    pub(super) fn earlier_zones(&mut self) -> Result<()> {
+        rooms::Zones::import(self).map(|_| ())
+    }
+
     pub(super) fn saved_views(&mut self) -> Result<()> {
         let db = self.db;
         let zones = rooms::Zones::import(self)?;

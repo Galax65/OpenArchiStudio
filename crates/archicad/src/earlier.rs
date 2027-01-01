@@ -69,6 +69,81 @@ impl Layout {
         self != Self::Wide
     }
 
+    // The wide single-segment axis has four extra bytes before its
+    // count. A previous class directory also carries 96 reserved bytes.
+    pub fn member(self, v: Data<'_>, column: bool) -> Result<Data<'_>> {
+        require(self == Self::Wide, "member revision")?;
+        let field = if column { 51 } else { 55 };
+        self.header(v, field)?;
+        let extra = match v.int(field + 40)? {
+            532 => 4,
+            522 if column => 100,
+            _ => return Err("unsupported member directory".into()),
+        };
+        let body = Data(v.0.get(extra..).ok_or("short member record")?);
+        require(body.int(if column { 113 } else { 117 })? == 1, "unsupported member segment count")?;
+        Ok(body)
+    }
+
+    pub fn column(self, v: Data<'_>, p: &mut Value, level: f64) -> Result<(usize, Vec<f64>, bool)> {
+        let (revision, name, section) = match self {
+            Self::Short => (53, 93, 60),
+            Self::Indexed => (49, 122, 28),
+            Self::Wide => return Err("expected unsegmented column".into()),
+        };
+        self.header(v, revision)?;
+        let at = after_name(v, name)?;
+        require(v.int(at + 2)? == section - 15 && v.short(at + 6)? == 1, "unsupported column profile")?;
+        let i = at + section;
+        let [depth, width] = v.point(i)?;
+        let circle = match v.byte(i - 3)? {
+            0 => false,
+            1 if width == depth => true,
+            _ => return Err("unsupported column section".into()),
+        };
+        let [mut height, base] = v.point(i + 36)?;
+        require(width > 0. && depth > 0. && height > 0., "column size")?;
+        require((v.number(i + 119)? - std::f64::consts::FRAC_PI_2).abs() < 1e-7, "unsupported column inclination")?;
+        if self == Self::Short {
+            // A linked top can differ from the dormant nominal height.
+            let [bottom, top] = v.point(i + 184)?;
+            if (bottom - level - base).abs() < 0.001 && top > bottom {
+                height = round(top - bottom);
+            }
+        }
+        let [x, y] = v.point(i + 68)?;
+        let angle = v.number(i + 127)?;
+        let (sin, cos) = angle.sin_cos();
+        let mirror = if v.byte(i + 116)? == 0 { 1. } else { -1. };
+        let (dx, dy) = match v.byte(i - 4)? {
+            0 => (0., 0.),
+            2 => (0., depth / 2.),
+            4 => (-mirror * width / 2., 0.),
+            5 => (mirror * width / 2., 0.),
+            7 => (0., -depth / 2.),
+            _ => return Err("unsupported column anchor".into()),
+        };
+        p["at"] = json!([round(x + dx * cos - dy * sin), round(y + dx * sin + dy * cos)]);
+        p["height"] = json!(height);
+        p["base_offset"] = json!(base);
+        p["angle"] = json!(angle.to_degrees().rem_euclid(360.));
+        Ok((v.short(at + 8)?, vec![width, depth], circle))
+    }
+
+    pub fn beam(self, v: Data<'_>, p: &mut Value) -> Result<(usize, Vec<f64>)> {
+        require(self == Self::Indexed, "unsupported beam revision")?;
+        self.header(v, 49)?;
+        let at = after_name(v, 122)?;
+        let [depth, width, lateral, offset, x, y, u, w] = v.point(at + 26)?;
+        require(depth > 0. && width > 0. && (lateral.abs() - width / 2.).abs() < 0.001, "beam section or reference")?;
+        require(v.number(at + 90)? == 0. && v.int(at + 121)? == 11 && v.short(at + 125)? == 1, "unsupported beam profile")?;
+        p["points"] = json!([[x, y], [u, w]]);
+        p["offset"] = json!(offset);
+        p["end_offset"] = json!(offset);
+        p["justify"] = json!("top");
+        Ok((v.short(at + 127)?, vec![width, depth]))
+    }
+
     pub(super) fn header(self, v: Data<'_>, at: usize) -> Result<()> {
         let revision = match self {
             Self::Short => 3,
@@ -249,7 +324,7 @@ impl Project<'_> {
             self.progress.phase(ui_msg!("Building object geometry"), parts.len() as u64, 15, 32);
             self.objects(parts)?;
         }
-        let kinds = ["wall", "floor", "roof", "multi-roof", "window", "door"];
+        let kinds = ["wall", "floor", "roof", "multi-roof", "column", "beam", "window", "door"];
         let total: usize = kinds.iter().map(|kind| db.ids(kind).len()).sum();
         self.progress.phase(ui_msg!("Building walls and slabs"), total as u64, if layout.short_indices() { 32 } else { 78 }, 87);
         let start = self.session.model.elements.len();
@@ -273,10 +348,7 @@ impl Project<'_> {
         }
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         require(self.session.model.elements.len() > start, "no supported model elements in this revision")?;
-        for kind in ["column", "beam", "morph", "shell", "stair", "railing", "opening", "skylight", "dimension", "zone"] {
-            if kind == "zone" && layout == Layout::Wide {
-                continue;
-            }
+        for kind in ["morph", "shell", "stair", "railing", "opening", "skylight", "dimension"] {
             for &id in db.ids(kind) {
                 self.report.skip(kind, id, "unsupported record revision");
             }
@@ -289,6 +361,7 @@ impl Project<'_> {
             ink = hatch::Ink::read(db, &self.session.model.pen_sets);
             self.plan_annotations(&mut ink)?;
         } else {
+            self.earlier_zones()?;
             let plans: BTreeMap<_, _> = self.databases.iter().map(|(&database, &n)| (n, database)).collect();
             for (n, database) in plans {
                 self.annotations_on(database, self.levels[&n].source, 100.)?;
@@ -322,6 +395,60 @@ fn wide_placements_share_fields_but_lines_have_two_frame_lengths() {
         record[41] = length;
         assert_eq!(Layout::Wide.line_at(Data(&record), false), offset);
     }
+}
+
+#[test]
+fn short_column_follows_the_mirrored_anchor_and_linked_top() {
+    let mut b = vec![0; 357];
+    b[53] = 3;
+    b[99] = 45;
+    b[103] = 1;
+    b[105] = 8;
+    let section = 157;
+    b[section - 4] = 4;
+    b[section + 116] = 1;
+    for (field, value) in [
+        (0, 0.3_f64),
+        (8, 0.5),
+        (36, 2.),
+        (44, -0.1),
+        (68, 3.),
+        (76, 1.),
+        (119, std::f64::consts::FRAC_PI_2),
+        (127, std::f64::consts::FRAC_PI_2),
+        (184, 3.9),
+        (192, 7.1),
+    ] {
+        b[section + field..section + field + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut p = json!({});
+    assert_eq!(Layout::Short.column(Data(&b), &mut p, 4000.).unwrap(), (8, vec![500., 300.], false));
+    assert_eq!(p["at"], json!([3000., 1250.]));
+    assert_eq!(p["height"], 3200.);
+    assert_eq!(p["angle"], 90.);
+    b[103] = 3;
+    assert!(Layout::Short.column(Data(&b), &mut p, 4000.).is_err());
+}
+
+#[test]
+fn indexed_beam_follows_the_variable_name_and_checks_its_section() {
+    let mut b = vec![0; 270];
+    b[49] = 129;
+    b[51] = 3;
+    b[122] = 2;
+    let at = 130;
+    for (j, value) in [0.4_f64, 0.2, -0.1, 2.8, 1., 2., 4., 2.].into_iter().enumerate() {
+        b[at + 26 + 8 * j..at + 34 + 8 * j].copy_from_slice(&value.to_le_bytes());
+    }
+    b[at + 121] = 11;
+    b[at + 125] = 1;
+    b[at + 127] = 9;
+    let mut p = json!({});
+    assert_eq!(Layout::Indexed.beam(Data(&b), &mut p).unwrap(), (9, vec![200., 400.]));
+    assert_eq!(p["points"], json!([[1000., 2000.], [4000., 2000.]]));
+    assert_eq!(p["end_offset"], 2800.);
+    b[at + 125] = 3;
+    assert!(Layout::Indexed.beam(Data(&b), &mut p).is_err());
 }
 
 #[test]
