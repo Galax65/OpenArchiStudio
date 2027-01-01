@@ -705,3 +705,55 @@ fn a_plan_a_section_and_the_3d_view_are_brought_up_to_date() {
     let after = pixels(&s);
     assert!(after.0 != bare.0 && after.1 != bare.1);
 }
+
+/// The library's casement window in the wall of [`with_window`], with its own sill board, 30 past the plaster's face.
+fn with_board(offset: f64, surround: &str) -> (Session, Id, Id) {
+    let (mut s, w, o) = turned();
+    let values = json!({"Sill Board": true, "Sill Material": "Test concrete"});
+    let window = json!({"id": o, "object": "Casement Window", "variant": "1200 x 1500"});
+    run(&mut s, "modify", window);
+    run(&mut s, "modify", json!({"id": o, "sill": 900, "frame_offset": offset, "surround": surround, "values": values}));
+    (s, w, o)
+}
+
+#[test]
+fn a_window_s_own_sill_board_reaches_the_frame_in_a_recess_of_the_wall() {
+    for surround in ["", "S"] {
+        for offset in [0.0, -90.0, 60.0] {
+            let (s, _, o) = with_board(offset, surround);
+            let [lo, _] = surround::frame(&s.model, s.model.elements.get(o).unwrap()).unwrap();
+            assert!((lo - (offset - 45.0)).abs() < 0.01, "{lo}");
+            for (x, y, z, wall, window) in [
+                // By the frame and at the plaster, the board alone; under it and past its ends, the wall.
+                (3000.3, lo - 2.3, 888.0, None, Some("Test concrete")),
+                (3000.3, -195.3, 888.0, None, Some("Test concrete")),
+                (2380.3, -195.3, 888.0, None, Some("Test concrete")),
+                (2360.3, -195.3, 888.0, Some("Test plaster"), None),
+                (3000.3, -195.3, 870.0, Some("Test plaster"), None),
+                (3000.3, lo + 2.3, 870.0, Some(if lo + 2.3 > 65.0 { "Test wool" } else { "Test block" }), None),
+                // As far past the face as it says, wherever the frame is.
+                (3000.3, -233.3, 888.0, None, Some("Test concrete")),
+                (3000.3, -237.3, 888.0, None, None),
+            ] {
+                assert_eq!(solid_at(&s, x, y, z), Vec::from_iter(wall), "{surround:?} {offset}, the wall: {x} {y} {z}");
+                assert_eq!(window_at(&s, o, x, y, z), Vec::from_iter(window), "{surround:?} {offset}, the window: {x} {y} {z}");
+            }
+            assert!(solid_at(&s, 3000.3, 0.7, 1500.0).is_empty(), "the opening is still one");
+        }
+    }
+}
+
+#[test]
+fn a_window_s_own_sill_board_stands_in_for_the_surround_s() {
+    let (mut s, _, o) = with_board(-50.0, "S");
+    let sill = json!({"material": "Test block", "thickness": 40, "overhang": 50, "sides": 60});
+    change(&mut s, json!({"outer_sill": sill, "inner_sill": sill}));
+    let e = s.model.elements.get(o).unwrap();
+    assert_eq!(surround::sills(&s.model, e).len(), 1, "the outer one alone");
+    assert_eq!(window_at(&s, o, 3000.3, -195.3, 888.0), ["Test concrete"]);
+    assert!(window_at(&s, o, 3000.3, -245.3, 888.0).is_empty(), "nothing of the surround's inside");
+    assert_eq!(window_at(&s, o, 3000.3, 240.3, 888.0), ["Test block"], "its outer sill stays");
+    run(&mut s, "modify", json!({"id": o, "values": {"Sill Board": false}}));
+    assert_eq!(surround::sills(&s.model, s.model.elements.get(o).unwrap()).len(), 2);
+    assert_eq!(window_at(&s, o, 3000.3, -245.3, 888.0), ["Test block"]);
+}

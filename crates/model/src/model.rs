@@ -9354,19 +9354,23 @@ impl Model {
         };
         let (fx, fy) = (if o.flip_hand { -1.0 } else { 1.0 }, if o.flip_facing { -1.0 } else { 1.0 });
         let mirrored = fx * fy < 0.0;
-        let flip = |p: [f64; 3]| [fx * p[0] + 0.0, fy * p[1] + o.frame_offset, p[2]];
+        let half = if o.frame_offset == 0.0 { 0.0 } else { self.wall(o.host).map_or(0.0, |w| self.opening_depth_at(w, o.offset)) / 2.0 };
         let pieces = pieces
             .into_iter()
             .map(|mut pc| {
+                // The frame moves in the wall; the edge of a sill board is measured from the wall's face, and stays.
+                let edge = crate::surround::board_edge(&pc, half, fy * o.frame_offset);
+                let across = |y: f64| fy * y + if edge.is_some_and(|e| (y - e).abs() < 1e-6) { 0.0 } else { o.frame_offset };
+                let flip = |p: [f64; 3]| [fx * p[0] + 0.0, across(p[1]), p[2]];
                 pc.map_texture(flip, mirrored);
                 let tris =
                     pc.tris.iter().map(|[a, b, c]| if mirrored { [flip(*a), flip(*c), flip(*b)] } else { [flip(*a), flip(*b), flip(*c)] });
-                let outline: Vec<P2> = pc.outline.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)).collect();
+                let outline: Vec<P2> = pc.outline.iter().map(|q| P2(fx * q.0 + 0.0, across(q.1))).collect();
                 let holes = pc
                     .holes
                     .iter()
                     .map(|h| {
-                        let h: Vec<P2> = h.iter().map(|q| P2(fx * q.0 + 0.0, fy * q.1 + o.frame_offset)).collect();
+                        let h: Vec<P2> = h.iter().map(|q| P2(fx * q.0 + 0.0, across(q.1))).collect();
                         if mirrored { h.into_iter().rev().collect() } else { h }
                     })
                     .collect();
@@ -9418,6 +9422,16 @@ impl Model {
         let (Element::Door(o) | Element::Window(o)) = e else { return Vec::new() };
         let (Some((pieces, _)), Some(placed)) = (self.opening_local(e), self.opening_placement(o)) else { return Vec::new() };
         pieces.iter().map(|pc| placed.piece(pc)).collect()
+    }
+
+    /// Whether the object of `o` has a sill board of its own ([`crate::surround::board_edge`]), from its kept solids: no copy is
+    /// made of them, as every wall asks it of every opening.
+    pub(crate) fn opening_board(&self, o: &Opening) -> bool {
+        let Some((f, w)) = o.object.as_ref().and_then(|n| self.objects.get(n)).zip(self.wall(o.host)) else { return false };
+        let at = (self.opening_depth_at(w, o.offset), self.fitted(o));
+        let Ok(values) = self.derived.opening_values(&self.objects, &self.model_options, o, at) else { return false };
+        let Ok(pieces) = self.opening_body(o, at, || f.pieces(&values)) else { return false };
+        pieces.iter().any(|p| crate::surround::board_edge(p, at.0 / 2.0, 0.0).is_some())
     }
 
     /// The marks a door's or window's object draws in plan, where it stands, each with the subcategory it is drawn in

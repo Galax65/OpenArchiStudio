@@ -742,7 +742,76 @@ fn signed(t: &[P3; 3], o: P3) -> f64 {
     a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
 }
 
-/// The sills of door or window `e`, and its hole, in a wall that takes its surround.
+/// The box `piece` is, its least and its greatest corner; none of any other shape.
+fn boxed(piece: &Piece) -> Option<[P3; 2]> {
+    // Two triangles a side; more, where a side is cut up, is no board of a window's.
+    if !(12..=64).contains(&piece.tris.len()) || !piece.holes.is_empty() || piece.surface {
+        return None;
+    }
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in piece.tris.iter().flatten() {
+        for k in 0..3 {
+            (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]));
+        }
+    }
+    let corner = |p: &P3| (0..3).all(|k| (p[k] - lo[k]).min(hi[k] - p[k]) < LEAST);
+    (piece.tris.iter().flatten().all(corner) && (0..3).all(|k| hi[k] - lo[k] > LEAST)).then_some([lo, hi])
+}
+
+/// Which of the faces at `ext` and `int` a board from `lo` to `hi` across the wall goes past from within it: the exterior one, or
+/// the interior one. None past neither, or through the wall.
+fn past([lo, hi]: [f64; 2], (ext, int): (f64, f64)) -> Option<bool> {
+    let (out, into) = (hi > ext + LEAST && lo < ext - LEAST, lo < int - LEAST && hi > int + LEAST);
+    (out != into).then_some(out)
+}
+
+/// Where the edge of `piece`, an object's own sill board, is across a wall `half` its thickness either side, in the object's axes:
+/// past the wall's face, wherever the frame is. None for any other piece, or where a frame moved by `offset` passes that edge.
+pub(crate) fn board_edge(piece: &Piece, half: f64, offset: f64) -> Option<f64> {
+    if half <= 0.0 || piece.top > LEAST {
+        return None;
+    }
+    let [lo, hi] = boxed(piece)?;
+    let (lo, hi) = (lo[1], hi[1]);
+    let (edge, frame) = if past([lo, hi], (half, -half))? { (hi, lo) } else { (lo, hi) };
+    ((edge - frame) * (edge - frame - offset) > 0.0).then_some(edge)
+}
+
+/// A sill board of a door's or a window's own object, under its opening and past one face of the wall: along the wall, across it
+/// and up.
+struct Board {
+    s: [f64; 2],
+    off: [f64; 2],
+    z: [f64; 2],
+    outer: bool,
+}
+
+/// The sill boards `e`'s own object has under its opening, `bottom` up, in a straight, upright wall.
+fn own_boards(m: &Model, w: &Wall, e: &Element, bottom: f64) -> Vec<Board> {
+    let (Element::Door(o) | Element::Window(o)) = e else { return Vec::new() };
+    if w.arc != 0.0 || w.slant != 0.0 || w.panel_of.is_some() || crate::curtain::pattern(m, w).is_some() || !m.opening_board(o) {
+        return Vec::new();
+    }
+    let (axis, faces) = (w.axis(), walls::faces(m, w));
+    let board = |piece: &Piece| {
+        if piece.top > bottom + LEAST {
+            return None;
+        }
+        // In the wall's own axes, which needn't be the model's.
+        let mut local = piece.clone();
+        for p in local.tris.iter_mut().flatten() {
+            let (s, off) = axis.project(P2(p[0], p[1]));
+            (p[0], p[1]) = (s, off);
+        }
+        let [lo, hi] = boxed(&local)?;
+        let off = [lo[1], hi[1]];
+        Some(Board { s: [lo[0], hi[0]], off, z: [lo[2], hi[2]], outer: past(off, faces)? })
+    };
+    m.opening_pieces(e).iter().filter_map(board).collect()
+}
+
+/// The sills of door or window `e`, and its hole, in a wall that takes its surround. On a side where its own object has a sill
+/// board there is that one alone.
 fn placed<'a>(m: &'a Model, e: &'a Element) -> Option<(&'a Wall, walls::Hole, Vec<Placed<'a>>)> {
     if m.types.opening_surround.values().all(|s| s.outer_sill.is_none() && s.inner_sill.is_none()) {
         return None;
@@ -772,7 +841,12 @@ fn placed<'a>(m: &'a Model, e: &'a Element) -> Option<(&'a Wall, walls::Hole, Ve
             z: hole.bottom,
         })
     };
-    let all: Vec<_> = [one(&s.outer_sill, ext, 1.0, Vec::new()), one(&s.inner_sill, int, -1.0, gap)].into_iter().flatten().collect();
+    let own = if s.outer_sill.is_some() || s.inner_sill.is_some() { own_boards(m, w, e, hole.bottom) } else { Vec::new() };
+    let all: Vec<_> = [one(&s.outer_sill, ext, 1.0, Vec::new()), one(&s.inner_sill, int, -1.0, gap)]
+        .into_iter()
+        .flatten()
+        .filter(|p| !own.iter().any(|b| b.outer == (p.edge > p.frame)))
+        .collect();
     (!all.is_empty()).then_some((w, hole, all))
 }
 
@@ -856,10 +930,19 @@ fn host<'a>(m: &'a Model, e: &Element) -> Option<&'a Wall> {
 }
 
 /// What door or window `e` cuts its wall with in place of the rectangle of its size, in the model's axes: its voids
-/// ([`voids`]), and the recesses its sills stand in.
+/// ([`voids`]), and the recesses its sills and its object's own sill boards stand in.
 pub(crate) fn cuts(m: &Model, e: &Element) -> Vec<Vec<[P3; 3]>> {
     let mut out = voids(m, e);
-    let Some((w, hole, all)) = placed(m, e) else { return out };
+    let (Element::Door(o) | Element::Window(o)) = e else { return out };
+    let sills = placed(m, e);
+    if sills.is_none() && !m.opening_board(o) {
+        return out;
+    }
+    let Some((w, hole)) = m.wall(o.host).and_then(|w| Some((w, rectangle(m, w, e, o)?))) else { return out };
+    let (own, all) = (own_boards(m, w, e, hole.bottom), sills.map(|(_, _, all)| all).unwrap_or_default());
+    if own.is_empty() && all.is_empty() {
+        return out;
+    }
     let ((ext, int), axis) = (walls::faces(m, w), w.axis());
     let (ext, int) = (ext + PAST, int - PAST);
     if out.is_empty() {
@@ -868,6 +951,14 @@ pub(crate) fn cuts(m: &Model, e: &Element) -> Vec<Vec<[P3; 3]>> {
             [at(hole.s0, int), at(hole.s1, int), at(hole.s1, ext), at(hole.s0, ext)].map(|q| [q.0, q.1, z]).to_vec()
         };
         out.push(walls::slant::closed(ring(hole.bottom), ring(hole.top)));
+    }
+    for b in &own {
+        let [lo, hi] = if b.outer { [b.off[0], ext.max(b.off[1])] } else { [int.min(b.off[0]), b.off[1]] };
+        let ring = |z: f64| {
+            let at = [(b.s[0], lo), (b.s[1], lo), (b.s[1], hi), (b.s[0], hi)].map(|(s, off)| axis.at(s, off));
+            at.map(|q| [q.0, q.1, z]).to_vec()
+        };
+        out.push(walls::slant::closed(ring(b.z[0]), ring(b.z[1])));
     }
     for p in &all {
         let edge = if p.edge > p.frame { ext.max(p.edge) } else { int.min(p.edge) };

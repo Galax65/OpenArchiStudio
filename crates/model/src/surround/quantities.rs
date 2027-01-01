@@ -49,6 +49,10 @@ fn cutouts(m: &Model, id: Id, w: &Wall, boards: &mut Vec<(Layer, f64)>) -> Optio
             }
             None => cuts.push(Cut { ring: ring(span, int - PAST, ext + PAST), bottom: Plane::flat(h.bottom), top: Plane::flat(h.top) }),
         }
+        // A board of the window's own is the window's, and counts with it: here it only takes its place from the wall.
+        for b in own_boards(m, w, e, h.bottom) {
+            cuts.push(Cut { ring: ring(b.s, b.off[0], b.off[1]), bottom: Plane::flat(b.z[0]), top: Plane::flat(b.z[1]) });
+        }
         let Some((_, _, all)) = placed(m, e) else { continue };
         for p in all {
             let width = p.edge - p.frame;
