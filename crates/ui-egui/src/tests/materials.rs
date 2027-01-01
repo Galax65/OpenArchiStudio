@@ -352,7 +352,7 @@ fn building_materials_keeps_a_cut_drawn_in_code_and_shows_each_priority() {
     let cut = h.state().session.model.materials["Brick"].cut;
     assert_ne!(cut, openarchistudio_core::model::Pattern::None);
     let model = h.state().session.model.clone();
-    h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
+    h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model).sampled(Some(&"Brick".to_string())));
     h.run();
     assert!(h.query_by_label("700").is_some(), "the number is in the row");
     type_into(&mut h, "Name", "Clay brick");
@@ -389,6 +389,73 @@ fn edit_type_tells_building_materials_from_surfaces() {
     assert!(h.query_by_label("No priority").is_some(), "a surface has none, and the row says so");
 }
 
+#[test]
+fn building_materials_are_found_by_code_and_by_what_they_are_for() {
+    let mut h = wide(BOX);
+    let model = h.state().session.model.clone();
+    h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
+    h.run();
+    type_into(&mut h, "Search building materials", "in-20");
+    assert!(h.query_by_label("Insulation · rigid foam").is_some(), "by its code");
+    assert!(h.query_by_label("Concrete · reinforced").is_none());
+    text_field(&h, "Search building materials").focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.key_press(Key::Delete);
+    h.run();
+    assert!(h.query_by_label("Concrete · reinforced").is_some(), "all of them again");
+    h.get_by_role_and_label(Role::ComboBox, "Classification").click();
+    h.run();
+    press(&mut h, "Glazing");
+    assert!(h.query_by_label("Glazing · clear pane").is_some() && h.query_by_label("Concrete · reinforced").is_none());
+}
+
+#[test]
+fn building_materials_shows_whole_names_beside_their_codes() {
+    // The longest names are not in English.
+    let italian = openarchistudio_core::model::Model::new_in("Casa", openarchistudio_core::language::Language::Italian);
+    let long = "Muratura · mattone faccia a vista · MS-10".to_string();
+    let mut h = wide(BOX);
+    *h.state_mut().session.model_mut() = italian.clone();
+    h.state_mut().lang = crate::lang::Lang::Italian;
+    // The window takes in the project and the language before the dialog opens.
+    h.run();
+    h.state_mut().constructions = Some(crate::constructions::Dialog::new(&italian).sampled(Some(&long)));
+    h.run();
+    let row = h.get_by_label("Muratura · mattone faccia a vista").rect().width();
+    let font = egui::TextStyle::Button.resolve(&h.ctx.global_style());
+    for (name, m) in italian.materials.iter().filter(|(_, m)| m.building.is_some()) {
+        let code = &m.building.as_ref().unwrap().code;
+        let short = name.strip_suffix(&format!(" · {code}")).unwrap_or(name);
+        let wide = h.ctx.fonts_mut(|f| f.layout_no_wrap(short.into(), font.clone(), egui::Color32::BLACK).size().x);
+        assert!(wide + 8.0 <= row, "{short} is {wide} wide, its row {row}");
+    }
+    let Some(folder) = std::env::var_os("OPENARCHISTUDIO_MATERIALS_DUMP").map(std::path::PathBuf::from) else { return };
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        h.ctx.set_theme(theme);
+        h.run();
+        h.render().unwrap().save(folder.join(format!("building-materials-italian-{look}.png"))).unwrap();
+    }
+}
+
+#[test]
+fn edit_type_searches_the_catalogue_for_a_layer() {
+    let mut h = wide(BOX);
+    let id = h.state().session.model.elements.iter().find(|(_, e)| e.category() == "wall").map(|(id, _)| *id).unwrap();
+    let wall = h.state().session.model.wall(id).unwrap().type_name.clone();
+    let layers = json!([{"function": "structure", "material": "Brick", "thickness": 200}]);
+    h.state_mut().run("type", json!({"category": "wall", "name": wall, "layers": layers}));
+    h.state_mut().selection = vec![id];
+    h.run();
+    press(&mut h, "Edit Type");
+    h.get_by_role_and_label(Role::ComboBox, "Material").click();
+    h.run();
+    type_into(&mut h, "Search materials", "ms-20");
+    press(&mut h, "Masonry · hollow block · MS-20  ·  620");
+    press(&mut h, "OK");
+    assert_eq!(h.state().session.model.types.wall[&wall].layers[0].material, "Masonry · hollow block · MS-20");
+}
+
 /// The windows that tell building materials from surfaces, light and dark: `OPENARCHISTUDIO_MATERIALS_DUMP` names the folder.
 #[test]
 fn pictures_of_the_material_windows() {
@@ -414,6 +481,9 @@ fn pictures_of_the_material_windows() {
         let model = h.state().session.model.clone();
         h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));
         shot(&mut h, "building-materials");
+        h.state_mut().constructions =
+            Some(crate::constructions::Dialog::new(&model).sampled(Some(&"Concrete · reinforced · RC-10".to_string())));
+        shot(&mut h, "building-materials-catalogue");
         h.state_mut().constructions = None;
         open_materials(&mut h);
         press(&mut h, "Brick");

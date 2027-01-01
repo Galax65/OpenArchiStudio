@@ -1746,6 +1746,10 @@ msgstr ""
 msgid "All categories"
 msgstr ""
 
+#: crates/ui-egui/src/constructions.rs
+msgid "All classifications"
+msgstr ""
+
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "All corners"
 msgstr ""
@@ -25203,6 +25207,7 @@ msgstr ""
 
 #: crates/ui-egui/src/attributes.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Search materials"
 msgstr ""
 

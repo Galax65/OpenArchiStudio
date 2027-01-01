@@ -17,8 +17,9 @@ the new surface, including when a replacement finish was supplied explicitly.
 
 New projects keep the original surfaces and BM-01 through BM-03. The [starter catalogue](../../crates/model/src/model/catalog.rs)
 adds 52 building materials and 35 finishes, 24 vector or tonal fills with region types, 10 line patterns with
-styles, and 12 layered types across walls, slabs, roofs and ceilings. English and Russian names follow the project
-language. Opening a project does not install or overwrite attributes. The catalogue is independent of the object library.
+styles, and 12 layered types across walls, slabs, roofs and ceilings. English, Russian and Italian names follow the
+project language, and a building material's classification is the first part of its name. Opening a project does not
+install or overwrite attributes. The catalogue is independent of the object library.
 
 The editable priorities place structural steel (940) above concrete (760–850), structural timber (690–710),
 masonry (530–670), screeds and boards (340–470), finishes (280–350), insulation (160–240) and membranes (90–110).
@@ -42,8 +43,11 @@ remaps the imported links, including shared finishes. Keep the project's values 
 - **Materials** lists both. A building material's row ends with its priority; Make Building Material gives a surface one. What comes from
   its surface is greyed, with a link to the surface. Options > Element Attributes > Surfaces… opens the same window as **Surfaces**, with
   Surfaces only ticked (`MaterialsDialog::surfaces`).
-- **Building Materials** (`crates/ui-egui/src/constructions.rs`) edits the building materials alone, as one undo step.
-- **Edit Type** lists the building materials before the surfaces for a layer, and shows each layer's priority, a dash where it has none.
+- **Building Materials** (`crates/ui-egui/src/constructions.rs`) edits the building materials alone, as one undo step. Its search
+  reads names, codes and classifications, and a list under it leaves one classification; the search of **Materials**
+  reads the same. A name is listed without the code it ends with, which the ID column shows.
+- **Edit Type** lists the building materials before the surfaces for a layer, by classification and with a search, and shows each
+  layer's priority, a dash where it has none.
 
 ### Where walls meet
 

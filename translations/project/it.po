@@ -1595,3 +1595,395 @@ msgstr "Membrana · bituminosa"
 #: crates/model/src/model/catalog/more.rs
 msgid "Membrane · breather"
 msgstr "Membrana · traspirante"
+
+#: crates/model/src/model/catalog.rs
+msgid "Survey boundary"
+msgstr "Confine di rilievo"
+
+#: crates/model/src/model/catalog.rs
+msgid "Demolition trace"
+msgstr "Traccia di demolizione"
+
+#: crates/model/src/model/catalog.rs
+msgid "Projection above"
+msgstr "Proiezione superiore"
+
+#: crates/model/src/model/catalog.rs
+msgid "Concealed seam"
+msgstr "Giunto nascosto"
+
+#: crates/model/src/model/catalog.rs
+msgid "Setting out"
+msgstr "Tracciamento"
+
+#: crates/model/src/model/catalog.rs
+msgid "Break mark"
+msgstr "Linea di interruzione"
+
+#: crates/model/src/model/catalog.rs
+msgid "Flexible joint"
+msgstr "Giunto flessibile"
+
+#: crates/model/src/model/catalog.rs
+msgid "Double seam"
+msgstr "Doppio giunto"
+
+#: crates/model/src/model/catalog.rs
+msgid "Waterproofing line"
+msgstr "Linea di impermeabilizzazione"
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation edge"
+msgstr "Bordo dell’isolante"
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · aggregate"
+msgstr "Calcestruzzo · inerti"
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · ceramic"
+msgstr "Muratura · laterizio"
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · cellular"
+msgstr "Muratura · cellulare"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · fine section"
+msgstr "Metallo · sezione sottile"
+
+#: crates/model/src/model/catalog.rs
+msgid "Board · laminated"
+msgstr "Pannello · stratificato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · cross section"
+msgstr "Legno · sezione trasversale"
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · fibre"
+msgstr "Isolante · fibra"
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · foam"
+msgstr "Isolante · schiuma"
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · highlights"
+msgstr "Vetro · riflessi"
+
+#: crates/model/src/model/catalog.rs
+msgid "Render · fine grain"
+msgstr "Intonaco · grana fine"
+
+#: crates/model/src/model/catalog.rs
+msgid "Running bond 260 × 75"
+msgstr "Corsi sfalsati 260 × 75"
+
+#: crates/model/src/model/catalog.rs
+msgid "Board courses 150"
+msgstr "Corsi di tavole 150"
+
+#: crates/model/src/model/catalog.rs
+msgid "Pavers 600 × 300"
+msgstr "Lastre 600 × 300"
+
+#: crates/model/src/model/catalog.rs
+msgid "Tile 600 × 600"
+msgstr "Piastrelle 600 × 600"
+
+#: crates/model/src/model/catalog.rs
+msgid "Soil · bands"
+msgstr "Terreno · strati"
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · bedding"
+msgstr "Pietra · stratificazione"
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 10%"
+msgstr "Tono 10%"
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 25%"
+msgstr "Tono 25%"
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 50%"
+msgstr "Tono 50%"
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 75%"
+msgstr "Tono 75%"
+
+#: crates/model/src/model/catalog.rs
+msgid "Blockwork 600 × 250"
+msgstr "Blocchi 600 × 250"
+
+#: crates/model/src/model/catalog.rs
+msgid "Decking 120"
+msgstr "Doghe 120"
+
+#: crates/model/src/model/catalog.rs
+msgid "Facade panels 1200 × 600"
+msgstr "Pannelli di facciata 1200 × 600"
+
+#: crates/model/src/model/catalog.rs
+msgid "Standing seams 500"
+msgstr "Aggraffatura 500"
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · kiln red"
+msgstr "Mattone · rosso fornace"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · birch plywood"
+msgstr "Legno · compensato di betulla"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · honey oak boards"
+msgstr "Legno · tavole di rovere miele"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · smoked walnut boards"
+msgstr "Legno · tavole di noce affumicato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · whitewashed ash boards"
+msgstr "Legno · tavole di frassino sbiancato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · almond terrazzo"
+msgstr "Pietra · terrazzo mandorla"
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · pale cast"
+msgstr "Calcestruzzo · getto chiaro"
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · chalk"
+msgstr "Intonaco · gesso"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · blue zinc"
+msgstr "Metallo · zinco blu"
+
+#: crates/model/src/model/catalog.rs
+msgid "Roofing · graphite"
+msgstr "Copertura · grafite"
+
+#: crates/model/src/model/catalog.rs
+msgid "Ceramic · sea mist"
+msgstr "Ceramica · bruma marina"
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · basalt"
+msgstr "Calcestruzzo · basalto"
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · sand buff"
+msgstr "Mattone · sabbia"
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · iron blue"
+msgstr "Mattone · blu ferro"
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · thyme"
+msgstr "Intonaco · timo"
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · rose clay"
+msgstr "Intonaco · argilla rosa"
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · storm"
+msgstr "Intonaco · tempesta"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · patinated copper"
+msgstr "Metallo · rame patinato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · warm brass"
+msgstr "Metallo · ottone caldo"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · dark bronze"
+msgstr "Metallo · bronzo scuro"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · powder black"
+msgstr "Metallo · nero verniciato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Ceramic · ink"
+msgstr "Ceramica · inchiostro"
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · dune paving"
+msgstr "Pietra · lastricato duna"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · charred battens"
+msgstr "Legno · listelli carbonizzati"
+
+#: crates/model/src/model/catalog.rs
+msgid "Fabric · flax"
+msgstr "Tessuto · lino"
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · bottle green"
+msgstr "Vetro · verde bottiglia"
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · amber"
+msgstr "Vetro · ambra"
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · opal"
+msgstr "Vetro · opalino"
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · reinforced"
+msgstr "Calcestruzzo · armato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · precast"
+msgstr "Calcestruzzo · prefabbricato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · facing brick"
+msgstr "Muratura · mattone faccia a vista"
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · hollow block"
+msgstr "Muratura · blocco forato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · load-bearing brick"
+msgstr "Muratura · mattone portante"
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · structural"
+msgstr "Legno · strutturale"
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · laminated panel"
+msgstr "Legno · pannello lamellare"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · structural steel"
+msgstr "Metallo · acciaio strutturale"
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · zinc-coated sheet"
+msgstr "Metallo · lamiera zincata"
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · mineral wool"
+msgstr "Isolante · lana minerale"
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · rigid foam"
+msgstr "Isolante · schiuma rigida"
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · acoustic mat"
+msgstr "Isolante · materassino acustico"
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · gypsum core"
+msgstr "Rivestimento · cartongesso"
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · plywood"
+msgstr "Rivestimento · compensato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · strand board"
+msgstr "Rivestimento · pannello OSB"
+
+#: crates/model/src/model/catalog.rs
+msgid "Membrane · vapour control"
+msgstr "Membrana · freno al vapore"
+
+#: crates/model/src/model/catalog.rs
+msgid "Membrane · waterproof"
+msgstr "Membrana · impermeabile"
+
+#: crates/model/src/model/catalog.rs
+msgid "Glazing · clear pane"
+msgstr "Vetrazione · lastra trasparente"
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · lime plaster"
+msgstr "Finitura · intonaco di calce"
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · cement screed"
+msgstr "Finitura · massetto cementizio"
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · oak parquet"
+msgstr "Finitura · parquet di rovere"
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · ceramic facing"
+msgstr "Finitura · rivestimento ceramico"
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · terrazzo"
+msgstr "Finitura · terrazzo"
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · roof tile"
+msgstr "Finitura · tegola"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · brick facing on concrete"
+msgstr "Muro · mattone a vista su calcestruzzo"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · rendered block"
+msgstr "Muro · blocco intonacato"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · solid brick partition"
+msgstr "Muro · divisorio in mattoni pieni"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · timber panel"
+msgstr "Muro · pannello in legno"
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · acoustic lining"
+msgstr "Muro · rivestimento acustico"
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · floating parquet"
+msgstr "Solaio · parquet flottante"
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · wet room"
+msgstr "Solaio · locale umido"
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · terrazzo on grade"
+msgstr "Solaio · terrazzo controterra"
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · timber deck"
+msgstr "Solaio · impalcato in legno"
+
+#: crates/model/src/model/catalog.rs
+msgid "Roof · warm flat roof"
+msgstr "Copertura · tetto piano caldo"
+
+#: crates/model/src/model/catalog.rs
+msgid "Roof · tiled timber"
+msgstr "Copertura · legno e tegole"
+
+#: crates/model/src/model/catalog.rs
+msgid "Suspended ceiling · birch"
+msgstr "Controsoffitto · betulla"
