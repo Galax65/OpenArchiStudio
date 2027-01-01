@@ -129,6 +129,8 @@ enum Kind {
     Choice(&'static [(&'static str, &'static str)]),
     /// A wall's, a floor's or a roof's framing type: None or one of the project's, a drop-down, and beside it its Type Properties.
     Framing,
+    /// A door's or a window's opening surround, its own, or (true) its type's: a drop-down (`surround_ui`).
+    Surround(bool),
     /// A number, or nothing, which its hint names when blank (a floor's joists' direction, automatic): typed, or cleared.
     NumberOr(&'static str),
     /// A sheet's paper: a drop-down of named sizes, and Width and Height for a custom one.
@@ -245,6 +247,8 @@ fn rows(category: &str) -> &'static [Row] {
             ("Other", "flip_facing", msg!("Flip Facing"), Flag),
             ("Other", "flip_hand", msg!("Flip Hand"), Flag),
             ("Other", "slanted", msg!("Slanted with Wall"), Flag),
+            ("Construction", "surround", msg!("Opening Surround"), Surround(false)),
+            ("Construction", "surround_of_type", msg!("Opening Surround of Type"), Surround(true)),
             ("Other", "code_check", msg!("Building Code"), Shown),
         ],
         "window" => &[
@@ -259,6 +263,8 @@ fn rows(category: &str) -> &'static [Row] {
             ("Other", "offset", "Offset", Length),
             ("Other", "flip_facing", "Flip Facing", Flag),
             ("Other", "slanted", "Slanted with Wall", Flag),
+            ("Construction", "surround", "Opening Surround", Surround(false)),
+            ("Construction", "surround_of_type", "Opening Surround of Type", Surround(true)),
         ],
         "room" => &[
             ("Constraints", "level", "Level", Level),
@@ -1726,6 +1732,8 @@ pub(crate) struct TypeDialog {
     pub(crate) room: Option<RoomRows>,
     /// A framing type's own: its spacing, plates, openings, joins, material and stock.
     pub(crate) framing: Option<FramingRows>,
+    /// An opening surround's own: the layers it turns, and its lintel.
+    surround: Option<crate::surround_ui::SurroundRows>,
     /// A wall's, floor's or roof's framing type, as picked and as it was ("" for none): every element of the type is framed
     /// with it.
     pub(crate) wall_framing: Option<(String, String)>,
@@ -2396,6 +2404,7 @@ impl TypeDialog {
             shape,
             room: (category == "room").then(|| RoomRows::new(m, &name_of)),
             framing: (category == "framing").then(|| FramingRows::new(m, &name_of)),
+            surround: (category == "openingsurround").then(|| crate::surround_ui::SurroundRows::new(m, &name_of)),
             framing_for: None,
             system: (category == "framingsystem").then(|| SystemRows::new(m, &name_of)),
             back: None,
@@ -2574,6 +2583,9 @@ impl TypeDialog {
         }
         if let Some(framing) = &self.framing {
             framing.params(&mut p, units)?;
+        }
+        if let Some(surround) = &self.surround {
+            surround.params(&mut p, units)?;
         }
         if let Some(system) = &self.system {
             system.params(&mut p)?;
@@ -3849,6 +3861,7 @@ impl BimApp {
         let mut edit_framing = None;
         // A starter framing type the project lacks, picked: `frame` makes it and frames the selection with it.
         let mut frame_with: Option<String> = None;
+        let mut surround_asked = None;
         let units = model.units;
         let f = Format::of(model, self.show_units);
         // A note on a sheet sits in paper mm.
@@ -4192,6 +4205,11 @@ impl BimApp {
                                 change = Some((key, Ok(json!(k))));
                             }
                         }
+                        Surround(of_type) => {
+                            if let Some(ask) = crate::surround_ui::row(ui, model, ids, of_type, name.id) {
+                                surround_asked = Some(ask);
+                            }
+                        }
                         // A floor's or a roof's framing (a wall's is its type's, in Type Properties).
                         Framing => {
                             let none = t("None").to_string();
@@ -4395,6 +4413,9 @@ impl BimApp {
         }
         if let Some(name) = edit_framing {
             self.type_dialog = Some(TypeDialog::new(model, "framing", name, ids.to_vec(), self.show_units));
+        }
+        if let Some(ask) = surround_asked {
+            self.surround_asked(ids, ask);
         }
         if let Some(name) = frame_with {
             self.run("frame", json!({"ids": ids, "type": name}));
@@ -5572,8 +5593,9 @@ impl BimApp {
                 ];
                 let part = d.curtain_part();
                 let framing = d.framing.as_ref().map_or(&[][..], |_| &FRAMING_GROUPS[..]);
+                let surround = d.surround.as_ref().map_or(&[][..], |_| &crate::surround_ui::GROUPS[..]);
                 for g in
-                    d.fields.iter().map(|f| f.0).chain(extra.iter().filter(|(on, _)| *on).map(|(_, g)| *g)).chain(framing.iter().copied())
+                    d.fields.iter().map(|f| f.0).chain(extra.iter().filter(|(on, _)| *on).map(|(_, g)| *g)).chain(framing.iter().chain(surround).copied())
                 {
                     if !groups.contains(&g) {
                         groups.push(g);
@@ -5675,6 +5697,9 @@ impl BimApp {
                         }
                         if let Some(framing) = &mut d.framing {
                             framing.rows(tb, g, &materials, model.units);
+                        }
+                        if let Some(surround) = &mut d.surround {
+                            surround.rows(tb, g, &materials);
                         }
                         if let Some(system) = &mut d.system {
                             system.rows(tb, g, &model, &materials);
@@ -5852,7 +5877,12 @@ impl BimApp {
             let unchanged =
                 TypeDialog::new(&model, d.category, d.name.clone(), Vec::new(), d.show_units).params(&d.name, model.units, false);
             let applied = match d.params(&d.name, model.units, false).and_then(|p| Ok((p, values?))) {
-                Ok((p, values)) if values.is_empty() && unchanged.as_ref() == Ok(&p) => true,
+                // A new surround is made though nothing of it was changed.
+                Ok((p, values))
+                    if values.is_empty() && unchanged.as_ref() == Ok(&p) && (d.surround.is_none() || names.contains(&d.name)) =>
+                {
+                    true
+                }
                 Ok((p, values)) => {
                     let set = json!({"category": d.category, "type": d.name, "values": values});
                     let more = (!values.is_empty()).then_some(("type_parameter", set));
@@ -5887,7 +5917,12 @@ impl BimApp {
         if ok {
             let m = &self.session.model;
             // The walls a framing type was opened from are framed by it; other elements are of their type.
-            let key = if d.category == "framing" { "framing" } else { "type" };
+            let key = match d.category {
+                "framing" => "framing",
+                // So are the openings a new surround was made from.
+                "openingsurround" => "surround",
+                _ => "type",
+            };
             if d.elements.is_empty() {
                 self.types.insert(d.category, d.name.clone());
             } else if self

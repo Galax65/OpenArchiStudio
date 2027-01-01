@@ -7933,6 +7933,7 @@ mod minimap;
 mod notes;
 mod object_formulas;
 mod objectstyles;
+mod opening_surround;
 mod orbit_key;
 mod orbit_picks;
 mod origin;

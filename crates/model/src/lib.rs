@@ -129,6 +129,7 @@ pub mod steel;
 pub mod storm;
 pub mod styles;
 pub mod sun;
+pub mod surround;
 pub mod symbol_set;
 pub mod table;
 pub mod takeoff;

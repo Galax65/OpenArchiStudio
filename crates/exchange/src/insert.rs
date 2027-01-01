@@ -592,6 +592,7 @@ fn copy_definition(to: &mut Model, from: &Model, kind: &Kind, name: &str, as_nam
             "mullion" => one(&mut t.mullion, Some(&f.mullion), name),
             "cornermullion" => one(&mut t.corner_mullion, Some(&f.corner_mullion), name),
             "framing" => one(&mut t.framing, Some(&f.framing), name),
+            "openingsurround" => one(&mut t.opening_surround, Some(&f.opening_surround), name),
             run => one(t.runs.entry(run.to_string()).or_default(), f.runs.get(run), name),
         },
         Kind::Material => one(&mut to.materials, Some(&from.materials), name),

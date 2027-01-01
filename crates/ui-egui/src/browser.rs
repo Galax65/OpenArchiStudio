@@ -67,7 +67,7 @@ impl Tab {
 
 /// The categories of the system's objects the browser lists, besides the runs': what Edit Type edits and the Type Selector picks;
 /// and framing types, which a click opens in Type Properties (Frame is no tool to pick a type for).
-const SYSTEM_OBJECTS: [&str; 15] = [
+const SYSTEM_OBJECTS: [&str; 16] = [
     "wall",
     "floor",
     "roof",
@@ -83,6 +83,7 @@ const SYSTEM_OBJECTS: [&str; 15] = [
     "grid",
     "framing",
     "framingsystem",
+    "openingsurround",
 ];
 
 /// What a row of the tree renames, as F2 and its menu's Rename do: a target that survives the tree being built again each
@@ -2616,7 +2617,7 @@ impl BimApp {
                     .iter()
                     .map(|ty| {
                         let on = self.types.get(category).is_some_and(|t| t == ty);
-                        let act = if *category == "framing" || *category == "framingsystem" {
+                        let act = if matches!(*category, "framing" | "framingsystem" | "openingsurround") {
                             Act::EditType(category, ty.to_string())
                         } else {
                             Act::Pick(category, ty.to_string())
@@ -2628,7 +2629,7 @@ impl BimApp {
                     .collect();
             // A Framing Rule is made from its Framing System type's New, so this object only lists the rules there are; a
             // Framing System type is still made here, and its object shows even with none yet.
-            let new_here = *category == "framingsystem";
+            let new_here = matches!(*category, "framingsystem" | "openingsurround");
             if new_here {
                 leaves.push(Node::leaf(t("New Type"), Act::NewType(category), false));
             }

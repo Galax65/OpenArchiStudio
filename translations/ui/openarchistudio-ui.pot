@@ -2471,6 +2471,10 @@ msgstr ""
 msgid "As in the type"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "As in the wall"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/extras.rs
 msgid "As placed"
@@ -3067,6 +3071,10 @@ msgstr ""
 msgid "Beam: click its start and its end; a chain of clicks makes a beam for each step"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Bearing Each Side"
+msgstr ""
+
 #: crates/ui-egui/src/roof_edges.rs
 msgid "Bearing line inset"
 msgstr ""
@@ -3640,6 +3648,7 @@ msgid "By Structure Layer"
 msgstr ""
 
 #: crates/ui-egui/src/stairdisplay.rs
+#: crates/ui-egui/src/surround_ui.rs
 msgid "By Type"
 msgstr ""
 
@@ -8132,6 +8141,7 @@ msgstr ""
 #: crates/ui-egui/src/framing_members.rs
 #: crates/ui-egui/src/framing_ui.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/app/types.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/ui/types.rs
@@ -9435,6 +9445,10 @@ msgstr ""
 #: crates/ui-egui/src/sketch.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Edit Object"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Edit Opening Surround"
 msgstr ""
 
 #: crates/ui-egui/src/phasing.rs
@@ -12578,6 +12592,7 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/options.rs
 msgid "Height"
 msgstr ""
@@ -14079,6 +14094,14 @@ msgstr ""
 msgid "Jacks"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Jambs From Inside"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Jambs From Outside"
+msgstr ""
+
 #: crates/ui-egui/src/reinforce.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Jog"
@@ -14525,6 +14548,10 @@ msgstr ""
 msgid "Layer {}"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Layer {}: Thickness in the Jamb"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/context/plan.rs
@@ -14545,6 +14572,10 @@ msgstr ""
 
 #: crates/ui-egui/src/graphics.rs
 msgid "Layers this view shows of each drawing"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Layers to Turn"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -15221,6 +15252,10 @@ msgstr ""
 
 #: crates/ui-egui/src/opening.rs
 msgid "Linking {}"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Lintel"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
@@ -16019,6 +16054,7 @@ msgstr ""
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-egui/src/wall_section.rs
 #: crates/ui-rune/src/discipline/framing_members.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
@@ -17046,6 +17082,7 @@ msgstr ""
 #: crates/ui-egui/src/info_box.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Multiple"
 msgstr ""
@@ -17312,6 +17349,10 @@ msgstr ""
 #: crates/ui-rune/src/finder.rs
 #: crates/ui-rune/src/ui/start.rs
 msgid "New Object"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "New Opening Surround"
 msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
@@ -17891,6 +17932,7 @@ msgstr ""
 #: crates/ui-egui/src/spots.rs
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/steel.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/discipline/curtain.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/discipline/plugins.rs
@@ -19046,6 +19088,16 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Opening Area"
+msgstr ""
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Opening Surround"
+msgstr ""
+
+#: crates/ui-egui/src/properties.rs
+msgid "Opening Surround of Type"
 msgstr ""
 
 #: crates/ui-egui/src/objects.rs
@@ -29255,6 +29307,10 @@ msgstr ""
 msgid "The wall's profile is sketched in a view that looks at it. Pick one to open:"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The whole core"
+msgstr ""
+
 #: crates/ui-egui/src/export/mod.rs
 msgid "The whole project: {}"
 msgstr ""
@@ -29458,6 +29514,7 @@ msgstr ""
 #: crates/ui-egui/src/info_box.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/app/types.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/ui/types.rs
@@ -30921,6 +30978,10 @@ msgstr ""
 
 #: crates/ui-egui/src/drawing_manager/panel.rs
 msgid "Up to date"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Up to the frame"
 msgstr ""
 
 #: crates/ui-egui/src/dimtypes.rs
@@ -34854,6 +34915,7 @@ msgstr ""
 #: crates/ui-egui/src/parameters.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/railingtype.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/discipline/stairtype.rs
 msgid "{}: `{}` is not a length"
@@ -34874,6 +34936,7 @@ msgid "{}: `{}` is not a number of amperes"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/surround_ui.rs
 msgid "{}: `{}` is not a whole number"
 msgstr ""
 
@@ -35373,6 +35436,11 @@ msgstr ""
 #: crates/ui-egui/src/lang.rs
 msgctxt "category"
 msgid "North Arrow"
+msgstr ""
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category"
+msgid "Opening Surround"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs
@@ -35909,6 +35977,11 @@ msgstr ""
 #: crates/ui-egui/src/lang.rs
 msgctxt "category-plural"
 msgid "North Arrows"
+msgstr ""
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category-plural"
+msgid "Opening Surrounds"
 msgstr ""
 
 #: crates/ui-egui/src/lang.rs

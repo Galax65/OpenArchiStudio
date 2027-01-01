@@ -1196,6 +1196,9 @@ pub struct Opening {
     /// the wall has leant to halfway up it. The wall is cut the same either way. Nothing changes in an upright wall.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slanted: bool,
+    /// Its own opening surround (`types.opening_surround`, [`crate::surround`]), or with an empty name none; left out, its type's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surround: Option<String>,
     /// Its values of the project's parameters, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(rename = "values")]
@@ -5744,6 +5747,12 @@ pub struct Types {
     /// Framing System types: the kind, the rule and the section of each role's members.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub framing_system: BTreeMap<String, FramingSystemType>,
+    /// Opening surrounds: the layers a wall turns into a door's or a window's jambs, and the lintel over it. A new project has none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub opening_surround: BTreeMap<String, crate::surround::Surround>,
+    /// Which door and window types have which of them, each type once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surround_of: Vec<crate::surround::SurroundOf>,
 }
 
 /// What a project parameter holds: text, a number, a length (mm), or yes or no.
@@ -8943,6 +8952,7 @@ impl Model {
             "cornermullion" => names(&self.types.corner_mullion),
             "framing" => names(&self.types.framing),
             "framingsystem" => names(&self.types.framing_system),
+            "openingsurround" => names(&self.types.opening_surround),
             run if RUN_CATEGORIES.contains(&run) => self.types.runs.get(run).map(names).unwrap_or_default(),
             _ => Vec::new(),
         }
@@ -13745,6 +13755,7 @@ impl Model {
         for (n, t) in &self.types.framing {
             crate::framing::check_type(self, n, t)?;
         }
+        crate::surround::check(self)?;
         for (n, t) in self.types.wall.iter() {
             if let Some(section) = &t.wall_section {
                 section.check()?;
@@ -14781,6 +14792,9 @@ impl Model {
                 }
                 coord(&format!("{who} offset"), o.offset)?;
                 coord(&format!("{who} sill"), o.sill)?;
+                if let Some(name) = o.surround.as_ref().filter(|n| !n.is_empty()) {
+                    known(&format!("{who}'s surround"), name, &self.types.opening_surround)?;
+                }
                 if let Some(a) = o.sill_anchor {
                     level_ok(a.level)?;
                     coord(&format!("{who} sill anchor offset"), a.offset)?;
@@ -17547,6 +17561,7 @@ mod tests {
             flip_facing: false,
             flip_hand: false,
             slanted: false,
+            surround: None,
         })
     }
 

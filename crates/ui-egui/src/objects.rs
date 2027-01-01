@@ -148,6 +148,8 @@ pub(crate) struct Dialog {
     // Move the centre in the same transaction when resizing from a jamb.
     opening_shift: f64,
     frame_offset: f64,
+    /// A placed opening's own surround (`surround_ui`).
+    surround: Option<String>,
     shared: bool,
     save_as: Option<String>,
     other_scope: BTreeMap<String, Value>,
@@ -238,6 +240,7 @@ impl BimApp {
         let mut system = None;
         let mut sill = None;
         let mut frame_offset = 0.;
+        let mut surround = None;
         let pick = match self.selection.as_slice() {
             [] => match self.tool {
                 Tool::Component => self.placing().map(|(f, ty)| ("component", f, ty)),
@@ -303,6 +306,7 @@ impl BimApp {
                 (hand, facing) = (o.flip_hand, o.flip_facing);
                 sill = Some(o.sill);
                 frame_offset = o.frame_offset;
+                surround = o.surround.clone();
                 plan = plan.or_else(|| m.wall(o.host).and_then(|w| m.elements.id(w.level)));
             }
             let over = |v: Id| self.graphics_for(v).elements.get(&m.guid(id)).cloned().unwrap_or_default();
@@ -356,6 +360,7 @@ impl BimApp {
             edits,
             opening_shift: 0.,
             frame_offset,
+            surround,
             shared: false,
             save_as: None,
             other_scope: BTreeMap::new(),
@@ -547,6 +552,9 @@ impl BimApp {
                 if d.frame_offset != o.frame_offset {
                     params["frame_offset"] = json!(d.frame_offset);
                 }
+                if d.surround != o.surround {
+                    params["surround"] = json!(d.surround);
+                }
                 if let Some(z) = d.sill.filter(|s| *s != o.sill) {
                     params["sill"] = json!(z);
                 }
@@ -736,6 +744,7 @@ impl BimApp {
                                     parameter_rows(ui, &m, f, &mut d, &states, true);
                                     if let Some(Element::Door(o) | Element::Window(o)) = instance {
                                         opening_position(ui, f, &mut d, o.offset, wall);
+                                        crate::surround_ui::choice(ui, &m, &mut d.surround);
                                     }
                                     if f.category.hosted() && !d.object.is_empty() {
                                         opening_measurements(ui, &m, f, &d);

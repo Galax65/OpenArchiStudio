@@ -31,7 +31,7 @@ fn extras(category: &str) -> Option<Vec<(&'static str, Value)>> {
         "floor" => vec![("offset", json!(0.0)), ("structural", off()), ("pattern_angle", json!(0.0))],
         "ceiling" | "roof" => vec![("offset", json!(0.0))],
         "toposolid" => vec![("interval", json!(1000.0)), ("pattern_angle", json!(0.0))],
-        "door" | "window" => vec![("sill", json!(0.0)), ("frame_offset", json!(0.0)), ("slanted", off())],
+        "door" | "window" => vec![("sill", json!(0.0)), ("frame_offset", json!(0.0)), ("slanted", off()), ("surround", Value::Null)],
         "beam" | "stripfooting" => vec![("justify", json!("top"))],
         "pipe" | "duct" | "conduit" | "cabletray" => vec![("justify", json!("top")), ("system", json!(""))],
         "morph" => vec![("material", json!("")), ("surface", Value::Null), ("shadow", json!(crate::object::visibility::Shadow::default()))],

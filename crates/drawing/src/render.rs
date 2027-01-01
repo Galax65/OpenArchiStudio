@@ -4075,6 +4075,7 @@ fn section_base_cancellable(
         }
         d.owner = Some(wall);
         if let Some(rings) = met.get(&wall) {
+            let layers = crate::surround::layers(m, wall);
             for (k, ring) in rings {
                 let (Some(layer), [x0, _, x1, _]) = (layers.get(*k), geom::ring_box(ring, 0.0)) else { continue };
                 let room = (x1 - x0) * d.view.scale;
@@ -6422,12 +6423,17 @@ pub(crate) fn plan_raw(
                 let origin = axis.at(0., 0.);
                 let offset = rings.iter().flatten().map(|q| (*q - origin).dot(along.perp())).reduce(f64::min).unwrap_or_default();
                 let rings = match &skins {
-                    Some(s) => s.rings.iter().filter(|(i, _)| *i == k).map(|(_, r)| r.clone()).collect(),
+                    Some(s) => {
+                        s.rings.iter().enumerate().filter(|(i, (o, _))| *o == k && !s.is_turned(*i)).map(|(_, (_, r))| r.clone()).collect()
+                    }
                     None => rings,
                 };
                 for piece in outside_columns(rings, &masks) {
                     cut_layer_at(d, m, layer, &piece, along, room, origin + along.perp() * offset);
                 }
+            }
+            if let Some(s) = &skins {
+                round_openings(d, m, (id, layers.len()), s, (direction, axis.at(0., 0.)), &masks);
             }
             // The lines between the layers are detail, as the hatching is: a cut's weight is its outline's.
             d.part(Part::Pattern);
@@ -8549,6 +8555,38 @@ fn outline_gaps(
         }
     }
     gaps
+}
+
+/// What the surrounds of wall `id`'s openings draw where a plan cuts it, besides its own `count` layers as they run along it
+/// (`direction`, from `origin`): the layers turned into the jambs, their patterns across the wall and as wide as they are there,
+/// and the lintels.
+fn round_openings(
+    d: &mut Drawing,
+    m: &Model,
+    (id, count): (Id, usize),
+    skins: &walls::run_on::Skins,
+    (direction, origin): (P2, P2),
+    masks: &[&[P2]],
+) {
+    if skins.turned.is_empty() && skins.rings.iter().all(|(k, _)| *k < count) {
+        return;
+    }
+    let layers = crate::surround::layers(m, id);
+    for (i, (k, ring)) in skins.rings.iter().enumerate() {
+        let turned = skins.turned.iter().find(|(at, _)| *at == i).map(|(_, thick)| *thick);
+        let Some(layer) = layers.get(*k).filter(|_| turned.is_some() || *k >= count) else { continue };
+        let of_building = m.materials.get(&layer.material).is_some_and(|v| v.building.is_some());
+        let along = match turned {
+            Some(_) => direction.perp(),
+            None if of_building => direction,
+            None => P2(1., 0.),
+        };
+        let layer = Layer { thickness: turned.unwrap_or(layer.thickness), ..layer.clone() };
+        let offset = ring.iter().map(|q| (*q - origin).dot(along.perp())).reduce(f64::min).unwrap_or_default();
+        for piece in outside_columns(vec![ring.clone()], masks) {
+            cut_layer_at(d, m, &layer, &piece, along, layer.thickness * d.view.scale, origin + along.perp() * offset);
+        }
+    }
 }
 
 /// A door or window the cut plane at height `cut` passes through: a gap in the wall, jambs, and

@@ -345,8 +345,8 @@ pub(super) fn delete_type(s: &mut Session, p: &Value) -> R {
         ));
     }
     match &kind {
-        // A project needs no framing type: `frame` makes one again.
-        LibKind::Type(cat) if cat != "framing" && m.type_names(cat).len() <= 1 => {
+        // A project needs no framing type: `frame` makes one again. Nor an opening surround.
+        LibKind::Type(cat) if !matches!(cat.as_str(), "framing" | "openingsurround") && m.type_names(cat).len() <= 1 => {
             return Err(bad(c, format!("`{name}` is the last {label}: a {cat} needs one; make another first")));
         }
         LibKind::GridType if m.grid_types.len() <= 1 => {

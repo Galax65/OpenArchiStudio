@@ -50,6 +50,7 @@ pub(super) const PLACED_BY: &[&str] = &[
     "frame_offset",
     "flip_hand",
     "slanted",
+    "surround",
     "slant",
     "level",
     "top_level",

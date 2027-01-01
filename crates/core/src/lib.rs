@@ -12,8 +12,8 @@ pub use openarchistudio_exchange::{
     pdf_in, pen, pen_sets, phasing, places, plumbing, polyhedron, printset, profiles, progress, project_file, quantities, railings, ral,
     ramps, rebar, rebar_detail, reinforce, render, renovation, reservoir, runs, scale, schedule, selection, shared, shared_parameters,
     sheet, shell, shells, shortcuts, site, skeleton, sketch, solid_cuts, solid_operations, spots, stairs, standards, steel, step, storm,
-    styles, survey, symbol_set, table, takeoff, text, texture, title_starters, titleblock, transfer, triad, triangulation, underlay, units,
-    view_range, wall_section, walls, wand, water, workplane, world, xlsx,
+    styles, surround, survey, symbol_set, table, takeoff, text, texture, title_starters, titleblock, transfer, triad, triangulation,
+    underlay, units, view_range, wall_section, walls, wand, water, workplane, world, xlsx,
 };
 use openarchistudio_exchange::{carrier_fill, csg, odt};
 pub mod assets_file;

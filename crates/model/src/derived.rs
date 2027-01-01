@@ -882,6 +882,8 @@ struct WallLayers<K, V> {
     types: crate::shared::Identity<crate::model::Types>,
     materials: crate::shared::Identity<BTreeMap<String, crate::model::Material>>,
     layers: crate::shared::Identity<crate::project_layers::Book>,
+    /// A window's object says where its frame stands, as far as which a wall's layers turn ([`crate::surround`]).
+    objects: crate::shared::Identity<BTreeMap<String, crate::object::ObjectDefinition>>,
     entries: HashMap<K, Arc<V>>,
 }
 
@@ -889,7 +891,11 @@ impl<K: Eq + std::hash::Hash, V> WallLayers<K, V> {
     fn get(cache: &Mutex<Option<Self>>, m: &crate::model::Model, key: K, make: impl FnOnce() -> V) -> Arc<V> {
         let elements = m.elements.state();
         let current = |k: &Self| {
-            k.elements == elements && k.types.is_of(&m.types) && k.materials.is_of(&m.materials) && k.layers.is_of(&m.project_layers)
+            k.elements == elements
+                && k.types.is_of(&m.types)
+                && k.materials.is_of(&m.materials)
+                && k.layers.is_of(&m.project_layers)
+                && k.objects.is_of(&m.objects)
         };
         if let Ok(now) = cache.lock()
             && let Some(value) = now.as_ref().filter(|k| current(k)).and_then(|k| k.entries.get(&key))
@@ -904,6 +910,7 @@ impl<K: Eq + std::hash::Hash, V> WallLayers<K, V> {
                     types: m.types.identity(),
                     materials: m.materials.identity(),
                     layers: m.project_layers.identity(),
+                    objects: m.objects.identity(),
                     entries: HashMap::new(),
                 });
             }

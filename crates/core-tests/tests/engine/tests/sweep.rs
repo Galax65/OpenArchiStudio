@@ -108,6 +108,8 @@ pub(super) fn check() {
     targeted.extend(crate::framing_floor_tests::sweep_payloads(&mut base));
     // A framed gable roof open through a skylight, and the payloads that frame, query and retype it.
     targeted.extend(crate::framing_roof_tests::sweep_payloads(&mut base));
+    // A wall of layers with a window whose type has an opening surround, and the payloads that make, give and edit one.
+    targeted.extend(crate::surround_tests::sweep_payloads(&mut base));
     let line = |slope: Value| json!({"start": [0, 0], "end": [8000, 0], "slope": slope});
     let rest = [
         json!({"start": [8000, 0], "end": [8000, 6000]}),

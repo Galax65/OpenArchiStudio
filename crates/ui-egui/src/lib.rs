@@ -73,6 +73,7 @@ mod stairdisplay;
 mod stairgrips;
 mod stairsettings;
 mod stairtype;
+mod surround_ui;
 mod viewrange;
 pub use gpu::{features_for, limits_for, points_drawn_by};
 mod asset_manager;
