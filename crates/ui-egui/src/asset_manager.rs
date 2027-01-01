@@ -527,7 +527,7 @@ fn swatch(ui: &mut Ui, m: &Model, kind: &str, name: &str, size: egui::Vec2) {
         return;
     }
     let ink = ui.visuals().text_color();
-    let color = |[r, g, b]| if [r, g, b] == [0, 0, 0] { ink } else { Color32::from_rgb(r, g, b) };
+    let color = |[r, g, b]: [u8; 3]| if [r, g, b] == [0, 0, 0] { ink } else { Color32::from_rgb(r, g, b) };
     match kind {
         "materials" => {
             if let Some(x) = m.materials.get(name) {
