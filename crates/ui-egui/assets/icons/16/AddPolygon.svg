@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
+<title>AddPolygon</title>
+<g fill="none" stroke="#353535" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 9 12 9 18 15 18 21 3 21 3 9"/>
+<path d="M8 9 8 3 21 3 21 14 18 14"/>
+<path d="M14 7 18 7"/>
+<path d="M16 5 16 9"/>
+</g>
+</svg>

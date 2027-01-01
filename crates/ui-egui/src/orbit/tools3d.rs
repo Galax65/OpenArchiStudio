@@ -157,7 +157,7 @@ impl BimApp {
     fn edit_first(&self) -> Option<P2> {
         match self.tool {
             Tool::Move(start) | Tool::Copy(start) => start,
-            Tool::Rotate { start, place: false, .. } => start,
+            Tool::Rotate { centre, start, place: false } => Some(start.unwrap_or(centre)),
             Tool::Mirror { draw: true, start } => start,
             _ => None,
         }
@@ -181,7 +181,7 @@ impl BimApp {
                 Box::new(move |p: P3| [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
             }
             Tool::Rotate { centre, start: Some(from), place: false } => {
-                let a = crate::canvas::angle_between(centre, from, to, 0.0).to_radians();
+                let a = self.typed_angle().unwrap_or_else(|| crate::canvas::angle_between(centre, from, to, 0.0)).to_radians();
                 let (s, c) = a.sin_cos();
                 Box::new(move |p: P3| {
                     let (x, y) = (p[0] - centre.0, p[1] - centre.1);
@@ -210,7 +210,16 @@ impl BimApp {
             let (ring, bottom, top) = match m.wall(*id) {
                 Some(w) => (openarchistudio_core::walls::outline(m, *id), m.base_z(w), m.top_z(w)),
                 None => match boxes.get(id) {
-                    Some((lo, hi)) => (vec![P2(lo[0], lo[1]), P2(hi[0], lo[1]), P2(hi[0], hi[1]), P2(lo[0], hi[1])], lo[2], hi[2]),
+                    Some((lo, hi)) => {
+                        let ring = match m.elements.get(*id) {
+                            Some(Element::Floor(f)) => f.boundary.clone(),
+                            Some(Element::Ceiling(f)) => f.boundary.clone(),
+                            Some(Element::Mass(f)) => f.boundary.clone(),
+                            Some(e @ (Element::Column(_) | Element::StructuralColumn(_))) => m.column_outline(e),
+                            _ => vec![P2(lo[0], lo[1]), P2(hi[0], lo[1]), P2(hi[0], hi[1]), P2(lo[0], hi[1])],
+                        };
+                        (ring, lo[2], hi[2])
+                    }
                     None => continue,
                 },
             };
@@ -313,14 +322,25 @@ impl BimApp {
                     }
                     Tool::Rotate { centre, start, place } => {
                         self.tool = match (place, start) {
-                            (true, _) => Tool::Rotate { centre: at, start: None, place: false },
+                            (true, _) => {
+                                self.orbit.plane = plane.map(|p| (at, p));
+                                Tool::Rotate { centre: at, start: None, place: false }
+                            }
                             (false, None) => {
+                                if centre.dist(at) <= TOL {
+                                    return;
+                                }
                                 if let Some(plane) = plane {
                                     self.orbit.plane = Some((at, plane));
                                 }
                                 Tool::Rotate { centre, start: Some(at), place: false }
                             }
-                            (false, Some(from)) => return self.turn(centre, crate::canvas::angle_between(centre, from, at, 0.0)),
+                            (false, Some(from)) => {
+                                return self.turn(
+                                    centre,
+                                    self.typed_angle().unwrap_or_else(|| crate::canvas::angle_between(centre, from, at, 0.0)),
+                                );
+                            }
                         };
                     }
                     Tool::Mirror { draw: true, start } => match start {
@@ -344,9 +364,14 @@ impl BimApp {
         let q = point.map(|e| e.at);
         let accent = pal().accent;
         let m = &self.session.model;
-        if let Tool::Rotate { centre, .. } = self.tool {
+        if let Tool::Rotate { centre, place, .. } = self.tool {
             let z = q.map_or(0.0, |q| q[2]);
-            let c = screen([centre.0, centre.1, z]);
+            let c = screen(if place {
+                let Some(q) = q else { return };
+                q
+            } else {
+                [centre.0, centre.1, z]
+            });
             if c.is_finite() {
                 p.circle_stroke(c, 6.0, Stroke::new(1.5, accent));
                 p.line_segment([c - vec2(9.0, 0.0), c + vec2(9.0, 0.0)], Stroke::new(1.0, accent));
@@ -390,7 +415,7 @@ impl BimApp {
             Tool::Move(Some(_)) | Tool::Copy(Some(_)) => {
                 self.ac.multiply.as_ref().and_then(|placing| placing.vertical_axis()).or(self.orbit.base3)
             }
-            Tool::Rotate { centre, start: Some(_), place: false } => Some([centre.0, centre.1, q[2]]),
+            Tool::Rotate { centre, place: false, .. } => Some([centre.0, centre.1, q[2]]),
             Tool::Mirror { draw: true, start: Some(a) } => Some([a.0, a.1, q[2]]),
             _ => None,
         };
@@ -402,7 +427,10 @@ impl BimApp {
         p.line_segment([fb, at], Stroke::new(1.0, accent));
         let text = match self.tool {
             Tool::Rotate { centre, start: Some(s), .. } => {
-                format!("{:.1}°", crate::canvas::angle_between(centre, s, P2(q[0], q[1]), 0.0))
+                let angle = self.typed_angle().unwrap_or_else(|| crate::canvas::angle_between(centre, s, P2(q[0], q[1]), 0.));
+                crate::canvas::rotation_guide(p, centre, s, angle, |v| screen([v.0, v.1, q[2]]), accent);
+                self.rotation_tracker(p, at, centre.dist(s), angle);
+                return;
             }
             _ if self.ac.multiply.as_ref().is_some_and(|placing| placing.vertical_axis().is_some()) => m.with_unit(q[2] - b[2]),
             _ if self.facing_now().is_some() => {

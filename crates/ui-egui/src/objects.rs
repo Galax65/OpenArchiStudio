@@ -32,29 +32,7 @@ pub(crate) fn dimension_parameter<'a>(f: &'a ObjectDefinition, model: &Model, fi
     nominal_dimension(f, model, field).map(|p| dimension_source(f, p))
 }
 
-pub(crate) fn nominal_dimension<'a>(f: &'a ObjectDefinition, model: &Model, field: &str) -> Option<&'a ObjectParameter> {
-    // The host cuts its wall from these two exact parameters, even when an
-    // auxiliary dimension elsewhere in the part has a matching role.
-    if f.category.hosted() && matches!(field, "Width" | "Height") {
-        return f.parameters.iter().find(|p| p.name == field && p.kind == Kind::Length);
-    }
-    let role = match field {
-        "Width" => InputRole::Width,
-        "Depth" => InputRole::Depth,
-        "Height" => InputRole::Height,
-        _ => return None,
-    };
-    let localized = model.language.word(field);
-    let mut fallback = None;
-    for p in f.parameters.iter().filter(|p| p.kind == Kind::Length) {
-        match p.input.as_ref().and_then(|i| i.role) {
-            Some(r) if r == role => return Some(p),
-            None if p.name == localized || (fallback.is_none() && p.name == field) => fallback = Some(p),
-            _ => {}
-        }
-    }
-    fallback
-}
+pub(crate) use openarchistudio_core::object::grips::nominal_dimension;
 
 /// Keep authored captions when present. Otherwise follow the dimension's
 /// role, including parts whose author interchanged the names Width and Depth.

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">
+<title>RotateSolid</title>
+<g fill="none" stroke="#353535" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 6.96 6.08 3 14 3 10.92 6.96 3 6.96 3 11.36 10.92 11.36 10.92 6.96"/>
+<path d="M14 3 14 7.4 10.92 11.36"/>
+<path d="M4 17 12 21 20 12"/>
+<path d="M15 12 20 12 20 17"/>
+<path d="M9 8 9 16"/>
+</g>
+</svg>

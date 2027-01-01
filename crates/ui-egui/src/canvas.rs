@@ -2386,6 +2386,55 @@ fn degrees(a: f64) -> String {
     format!("{}°", (a * 100.0).round() / 100.0 + 0.0)
 }
 
+/// Keep the radius picked with the second click. Project the circular path from
+/// the editing plane so it remains on the object in a perspective view.
+pub(crate) fn rotation_guide(p: &Painter, centre: P2, start: P2, angle: f64, screen: impl Fn(P2) -> Pos2, ink: Color32) {
+    let d = start - centre;
+    let sample = |a: f64| {
+        let (s, c) = a.to_radians().sin_cos();
+        screen(centre + d * c + d.perp() * s)
+    };
+    let c = screen(centre);
+    let first = sample(0.);
+    if !c.is_finite() || !first.is_finite() || first.distance(c) < 5. {
+        return;
+    }
+    let thin = Stroke::new(1., ink.gamma_multiply(0.7));
+    let circle: Vec<_> = (0..=96).map(|k| sample(360. * f64::from(k) / 96.)).collect();
+    if circle.iter().any(|q| !q.is_finite() || q.distance(c) > 1e5) {
+        return;
+    }
+    p.add(Shape::dashed_line(&circle, thin, 3., 5.));
+    for k in 0..24 {
+        let q = circle[k * 4];
+        p.line_segment([q, q + (c - q).normalized() * if k % 3 == 0 { 7. } else { 3. }], thin);
+    }
+    let arc: Vec<_> = (0..=72).map(|k| sample(angle * f64::from(k) / 72.)).collect();
+    if !arc.iter().all(|q| q.is_finite()) {
+        return;
+    }
+    let end = arc[72];
+    p.line_segment([first, c], thin);
+    p.line_segment([c, end], Stroke::new(1.4, ink));
+    p.add(Shape::dashed_line(&[first, end], thin, 4., 4.));
+    p.add(Shape::line(arc, Stroke::new(1.8, ink)));
+    p.circle_filled(end, 3., ink);
+}
+
+impl BimApp {
+    pub(crate) fn rotation_tracker(&self, p: &Painter, at: Pos2, radius: f64, angle: f64) {
+        let m = &self.session.model;
+        let typed = !self.typed_length.is_empty();
+        let text = if typed { self.typed_length.clone() } else { degrees(angle) };
+        let radians = angle.to_radians().abs();
+        let chord = m.with_unit(2. * radius * (radians * 0.5).sin().abs());
+        let arc = m.with_unit(radius * radians);
+        let fields =
+            [(t("Angle"), text.as_str(), typed), (t("Chord Length"), chord.as_str(), false), (t("Arc Length"), arc.as_str(), false)];
+        tracker::draw(p, at, &fields, Some(0), typed, [self.transform_bounds(), self.canvas.badge.get()]);
+    }
+}
+
 /// An angle as typed, in degrees: `30`, `30°`, `-45`. None when it does not read as one.
 pub(crate) fn parse_angle(text: &str) -> Option<f64> {
     let text = text.trim().trim_end_matches('°').trim();
@@ -8147,20 +8196,17 @@ impl BimApp {
                 let angle = typed.or_else(|| start.map(|from| angle_between(centre, from, to, 0.)));
                 if let Some(from) = start {
                     let end = typed.map_or_else(|| sc.screen(to), |a| turned(c, a)(sc.screen(from)));
-                    p.line_segment([c, sc.screen(from)], thin);
-                    p.line_segment([c, end], stroke);
-                    let radius = (c.distance(end).min(c.distance(sc.screen(from))) * 0.4).min(74.);
-                    if radius > 4.
-                        && let Some(a) = angle
-                    {
-                        let base = c + (sc.screen(from) - c).normalized() * radius;
-                        p.add(Shape::line((0..=48).map(|k| turned(c, a * f64::from(k) / 48.)(base)).collect(), thin));
-                    }
+                    p.line_segment([c, end], thin);
+                    rotation_guide(p, centre, from, angle.unwrap_or(0.), |q| sc.screen(q), stroke.color);
                 } else {
                     p.line_segment([c, sc.screen(to)], stroke);
                 }
                 if let Some(a) = angle {
                     ghost(&turned(c, a));
+                    if let Some(from) = start {
+                        self.rotation_tracker(p, cursor, centre.dist(from), a);
+                        return;
+                    }
                 }
                 if self.shortcuts.profile == crate::shortcuts::Profile::Archicad {
                     let value = if !self.typed_length.is_empty() {

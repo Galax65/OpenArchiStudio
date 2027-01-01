@@ -14,6 +14,8 @@ use crate::walls::{self, Plane};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+mod polygon;
+
 /// What is done to a contour, at a node or at an edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +34,8 @@ pub enum Action {
     AddNode,
     /// The edge bent into an arc through a point.
     CurveEdge,
+    /// An arc leaving the end closest to the pick in the direction of the pointer.
+    TangentEdge,
     /// An arc made straight.
     StraightenEdge,
     /// Every edge of the outline moved beside itself, as far.
@@ -40,7 +44,7 @@ pub enum Action {
 
 impl Action {
     /// Every one, by the name a command gives it.
-    pub const ALL: [(&'static str, Action); 9] = [
+    pub const ALL: [(&'static str, Action); 10] = [
         ("move_node", Action::MoveNode),
         ("fillet", Action::Fillet),
         ("chamfer", Action::Chamfer),
@@ -48,6 +52,7 @@ impl Action {
         ("offset_edge", Action::OffsetEdge),
         ("add_node", Action::AddNode),
         ("curve_edge", Action::CurveEdge),
+        ("tangent_edge", Action::TangentEdge),
         ("straighten_edge", Action::StraightenEdge),
         ("offset_all", Action::OffsetAll),
     ];
@@ -469,7 +474,7 @@ impl Contour {
                     c if single(c) => {
                         out.extend([Action::OffsetEdge, Action::AddNode]);
                         if !self.kind.straight() {
-                            out.push(Action::CurveEdge);
+                            out.extend([Action::CurveEdge, Action::TangentEdge]);
                         }
                         if !straight(c) {
                             out.push(Action::StraightenEdge);
@@ -524,7 +529,7 @@ impl Contour {
                 self.offset_all(q, to, value)?
             }
             (Action::AddNode, Part::Edge(q)) => self.with_node(q, to)?,
-            (Action::CurveEdge, Part::Edge(q)) => self.bent(q, to, value)?,
+            (Action::CurveEdge | Action::TangentEdge, Part::Edge(q)) => self.bent(q, to, value, action == Action::TangentEdge)?,
             (Action::StraightenEdge, Part::Edge(q)) => {
                 let mut lines = self.pieces();
                 let i = piece_at(&lines, q).ok_or("no edge is there")?;
@@ -742,7 +747,14 @@ impl Contour {
         Ok(Edited { lines, value: at.dist(to) })
     }
 
-    fn bent(&self, q: P2, to: P2, radius: Option<f64>) -> Result<Edited, String> {
+    /// The tangent starts at the end nearer the original click, even when the cursor crosses the midpoint.
+    pub fn tangent_origin(&self, q: P2) -> Option<P2> {
+        let pieces = self.pieces();
+        let c = &pieces[piece_at(&pieces, q)?].curve;
+        Some(if c.start().dist(q) <= c.end().dist(q) { c.start() } else { c.end() })
+    }
+
+    fn bent(&self, q: P2, to: P2, radius: Option<f64>, tangent: bool) -> Result<Edited, String> {
         let mut lines = self.pieces();
         let i = piece_at(&lines, q).ok_or("no edge is there")?;
         let c = &lines[i].curve;
@@ -751,6 +763,14 @@ impl Contour {
         }
         let (a, b) = (c.start(), c.end());
         let curve = match radius {
+            None if tangent => {
+                let from = self.tangent_origin(q).ok_or("no end for the tangent")?;
+                let dir = to - from;
+                if dir.length() <= TOL {
+                    return Err("give the direction of the tangent".into());
+                }
+                if from == a { Curve::arc_tangent(a, dir, b) } else { Curve::arc_tangent(b, dir, a).reversed() }
+            }
             None => Curve::arc_through(a, b, to),
             Some(r) => {
                 let half = a.dist(b) / 2.0;

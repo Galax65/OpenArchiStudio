@@ -201,9 +201,85 @@ fn in_3d_a_slabs_corner_is_rounded_and_its_edge_moved() {
     h.run();
     let (edge, to) = (h.state().screen3([3000.0, 0.0, 0.0]), h.state().screen3([3000.0, -1000.0, 0.0]));
     click_at(&mut h, edge);
-    assert!(h.state().editing_contour(), "{}", h.state().status.text);
+    assert!(
+        h.state().editing_contour(),
+        "edge {edge:?}, panel {:?}, selection {:?} {}",
+        h.state().contour_bounds(),
+        h.state().selection,
+        h.state().status.text
+    );
     click_at(&mut h, to);
     assert!((slab(&h) - 30e6).abs() < 3e5, "{} {}", slab(&h), h.state().status.text);
+}
+
+#[test]
+fn a_column_anchor_opens_the_height_tools_and_keeps_its_foot() {
+    let (mut h, id) = in_space(r#"column {"at":[0,0],"height":3000}"#, "column");
+    let base = h.state().session.model.clone();
+    let (lo, hi) = base.column_span(base.elements.get(id).unwrap());
+    let top = h.state().screen3([0., 0., hi]);
+    click_at(&mut h, top);
+    named(&h, &["Stretch top", "Stretch base", "Move", "Rotate", "Mirror", "Multiply selection"]);
+    h.get_by_label("Stretch top").click();
+    h.run_steps(3);
+    let to = h.state().screen3([0., 0., hi - 500.]);
+    click_at(&mut h, to);
+    let m = &h.state().session.model;
+    let (a, b) = m.column_span(m.elements.get(id).unwrap());
+    assert_eq!(a, lo);
+    assert!((b - hi + 500.).abs() < 3., "{b} {}", h.state().status.text);
+}
+
+#[test]
+fn a_table_corner_in_3d_changes_the_local_width_and_keeps_the_variant() {
+    let (mut h, id) = in_space(r#"object_place {"object":"oas.table","variant":"1200 x 800","at":[0,0]}"#, "component");
+    let corner = h.state().screen3([0., 0., 0.]);
+    click_at(&mut h, corner);
+    named(&h, &["Width", "Depth", "Move", "Multiply selection"]);
+    let bounds = h.state().contour_bounds().unwrap();
+    h.query_all_by_label("Width").find(|n| bounds.contains(n.rect().center())).unwrap().click();
+    h.run_steps(3);
+    let q = h.state().screen3([120., 0., 0.]);
+    rest_at(&mut h, q);
+    if let Ok(dir) = std::env::var("OPENARCHISTUDIO_CANVAS_OVERLAPS_DUMP") {
+        h.render().unwrap().save(std::path::Path::new(&dir).join("table-width.png")).unwrap();
+    }
+    click_at(&mut h, q);
+    let m = &h.state().session.model;
+    let item = openarchistudio_core::element_json(m, id);
+    assert!(item["values"]["Width"].as_f64().is_some_and(|v| v != 1200.), "{}", h.state().status.text);
+    assert_eq!(item["variant"], "1200 x 800");
+}
+
+#[test]
+fn in_3d_the_palette_stretches_a_wall_from_above_and_below() {
+    let (mut h, id) = in_space(r#"wall {"points":[[0,0],[6000,0]],"height":3000,"location":"centre"}"#, "wall");
+    for (label, rise) in [("Stretch base", 400.), ("Stretch top", -500.)] {
+        let m = &h.state().session.model;
+        let w = m.wall(id).unwrap();
+        let (lo, hi) = (m.base_z(w), m.top_z(w));
+        let y = -m.thickness(w) / 2.;
+        let at = h.state().screen3([3000., y, hi]);
+        let to = h.state().screen3([3000., y, hi + rise]);
+        click_at(&mut h, at);
+        named(&h, &[label, "Curve edge by tangent"]);
+        h.get_by_label(label).click();
+        h.run_steps(3);
+        rest_at(&mut h, to);
+        let m = &h.state().session.model;
+        assert_eq!(m.top_z(m.wall(id).unwrap()), hi);
+        click_at(&mut h, to);
+        h.run_steps(5);
+        let m = &h.state().session.model;
+        let w = m.wall(id).unwrap();
+        let expected = if rise > 0. { (lo + rise, hi) } else { (lo, hi + rise) };
+        assert!(
+            (m.base_z(w) - expected.0).abs() < 3. && (m.top_z(w) - expected.1).abs() < 3.,
+            "{label}: {:?} {}",
+            (m.base_z(w), m.top_z(w)),
+            h.state().status.text
+        );
+    }
 }
 
 #[test]

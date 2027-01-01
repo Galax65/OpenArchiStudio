@@ -20,7 +20,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use egui::{Context, RichText, Ui, vec2};
+use egui::{Context, Ui, vec2};
 use openarchistudio_core::bridge::{self, Access, Entry, Error, Lifecycle, MAX_LINE, Request};
 use openarchistudio_core::ids::Guid;
 use openarchistudio_i18n::msg;
@@ -410,8 +410,20 @@ impl BimApp {
             "The control port, through which an agent works on this project (openarchistudio-cli mcp --connect): whether it is open, how many \
              agents are connected, and whether they may only read. Click for File > Settings > Agents"
         );
-        let button = egui::Button::new(RichText::new(&state).size(12.0).color(ink)).frame(false).min_size(vec2(0.0, 25.0));
-        if ui.add(button).on_hover_text(t(tip)).clicked() {
+        let width = if ui.spacing().combo_width < 70. { 24. } else { ui.spacing().combo_width.min(112.) };
+        let (rect, button) = ui.allocate_exact_size(vec2(width, 25.), egui::Sense::click());
+        button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &state));
+        if button.hovered() {
+            ui.painter().rect_filled(rect, 3., pal().hover_fill);
+        }
+        crate::icons::paint(
+            ui.painter(),
+            crate::icons::Icon::Settings,
+            egui::Rect::from_center_size(rect.left_center() + vec2(11., 0.), vec2(16., 16.)),
+            ink,
+        );
+        crate::archicad::clipped_label(ui, rect.with_min_x(rect.left() + 23.), &state, egui::FontId::proportional(12.), ink);
+        if button.on_hover_text(format!("{state}\n{}", t(tip))).clicked() {
             self.settings_page = Some(crate::settings::Page::Agents);
         }
     }

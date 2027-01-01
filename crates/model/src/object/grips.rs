@@ -43,6 +43,31 @@ pub fn dimension_source<'a>(f: &'a ObjectDefinition, p: &'a Parameter) -> &'a Pa
     f.parameters.iter().find(|q| q.name == name && q.kind == Kind::Length && !q.reporting && q.formula.is_none()).unwrap_or(p)
 }
 
+/// Common lookup for object settings and drag handles, including localized dimension names.
+pub fn nominal_dimension<'a>(f: &'a ObjectDefinition, model: &Model, field: &str) -> Option<&'a Parameter> {
+    // The host cuts its wall from these two exact parameters, even when an
+    // auxiliary dimension elsewhere in the part has a matching role.
+    if f.category.hosted() && matches!(field, "Width" | "Height") {
+        return f.parameters.iter().find(|p| p.name == field && p.kind == Kind::Length);
+    }
+    let role = match field {
+        "Width" => InputRole::Width,
+        "Depth" => InputRole::Depth,
+        "Height" => InputRole::Height,
+        _ => return None,
+    };
+    let localized = model.language.word(field);
+    let mut fallback = None;
+    for p in f.parameters.iter().filter(|p| p.kind == Kind::Length) {
+        match p.input.as_ref().and_then(|i| i.role) {
+            Some(r) if r == role => return Some(p),
+            None if p.name == localized || (fallback.is_none() && p.name == field) => fallback = Some(p),
+            _ => {}
+        }
+    }
+    fallback
+}
+
 impl Model {
     /// A narrower imported opening can lower the maximum rise of an arch,
     /// which can in turn limit a second detail. Fit only untouched auxiliary
@@ -97,6 +122,74 @@ impl Model {
 
     pub fn object_plan_grips(&self, id: Id) -> Vec<PlanHandle> {
         self.placement_grips(id).unwrap_or_default()
+    }
+
+    /// An upright free object's editable dimension, respecting the same
+    /// local inputs and constraints as the object's settings.
+    pub fn component_grip(&self, id: Id, field: &str) -> Option<OpeningGrip> {
+        let Element::Component(c) = self.elements.get(id)? else { return None };
+        if self.is_pinned(id) || c.host.is_some() || c.adaptive.is_some() || !self.component_placement(c).upright {
+            return None;
+        }
+        let def = self.objects.get(&c.object)?;
+        let nominal = nominal_dimension(def, self, field)?;
+        let p = dimension_source(def, nominal);
+        let input = p.input.as_deref();
+        if p.formula.is_some() || p.reporting || (!def.allows_overrides() && input.and_then(|i| i.grip).is_none()) {
+            return None;
+        }
+        let values = self.component_values(c).ok()?;
+        let &Val::Number(value) = values.get(&p.name)? else { return None };
+        let range = if let Some(i) = input {
+            let state = i.state(&values);
+            if state.locked || !state.listed() || !i.choices.is_empty() {
+                return None;
+            }
+            state.range
+        } else {
+            Default::default()
+        };
+        let step = input.and_then(|i| i.grip).map_or(1., |g| g.step);
+        let min = range.min.unwrap_or(step).max(0.001);
+        let max = range.max.unwrap_or(MAX_COORD);
+        (value >= min && value <= max && max > min).then(|| OpeningGrip {
+            input: input.map_or(&p.name, |i| &i.id).clone(),
+            value,
+            min,
+            max,
+            step,
+        })
+    }
+
+    /// The palette can change an ordinary dimension even if the author did
+    /// not provide a permanent plan handle. Keep the insertion point fixed.
+    pub fn component_size_handles(&self, id: Id) -> Vec<PlanHandle> {
+        let mut handles = self.object_plan_grips(id);
+        let Some(Element::Component(c)) = self.elements.get(id) else { return handles };
+        let frame = self.component_placement(c);
+        for (i, key) in ["Width", "Depth"].into_iter().enumerate() {
+            let axis = P2(frame.axes[i][0], frame.axes[i][1]);
+            if handles.iter().any(|g| g.outward.dot(axis).abs() > 0.5) {
+                continue;
+            }
+            let Some(g) = self.component_grip(id, key) else { continue };
+            let origin = P2(frame.origin[0], frame.origin[1]);
+            for sign in [-1., 1.] {
+                let outward = axis * sign;
+                handles.push(PlanHandle {
+                    input: g.input.clone(),
+                    jamb: None,
+                    at: origin + outward * (g.value * 0.5),
+                    outward,
+                    centered: true,
+                    value: g.value,
+                    min: g.min,
+                    max: g.max,
+                    step: g.step,
+                });
+            }
+        }
+        handles
     }
 
     fn placement_grips(&self, id: Id) -> Option<Vec<PlanHandle>> {

@@ -31,6 +31,38 @@ fn edit(s: &mut Session, id: Id, mut p: Value) -> Result<Value, String> {
 }
 
 #[test]
+fn polygon_edits_join_shared_sides_cut_holes_and_keep_the_same_slab() {
+    let (mut s, ids) = made(SLAB, "floor");
+    let id = ids[0];
+    let guid = s.model.guid(id);
+    for (action, polygon, expected) in [
+        ("add_polygon", json!([[1000, 0], [1000, -1000], [3000, -1000], [3000, 0]]), 26e6),
+        ("subtract_polygon", json!([[5000, 1000], [7000, 1000], [7000, 3000], [5000, 3000]]), 24e6),
+        ("subtract_polygon", json!([[1000, 1000], [2000, 1000], [2000, 2000], [1000, 2000]]), 23e6),
+        ("add_polygon", json!([[900, 900], [2100, 900], [2100, 2100], [900, 2100]]), 24e6),
+    ] {
+        edit(&mut s, id, json!({"action":action,"polygon":polygon})).unwrap();
+        assert!((area(&s, id) - expected).abs() < 1.);
+        assert_eq!(s.model.guid(id), guid);
+    }
+    assert!(edit(&mut s, id, json!({"action":"add_polygon","polygon":[[8000,0],[9000,0],[9000,1000]]})).is_err());
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(floor(&s, id).openings.len(), 1);
+}
+
+#[test]
+fn tangent_from_either_end_keeps_the_ends_and_creates_the_same_arc() {
+    for (pick, to) in [(300, 3000), (5700, 3000)] {
+        let (mut s, ids) = made(SLAB, "floor");
+        let id = ids[0];
+        let r = edit(&mut s, id, json!({"action":"tangent_edge","edge":[pick,0],"to":[to,-3000]})).unwrap();
+        assert!((r["value"].as_f64().unwrap() - 3000. * 2f64.sqrt()).abs() < 0.01);
+        assert!(area(&s, id) > 24e6);
+        assert_eq!(floor(&s, id).sketch.len(), 4);
+    }
+}
+
+#[test]
 fn a_slabs_corner_is_rounded_its_edge_moved_and_each_is_an_undo_step() {
     let (mut s, ids) = made(SLAB, "floor");
     let id = ids[0];

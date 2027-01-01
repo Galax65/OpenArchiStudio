@@ -3198,7 +3198,8 @@ pub static ALL: &[Command] = &[
     edit(
         "edit_contour",
         ui_msg!("Edit Contour"),
-        "{id, node?: [x, y] | edge?: [x, y], action?, to?: [x, y], value?, all?} edits a contour where it stands, as the plan's action \
+        "{id, node?: [x, y] | edge?: [x, y] | polygon?: [[x,y],…], action?, to?: [x, y], value?, all?} Use `add_polygon` or \
+         `subtract_polygon` with a polygon to extend or cut a sketch, including holes. Otherwise edits a contour where it stands, as the plan's action \
          panel does: a floor's, a ceiling's, a roof's footprint's, a shaft's, a shell's or a filled region's outline and holes, a detail line, \
          a wall's location line, a beam's or another run's line, a room separator, a railing's own path, a toposolid's, a mass's or a property line's \
          outline (whose edges stay straight), or a morph's hard edges as the plan has them (what stands over a node or an edge goes with it). `node` is a point within 100 mm of a corner (or of an arc's middle or a circle's centre), `edge` one \
@@ -3206,7 +3207,8 @@ pub static ALL: &[Command] = &[
          that one. At a node: `move_node` to `to`; `fillet` (rounds the corner) and `chamfer` (cuts it as far back along both edges), \
          through `to` or by `value` mm, `all` for every corner of the outline; `remove_node`. At an edge: `offset_edge`, moved \
          beside itself through `to` or by `value` on its side, the edges it meets drawn out or cut back; `add_node`, put there and moved to `to`; \
-         `curve_edge`, an arc through `to` or of radius `value` on its side; `straighten_edge`; `offset_all`, every edge of the outline as \
+         `curve_edge`, an arc through `to` or of radius `value` on its side; `tangent_edge`, tangent from the nearer end towards `to`; \
+         `straighten_edge`; `offset_all`, every edge of the outline as \
          far. A wall's corner is rounded where one straight wall meets it, and a node added splits it. Returns what the change made and \
          its `value`, mm: the radius, the cut or the distance",
         edit_contour,

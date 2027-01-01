@@ -569,7 +569,7 @@ pub(super) fn explode(s: &mut Session, p: &Value) -> R {
 pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
     use crate::contour::{Action, Contour, Edit, Kind, Part};
     let c = "edit_contour";
-    only(c, p, &["id", "node", "edge", "action", "to", "value", "all"])?;
+    only(c, p, &["id", "node", "edge", "action", "to", "value", "all", "polygon"])?;
     let m = &s.model;
     let key = id_opt(c, p, "id")?.ok_or_else(|| bad(c, "`id`, the element whose contour is edited, is required"))?;
     let e = m.elements.get(key).ok_or_else(|| bad(c, format!("no element {key}")))?;
@@ -584,6 +584,18 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
             ),
         )
     })?;
+    if let Some(raw) = p.get("polygon") {
+        only(c, p, &["id", "action", "polygon"])?;
+        refuse_pinned(c, m, &[id], "edit")?;
+        let subtract = match p["action"].as_str() {
+            Some("add_polygon") => false,
+            Some("subtract_polygon") => true,
+            _ => return Err(bad(c, "a polygon takes add_polygon or subtract_polygon")),
+        };
+        let points: Vec<P2> = serde_json::from_value(raw.clone()).map_err(|_| bad(c, "polygon needs [x,y] points"))?;
+        let lines = contour.combine(&points, subtract).map_err(|why| bad(c, why))?;
+        return edit_boundary(s, &json!({"id":id,"sketch":lines}));
+    }
     let names = |part: Part| contour.actions(part).into_iter().map(Action::name).collect::<Vec<_>>();
     let nodes = contour.nodes();
     let part = match (point_opt(c, p, "node")?, point_opt(c, p, "edge")?) {
@@ -676,7 +688,7 @@ pub(super) fn edit_contour(s: &mut Session, p: &Value) -> R {
             }
             made
         }
-        (_, Action::CurveEdge | Action::StraightenEdge, Element::Wall(_)) => {
+        (_, Action::CurveEdge | Action::TangentEdge | Action::StraightenEdge, Element::Wall(_)) => {
             let arc = lines.first().map_or(0.0, |l| turn(&l.curve));
             modify(s, &json!({"id": id, "arc": arc}))?
         }

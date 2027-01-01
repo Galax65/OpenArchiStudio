@@ -856,13 +856,24 @@ pub(crate) fn mode_response(ui: &mut Ui, icon: Icon, label: &str, selected: bool
 }
 
 pub(crate) fn mode_response_with(ui: &mut Ui, label: &str, selected: bool, paint: impl FnOnce(&Ui, egui::Pos2)) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(31., 24.), Sense::click());
+    action_cell(ui, label, selected, vec2(31., 24.), paint)
+}
+
+/// Larger line drawings in the two-row editing palette, separate from the Info Box.
+pub(crate) fn palette_action(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
+    action_cell(ui, label, selected, vec2(36., 32.), |ui, at| {
+        crate::objects::controls::picture(ui, icon, at, 26., if selected { pal().accent_ink } else { pal().text });
+    })
+}
+
+fn action_cell(ui: &mut Ui, label: &str, selected: bool, size: egui::Vec2, paint: impl FnOnce(&Ui, egui::Pos2)) -> Response {
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, t(label)));
     let p = ui.painter();
     if selected || r.hovered() {
         p.rect(
             rect,
-            0.,
+            3.,
             if selected { crate::objects::controls::selected(ui) } else { pal().hover_fill },
             Stroke::new(1., pal().border),
             StrokeKind::Inside,

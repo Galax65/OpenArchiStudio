@@ -59,10 +59,33 @@ pub(crate) struct Shadow {
 /// A button of the bar that opens a menu: named `label` for screen readers, and showing `shown`, the setting it holds, which
 /// they read as its value. Greyed out, and saying so, when view template `set_by` sets it.
 pub(crate) fn menu_button(ui: &mut Ui, label: &str, shown: &str, tip: &str, set_by: Option<&str>) -> Response {
+    let icon = match label {
+        "Scale" => Icon::Measure,
+        "Zoom" => Icon::ZoomIn,
+        "Detail Level" => Icon::DetailView,
+        "3D View" => Icon::View3D,
+        "Visual Style" => Icon::Materials,
+        "Work Plane" => Icon::ShowWorkPlane,
+        "Renovation" => Icon::Wall,
+        "Visibility Set" => Icon::Visibility,
+        "Point Cloud Colours" => Icon::PointCloud,
+        "Visibility/Graphics" => Icon::Rotate,
+        _ => Icon::Settings,
+    };
+    let numeric = matches!(label, "Zoom" | "Scale");
     let (label, tip, shown) = (t(label), t(tip), t(shown));
-    let galley = ui.painter().layout_no_wrap(shown.to_string(), FontId::proportional(12.0), pal().text);
+    let font = FontId::proportional(12.);
+    let natural = ui.painter().layout_no_wrap(shown.to_string(), font.clone(), pal().text).size().x + 41.;
+    let budget = ui.spacing().combo_width;
+    let width = if numeric && budget >= 40. {
+        natural.min(budget.max(76.))
+    } else if budget < 58. {
+        34.
+    } else {
+        natural.min(budget)
+    };
     ui.add_enabled_ui(set_by.is_none(), |ui| {
-        let (rect, r) = ui.allocate_exact_size(vec2(galley.size().x + 28.0, 25.0), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 25.0), Sense::click());
         let enabled = ui.is_enabled();
         r.widget_info(|| WidgetInfo {
             current_text_value: Some(shown.to_string()),
@@ -76,15 +99,38 @@ pub(crate) fn menu_button(ui: &mut Ui, label: &str, shown: &str, tip: &str, set_
             p.rect_stroke(rect, 4.0, crate::style::focus_ring(), StrokeKind::Inside);
         }
         let ink = if enabled { pal().text } else { pal().muted };
-        p.galley(pos2(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0), galley, ink);
-        let c = pos2(rect.right() - 10.0, rect.center().y);
+        crate::icons::paint(p, icon, Rect::from_center_size(rect.left_center() + vec2(11., 0.), vec2(16., 16.)), ink);
+        if width > 49. {
+            crate::archicad::clipped_label(ui, rect.with_min_x(rect.left() + 23.).with_max_x(rect.right() - 14.), shown, font, ink);
+        }
+        let c = pos2(rect.right() - 7.0, rect.center().y);
         p.add(Shape::convex_polygon(vec![c + vec2(-3.5, -2.0), c + vec2(3.5, -2.0), c + vec2(0.0, 2.5)], pal().icon, Stroke::NONE));
         match set_by {
             Some(template) => r.on_disabled_hover_text(controlled_note(template)),
-            None => r.on_hover_text(tip),
+            None => r.on_hover_text(format!("{label} · {shown}\n{tip}")),
         }
     })
     .inner
+}
+
+/// A selector next to a separate settings icon. Keep the arrow visible even
+/// when a long name cannot fit or the UI font has no triangle character.
+pub(crate) fn selector(ui: &mut Ui, name: &str) -> Response {
+    let width = (ui.spacing().combo_width - 20.).max(20.);
+    let (r, response) = ui.allocate_exact_size(vec2(width, 22.), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    if response.hovered() {
+        ui.painter().rect_filled(r, 3., pal().hover_fill);
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(r, 3., crate::style::focus_ring(), StrokeKind::Inside);
+    }
+    if width > 36. {
+        crate::archicad::clipped_label(ui, r.with_max_x(r.right() - 13.), name, FontId::proportional(12.), pal().text);
+    }
+    let c = if width > 36. { r.right_center() - vec2(7., 0.) } else { r.center() };
+    ui.painter().add(Shape::convex_polygon(vec![c + vec2(-3.5, -2.), c + vec2(3.5, -2.), c + vec2(0., 2.5)], pal().icon, Stroke::NONE));
+    response
 }
 
 /// What Reveal Hidden Elements draws what a view hides in.
@@ -387,7 +433,7 @@ impl BimApp {
             false => (Frame::NONE, card),
         };
         let (id, over) = (egui::Id::new(("view-control", self.sheet)), self.view_rect);
-        // How tall the card is: a row, or more where the view is narrower than the bar.
+        // Keep the card above the model and consume drags anywhere along its row.
         let held = id.with("card");
         let mut controls = |ui: &mut Ui| {
             // The card as it stood last frame takes the presses and drags over it before its buttons take their clicks: a
@@ -400,9 +446,14 @@ impl BimApp {
             }
             let shown = card
                 .show(ui, |ui| {
-                    // Onto a second row where the view is narrower than the bar, never under the palettes beside it.
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                    // Budget the selectors together, independently of long layer names and translations.
+                    // Keep even the narrowest split view on one line and allow panning when only icons fit.
+                    let room = ui.available_width();
+                    let cell = ((room - 354.) / 10.).clamp(34., 170.);
+                    let row = |ui: &mut Ui| {
+                        ui.spacing_mut().combo_width = cell;
+                        ui.spacing_mut().item_spacing.x = if room < 1050. { 1. } else { 2. };
+                        ui.spacing_mut().button_padding.x = 3.;
                         {
                             if self.sheet == Sheet::View3D && icon_button(ui, Icon::View3D, "Home View").clicked() {
                                 self.home3d();
@@ -440,8 +491,8 @@ impl BimApp {
                                 });
                             }
                             ui.separator();
-                            let angle = egui::Button::new(format!("{:.2}°", view.angle)).frame_when_inactive(false);
-                            if ui.add(angle).on_hover_text(t("Visibility/Graphics")).clicked() {
+                            if menu_button(ui, "Visibility/Graphics", &format!("{:.2}°", view.angle), "Visibility/Graphics", None).clicked()
+                            {
                                 self.open_graphics(0);
                             }
                             ui.separator();
@@ -497,7 +548,7 @@ impl BimApp {
                         }
 
                         if let Some(view) = self.layer_view() {
-                            self.combination_picker(ui, view, 128.);
+                            self.combination_picker(ui, view, (cell - 20.).max(28.));
                             ui.separator();
                             self.pen_picker(ui);
                             self.model_options_picker(ui);
@@ -607,13 +658,19 @@ impl BimApp {
                             ui.add_space(8.0);
                             let note =
                                 if temp.reveal && !temp.hides() { msg!("Revealing hidden elements") } else { "Temporary Hide/Isolate" };
-                            ui.label(RichText::new(t(note)).color(FRAME));
+                            ui.add_sized([cell, 24.], egui::Label::new(RichText::new(t(note)).color(FRAME)).truncate())
+                                .on_hover_text(t(note));
                         }
                         // The control port: off, listening, the agents connected, read-only.
                         ui.separator();
                         self.agents_indicator(ui);
                         self.cowork_indicator(ui);
-                    })
+                    };
+                    egui::ScrollArea::horizontal()
+                        .id_salt(id.with("options"))
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .max_height(26.)
+                        .show(ui, |ui| ui.horizontal(row))
                 })
                 .response
                 .rect;

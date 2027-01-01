@@ -105,9 +105,7 @@ impl BimApp {
         if response.on_hover_text(t(COMBOS)).clicked() {
             self.open_graphic_overrides(false);
         }
-        let b = ui
-            .add_sized([122., 21.], Button::new(active.to_string()).frame_when_inactive(false).truncate())
-            .on_hover_text(format!("{} · {active}", t(msg!("Graphic Overrides"))));
+        let b = crate::footer::selector(ui, active).on_hover_text(format!("{} · {active}", t(msg!("Graphic Overrides"))));
         egui::Popup::menu(&b).show(|ui| {
             ui.set_min_width(204.);
             for k in std::iter::once(0).chain(ordered(c)) {

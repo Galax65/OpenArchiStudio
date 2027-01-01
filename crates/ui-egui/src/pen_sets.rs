@@ -101,8 +101,7 @@ impl BimApp {
         let target = self.layer_id();
         let active = target.map_or(m.pen_sets.model, |v| m.pen_set(v));
         let name = m.pen_sets.sets.get(&active).map_or(t("Line Weights"), |v| v.name.as_str());
-        let r =
-            ui.add_sized([108., 21.], egui::Button::new(format!("{name}  ▾")).frame_when_inactive(false).truncate()).on_hover_text(name);
+        let r = crate::footer::selector(ui, name).on_hover_text(name);
         egui::Popup::menu(&r).show(|ui| {
             ui.set_min_width(182.);
             let mut selected = active;

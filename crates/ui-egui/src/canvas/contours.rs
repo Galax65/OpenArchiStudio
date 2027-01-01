@@ -9,6 +9,9 @@ use openarchistudio_core::view3d::Camera;
 use openarchistudio_core::walls::Plane;
 use openarchistudio_i18n::msg;
 
+mod palette;
+use palette::{Gesture, Method, Operation};
+
 /// How near a node and an edge is the pointer's, pixels.
 pub(crate) const NODE: f64 = 8.0;
 pub(crate) const EDGE: f64 = 7.0;
@@ -185,6 +188,10 @@ pub(crate) struct Contours {
     /// Since when the pointer has been away from the panel.
     away: Option<f64>,
     edit: Option<Editing>,
+    gesture: Option<Gesture>,
+    method: Method,
+    /// Once the grip has been dragged, leave the panel where it was put for this edit.
+    parked: Option<Pos2>,
     /// Where the panel was drawn.
     bounds: Option<Rect>,
     /// What was last done at a node and at an edge, which the next click does first.
@@ -209,16 +216,18 @@ impl Contours {
     }
 
     fn put_away(&mut self) {
+        self.parked = None;
+        self.gesture = None;
         (self.rest, self.over, self.panel, self.away) = (None, None, None, None);
     }
 }
 
 /// The tools the panel offers for the whole element: their actions, icons and names.
 const WHOLE: [(&str, Icon, &str); 4] = [
-    ("cmd.move", Icon::Move, msg!("Move")),
-    ("cmd.rotate", Icon::Rotate, msg!("Rotate")),
-    ("ui.edit.mirror", Icon::MirrorDraw, msg!("Mirror")),
-    ("ui.edit.multiply", Icon::RepeatingDetail, msg!("Multiply selection")),
+    ("cmd.move", Icon::MoveSolid, msg!("Move")),
+    ("cmd.rotate", Icon::RotateSolid, msg!("Rotate")),
+    ("ui.edit.mirror", Icon::MirrorSolid, msg!("Mirror")),
+    ("ui.edit.multiply", Icon::MultiplySolid, msg!("Multiply selection")),
 ];
 
 /// The line through `points` moved `by` mm to its left.
@@ -240,6 +249,7 @@ fn icon(action: Action) -> (Icon, &'static str) {
         Action::OffsetEdge => (Icon::OffsetEdge, msg!("Offset edge")),
         Action::AddNode => (Icon::AddVertex, msg!("Insert node")),
         Action::CurveEdge => (Icon::CurveEdge, msg!("Curve edge")),
+        Action::TangentEdge => (Icon::TangentEdge, msg!("Curve edge by tangent")),
         Action::StraightenEdge => (Icon::Line, msg!("Straighten edge")),
         Action::OffsetAll => (Icon::OffsetAll, msg!("Offset all edges")),
     }
@@ -248,7 +258,7 @@ fn icon(action: Action) -> (Icon, &'static str) {
 /// What the number by the pointer is.
 fn measures(action: Action) -> &'static str {
     match action {
-        Action::Fillet | Action::CurveEdge => msg!("Radius"),
+        Action::Fillet | Action::CurveEdge | Action::TangentEdge => msg!("Radius"),
         _ => msg!("Distance"),
     }
 }
@@ -256,7 +266,7 @@ fn measures(action: Action) -> &'static str {
 impl BimApp {
     /// Whether a contour's edit follows the pointer, or a morph's in the 3D view, which takes the numbers typed.
     pub(crate) fn editing_contour(&self) -> bool {
-        self.canvas.contours.edit.is_some() || self.morph3d.editing()
+        self.canvas.contours.edit.is_some() || self.canvas.contours.gesture.is_some() || self.morph3d.editing()
     }
 
     /// Escape: a number typed for the edit goes first, then the edit, with nothing changed. A panel that only offers goes as well,
@@ -270,7 +280,7 @@ impl BimApp {
             return true;
         }
         self.morph3d.cancel();
-        if self.canvas.contours.edit.is_some() {
+        if self.canvas.contours.edit.is_some() || self.canvas.contours.gesture.is_some() {
             if self.typed_length.is_empty() {
                 self.canvas.contours.edit = None;
                 self.canvas.contours.put_away();
@@ -284,6 +294,10 @@ impl BimApp {
 
     /// Enter: the edit ends where the pointer is, by the number typed.
     pub(crate) fn enter_contour(&mut self) -> bool {
+        if let Some(gesture) = self.canvas.contours.gesture.take() {
+            self.finish_gesture(gesture);
+            return true;
+        }
         match self.canvas.contours.edit.take() {
             Some(edit) => {
                 self.finish_reshape(edit);
@@ -367,6 +381,9 @@ impl BimApp {
             return false;
         }
         let model = Arc::clone(&self.session.model);
+        if let Some(gesture) = self.canvas.contours.gesture.take() {
+            return self.continue_gesture(ui, response, board, hovered, gesture);
+        }
         if let Some(edit) = self.canvas.contours.edit.take() {
             return self.go_on_with_contour(ui, response, board, hovered, &model, edit);
         }
@@ -411,6 +428,11 @@ impl BimApp {
             && let Some(spot) = self.contour_spot(&model, board, p, nodes, None, false)
         {
             if !spot.contour {
+                if matches!(model.elements.get(spot.id), Some(Element::Column(_) | Element::StructuralColumn(_) | Element::Component(_))) {
+                    self.canvas.contours.panel = Some(Panel { spot, at: p });
+                    self.start_gesture(board.key, spot, p, Operation::Move);
+                    return true;
+                }
                 return false;
             }
             let contour = self.canvas.contours.of(&model, spot.id);
@@ -479,6 +501,7 @@ impl BimApp {
                 _ if now - since >= need => {
                     contours.panel = Some(Panel { spot, at: p });
                     contours.bounds = None;
+                    contours.parked = None;
                 }
                 _ => wait(need - (now - since)),
             }
@@ -503,6 +526,7 @@ impl BimApp {
 
     /// Begin `action` at `spot`, or do it, when it is done at once.
     fn begin_reshape(&mut self, ctx: &egui::Context, key: Id, spot: Spot, action: Action, at: Pos2, held: bool) {
+        self.canvas.contours.gesture = None;
         let model = Arc::clone(&self.session.model);
         let Some(contour) = self.canvas.contours.of(&model, spot.id) else { return };
         let tiers = if spot.tier.is_some() { self.canvas.contours.tiers(&model, spot.id) } else { Default::default() };
@@ -707,6 +731,10 @@ impl BimApp {
         let contours = &self.canvas.contours;
         let accent = canvas_pal().accent;
         let flat = |q: P2| [q.0, q.1, 0.0];
+        if let Some(gesture) = &contours.gesture {
+            self.paint_gesture(p, board, gesture);
+            return;
+        }
         if let Some(edit) = &contours.edit {
             let (lines, ink, width) = match &edit.made {
                 Ok(made) => (&made.lines, accent, 2.0),
@@ -744,13 +772,36 @@ impl BimApp {
                 p.add(Shape::dashed_line(&ends, Stroke::new(1.0, accent), 5.0, 4.0));
                 p.circle(ends[1], 4.5, accent, Stroke::new(1.0, canvas_pal().surface));
             }
+            if edit.action == Action::TangentEdge
+                && let Some(start) = edit.contour.tangent_origin(edit.spot.part.at())
+            {
+                let a = board.at(&edit.spot, start);
+                let b = board.at(&edit.spot, to);
+                p.line_segment([a, b], Stroke::new(1.3, accent));
+                p.circle_filled(a, 3., accent);
+                p.add(Shape::dashed_line(&[a - (b - a) * 0.25, a], Stroke::new(1., accent), 4., 3.));
+            }
             let typed = !self.typed_length.is_empty();
             let value = match &edit.made {
                 _ if typed => self.typed_length.clone(),
                 Ok(made) => m.with_unit(made.value),
                 Err(_) => "–".to_owned(),
             };
-            let fields = [(t(measures(edit.action)), value.as_str(), typed)];
+            let mut fields = vec![(t(measures(edit.action)), value.as_str(), typed)];
+            let (distance, angle);
+            if matches!(edit.action, Action::MoveNode | Action::AddNode | Action::TangentEdge) {
+                let from = if edit.action == Action::TangentEdge {
+                    edit.contour.tangent_origin(edit.spot.part.at()).unwrap_or(edit.spot.shown)
+                } else {
+                    edit.spot.shown
+                };
+                distance = m.with_unit(from.dist(to));
+                angle = degrees(snap::ruler(from, to).angle);
+                if edit.action == Action::TangentEdge {
+                    fields.push((t(msg!("Distance")), distance.as_str(), false));
+                }
+                fields.push((t(msg!("Angle")), angle.as_str(), false));
+            }
             tracker::draw(p, board.at(&edit.spot, to), &fields, typed.then_some(0), true, [contours.bounds, self.canvas.badge.get()]);
             return;
         }
@@ -796,11 +847,16 @@ impl BimApp {
             self.canvas.contours.edit = None;
             self.canvas.contours.put_away();
         }
-        let shown = match (&self.canvas.contours.edit, &self.canvas.contours.panel) {
-            (Some(edit), _) if edit.held => None,
-            (Some(edit), panel) => Some((edit.spot, Some(edit.action), panel.as_ref().map_or(edit.from, |p| p.at))),
-            (None, Some(panel)) => Some((panel.spot, None, panel.at)),
-            (None, None) => None,
+        let active = self.canvas.contours.gesture.as_ref().map(|g| g.operation);
+        let shown = if let Some(g) = &self.canvas.contours.gesture {
+            Some((g.spot, None, g.at))
+        } else {
+            match (&self.canvas.contours.edit, &self.canvas.contours.panel) {
+                (Some(edit), _) if edit.held => None,
+                (Some(edit), panel) => Some((edit.spot, Some(edit.action), panel.as_ref().map_or(edit.from, |p| p.at))),
+                (None, Some(panel)) => Some((panel.spot, None, panel.at)),
+                (None, None) => None,
+            }
         };
         let bounds = self.view_rect;
         let Some((spot, on, at)) = shown.filter(|_| bounds.width() >= 191. && bounds.height() >= 85.) else {
@@ -809,10 +865,25 @@ impl BimApp {
         };
         let model = Arc::clone(&self.session.model);
         let contour = if spot.contour { self.canvas.contours.of(&model, spot.id) } else { None };
-        let actions = contour.as_ref().map(|c| c.actions(spot.part)).unwrap_or_default();
+        let mut actions = contour.as_ref().map(|c| c.actions(spot.part)).unwrap_or_default();
+        // The default drag stays the same even though the palette groups
+        // bending and straightening next to the insert-node tool.
+        if spot.on_edge() {
+            actions.sort_by_key(|a| match a {
+                Action::AddNode => 0,
+                Action::CurveEdge => 1,
+                Action::TangentEdge => 2,
+                Action::StraightenEdge => 3,
+                Action::OffsetEdge => 4,
+                _ => 5,
+            });
+        }
         let outline = contour.is_some_and(|c| c.kind == Kind::Sketch);
         let all = self.canvas.contours.edit.as_ref().map(|e| e.all);
         let (mut pick, mut every, mut whole, mut redraw) = (None, false, None, false);
+        let mut special = None;
+        let mut method = self.canvas.contours.method;
+        let operations = palette::operations(&model, spot, outline);
         // Paper takes none of the tools for the whole element, and a section's drawing plane Move alone.
         let paper = matches!(self.sheet, Sheet::Paper(_)) || self.sheet == Sheet::View3D && self.vector_document().is_some();
         let tools: &[(&str, Icon, &str)] = match self.sheet {
@@ -820,53 +891,96 @@ impl BimApp {
             Sheet::Section(_) => &WHOLE[..1],
             _ => &WHOLE,
         };
-        // Up and to the right of the part, clear of where the pointer goes on; at the view's edge, on the other side of it.
-        let size = self.canvas.contours.bounds.map_or(vec2(260., 34.), |b| b.size());
+        // Prefer the outside of the selection. The next point of a cut is
+        // usually inside the contour, on the other side of the picked edge.
+        let size = self.canvas.contours.bounds.map_or(vec2(325., 76.), |b| b.size());
+        let below = spot.tier.is_none() && at.y > bounds.center().y && at.y + 22. + size.y < bounds.bottom();
         let corner = pos2(
             if at.x + 18. + size.x > bounds.right() { at.x - 18. - size.x } else { at.x + 18. },
-            if at.y - 22. - size.y < bounds.top() { at.y + 22. } else { at.y - 22. - size.y },
+            if below || at.y - 22. - size.y < bounds.top() { at.y + 22. } else { at.y - 22. - size.y },
         );
         // Once an edit is on, it stays where it is, and comes along when the pointer goes far: behind it, never in its way.
-        let corner = match (self.canvas.contours.bounds.filter(|_| on.is_some()), ui.input(|i| i.pointer.latest_pos())) {
+        let corner = match (self.canvas.contours.bounds.filter(|_| on.is_some() || active.is_some()), ui.input(|i| i.pointer.latest_pos()))
+        {
             (Some(was), Some(p)) => {
                 let away = p - was.clamp(p);
                 was.min + away * (1.0 - TETHER / away.length().max(TETHER))
             }
             _ => corner,
         };
+        let mut shift = egui::Vec2::ZERO;
+        let corner = self.canvas.contours.parked.unwrap_or(corner);
         let response = egui::Area::new(egui::Id::new("contour-panel"))
             .order(egui::Order::Middle)
             .constrain_to(bounds)
             .fixed_pos(corner)
             .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).inner_margin(3).fill(pal().surface).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 1.;
-                        for action in &actions {
-                            let (icon, name) = icon(*action);
-                            if crate::archicad::mode_response(ui, icon, name, on == Some(*action)).clicked() {
-                                pick = Some(*action);
-                            }
+                egui::Frame::popup(ui.style())
+                    .corner_radius(3.)
+                    .inner_margin(egui::Margin { left: 16, ..egui::Margin::same(4) })
+                    .fill(pal().surface)
+                    .show(ui, |ui| {
+                        let start = ui.cursor().min;
+                        ui.spacing_mut().item_spacing.y = 2.;
+                        if !actions.is_empty() || !operations.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 1.;
+                                for action in &actions {
+                                    let (icon, name) = icon(*action);
+                                    if crate::archicad::palette_action(ui, icon, name, on == Some(*action)).clicked() {
+                                        pick = Some(*action);
+                                    }
+                                }
+                                if outline && matches!(on, Some(Action::Fillet | Action::Chamfer)) {
+                                    every = ui.selectable_label(all == Some(true), t(msg!("All corners"))).clicked();
+                                }
+                                for &(op, icon, name) in &operations {
+                                    if crate::archicad::palette_action(ui, icon, name, active == Some(op)).clicked() {
+                                        special = Some(op);
+                                    }
+                                }
+                            });
                         }
-                        if outline && matches!(on, Some(Action::Fillet | Action::Chamfer)) {
-                            every = ui.selectable_label(all == Some(true), t(msg!("All corners"))).clicked();
+                        if !tools.is_empty() || outline && !paper {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 1.;
+                                for &(id, icon, name) in tools {
+                                    let keys = self.shortcuts.hints(id, 1).join(" ");
+                                    if crate::archicad::palette_action(ui, icon, name, id == "cmd.move" && active == Some(Operation::Move))
+                                        .on_hover_text(keys)
+                                        .clicked()
+                                    {
+                                        whole = Some(id);
+                                    }
+                                }
+                                if outline && !paper {
+                                    redraw = crate::archicad::palette_action(ui, Icon::EditProfile, msg!("Edit Boundary"), false).clicked();
+                                }
+                                if matches!(active, Some(Operation::Polygon(_))) {
+                                    ui.separator();
+                                    method.buttons(ui);
+                                }
+                            });
                         }
-                        if !actions.is_empty() && !tools.is_empty() {
-                            ui.separator();
-                        }
-                        for &(id, icon, name) in tools {
-                            let keys = self.shortcuts.hints(id, 1).join(" ");
-                            if crate::archicad::mode_response(ui, icon, name, false).on_hover_text(keys).clicked() {
-                                whole = Some(id);
-                            }
-                        }
-                        if outline && !paper {
-                            redraw = crate::archicad::mode_response(ui, Icon::EditProfile, msg!("Edit Boundary"), false).clicked();
-                        }
+                        let center = pos2(start.x - 8., ui.min_rect().center().y);
+                        let handle = Rect::from_center_size(center, vec2(13., ui.min_rect().height()));
+                        let drag = ui.interact(handle, ui.id().with("drag"), Sense::drag());
+                        let ink = if drag.hovered() || drag.dragged() { pal().accent } else { pal().muted };
+                        ui.painter().line_segment([center - vec2(0., 11.), center + vec2(0., 11.)], Stroke::new(1.3, ink));
+                        shift = drag.on_hover_cursor(egui::CursorIcon::Grab).drag_delta();
                     });
-                });
             });
+        if shift != egui::Vec2::ZERO {
+            self.canvas.contours.parked = Some(response.response.rect.min + shift);
+        }
         self.canvas.contours.bounds = Some(response.response.rect);
+        if method != self.canvas.contours.method {
+            self.canvas.contours.method = method;
+            special = active;
+        }
+        if let (Some(op), Some(key)) = (special, key) {
+            self.start_gesture(key, spot, at, op);
+        }
         if every && let Some(mut edit) = self.canvas.contours.edit.take() {
             edit.all = !edit.all;
             edit.made = self.reshape_made(&edit);
@@ -894,6 +1008,9 @@ impl BimApp {
         }
         if let Some(id) = whole {
             self.execute_action(ui.ctx(), id);
+            if let Tool::Rotate { place, .. } = &mut self.tool {
+                *place = true;
+            }
             // Moved by the part the panel is of: the next click puts it down.
             if let Tool::Move(from @ None) = &mut self.tool {
                 *from = Some(spot.shown);

@@ -806,7 +806,7 @@ impl BimApp {
                     ui.spacing_mut().item_spacing.x = 1.;
                     for act in &acts {
                         let (icon, name) = act.icon();
-                        if crate::archicad::mode_response(ui, icon, name, on == Some(*act)).clicked() {
+                        if crate::archicad::palette_action(ui, icon, name, on == Some(*act)).clicked() {
                             pick = Some(*act);
                         }
                     }
@@ -818,14 +818,17 @@ impl BimApp {
                         let none = Some(msg!("As the morph"));
                         surface = crate::attributes::material_or(ui, &model, 150., finish.as_deref(), none, msg!("The face's surface"));
                     }
-                    ui.separator();
+                });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.;
                     for (id, icon, name) in [
-                        ("cmd.move", Icon::Move, msg!("Move")),
-                        ("cmd.rotate", Icon::Rotate, msg!("Rotate")),
-                        ("ui.edit.mirror", Icon::MirrorDraw, msg!("Mirror")),
+                        ("cmd.move", Icon::MoveSolid, msg!("Move")),
+                        ("cmd.rotate", Icon::RotateSolid, msg!("Rotate")),
+                        ("ui.edit.mirror", Icon::MirrorSolid, msg!("Mirror")),
+                        ("ui.edit.multiply", Icon::MultiplySolid, msg!("Multiply selection")),
                     ] {
                         let keys = self.shortcuts.hints(id, 1).join(" ");
-                        if crate::archicad::mode_response(ui, icon, name, false).on_hover_text(keys).clicked() {
+                        if crate::archicad::palette_action(ui, icon, name, false).on_hover_text(keys).clicked() {
                             whole = Some(id);
                         }
                     }

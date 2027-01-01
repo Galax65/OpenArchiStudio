@@ -193,25 +193,20 @@ impl SizeControls {
                 egui::Frame::popup(ui.style()).inner_margin(3).fill(pal().surface).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 1.;
-                        if crate::archicad::mode_button(ui, Icon::Move, msg!("Move"), current.is_none()) && current.is_some() {
-                            next = PlacementDrag::from_anchor(&drag.base, drag.id, drag.grab);
-                        }
-                        for (handle, axis, label) in [(side, vec2(1., 0.), msg!("Width")), (vertical, vec2(0., 1.), msg!("Height"))] {
+                        let height = if edge == Edge::Sill { Icon::StretchBase } else { Icon::StretchTop };
+                        for (handle, icon, label) in [(side, Icon::OffsetEdge, msg!("Width")), (vertical, height, msg!("Height"))] {
                             let Some(handle) = handle else { continue };
                             let active = current == Some(handle.edge);
-                            let response = crate::archicad::mode_response_with(ui, label, active, |ui, at| {
-                                let ink = Stroke::new(1.6, pal().text);
-                                let wing = vec2(-axis.y, axis.x) * 3.5;
-                                ui.painter().line_segment([at - axis * 8., at + axis * 8.], ink);
-                                for d in [axis, -axis] {
-                                    let base = at + d * 4.5;
-                                    ui.painter().line_segment([base + wing, at + d * 8.], ink);
-                                    ui.painter().line_segment([base - wing, at + d * 8.], ink);
-                                }
-                            });
+                            let response = crate::archicad::palette_action(ui, icon, label, active);
                             if response.clicked() && !active {
                                 next = self.stretch(handle, drag.grab, true);
                             }
+                        }
+                        ui.separator();
+                        if crate::archicad::palette_action(ui, Icon::MoveSolid, msg!("Move"), current.is_none()).clicked()
+                            && current.is_some()
+                        {
+                            next = PlacementDrag::from_anchor(&drag.base, drag.id, drag.grab);
                         }
                     });
                 });

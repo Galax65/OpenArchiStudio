@@ -164,10 +164,10 @@ impl BimApp {
                         }
                         shift = drag.on_hover_cursor(egui::CursorIcon::Grab).drag_delta();
                         for (id, icon, name, on) in [
-                            ("cmd.move", Icon::Move, msg!("Move"), matches!(self.tool, Tool::Move(_) | Tool::Copy(_))),
-                            ("cmd.rotate", Icon::Rotate, msg!("Rotate"), matches!(self.tool, Tool::Rotate { .. })),
-                            ("ui.edit.mirror", Icon::MirrorDraw, msg!("Mirror"), matches!(self.tool, Tool::Mirror { .. })),
-                            ("ui.edit.multiply", Icon::RepeatingDetail, msg!("Multiply selection"), false),
+                            ("cmd.move", Icon::MoveSolid, msg!("Move"), matches!(self.tool, Tool::Move(_) | Tool::Copy(_))),
+                            ("cmd.rotate", Icon::RotateSolid, msg!("Rotate"), matches!(self.tool, Tool::Rotate { .. })),
+                            ("ui.edit.mirror", Icon::MirrorSolid, msg!("Mirror"), matches!(self.tool, Tool::Mirror { .. })),
+                            ("ui.edit.multiply", Icon::MultiplySolid, msg!("Multiply selection"), false),
                         ] {
                             if mode_response(ui, icon, name, on).on_hover_text(self.shortcuts.hints(id, 1).join(" ")).clicked() && !on {
                                 action = Some(id);

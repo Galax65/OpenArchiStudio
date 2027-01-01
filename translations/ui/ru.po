@@ -7565,6 +7565,42 @@ msgstr "Витражи"
 msgid "Curve edge"
 msgstr "Изогнуть ребро"
 
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Add to polygon"
+msgstr "Добавить к контуру"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Subtract from polygon"
+msgstr "Вычесть из контура"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Rectangle aligned to view"
+msgstr "Прямоугольник по ориентации вида"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch base"
+msgstr "Изменить отметку основания"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch top"
+msgstr "Изменить отметку верха"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch start"
+msgstr "Вытянуть начало"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch end"
+msgstr "Вытянуть конец"
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Sweep angle"
+msgstr "Угол разворота"
+
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Curve edge by tangent"
+msgstr "Изогнуть ребро по касательной"
+
 #: crates/ui-egui/src/linestyles/creator.rs
 msgid "Curve preview"
 msgstr "Предпросмотр кривой"

@@ -417,13 +417,13 @@ impl BimApp {
         let m = &self.session.model;
         let mut key = self.graphics_shown().model_options_id;
         let before = key;
-        let button = ui.small_button(t(msg!("MVO"))).on_hover_text(t(msg!("Model View Options")));
+        let button = crate::icon_button(ui, crate::icons::Icon::ModelGroup, msg!("MVO")).on_hover_text(t(msg!("Model View Options")));
         if button.clicked() {
             self.edit_model_options(view);
             return;
         }
         if !m.model_options.sets.is_empty() {
-            combo(ui, &m.model_options, &mut key, self.sheet == Sheet::View3D, 120.);
+            combo(ui, &m.model_options, &mut key, self.sheet == Sheet::View3D, (ui.spacing().combo_width - 20.).max(28.));
             if before != key {
                 self.run("graphics", json!({"view":view,"model_options":key}));
             }

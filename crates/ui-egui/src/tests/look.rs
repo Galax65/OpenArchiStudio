@@ -8,6 +8,34 @@ fn first_tool(h: &Harness<BimApp>) -> f32 {
 }
 
 #[test]
+fn quick_options_keep_their_icons_and_menus_on_one_line_in_plan_and_3d() {
+    let mut h = openarchistudio(BOX);
+    for in_space in [false, true] {
+        if in_space {
+            press(&mut h, "3D View");
+        }
+        let view = h.state().view_rect;
+        let first = h.get_by_label("Temporary Hide/Isolate").rect();
+        if let Ok(dir) = std::env::var("OPENARCHISTUDIO_CANVAS_OVERLAPS_DUMP") {
+            h.render().unwrap().save(std::path::Path::new(&dir).join(format!("quick-options-{in_space}.png"))).unwrap();
+        }
+        for label in
+            ["Agents: off", "Reveal Hidden Elements", "Detail Level", "Layer Combination", if in_space { "Visual Style" } else { "Scale" }]
+        {
+            let r = h
+                .query_all_by_label(label)
+                .map(|w| w.rect())
+                .min_by(|a, b| (a.center().y - first.center().y).abs().total_cmp(&(b.center().y - first.center().y).abs()))
+                .unwrap_or_else(|| panic!("{label}"));
+            assert!(
+                (r.center().y - first.center().y).abs() < 3. && view.expand(1.).contains_rect(r),
+                "{label}: {r:?}, first {first:?}, view {view:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_compact_layout_puts_the_cards_flush_and_the_settings_file_keeps_it() {
     let file = std::env::temp_dir().join(format!("openarchistudio-ui-look-{}", std::process::id())).join("settings.json");
     let _ = std::fs::remove_file(&file);

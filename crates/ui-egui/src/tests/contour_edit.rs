@@ -36,6 +36,36 @@ fn typed(h: &mut Harness<BimApp>, text: &str) {
 }
 
 #[test]
+fn polygon_buttons_cut_a_hole_with_either_rectangle_or_a_closed_path() {
+    for (mode, points) in [
+        ("Rectangle aligned to view", vec![(1000., 1000.), (3000., 2500.)]),
+        ("Rotated rectangle", vec![(1000., 1000.), (3000., 1500.), (2500., 3000.)]),
+        ("Polygon", vec![(1000., 1000.), (3000., 1000.), (2000., 2500.), (1000., 1000.)]),
+    ] {
+        let (mut h, id) = slab();
+        let before = steps(&h);
+        click(&mut h, P2(3000., 0.));
+        for label in ["Subtract from polygon", mode] {
+            let r = h.state().contour_bounds().unwrap();
+            h.query_all_by_label(label).find(|b| r.contains(b.rect().center())).unwrap().click();
+            h.run_steps(4);
+        }
+        for (x, y) in points {
+            assert_eq!(steps(&h), before, "{mode} committed before [{x},{y}]");
+            if let Ok(dir) = std::env::var("OPENARCHISTUDIO_CANVAS_OVERLAPS_DUMP") {
+                rest(&mut h, P2(x, y));
+                h.render().unwrap().save(std::path::Path::new(&dir).join(format!("cut-{mode}.png"))).unwrap();
+            }
+            click(&mut h, P2(x, y));
+        }
+        assert_eq!(steps(&h), before + 1, "{mode}: {}", h.state().status.text);
+        let Some(Element::Floor(f)) = h.state().session.model.elements.get(id) else { panic!() };
+        assert_eq!(f.openings.len(), 1);
+        assert_eq!(f.openings[0].len(), if mode == "Polygon" { 3 } else { 4 });
+    }
+}
+
+#[test]
 fn a_node_clicked_follows_the_pointer_with_no_button_held_and_the_next_click_puts_it_down() {
     let (mut h, id) = slab();
     let before = steps(&h);
