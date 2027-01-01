@@ -111,11 +111,16 @@ fn cells(names: &[usize], places: &[f64], size: f64) -> Result<Cells> {
 }
 
 fn grid(v: Data<'_>) -> Result<Grid> {
-    let (at, [a, b], length, height) = only(v, "reference line", |at| {
+    // A grid node can also look like the ends and dimensions of a reference line.
+    // Count only candidates followed by the matching face, before testing uniqueness.
+    let mut outlines = (0..v.0.len()).filter_map(|at| {
         let (ends, length, height) = outline(v, at)?;
-        Some((at, ends, length, height))
-    })?;
-    rectangle(v, at, length, height)?;
+        Some(rectangle(v, at, length, height).map(|()| (ends, length, height)))
+    });
+    let first = outlines.next().ok_or("curtain wall without a readable reference line")?;
+    let mut valid = outlines.flatten();
+    let ([a, b], length, height) = first.or_else(|why| valid.next().ok_or(why))?;
+    require(valid.next().is_none(), "curtain wall with more than one reference line")?;
     let along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
     let (columns, rows, nodes) = only(v, "grid", |at| lines(v, at))?;
     let node = |i: usize, j: usize| reals::<5>(v, nodes + 40 * (i * rows.len() + j)).ok_or("curtain wall grid point");
@@ -420,6 +425,10 @@ mod tests {
 
     /// A face running north from (2, 1), its lines at `across` and [`UP`].
     fn segment(length: f64, across: &[f64], out: f64) -> Vec<u8> {
+        segment_with_rows(length, across, out, &UP)
+    }
+
+    fn segment_with_rows(length: f64, across: &[f64], out: f64, rows: &[f64]) -> Vec<u8> {
         let height = UP[2];
         let mut b = vec![0; 61];
         real(&mut b, &[2., 1., 0.3, 2., 1. + length, 0.3]);
@@ -431,7 +440,7 @@ mod tests {
         b.extend([0; 7]);
         real(&mut b, &[2., 1. + across[0], 0.3, 0., 1., 0., out, 0., 0.]);
         word(&mut b, &[1, 1]);
-        for (first, way, n) in [(21, 9_u16, across.len()), (0, 10, UP.len())] {
+        for (first, way, n) in [(21, 9_u16, across.len()), (0, 10, rows.len())] {
             word(&mut b, &[n as u32]);
             for i in 0..n {
                 b.extend((first + i as u16).to_le_bytes());
@@ -440,7 +449,7 @@ mod tests {
             }
         }
         for s in across {
-            for z in UP {
+            for &z in rows {
                 real(&mut b, &[*s, z, 2., 1. + s, 0.3 + z]);
             }
         }
@@ -589,6 +598,13 @@ mod tests {
             assert_eq!(columns.len(), 4);
             assert!(pattern.vertical.iter().all(|row| row[0].is_some()));
         });
+    }
+
+    #[test]
+    fn a_single_panel_grid_does_not_add_a_second_reference_line() {
+        let face = segment_with_rows(2.4, &[0., 2.4], -1., &[0., 2.4]);
+        let grid = grid(Data(&face)).unwrap();
+        assert_eq!((grid.columns.len(), grid.rows.len()), (1, 1));
     }
 
     #[test]
