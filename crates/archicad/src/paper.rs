@@ -257,16 +257,17 @@ impl Project<'_> {
             for kind in ["line", "border"] {
                 for ref_id in db.many(v, kind) {
                     let r = db.get(ref_id);
-                    let at = layout.map_or(164, |l| l.line_at(kind == "border"));
+                    let at = layout.map_or(164, |l| l.line_at(r, kind == "border"));
                     let (Ok([x, y]), Ok([a, b])) = (point(r, at), point(r, at + 16)) else {
                         self.report.skip(kind, ref_id, "drawing extent");
                         continue;
                     };
                     extent = [extent[0].max(x).max(a), extent[1].max(y).max(b)];
                     if kind == "line" {
-                        let style = r.short(118).ok().and_then(|index| self.line_types.get(&index));
+                        let pen = if layout == Some(earlier::Layout::Wide) { 126 } else { 112 };
+                        let style = r.short(pen + 6).ok().and_then(|index| self.line_types.get(&index));
                         symbols.push(json!({"line":[[x,y],[a,b]],"style":style,"guid":native_guid(ref_id)}));
-                        if let Ok(n) = r.short(112)
+                        if let Ok(n) = r.short(pen)
                             && (1..=255).contains(&n)
                         {
                             self.session.model_mut().pen_sets.numbers.insert(native_guid(ref_id), n as u8);

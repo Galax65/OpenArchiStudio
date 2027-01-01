@@ -223,11 +223,11 @@ impl Project<'_> {
     }
 
     // The part as its library has it, where the translation covers the same ground as the placement does in the project.
-    fn library_object(&mut self, id: Id, v: Data<'_>, p: &Params) -> Option<Drawn> {
-        let level = self.databases.get(&self.db.link(v, "database").ok()?)?;
+    fn library_object(&mut self, id: Id, record: Data<'_>, v: Data<'_>, p: &Params) -> Option<Drawn> {
+        let level = self.databases.get(&self.db.link(record, "database").ok()?)?;
         let at = |i| v.number(i).ok().filter(|x| x.is_finite());
         let [x, y, a, z, w, d] = [at(129)?, at(137)?, at(145)?, at(153)?, at(161)?, at(169)?];
-        let bounds = match self.db.link(v, "bounds") {
+        let bounds = match self.db.link(record, "bounds") {
             Ok(link) => Some(bounds_record(self.db.get(link), x, y).ok()?.map(|x| x * 1000.)),
             Err(_) => None,
         };
@@ -248,17 +248,17 @@ impl Project<'_> {
     }
 
     // What the placement says of its outline and its fill in a plan.
-    fn plan_symbol(&mut self, id: Id, v: Data<'_>, p: &Params, drawn: Drawn) {
+    fn plan_symbol(&mut self, id: Id, fields: Option<Data<'_>>, p: &Params, drawn: Drawn) {
         let contour = p.get("gs_cont_pen") as usize;
         // Whether the part draws in the pens of its own rather than all in one.
-        let own = v.byte(197) == Ok(1);
+        let own = fields.is_some_and(|v| v.byte(197) == Ok(1));
         if own && (1..=255).contains(&contour) {
             self.objects.pens.insert(id, contour);
         }
         let background = p.get("gs_back_pen") as usize;
         let filled = !drawn.grounds && p.get("gs_fill_type") == 65. && (1..=255).contains(&background);
         let fill_pen = filled.then_some(background as u8);
-        let pen = if own || !drawn.pens { None } else { instance_pen(v) };
+        let pen = if own || !drawn.pens { None } else { fields.and_then(instance_pen) };
         use openarchistudio_core::project_layers::{PlanSymbol, Representation, Stories};
         let display = if drawn.symbolic { Representation::Symbolic } else { Representation::ProjectedOverhead };
         let symbol = PlanSymbol { stories: Stories::Home, display, fill_pen, pen, ..Default::default() };
@@ -307,9 +307,12 @@ impl Project<'_> {
             }
             return;
         }
-        if let Some(drawn) = self.library_object(id, v, &p) {
+        let fields = earlier::Layout::read(db).map_or(Some(v), |layout| layout.object_fields(v));
+        if let Some(fields) = fields
+            && let Some(drawn) = self.library_object(id, v, fields, &p)
+        {
             self.report.partial(id, "translated library object");
-            self.plan_symbol(id, v, &p, drawn);
+            self.plan_symbol(id, Some(fields), &p, drawn);
             return;
         }
         let cylinder = p.has("radius_1")
@@ -393,7 +396,7 @@ impl Project<'_> {
         };
         let shape = Shape { source: library::main_guid(db.get(part)), dims: json!({"Width":w,"Depth":d,"Height":h}), ..Shape::default() };
         let mut obj = Object { p: &p, shape, w, d, h, surfaces: &self.surfaces };
-        let mat = coat(v).unwrap_or(p.get("gs_prim_mat") as usize);
+        let mat = fields.and_then(coat).unwrap_or(p.get("gs_prim_mat") as usize);
         let (category, name) = if cylinder && (horizontal || p.get("dist_x") < 0.001) {
             obj.cylinder(horizontal, mat);
             ("generic", if horizontal { "Цилиндр горизонтальный" } else { "Цилиндр" })
@@ -411,7 +414,7 @@ impl Project<'_> {
         }
         self.report.partial(id, if name == "Габарит" { "bounding box" } else { "reconstructed object" });
         let shape = obj.shape;
-        self.plan_symbol(id, v, &p, Drawn { symbolic: !shape.symbols.is_empty(), ..Default::default() });
+        self.plan_symbol(id, fields, &p, Drawn { symbolic: !shape.symbols.is_empty(), ..Default::default() });
         self.objects.register(category, name, shape, Some((id, item)));
     }
 }

@@ -2211,7 +2211,7 @@ impl Project<'_> {
         let v = db.get(id);
         let Ok(link) = db.one(v, "linked-drawing") else { return Ok(false) };
         let reference = db.one(link, "drawing-source")?;
-        let source = native_guid(reference.id(if reference.byte(44)? == 4 { 46 } else { 50 })?);
+        let source = native_guid(reference.id(if matches!(reference.byte(44)?, 2 | 4) { 46 } else { 50 })?);
         let m = self.session.model_mut();
         let Some(info) = m.browser.sources.iter_mut().find(|r| r.id == source) else { return Ok(false) };
         let at = drawing_origin(v);

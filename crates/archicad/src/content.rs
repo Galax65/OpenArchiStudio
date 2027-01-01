@@ -149,11 +149,11 @@ impl Paragraphs {
 
 // The paragraph records count UTF-16 code units. A soft line ending
 // points at the last unit before the break, including a trailing space.
-fn paragraphs(v: Data<'_>, raw: &str) -> Result<Paragraphs> {
+fn paragraphs(v: Data<'_>, start: usize, raw: &str) -> Result<Paragraphs> {
     let mut spans = Vec::new();
     let mut valid = true;
-    let n = v.int(141)?;
-    let mut p = 145 + 2 * n;
+    let n = v.int(start)?;
+    let mut p = start + 4 + 2 * n;
     let justify = justification(v, p)?;
     let mut breaks = Vec::new();
     let mut line_widths = Vec::new();
@@ -294,16 +294,23 @@ impl TextBox {
     }
 
     fn read(v: Data<'_>) -> Result<Self> {
-        let raw = v.text(141)?;
-        let parts = paragraphs(v, &raw)
+        // A text box has two independent anchors: the counted string
+        // following its style and the position relative to the link table.
+        let (start, tail) = match (v.short(39)?, v.short(47)?, v.short(49)?) {
+            (10, 4, 3) => (112, 107),
+            (10, 4, 129) => (145, 107),
+            (0x10a, 1, 7) if v.short(53)? == 130 => (159, 120),
+            (11, 4, 130) => (155, 148),
+            (_, 131, _) => (141, 171),
+            _ => (141, 148),
+        };
+        let raw = v.text(start)?;
+        let parts = paragraphs(v, start, &raw)
             .unwrap_or_else(|_| Paragraphs { text: raw.replace("\r\n", "\n").replace('\r', "\n"), ..Default::default() });
         let text = &parts.text;
         require(!text.trim().is_empty() && text.chars().count() <= openarchistudio_core::text::MAX_NOTE, "empty or oversized text")?;
-        // Revision 131 stores a 23-byte frame descriptor before the links.
-        let frame = if v.short(47)? == 131 { 23 } else { 0 };
-        let i = [148, 181, 214, 247, 280]
-            .into_iter()
-            .filter_map(|len| v.0.len().checked_sub(len + frame))
+        let i = (0..5)
+            .filter_map(|links| v.0.len().checked_sub(tail + 33 * links))
             .find(|&at| {
                 at > 181
                     && v.real(at - 8).is_ok_and(|s| (s - 1.).abs() < 1e-8)
@@ -314,14 +321,14 @@ impl TextBox {
         let [x, y] = v.point(i)?;
         let width = v.number(i + 16)?;
         let height = v.number(i + 24)?;
-        let angle = v.number(110)?;
+        let angle = v.number(start - 31)?;
         let horizontal = v.byte(i + 47)?;
         let vertical = v.byte(i + 39)?;
         // A variable run table ends in a counted array of line widths.
         let mut size = None;
         for extra in [0, 14] {
             for n in 0..256 {
-                let Some(at) = i.checked_sub(36 + extra + 8 * n).filter(|at| *at >= 145) else { break };
+                let Some(at) = i.checked_sub(36 + extra + 8 * n).filter(|at| *at >= start + 4) else { break };
                 let h = v.real(at)?;
                 if (0.1..=100.).contains(&h) && v.int(i - 20 - 8 * n)? == n + 1 {
                     size = Some((round(h), at));
@@ -334,7 +341,7 @@ impl TextBox {
         }
         let (size, at) = size.ok_or("text height")?;
         // The last font field before the line table is the base face.
-        let font = (at.saturating_sub(512).max(145 + 2 * v.int(141)?)..at)
+        let font = (at.saturating_sub(512).max(start + 4 + 2 * v.int(start)?)..at)
             .rev()
             .find_map(|p| {
                 let n = v.int(p).ok()?;
@@ -346,8 +353,8 @@ impl TextBox {
                     .then_some(value)
             })
             .ok_or("text font")?;
-        let factor = round(v.number(118)?);
-        let tracking = round(v.number(126)?);
+        let factor = round(v.number(start - 23)?);
+        let tracking = round(v.number(start - 15)?);
         let pen = u8::try_from(v.short(at + 8)?).ok().filter(|n| *n != 0);
         let border = v.byte(i + 77)? == 1;
         let (runs, full_runs) = parts.formats(&font, size, pen);
@@ -773,7 +780,9 @@ impl Project<'_> {
         let result = (|| -> Result<()> {
             let data = self.db.get(id);
             let arc = self.db.is(id, "arc");
-            let index = data.short(if arc { 114 } else { 118 })?;
+            let layout = earlier::Layout::read(self.db);
+            let pen = if layout == Some(earlier::Layout::Wide) { 126 } else { 112 } - if arc { 4 } else { 0 };
+            let index = data.short(pen + 6)?;
             let m = &self.session.model;
             let style = match self.line_types.get(&index) {
                 Some(name) => name.clone(),
@@ -783,9 +792,18 @@ impl Project<'_> {
                 }
             };
             let curve = if arc {
-                circular_arc(data)?
+                let at = match layout {
+                    Some(earlier::Layout::Wide) => match data.short(41)? {
+                        3 => 146,
+                        4 => 174,
+                        _ => return Err("unsupported arc revision".into()),
+                    },
+                    Some(_) => return Err("unsupported arc revision".into()),
+                    None => 160,
+                };
+                circular_arc(data, at)?
             } else {
-                let [x, y, a, b] = data.point(earlier::Layout::read(self.db).map_or(164, |l| l.line_at(false)))?;
+                let [x, y, a, b] = data.point(layout.map_or(164, |l| l.line_at(data, false)))?;
                 openarchistudio_core::curves::Curve::line(P2(x, y), P2(a, b))
             };
             let pair = self.db.one(data, "line-marker").ok();
@@ -809,7 +827,7 @@ impl Project<'_> {
                 revision: None,
             };
             self.add_paper_element(id, Element::DetailLine(line))?;
-            if let Ok(n) = data.short(if arc { 108 } else { 112 })
+            if let Ok(n) = data.short(pen)
                 && (1..=255).contains(&n)
             {
                 self.session.model_mut().pen_sets.numbers.insert(native_guid(id), n as u8);
@@ -837,19 +855,19 @@ impl Project<'_> {
     }
 }
 
-fn circular_arc(v: Data<'_>) -> Result<openarchistudio_core::curves::Curve> {
+fn circular_arc(v: Data<'_>, at: usize) -> Result<openarchistudio_core::curves::Curve> {
     use openarchistudio_core::curves::Curve;
-    let [x, y] = v.point(160)?;
+    let [x, y] = v.point(at)?;
     let centre = P2(x, y);
-    let radius = v.mm(176)?;
-    require(radius > 0. && (v.number(192)? - 1.).abs() < 1e-8, "unsupported elliptical arc")?;
-    if v.byte(249)? == 1 {
+    let radius = v.mm(at + 16)?;
+    require(radius > 0. && (v.number(at + 32)? - 1.).abs() < 1e-8, "unsupported elliptical arc")?;
+    if v.byte(at + 89)? == 1 {
         return Ok(Curve::Circle { centre, radius });
     }
-    let [x, y, a, b] = v.point(216)?;
-    let begin = v.number(200)?;
-    let end = v.number(208)?;
-    let sign = if v.byte(248)? == 1 { -1. } else { 1. };
+    let [x, y, a, b] = v.point(at + 56)?;
+    let begin = v.number(at + 40)?;
+    let end = v.number(at + 48)?;
+    let sign = if v.byte(at + 88)? == 1 { -1. } else { 1. };
     let sweep = sign * ((end - begin) * sign).to_degrees().rem_euclid(360.);
     require(sweep.abs() > 1e-6, "empty circular arc")?;
     Ok(Curve::arc(P2(x, y), P2(a, b), sweep))

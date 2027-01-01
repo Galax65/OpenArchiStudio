@@ -804,7 +804,10 @@ impl<'a> Project<'a> {
     }
     fn build(&mut self, source: &Path) -> Result<()> {
         let db = self.db;
-        if let Some(layout) = earlier::Layout::read(db) {
+        let layout = earlier::Layout::read(db);
+        if let Some(layout) = layout
+            && layout.short_indices()
+        {
             return self.earlier_project(layout);
         }
         self.progress.phase(
@@ -841,7 +844,15 @@ impl<'a> Project<'a> {
         self.progress.phase(ui_msg!("Preparing object surfaces"), 0, 73, 73);
         // Each photo and drawing-data record may still supply a picture
         // when we load the sheets. Optional object surfaces come last.
-        let coat = |id| if db.is(id, "skylight") { None } else { objects::coat(db.get(id)) };
+        let coat = |id| {
+            if db.is(id, "skylight") {
+                None
+            } else if let Some(layout) = layout {
+                layout.object_fields(db.get(id)).and_then(objects::coat)
+            } else {
+                objects::coat(db.get(id))
+            }
+        };
         let pending = object_tiles::prepare(
             &self.session.model,
             &mut placed,
@@ -861,6 +872,9 @@ impl<'a> Project<'a> {
         self.objects(parts)?;
         if pending.has_surfaces() {
             pending.install(self.session.model_mut(), &self.objects);
+        }
+        if let Some(layout) = layout {
+            return self.earlier_project(layout);
         }
         for kind in ["elevation", "interior-elevation"] {
             for &id in db.ids(kind) {

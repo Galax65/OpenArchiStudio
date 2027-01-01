@@ -149,6 +149,16 @@ impl Layout {
         }
     }
 
+    // The placement and its pen and surface overrides move together.
+    // Only use this slice for fields. Links still belong to the full record.
+    pub fn object_fields(self, v: Data<'_>) -> Option<Data<'_>> {
+        if self != Self::Wide {
+            return None;
+        }
+        let at = self.object_at(v).ok()?;
+        Some(Data(v.0.get(at - 129..)?))
+    }
+
     fn opening(self, v: Data<'_>) -> Result<(usize, usize)> {
         if self == Self::Wide {
             self.header(v, 57)?;
@@ -168,11 +178,13 @@ impl Layout {
         Ok((size, size + 77))
     }
 
-    pub fn line_at(self, border: bool) -> usize {
+    pub fn line_at(self, v: Data<'_>, border: bool) -> usize {
         match self {
             Self::Short if border => 107,
             Self::Short => 103,
             Self::Indexed => 136,
+            Self::Wide if border && v.short(41) == Ok(4) => 178,
+            Self::Wide if !border && v.int(41) == Ok(166) => 178,
             Self::Wide => 150,
         }
     }
@@ -180,9 +192,6 @@ impl Layout {
 
 impl Project<'_> {
     fn earlier_materials(&mut self, layout: Layout) -> Result<()> {
-        if layout == Layout::Wide {
-            return self.attributes(Default::default());
-        }
         let name_at = if layout == Layout::Short { 48 } else { 51 };
         for kind in ["surface", "building"] {
             for &id in self.db.ids(kind) {
@@ -264,14 +273,18 @@ impl Project<'_> {
 
     pub(super) fn earlier_project(&mut self, layout: Layout) -> Result<()> {
         let db = self.db;
-        self.progress.phase(ui_msg!("Reading materials"), 0, 9, 15);
-        self.earlier_materials(layout)?;
-        let parts = self.placed_parts()?;
-        self.progress.phase(ui_msg!("Building object geometry"), parts.len() as u64, 15, 32);
-        self.objects(parts)?;
+        // Wide records already went through the shared library, surface
+        // and placement pass. Only their construction records differ here.
+        if layout.short_indices() {
+            self.progress.phase(ui_msg!("Reading materials"), 0, 9, 15);
+            self.earlier_materials(layout)?;
+            let parts = self.placed_parts()?;
+            self.progress.phase(ui_msg!("Building object geometry"), parts.len() as u64, 15, 32);
+            self.objects(parts)?;
+        }
         let kinds = ["wall", "floor", "window", "door"];
         let total: usize = kinds.iter().map(|kind| db.ids(kind).len()).sum();
-        self.progress.phase(ui_msg!("Building walls and slabs"), total as u64, 32, 78);
+        self.progress.phase(ui_msg!("Building walls and slabs"), total as u64, if layout.short_indices() { 32 } else { 78 }, 87);
         let start = self.session.model.elements.len();
         for kind in kinds {
             for &id in db.ids(kind) {
@@ -296,24 +309,27 @@ impl Project<'_> {
         for kind in
             ["roof", "multi-roof", "column", "beam", "morph", "shell", "stair", "railing", "opening", "skylight", "dimension", "zone"]
         {
+            if kind == "zone" && layout == Layout::Wide {
+                continue;
+            }
             for &id in db.ids(kind) {
                 self.report.skip(kind, id, "unsupported record revision");
             }
         }
         self.progress.phase(ui_msg!("Preparing views and attributes"), 0, 87, 90);
+        let mut ink = hatch::Ink::default();
         if layout == Layout::Wide {
+            self.saved_views()?;
             self.palettes()?;
-            self.line_types()?;
-        }
-        let plans: BTreeMap<_, _> = self.databases.iter().map(|(&database, &n)| (n, database)).collect();
-        for (n, database) in plans {
-            let view = native_guid(self.levels[&n].source);
-            for id in db.many(db.get(database), "line") {
-                self.progress.check()?;
-                self.detail_line(id, view);
+            ink = hatch::Ink::read(db, &self.session.model.pen_sets);
+            self.plan_annotations(&mut ink)?;
+        } else {
+            let plans: BTreeMap<_, _> = self.databases.iter().map(|(&database, &n)| (n, database)).collect();
+            for (n, database) in plans {
+                self.annotations_on(database, self.levels[&n].source, 100.)?;
             }
         }
-        if let Err(why) = self.book(hatch::Ink::default()) {
+        if let Err(why) = self.book(ink) {
             self.progress.check()?;
             for &id in db.ids("layout") {
                 if self.session.model.elements.get(native_guid(id)).is_none() {
@@ -322,6 +338,24 @@ impl Project<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn wide_placements_share_fields_but_lines_have_two_frame_lengths() {
+    let mut record = [0; 240];
+    record[55] = 130;
+    record[57] = 3;
+    record[143..151].copy_from_slice(&12.5_f64.to_le_bytes());
+    record[237] = 7;
+    let fields = Layout::Wide.object_fields(Data(&record)).unwrap();
+    assert_eq!(fields.number(129).unwrap(), 12.5);
+    assert_eq!(objects::instance_pen(fields), Some(7));
+    record[61] = 1;
+    assert!(Layout::Wide.object_fields(Data(&record)).is_none());
+    for (length, offset) in [(138, 150), (166, 178)] {
+        record[41] = length;
+        assert_eq!(Layout::Wide.line_at(Data(&record), false), offset);
     }
 }
 

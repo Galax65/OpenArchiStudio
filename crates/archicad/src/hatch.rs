@@ -372,7 +372,10 @@ impl Project<'_> {
         let mut placed = openarchistudio_core::engine::PlacedParts::new();
         let mut tables = openarchistudio_core::engine::PlacedTables::new();
         let db = self.db;
-        let total = parts.len() + db.ids("skylight").len() + db.ids("door").len() + db.ids("window").len();
+        // The earlier opening records don't have the host fields needed
+        // by the library evaluator. Their sizes are read separately.
+        let hosted = earlier::Layout::read(db).is_none();
+        let total = parts.len() + if hosted { db.ids("skylight").len() + db.ids("door").len() + db.ids("window").len() } else { 0 };
         self.progress.phase(ui_msg!("Reading object parameters"), total as u64, 10, 11);
         let (mut options, mut globals) = library::model_globals(db, self.progress, |id, issue| self.report.partial(id, issue))?;
         let need_panels = !globals.is_empty();
@@ -388,21 +391,23 @@ impl Project<'_> {
             wanted(id, part, Value::Null);
             self.progress.step(1);
         }
-        for &id in db.ids("skylight") {
-            self.progress.check()?;
-            if let Ok(part) = db.link(db.get(id), "part") {
-                wanted(id, part, Value::Null);
-            }
-            self.progress.step(1);
-        }
-        let mut hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
-        for kind in ["door", "window"] {
-            for &id in db.ids(kind) {
+        if hosted {
+            for &id in db.ids("skylight") {
                 self.progress.check()?;
                 if let Ok(part) = db.link(db.get(id), "part") {
-                    wanted(id, part, hosts.placed(db, id, part, kind));
+                    wanted(id, part, Value::Null);
                 }
                 self.progress.step(1);
+            }
+            let mut hosts = library::HostIndex::read(db, &|| self.progress.cancelled())?;
+            for kind in ["door", "window"] {
+                for &id in db.ids(kind) {
+                    self.progress.check()?;
+                    if let Ok(part) = db.link(db.get(id), "part") {
+                        wanted(id, part, hosts.placed(db, id, part, kind));
+                    }
+                    self.progress.step(1);
+                }
             }
         }
         if !requests.is_empty() || !tables.is_empty() || need_panels {
