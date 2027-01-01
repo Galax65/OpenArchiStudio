@@ -344,17 +344,33 @@ fn projection_axes(settings: Data<'_>, origin: usize) -> Result<[[f64; 3]; 2]> {
 #[derive(Debug, PartialEq)]
 enum DocumentSelection {
     All,
-    Explicit(usize),
+    Explicit { start: usize, count: usize },
     Projected,
 }
 
 // The element selection and the 3D filter have different headers. Keep
 // the explicit list intact, including references to missing elements.
 fn document_layout(v: Data<'_>) -> Result<(usize, usize, DocumentSelection)> {
-    let count = v.int(510)?;
-    let (origin, selection) = if count <= v.0.len() / 16 && matches!(v.0.len().checked_sub(726 + count * 16), Some(305 | 309)) {
-        let selection = if v.byte(508)? == 1 { DocumentSelection::Explicit(count) } else { DocumentSelection::All };
-        (726 + count * 16, selection)
+    // The compact filter precedes the same element list. A second
+    // projection block adds 84 bytes *after* the selected GUIDs.
+    let compact = v.short(42)? == 5 && v.short(44)? == 3 && v.short(46)? == 2 && v.short(48)? == 0x701 && v.int(50)? == 34;
+    let start = if compact { 196 } else { 514 };
+    let count = v.int(start - 4)?;
+    let end = count.checked_mul(16).and_then(|n| n.checked_add(start));
+    let tail = end.and_then(|i| v.0.len().checked_sub(i));
+    let (origin, selection) = if let (Some(end), Some(size @ (517 | 521 | 601 | 605))) = (end, tail) {
+        let selection = if v.byte(start - 6)? == 1 { DocumentSelection::Explicit { start, count } } else { DocumentSelection::All };
+        let origin = if size >= 601 {
+            require(
+                v.int(end + 6)? == 10 && v.short(end + 10)? == 2 && v.int(end + 12)? == 2 && v.int(end + 16)? == 24,
+                "unknown document projection blocks",
+            )?;
+            require(v.short(end + 185)? == 3 && v.short(end + 187)? == 1, "unknown document camera")?;
+            end + 296
+        } else {
+            end + 212
+        };
+        (origin, selection)
     } else {
         // The first GUID array lists element classes. The filter also
         // stores a marquee polygon and an independent list of references.
@@ -388,7 +404,7 @@ fn document_filter_keeps_the_projection_after_the_marquee_separate_from_explicit
     list[508] = 1;
     list[510] = 1;
     list[742 + 134] = 4;
-    assert_eq!(document_layout(Data(&list)).unwrap(), (742, 4, DocumentSelection::Explicit(1)));
+    assert_eq!(document_layout(Data(&list)).unwrap(), (742, 4, DocumentSelection::Explicit { start: 514, count: 1 }));
     list[508] = 0;
     assert_eq!(document_layout(Data(&list)).unwrap().2, DocumentSelection::All);
 
@@ -410,6 +426,29 @@ fn document_filter_keeps_the_projection_after_the_marquee_separate_from_explicit
     assert_eq!(document_layout(Data(&filter)).unwrap(), (origin, 0, DocumentSelection::Projected));
     filter[refs + 2] += 1;
     assert!(document_layout(Data(&filter)).is_err());
+}
+
+#[test]
+fn extended_projection_follows_the_selected_elements_in_both_filter_layouts() {
+    for start in [196, 514] {
+        let end = start + 32;
+        let mut b = vec![0; end + 601];
+        if start == 196 {
+            b[42..54].copy_from_slice(&[5, 0, 3, 0, 2, 0, 1, 7, 34, 0, 0, 0]);
+        }
+        b[start - 6] = 1;
+        b[start - 4] = 2;
+        b[end + 6] = 10;
+        b[end + 10] = 2;
+        b[end + 12] = 2;
+        b[end + 16] = 24;
+        b[end + 185] = 3;
+        b[end + 187] = 1;
+        b[end + 296 + 134] = 3;
+        assert_eq!(document_layout(Data(&b)).unwrap(), (end + 296, 0, DocumentSelection::Explicit { start, count: 2 }));
+        b[end + 12] = 1;
+        assert!(document_layout(Data(&b)).is_err());
+    }
 }
 
 // A projection stores both a camera and parallel axes. Only its mode says
@@ -847,6 +886,28 @@ pub(super) struct Elevation {
 
 impl Elevation {
     fn read(b: Data<'_>) -> Result<Self> {
+        // Three independent text styles and a list of pens precede
+        // the height range. A long typeface name moves all three lines.
+        let identifier = match (b.short(43)?, b.short(45)?) {
+            (4, 130) => Some(124),
+            (130, 3) => Some(110),
+            _ => None,
+        };
+        if let Some(id) = identifier {
+            require(b.int(id)? <= 65536, "elevation id length")?;
+            let mut cursor = id + 10 + 2 * b.int(id)?;
+            for _ in 0..3 {
+                require(b.short(cursor - 2)? == 1 && b.int(cursor)? <= 65536, "elevation text style")?;
+                cursor += 6 + 2 * b.int(cursor)?;
+            }
+            let pens = b.int(cursor + 4)?;
+            require(b.short(cursor + 2)? == 1 && pens <= 4096, "elevation pen count")?;
+            let first = cursor + 118 + 4 * pens;
+            for at in [first, first + 38, first + 76] {
+                require(b.short(at - 6)? == 1 && b.int(at - 4)? == 2, "elevation plane endpoints")?;
+            }
+            return Self::from_planes(b.point(first)?, b.point(first + 76)?, b.point(first - 22)?);
+        }
         let extra = if b.short(43)? == 131 { 4 } else { 0 };
         let [x, y, a, z] = b.point(390 + extra)?;
         let [p, q, c, d] = b.point(466 + extra)?;
@@ -881,6 +942,45 @@ impl Elevation {
         let r = P2(self.right[0], self.right[1]);
         let p = self.near + r * (s - self.near.dot(r));
         [p.0, p.1, h]
+    }
+}
+
+#[test]
+fn interior_plane_follows_variable_style_names_and_pen_lists() {
+    for (id, pens) in [(110, 3), (124, 9)] {
+        let mut b = vec![0; id + 14];
+        if id == 110 {
+            b[43] = 130;
+            b[45] = 3;
+        } else {
+            b[43] = 4;
+            b[45] = 130;
+        }
+        b[id] = 3;
+        for value in ["Room", "", "Section"] {
+            b.extend([1, 0]);
+            b.extend((value.len() as u32).to_le_bytes());
+            b.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        }
+        let end = b.len();
+        let first = end + 120 + 4 * pens;
+        b.resize(first + 108, 0);
+        b[end + 4] = 1;
+        b[end + 6] = pens as u8;
+        b[first - 14..first - 6].copy_from_slice(&2.75_f64.to_le_bytes());
+        for i in 0..3 {
+            let at = first + 38 * i;
+            b[at - 6] = 1;
+            b[at - 4] = 2;
+            for (j, x) in [0., i as f64, 4., i as f64].into_iter().enumerate() {
+                b[at + 8 * j..at + 8 * j + 8].copy_from_slice(&x.to_le_bytes());
+            }
+        }
+        let plane = Elevation::read(Data(&b)).unwrap();
+        assert_eq!(plane.right, [1., 0., 0.]);
+        assert_eq!(plane.clip.max[2], 2750.);
+        b[first + 34] = 3;
+        assert!(Elevation::read(Data(&b)).is_err());
     }
 }
 
@@ -2096,10 +2196,10 @@ impl Project<'_> {
         let (origin, extra, selection) = document_layout(settings)?;
         let members = match selection {
             DocumentSelection::All => None,
-            DocumentSelection::Explicit(count) => {
+            DocumentSelection::Explicit { start, count } => {
                 let mut ids = std::collections::BTreeSet::new();
                 for i in 0..count {
-                    ids.insert(native_guid(settings.id(514 + 16 * i)?));
+                    ids.insert(native_guid(settings.id(start + 16 * i)?));
                 }
                 Some(ids)
             }
