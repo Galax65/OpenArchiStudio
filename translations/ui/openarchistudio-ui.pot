@@ -1346,6 +1346,10 @@ msgstr ""
 msgid "Add to Project"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Add to polygon"
+msgstr ""
+
 #: crates/ui-egui/src/solid_operations/palette.rs
 msgid "Add to selection"
 msgstr ""
@@ -2090,6 +2094,8 @@ msgstr ""
 
 #: crates/model/src/snap.rs
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
+#: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/canvas/tracker.rs
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/coordinates.rs
@@ -2378,6 +2384,7 @@ msgstr ""
 msgid "Arc"
 msgstr ""
 
+#: crates/ui-egui/src/canvas.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
@@ -4709,6 +4716,7 @@ msgid "Choose…"
 msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
+#: crates/ui-egui/src/canvas.rs
 msgid "Chord Length"
 msgstr ""
 
@@ -7438,6 +7446,10 @@ msgstr ""
 msgid "Curve edge"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours.rs
+msgid "Curve edge by tangent"
+msgstr ""
+
 #: crates/ui-egui/src/linestyles/creator.rs
 msgid "Curve preview"
 msgstr ""
@@ -8169,6 +8181,7 @@ msgid "Depends on: {}"
 msgstr ""
 
 #: crates/model/src/object.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-egui/src/framing_diagram.rs
@@ -8598,6 +8611,7 @@ msgstr ""
 msgid "Dissociate: the work plane left where its reference plane is now, no longer following it"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours/palette.rs
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/canvas/tracker.rs
 #: crates/ui-egui/src/canvas.rs
@@ -9911,6 +9925,7 @@ msgid "Elev"
 msgstr ""
 
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
 msgid "Elevate"
 msgstr ""
 
@@ -12639,6 +12654,7 @@ msgid "Heating design temperature"
 msgstr ""
 
 #: crates/parametric/src/object.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor.rs
@@ -17185,6 +17201,7 @@ msgstr ""
 #: crates/ui-egui/src/archicad/transform.rs
 #: crates/ui-egui/src/canvas/contours.rs
 #: crates/ui-egui/src/context.rs
+#: crates/ui-egui/src/orbit/morphs.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Multiply selection"
 msgstr ""
@@ -21391,6 +21408,7 @@ msgid "Poles"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
 #: crates/ui-egui/src/morph.rs
 msgid "Polygon"
 msgstr ""
@@ -22556,6 +22574,10 @@ msgstr ""
 #: crates/ui-egui/src/railingtype.rs
 #: crates/ui-egui/src/select_title_block/drawing.rs
 msgid "Rectangle"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Rectangle aligned to view"
 msgstr ""
 
 #: crates/ui-egui/src/draw.rs
@@ -23996,6 +24018,7 @@ msgid "Rotate: what is selected, about its centre, by the angle between two clic
 msgstr ""
 
 #: crates/model/src/draw.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
 #: crates/ui-egui/src/morph.rs
 msgid "Rotated rectangle"
 msgstr ""
@@ -27230,8 +27253,24 @@ msgstr ""
 msgid "Straighten edge"
 msgstr ""
 
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch base"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch end"
+msgstr ""
+
 #: crates/ui-egui/src/background.rs
 msgid "Stretch over the view"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch start"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Stretch top"
 msgstr ""
 
 #: crates/ui-egui/src/notes/format.rs
@@ -27376,6 +27415,10 @@ msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "Subtotals by this field"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Subtract from polygon"
 msgstr ""
 
 #: crates/ui-egui/src/morph.rs
@@ -27625,6 +27668,10 @@ msgstr ""
 
 #: crates/ui-egui/src/properties.rs
 msgid "Sweep Angle"
+msgstr ""
+
+#: crates/ui-egui/src/canvas/contours/palette.rs
+msgid "Sweep angle"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -31699,7 +31746,6 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/editor/document.rs
-#: crates/ui-egui/src/footer.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Visibility/Graphics"
 msgstr ""
@@ -32355,6 +32401,7 @@ msgid "Widening"
 msgstr ""
 
 #: crates/parametric/src/object.rs
+#: crates/ui-egui/src/canvas/contours/palette.rs
 #: crates/ui-egui/src/canvas/text_width.rs
 #: crates/ui-egui/src/document_3d.rs
 #: crates/ui-egui/src/framing_ui.rs
