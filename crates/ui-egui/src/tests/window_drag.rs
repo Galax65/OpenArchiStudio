@@ -243,6 +243,58 @@ fn opening_panel_switches_from_a_corner_move_to_width_or_height_without_moving_t
 }
 
 #[test]
+fn opening_lower_points_change_only_the_sill_and_keep_the_head_in_place() {
+    let mut h = app(r#"wall {"points":[[0,0],[8000,0]],"height":3500}
+object_place {"object":"oas.single-door","variant":"900 x 2100","at":[2400,0],"flip_hand":true,"flip_facing":true}
+object_place {"object":"oas.transom-window","variant":"1500 × 1700","at":[5400,0],"sill_anchor":{"level":"Level 1","offset":900}}"#);
+    press(&mut h, "3D View");
+    for (category, side, rise) in [("door", -1., 210.), ("window", 0., -240.), ("window", 1., 190.)] {
+        let id = ids(&h, category)[0];
+        h.state_mut().selection = vec![id];
+        h.run();
+        let base = Arc::clone(&h.state().session.model);
+        let Some(e @ (Element::Door(o) | Element::Window(o))) = base.elements.get(id) else { panic!() };
+        let frame = base.opening_placement(o).unwrap();
+        let size = base.opening_type(e).unwrap();
+        let hole = base.opening_hole(e, 1400.).unwrap();
+        let at = |z: f64| std::array::from_fn(|i| frame.origin[i] + side * size.width / 2. * frame.axes[0][i] + z * frame.axes[2][i]);
+        let from = h.state().screen3(at(0.));
+        let to = h.state().screen3(at(rise));
+        let before = h.state().session.history().len();
+        if side == 0. {
+            deliver(&mut h, vec![Event::PointerMoved(from), button(from, true)]);
+            deliver(&mut h, vec![Event::PointerMoved(to)]);
+        } else {
+            window_click(&mut h, from);
+            if side > 0. {
+                for label in ["Width", "Height"] {
+                    h.get_by_role_and_label(Role::Button, label).click();
+                    h.run();
+                }
+            }
+            deliver(&mut h, vec![Event::PointerMoved(to), button(to, true)]);
+        }
+        assert!(h.state().orbit.placement_drag_active());
+        assert!(Arc::ptr_eq(&base, &h.state().session.model));
+        deliver(&mut h, vec![button(to, false)]);
+        let model = &h.state().session.model;
+        let Some(changed @ (Element::Door(new) | Element::Window(new))) = model.elements.get(id) else { panic!() };
+        let cut = model.opening_hole(changed, 1400.).unwrap();
+        assert_eq!((cut.s0, cut.s1, cut.top), (hole.s0, hole.s1, hole.top));
+        assert!((cut.bottom - hole.bottom - rise).abs() < 2.);
+        assert!((new.sill - o.sill - rise).abs() < 2.);
+        if let Some(anchor) = o.sill_anchor {
+            let moved = new.sill_anchor.unwrap();
+            assert_eq!(moved.level, anchor.level);
+            assert!((moved.offset - anchor.offset - rise).abs() < 2.);
+        }
+        assert_eq!(h.state().session.history().len(), before + 1);
+        h.state_mut().session.execute("undo", &json!({})).unwrap();
+        assert_eq!(h.state().session.model.elements.get(id), Some(e));
+    }
+}
+
+#[test]
 fn opening_size_handles_move_only_the_dragged_jamb_in_one_undo() {
     let mut h = with_library_window();
     let id = ids(&h, "window")[0];
@@ -425,6 +477,13 @@ fn library_window_anchor_keeps_the_first_click_if_the_new_position_is_blocked() 
     let blocked = h.state().screen3([grab[0] + 4200., grab[1], grab[2]]);
     let to = h.state().screen3([grab[0] + 1300., grab[1], grab[2] + 250.]);
     click_at(&mut h, from);
+    // At the sill the default operation is now a resize. The palette
+    // can still move the entire opening from the very same point.
+    h.query_all_by_role_and_label(Role::Button, "Move")
+        .min_by(|a, b| a.rect().center().distance(from).total_cmp(&b.rect().center().distance(from)))
+        .unwrap()
+        .click();
+    h.run();
     assert!(h.state().orbit.placement_drag_active());
     // A second click may arrive before the idle preview is built.
     // Deliver the actual events without waiting for background repaints.

@@ -642,6 +642,19 @@ fn opening_jamb_edits_fit_imported_details_without_changing_the_variant() {
         .map(|offset| s.execute("object_place", &json!({"object":"Lantern","wall":wall,"offset":offset})).unwrap()["id"].as_u64().unwrap());
     let original = element_json(&s.model, id);
     let neighbour = element_json(&s.model, other);
+    for edit in [
+        json!({"id":id,"keep_head":true,"values":{"a":1400}}),
+        json!({"id":id,"keep_head":true,"jamb":"end","values":{"b":1700}}),
+        json!({"id":id,"keep_head":true,"values":{"b":0}}),
+    ] {
+        assert!(s.execute("object_edit", &edit).is_err());
+        assert_eq!(element_json(&s.model, id), original);
+    }
+    let before = original["sill"].as_f64().unwrap();
+    s.execute("object_edit", &json!({"id":id,"keep_head":true,"values":{"b":1700}})).unwrap();
+    assert_eq!(element_json(&s.model, id)["sill"], before + 200.);
+    s.execute("object_edit", &json!({"id":id,"keep_head":true,"values":{"b":null}})).unwrap();
+    assert_eq!(element_json(&s.model, id), original);
     assert!(s.execute("object_edit", &json!({"id":id,"values":{"a":1000,"rise":600}})).is_err());
     s.execute("object_edit", &json!({"id":id,"jamb":"end","values":{"a":1000}})).unwrap();
     let info = s.execute("object_info", &json!({"id":id})).unwrap();

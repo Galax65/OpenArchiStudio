@@ -52,6 +52,7 @@ pub(super) fn selected_window(p: &egui::Painter, model: &Model, id: Id, screen: 
 enum Edge {
     Jamb(f64),
     Head,
+    Sill,
 }
 
 /// Ring indices from sill to head in the wall's coordinates. The hand
@@ -95,6 +96,9 @@ impl SizeControls {
             }
         }
         if let Some(grip) = model.opening_grip(id, InputRole::Height) {
+            for at in [ring[0], middle(0, 1), ring[1]] {
+                handles.push(SizeHandle { at, edge: Edge::Sill, grip: grip.clone() });
+            }
             handles.push(SizeHandle { at: middle(2, 3), edge: Edge::Head, grip });
         }
         (!handles.is_empty()).then_some(Self { base: Arc::downgrade(model), id, ring, axis: P2(x[0], x[1]), up, handles })
@@ -178,7 +182,9 @@ impl SizeControls {
             let distance = |h: &SizeHandle| P2(h.at[0] - drag.grab[0], h.at[1] - drag.grab[1]).dot(self.axis).abs();
             distance(a).total_cmp(&distance(b))
         });
-        let head = self.handles.iter().find(|h| h.edge == Edge::Head);
+        // Keep the original pick even when switching to Move or Width and back.
+        let edge = if drag.grab[2] < (self.ring[0][2] + self.ring[2][2]) * 0.5 { Edge::Sill } else { Edge::Head };
+        let vertical = self.handles.iter().find(|h| h.edge == edge);
         let corner = at + vec2(if at.x + 126. > bounds.right() { -122. } else { 18. }, if at.y < bounds.top() + 56. { 22. } else { -54. });
         let mut next = None;
         egui::Area::new(egui::Id::new("opening-panel")).order(egui::Order::Middle).constrain_to(bounds).fixed_pos(corner).show(
@@ -190,7 +196,7 @@ impl SizeControls {
                         if crate::archicad::mode_button(ui, Icon::Move, msg!("Move"), current.is_none()) && current.is_some() {
                             next = PlacementDrag::from_anchor(&drag.base, drag.id, drag.grab);
                         }
-                        for (handle, axis, label) in [(side, vec2(1., 0.), msg!("Width")), (head, vec2(0., 1.), msg!("Height"))] {
+                        for (handle, axis, label) in [(side, vec2(1., 0.), msg!("Width")), (vertical, vec2(0., 1.), msg!("Height"))] {
                             let Some(handle) = handle else { continue };
                             let active = current == Some(handle.edge);
                             let response = crate::archicad::mode_response_with(ui, label, active, |ui, at| {
@@ -244,6 +250,7 @@ impl Resize {
         let change = match self.handle.edge {
             Edge::Jamb(sign) => sign * P2(p[0] - grab[0], p[1] - grab[1]).dot(axis),
             Edge::Head => p[2] - grab[2],
+            Edge::Sill => grab[2] - p[2],
         };
         let size = self.handle.grip.resized(change);
         size.is_finite().then_some(P2(size - self.handle.grip.value, 0.))
@@ -260,11 +267,12 @@ impl Resize {
                 }
                 (t("Width"), ring[moving[1]])
             }
-            Edge::Head => {
-                for p in &mut ring[2..] {
-                    *p = std::array::from_fn(|i| p[i] + change * self.up[i]);
+            Edge::Head | Edge::Sill => {
+                let (moving, dz) = if self.handle.edge == Edge::Head { ([2, 3], change) } else { ([0, 1], -change) };
+                for j in moving {
+                    ring[j] = std::array::from_fn(|i| ring[j][i] + dz * self.up[i]);
                 }
-                (t("Height"), ring[2])
+                (t("Height"), ring[moving[0]])
             }
         };
         if let Some(path) = window_ring(Some(ring), [0.; 3], &screen) {
@@ -453,6 +461,7 @@ impl PlacementDrag {
                 let params = match target.handle.edge {
                     Edge::Jamb(side) => grip.jamb_edit(self.id, side, size),
                     Edge::Head => json!({"id":self.id,"values":{(grip.input.clone()):size}}),
+                    Edge::Sill => json!({"id":self.id,"keep_head":true,"values":{(grip.input.clone()):size}}),
                 };
                 ("object_edit", params)
             }

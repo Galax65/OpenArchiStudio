@@ -299,31 +299,43 @@ type Batches = BTreeMap<String, (Value, Vec<Id>)>;
 
 fn edit(s: &mut Session, p: &Value, batches: Option<(&mut Batches, &[Id])>) -> R {
     let c = "object_edit";
-    only(c, p, &["object", "variant", "id", "values", "shared", "save_as", "reset", "jamb"])?;
+    only(c, p, &["object", "variant", "id", "values", "shared", "save_as", "reset", "jamb", "keep_head"])?;
     let t = Target::resolve(c, &s.model, p)?;
     let edits = t.inputs(c, p)?;
     let shared = flag(c, p, "shared")?;
     let reset = flag(c, p, "reset")?;
     let save = string(c, p, "save_as")?.map(|n| n.trim().to_owned());
-    // Both changes must reach modify together. An intermediate centred
-    // resize could overlap the neighbour on the side that did not move.
-    let offset = if let Some(side) = p.get("jamb") {
-        let sign = Jamb::deserialize(side).map_err(|_| bad(c, "jamb must be start or end along the wall"))?.sign();
+    // Apply the size and position together. A temporary resize about the
+    // centre or from the sill can intersect a neighbour on the fixed side.
+    let keep_head = flag(c, p, "keep_head")?;
+    let shift = if p.get("jamb").is_some() || keep_head {
         let (Some(id), Some(Element::Door(o) | Element::Window(o))) = (t.id, t.placement) else {
-            return Err(bad(c, "jamb requires a placed door or window"));
+            return Err(bad(c, "jamb or keep_head requires a placed door or window"));
         };
         if !t.same() || shared || reset || save.is_some() || edits.len() != 1 {
-            return Err(bad(c, "jamb changes only the local width of the current opening"));
+            return Err(bad(c, "change only one local dimension of the current opening"));
         }
-        let grip = s.model.opening_jamb_grip(id, sign).ok_or_else(|| bad(c, "this jamb cannot be dragged"))?;
-        let field = t.field(&grip.input).ok_or_else(|| bad(c, "missing opening width input"))?;
-        let value = edits.get(&field.name).ok_or_else(|| bad(c, "jamb requires the width input"))?;
-        let value = if value.is_null() { t.object.types[t.variant].get(&field.name).unwrap_or(&field.value) } else { value };
-        let width =
-            value.as_f64().filter(|w| (grip.min..=grip.max).contains(w)).ok_or_else(|| bad(c, "width outside the available jamb range"))?;
-        // A custom origin is a fixed offset from the opening centre, even
-        // when mirrored. Translating the insertion moves both by this delta.
-        Some(o.offset + sign * (width - grip.value) / 2.)
+        let (grip, field, origin, factor) = if let Some(side) = p.get("jamb") {
+            if keep_head {
+                return Err(bad(c, "choose either jamb or keep_head"));
+            }
+            let sign = Jamb::deserialize(side).map_err(|_| bad(c, "jamb must be start or end along the wall"))?.sign();
+            let grip = s.model.opening_jamb_grip(id, sign).ok_or_else(|| bad(c, "this jamb cannot be dragged"))?;
+            (grip, "offset", o.offset, sign / 2.)
+        } else {
+            let grip = s.model.opening_grip(id, crate::object::InputRole::Height).ok_or_else(|| bad(c, "this sill cannot be dragged"))?;
+            (grip, "sill", o.sill, -1.)
+        };
+        let input = t.field(&grip.input).ok_or_else(|| bad(c, "missing opening dimension input"))?;
+        let value = edits
+            .get(&input.name)
+            .ok_or_else(|| bad(c, if keep_head { "keep_head requires the height input" } else { "jamb requires the width input" }))?;
+        let value = if value.is_null() { t.object.types[t.variant].get(&input.name).unwrap_or(&input.value) } else { value };
+        let size = value
+            .as_f64()
+            .filter(|v| (grip.min..=grip.max).contains(v))
+            .ok_or_else(|| bad(c, "size outside the available opening range"))?;
+        Some((field, origin + factor * (size - grip.value)))
     } else {
         None
     };
@@ -398,8 +410,8 @@ fn edit(s: &mut Session, p: &Value, batches: Option<(&mut Batches, &[Id])>) -> R
     }
     if let Some(id) = id {
         let mut change = json!({});
-        if let Some(offset) = offset {
-            change["offset"] = json!(offset);
+        if let Some((field, position)) = shift {
+            change[field] = json!(position);
         }
         if !same || save.is_some() {
             change["object"] = json!(key);

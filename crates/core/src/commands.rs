@@ -381,7 +381,7 @@ pub static ALL: &[Command] = &[
     edit(
         "object_edit",
         ui_msg!("Edit Object"),
-        "{id?, object?, variant?, values?: {input: value | null}, jamb?: start | end, reset?, shared?, save_as?} change one placement by id. Null restores an inherited value, reset clears local overrides before editing. With just a door or window width, jamb selects the moving edge by the wall's start or end. The opposite edge stays fixed. Omit jamb to keep the centre. A new variant or object resets variant overrides. shared changes the linked variant, preserving individual values. save_as creates a named variant from the current settings. Without an id specify object and variant with shared or save_as",
+        "{id?, object?, variant?, values?: {input: value | null}, jamb?: start | end, keep_head?: bool, reset?, shared?, save_as?} change one placement by id. Null restores an inherited value, reset clears local overrides before editing. With just a door or window width, jamb selects the moving edge by the wall's start or end. The opposite edge stays fixed. Omit jamb to keep the centre. With just the height, keep_head moves the sill to preserve the top elevation. Otherwise the sill stays fixed. A new variant or object resets variant overrides. shared changes the linked variant, preserving individual values. save_as creates a named variant from the current settings. Without an id specify object and variant with shared or save_as",
         objects::edit_object,
     ),
     edit(
