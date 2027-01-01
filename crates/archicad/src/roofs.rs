@@ -11,7 +11,10 @@ use serde_json::{Value, json};
 
 pub(super) struct Plane {
     pub(super) material_at: usize,
+    /// Across the plane, as the file stores it.
     pub(super) thickness: f64,
+    /// How much longer a layer is when the roof is built with plumb ones.
+    pub(super) plumb: f64,
     pub(super) shape: Option<Shape>,
 }
 
@@ -153,7 +156,7 @@ pub(super) fn read_multi(
         partial("individual slope surfaces differ from the roof's top or bottom finish");
     }
     finishes.extend(common);
-    Ok(Plane { material_at: body + 49, thickness: v.mm(at + 1)?, shape: None })
+    Ok(Plane { material_at: body + 49, thickness: v.mm(at + 1)?, plumb: 1., shape: None })
 }
 
 pub(super) fn read(v: Data<'_>, layout: Option<Layout>, p: &mut Value, finishes: &mut Vec<(&'static str, usize)>) -> Result<Plane> {
@@ -184,7 +187,7 @@ pub(super) fn read(v: Data<'_>, layout: Option<Layout>, p: &mut Value, finishes:
     p["offset"] = json!(offset);
     p["slope"] = json!(pitch);
     finishes.extend(surfaces(v, at, layout)?);
-    let mut plane = Plane { material_at, thickness, shape: None };
+    let mut plane = Plane { material_at, thickness, plumb: 1., shape: None };
     if pitch == 0. {
         p["courtyards"] = json!(rings[1..]);
     } else if let Some(i) = eave(boundary, rise) {
@@ -208,7 +211,7 @@ pub(super) fn read(v: Data<'_>, layout: Option<Layout>, p: &mut Value, finishes:
         plane.shape = Some(Shape { points, ..Default::default() });
         // A shaped roof measures thickness vertically, a pitched one
         // perpendicular to its plane.
-        plane.thickness = round(thickness / angle.cos());
+        plane.plumb = 1. / angle.cos();
         p["slope"] = json!(0.);
         p["courtyards"] = json!(rings[1..]);
     }
@@ -329,7 +332,8 @@ mod tests {
             let source = 0xb0511d2e05ea4967a58fe83d1a31b0ed;
             if let Some(shape) = plane.shape {
                 assert_eq!(shape.points.len(), 6);
-                assert!((plane.thickness - 200. * 2f64.sqrt()).abs() < 0.001);
+                assert_eq!(plane.thickness, 200.);
+                assert!((plane.plumb - 2f64.sqrt()).abs() < 1e-9);
                 identify_shaped(&mut session, &reply, source, shape).unwrap();
             } else {
                 assert_eq!(plane.thickness, 200.);
@@ -395,5 +399,106 @@ mod tests {
         let mut b = valid;
         real(&mut b, POLYGON + 63 + 3 * 16, 0.5);
         assert!(bad(&b));
+    }
+
+    fn text(bytes: &mut Vec<u8>, value: &str) {
+        bytes.extend((value.encode_utf16().count() as u32).to_le_bytes());
+        bytes.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+    }
+
+    fn composite(index: usize, hosts: u8, name: &str, skins: &[(u8, u8, f64)]) -> Vec<u8> {
+        let mut b = vec![0; 55];
+        text(&mut b, name);
+        let at = b.len();
+        b.resize(at + 45 + 23 * skins.len(), 0);
+        b[at] = 1;
+        word(&mut b, at + 2, index);
+        b[at + 6] = hosts;
+        real(&mut b, at + 35, skins.iter().map(|s| s.2).sum());
+        b[at + 43] = skins.len() as u8;
+        for (i, &(material, function, thickness)) in skins.iter().enumerate() {
+            let pos = at + 45 + 23 * i;
+            b[pos..pos + 8].copy_from_slice(&[5, 1, 17, 0, 0, 0, 1, 0]);
+            b[pos + 8] = material;
+            b[pos + 14] = function;
+            real(&mut b, pos + 15, thickness);
+        }
+        b
+    }
+
+    /// The stored material is the last single one, here unlike any skin.
+    fn layered(b: &mut [u8], at: usize, index: usize) {
+        word(b, at, 29);
+        b[at + 10] = 2;
+        word(b, at + 14, index);
+    }
+
+    #[test]
+    fn roofs_and_slabs_keep_the_skins_of_their_composite_from_the_top_down() {
+        use crate::{Progress, rof::Records};
+        let key = |n| Id::from_be_bytes([n; 16]);
+        let mut db = Records::default();
+        db.ground();
+        // 4 walls, 8 slabs, 16 shells, 32 roofs.
+        db.add(key(4), "composite", composite(5, 48, "Garden roof", &[(21, 5, 0.03), (22, 6, 0.05), (23, 1, 0.12)]));
+        db.add(key(5), "composite", composite(6, 8, "Studio floor", &[(21, 5, 0.01), (23, 1, 0.24)]));
+
+        let slab = |thickness: f64, index| {
+            let at = 323;
+            let mut b = vec![0; at + 28 + 5 * 16 + 300];
+            real(&mut b, 131, thickness);
+            layered(&mut b, 187, index);
+            word(&mut b, at, 5);
+            word(&mut b, at + 8, 1);
+            for (i, [x, y]) in [[0., 0.], [4., 0.], [4., 3.], [0., 3.], [0., 0.]].into_iter().enumerate() {
+                real(&mut b, at + 28 + 16 * i, x);
+                real(&mut b, at + 36 + 16 * i, y);
+            }
+            word(&mut b, at + 28 + 5 * 16 + 4, 5);
+            b
+        };
+        let mut pitched = record(&[&[[0., -1.], [0., 2.], [4., 2.], [4., -1.]]], 1);
+        let mut clipped = record(&[&[[2., 3.], [0., -1.], [4., -1.]]], -1);
+        for b in [&mut pitched, &mut clipped] {
+            layered(b, START + 49, 5);
+        }
+        let records = [
+            (11, "floor", slab(0.25, 6)),
+            // Made for roofs only, then a thickness that is not the composite's.
+            (12, "floor", slab(0.2, 5)),
+            (13, "floor", slab(0.3, 6)),
+            (14, "roof", pitched),
+            (15, "roof", clipped),
+        ];
+        let progress = Progress::new();
+        let mut project = crate::Project::new(&db, &progress).unwrap();
+        for (i, name) in [(21, "Turf"), (22, "Board"), (23, "Cast slab"), (29, "Clear")] {
+            project.plain_material(i, i, name);
+            project.materials.insert(i, i);
+        }
+        for (n, kind, b) in &records {
+            project.element(kind, key(*n), Data(b), 0).unwrap();
+        }
+        let m = &project.session.model;
+        let layers = |n| {
+            let list = match m.elements.get(native_guid(key(n))) {
+                Some(Element::Floor(f)) => &m.types.floor[&f.type_name].layers,
+                Some(Element::Roof(r)) => &m.types.roof[&r.type_name].layers,
+                other => panic!("{other:?}"),
+            };
+            list.iter().map(|l| (l.material.clone(), (l.thickness * 1000.).round() / 1000.)).collect::<Vec<_>>()
+        };
+        let skins = |list: &[(&str, f64)]| list.iter().map(|&(s, t)| (s.to_owned(), t)).collect::<Vec<_>>();
+        assert_eq!(layers(11), skins(&[("Turf", 10.), ("Cast slab", 240.)]));
+        assert_eq!(layers(12), skins(&[("Clear", 200.)]));
+        assert_eq!(layers(13), skins(&[("Clear", 300.)]));
+        assert_eq!(layers(14), skins(&[("Turf", 30.), ("Board", 50.), ("Cast slab", 120.)]));
+        // Plumb thicknesses, as the pitch is 45°.
+        assert_eq!(layers(15), skins(&[("Turf", 42.426), ("Board", 70.711), ("Cast slab", 169.706)]));
+        let partial = |n| {
+            let guid = native_guid(key(n)).to_string();
+            project.report.partial.iter().any(|(why, ids)| why.contains("composite") && ids.contains(&guid))
+        };
+        assert_eq!([11, 12, 13, 14, 15].map(partial), [false, true, true, false, false]);
     }
 }

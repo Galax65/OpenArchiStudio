@@ -417,6 +417,7 @@ impl Project<'_> {
             ("floor", 90),
             ("beam", 630),
             ("morph", 86),
+            ("curtain-wall", 86),
             ("column", 626),
             ("object", 94),
             ("line", 94),
@@ -437,8 +438,10 @@ impl Project<'_> {
                 // The linked visibility block is shared across structural classes.
                 // Automatically computed spans also carry neighbouring counts.
                 // Only interpret them as a manual range with the home flag set.
-                if matches!(role, "wall" | "column" | "beam" | "roof" | "multi-roof" | "morph" | "floor" | "shell" | "stair" | "railing")
-                    && let Ok(v) = db.one(db.get(id), "story-visibility")
+                if matches!(
+                    role,
+                    "wall" | "column" | "beam" | "roof" | "multi-roof" | "morph" | "floor" | "shell" | "stair" | "railing" | "curtain-wall"
+                ) && let Ok(v) = db.one(db.get(id), "story-visibility")
                     && v.byte(47) == Ok(1)
                 {
                     use openarchistudio_core::project_layers::Stories;

@@ -1024,6 +1024,7 @@ pub(super) fn linked_model(db: &Records, r: Data<'_>) -> Option<openarchistudio_
                 "shell",
                 "railing",
                 "multi-roof",
+                "curtain-wall",
                 "opening",
             ]
             .iter()

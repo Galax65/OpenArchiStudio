@@ -18,6 +18,7 @@ mod catalogues;
 mod categories;
 mod classifications;
 mod columns;
+mod curtain_walls;
 mod objects;
 mod openings;
 mod overrides;
@@ -952,7 +953,7 @@ impl<'a> Project<'a> {
         // Preserve host-before-opening order. Each group counts its own
         // records, including those diagnosed and skipped by the reader.
         let groups: [(&str, &[&str]); 5] = [
-            (ui_msg!("Building walls and slabs"), &["wall", "floor"]),
+            (ui_msg!("Building walls and slabs"), &["wall", "curtain-wall", "floor"]),
             (ui_msg!("Building stairs and railings"), &["stair", "railing"]),
             (ui_msg!("Building roofs"), &["roof", "multi-roof"]),
             (ui_msg!("Building columns, morphs, shells and beams"), &["column", "morph", "shell", "beam"]),
@@ -1193,6 +1194,7 @@ impl<'a> Project<'a> {
         let mut composite = None;
         let mut reversed = false;
         let mut roof_shape = None;
+        let mut plumb = 1.;
         let (base, dims) = match (kind, layout) {
             ("wall", Some(layout)) if layout.short_indices() => {
                 let wall = layout.wall(v, &self.levels, floor)?;
@@ -1310,16 +1312,32 @@ impl<'a> Project<'a> {
                         finishes.push((face, i));
                     }
                 }
-                (self.base(v, shift + 187)?, vec![thickness])
+                composite = self.composites.of(v, shift + 187, wall_data::SLAB, thickness).unwrap_or_else(|why| {
+                    self.report.partial(id, &why);
+                    None
+                });
+                (composite.map_or_else(|| self.base(v, shift + 187), |c| Ok(c.core()))?, vec![thickness])
             }
             ("multi-roof", _) => {
                 let roof = roofs::read_multi(v, layout, &mut p, &mut finishes, |reason| self.report.partial(id, reason))?;
-                (self.base(v, roof.material_at)?, vec![roof.thickness])
+                composite = self.composites.of(v, roof.material_at, wall_data::ROOF, roof.thickness).unwrap_or_else(|why| {
+                    self.report.partial(id, &why);
+                    None
+                });
+                (composite.map_or_else(|| self.base(v, roof.material_at), |c| Ok(c.core()))?, vec![roof.thickness])
             }
             ("roof", _) => {
                 let plane = roofs::read(v, layout, &mut p, &mut finishes)?;
-                let base =
-                    if layout == Some(earlier::Layout::Indexed) { v.short(plane.material_at)? } else { self.base(v, plane.material_at)? };
+                let base = if layout == Some(earlier::Layout::Indexed) {
+                    v.short(plane.material_at)?
+                } else {
+                    composite = self.composites.of(v, plane.material_at, wall_data::ROOF, plane.thickness).unwrap_or_else(|why| {
+                        self.report.partial(id, &why);
+                        None
+                    });
+                    composite.map_or_else(|| self.base(v, plane.material_at), |c| Ok(c.core()))?
+                };
+                plumb = plane.plumb;
                 roof_shape = plane.shape;
                 let detail = if roof_shape.is_some() {
                     "roof pitch represented by editable vertex heights, plumb thickness and vertical end cuts"
@@ -1327,7 +1345,7 @@ impl<'a> Project<'a> {
                     "pitched roof with vertical end cuts"
                 };
                 self.report.partial(id, detail);
-                (base, vec![plane.thickness])
+                (base, vec![round(plane.thickness * plumb)])
             }
             ("column", Some(layout)) if layout.short_indices() => {
                 let (material, dims, circle) = layout.column(v, &mut p, self.levels[&floor].elevation)?;
@@ -1446,6 +1464,7 @@ impl<'a> Project<'a> {
             ("window" | "door", _) => return self.opening(id, v, kind, floor),
             ("morph", _) => return self.solid(id, v, floor),
             ("shell", _) => return self.shell(id, v, floor),
+            ("curtain-wall", _) => return self.curtain_wall(id, v, floor),
             ("stair", _) if v.int(6128).is_ok_and(|n| (2..=256).contains(&n)) => return self.straight_stair(id, v, floor),
             ("stair", _) => return self.stair(id, v, floor),
             ("railing", _) => return self.railing(id, v, floor),
@@ -1461,7 +1480,7 @@ impl<'a> Project<'a> {
         // What it is built of and how thick, as nothing in the file names it.
         let (what, title) = match (&wall_section, composite, &beam_section) {
             (Some(profile), _, _) => (format!("{kind} {} {size} {base}", profile.name), format!("{} {size}", profile.name)),
-            (_, Some(c), _) => (format!("wall composite {}", c.index), c.name.clone()),
+            (_, Some(c), _) => (format!("{kind} composite {} {plumb}", c.index), c.name.clone()),
             (_, _, Some(profile)) => {
                 (format!("beam section {base} {:?}", profile.outline), profile.name.clone().unwrap_or_else(|| format!("{mat} {size}")))
             }
@@ -1493,10 +1512,10 @@ impl<'a> Project<'a> {
                         Some(name) => name,
                         None => self
                             .surfaces
-                            .get(self.materials.get(&skin.material).ok_or("missing wall skin material")?)
-                            .ok_or("missing wall skin surface")?,
+                            .get(self.materials.get(&skin.material).ok_or("missing composite skin material")?)
+                            .ok_or("missing composite skin surface")?,
                     };
-                    layers.push(json!({"function":skin.function,"material":name,"thickness":skin.thickness}));
+                    layers.push(json!({"function":skin.function,"material":name,"thickness":round(skin.thickness * plumb)}));
                 }
                 ty["layers"] = json!(layers);
             } else if dims.len() == 1 {

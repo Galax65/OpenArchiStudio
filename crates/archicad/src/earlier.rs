@@ -363,7 +363,7 @@ impl Project<'_> {
         }
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         require(self.session.model.elements.len() > start, "no supported model elements in this revision")?;
-        for kind in ["morph", "shell", "stair", "railing", "opening", "skylight", "dimension"] {
+        for kind in ["curtain-wall", "morph", "shell", "stair", "railing", "opening", "skylight", "dimension"] {
             if kind == "dimension" && layout == Layout::Wide {
                 continue;
             }
