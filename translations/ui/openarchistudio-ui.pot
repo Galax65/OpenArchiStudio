@@ -26650,6 +26650,10 @@ msgstr ""
 msgid "Spiral: click the centre first, then where the stair starts. It winds round the centre."
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Splayed"
+msgstr ""
+
 #: crates/model/src/draw.rs
 msgid "Spline"
 msgstr ""
@@ -27207,6 +27211,10 @@ msgstr ""
 #: crates/ui-egui/src/linestyles/creator.rs
 #: crates/ui-egui/src/notes.rs
 msgid "Straight"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Straight, behind the frame"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -32335,6 +32343,14 @@ msgstr ""
 
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Wide open arrow"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Widen Each Side"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Widening"
 msgstr ""
 
 #: crates/parametric/src/object.rs

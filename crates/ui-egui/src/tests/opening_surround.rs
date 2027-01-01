@@ -42,7 +42,7 @@ fn a_new_surround_is_made_from_a_window_and_given_to_it() {
     all.last().expect("the sill's box").click_accesskit();
     drop(all);
     h.run();
-    for (label, text) in [("Thickness", "30"), ("Past the Wall Face", "40"), ("Slope, %", "2.5")] {
+    for (label, text) in [("Thickness", "30"), ("Past the Wall Face", "40"), ("Slope, %", "2.5"), ("Widen Each Side", "60")] {
         let all: Vec<_> = h.get_all_by_role_and_label(Role::TextInput, label).collect();
         let field = all.last().expect("the field");
         field.focus();
@@ -54,6 +54,8 @@ fn a_new_surround_is_made_from_a_window_and_given_to_it() {
     let made = one(&h, "Opening Surround 1");
     let sill = made.outer_sill.unwrap_or_else(|| panic!("no sill: {}", h.state().status.text));
     assert_eq!((sill.thickness, sill.overhang, sill.sides, sill.slope), (30.0, 40.0, 0.0, 2.5));
+    let reveal = made.inner_reveal.expect("a reveal");
+    assert_eq!((reveal.widen, reveal.shape), (60.0, openarchistudio_core::surround::RevealShape::Splayed));
     assert!(made.head && !made.fixed_hole && made.inner_sill.is_none());
     let lintel = one(&h, "Opening Surround 1").lintel.expect("a lintel");
     assert_eq!((lintel.height, lintel.bearing, lintel.depth), (200.0, 250.0, None), "{}", h.state().status.text);

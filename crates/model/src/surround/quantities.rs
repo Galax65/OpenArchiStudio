@@ -36,19 +36,33 @@ fn cutouts(m: &Model, id: Id, w: &Wall, boards: &mut Vec<(Layer, f64)>) -> Optio
         }
         let h = rectangle(m, w, e, o)?;
         let span = [h.s0, h.s1];
-        cuts.push(Cut { ring: ring(span, int - PAST, ext + PAST), bottom: Plane::flat(h.bottom), top: Plane::flat(h.top) });
+        // What is open of the wall, as drawings have it: the hole, or the shape its reveal and its lintel give it.
+        match shaped(m, e) {
+            Some(t) => cuts.extend(t.open.into_iter().map(|(outline, z)| Cut {
+                ring: outline.into_iter().map(|q| axis.at(q.0, q.1)).collect(),
+                bottom: Plane::flat(z[0]),
+                top: Plane::flat(z[1]),
+            })),
+            None => cuts.push(Cut { ring: ring(span, int - PAST, ext + PAST), bottom: Plane::flat(h.bottom), top: Plane::flat(h.top) }),
+        }
         let Some((_, _, all)) = placed(m, e) else { continue };
         for p in all {
             let width = p.edge - p.frame;
             let layer =
                 Layer { material: p.sill.material.clone(), function: Function::Finish, thickness: p.sill.thickness, ..Default::default() };
             boards.push((layer, (p.s[1] - p.s[0]) * width.abs()));
+            // Level under the frame, and sloping from there on.
+            let from = p.frame + width.signum() * p.level.min(width.abs());
+            if p.level > LEAST {
+                let (bottom, top) = (Plane::flat(p.z - p.sill.thickness), Plane::flat(p.z));
+                cuts.push(Cut { ring: ring(p.s, p.frame, from), bottom, top });
+            }
             let g = axis.tangent(0.0).perp() * (-width.signum() * p.sill.slope / 100.0);
-            let top = Plane { z: p.z - g.dot(axis.at(0.0, p.frame)), g };
+            let top = Plane { z: p.z - g.dot(axis.at(0.0, from)), g };
             let bottom = Plane { z: top.z - p.sill.thickness, g };
-            cuts.push(Cut { ring: ring(p.s, p.frame, p.edge), bottom, top });
+            cuts.push(Cut { ring: ring(p.s, from, p.edge), bottom, top });
             if p.sill.slope > 0.0 {
-                cuts.push(Cut { ring: ring(span, p.frame, p.edge), bottom: top, top: Plane::flat(p.z) });
+                cuts.push(Cut { ring: ring(span, from, p.edge), bottom: top, top: Plane::flat(p.z) });
             }
         }
     }

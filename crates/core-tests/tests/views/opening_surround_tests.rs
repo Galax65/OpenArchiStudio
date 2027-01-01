@@ -293,6 +293,8 @@ fn what_no_surround_can_be_is_refused() {
         json!({"lintel": {"material": "Test concrete", "height": 200, "bearing": 200, "depth": 0}}),
         json!({"colour": 3}),
         json!({"head": 3}),
+        json!({"inner_reveal": {"widen": -1}}),
+        json!({"inner_reveal": {"widen": 50, "shape": "round"}}),
         json!({"outer_sill": {"thickness": 0}}),
         json!({"outer_sill": {"thickness": 30, "slope": 101}}),
         json!({"inner_sill": {"thickness": 30, "overhang": -1}}),
@@ -360,7 +362,9 @@ fn turned_layers_displace_the_core_and_export_at_their_actual_thickness() {
     let (mut s, w, o) = turned();
     change(&mut s, json!({"head":true,"sill_return":true}));
     let body = surround::body(&s.model, w).unwrap();
-    assert!((body.volume() - (6000. * 3000. - 1200. * 1500.) * 410.).abs() < 1.0, "{}", body.volume());
+    // Inside, from behind the frame, the opening goes up 30 more to the lintel.
+    let raised = 1200. * 30. * 160.;
+    assert!((body.volume() - (6000. * 3000. - 1200. * 1500.) * 410. + raised).abs() < 1.0, "{}", body.volume());
     let result = takeoff::eval(&s.model, &takeoff::Takeoff { by: takeoff::By::Layer, ..Default::default() }).unwrap();
     let row = |name: &str, t: f64| result.rows.iter().find(|r| r.material == name && r.thickness == Some(t)).unwrap();
     assert!(row("Test render", 20.).area_m2.unwrap() > 16.2);
@@ -381,18 +385,25 @@ fn turned_layers_displace_the_core_and_export_at_their_actual_thickness() {
 }
 
 #[test]
-fn the_layers_turn_under_the_head_and_the_lintel_stands_on_them() {
+fn the_lintel_lies_level_on_the_returns_and_the_inside_goes_up_to_it() {
     let (mut s, w, _) = turned();
     change(&mut s, json!({"head": true}));
     for (x, y, z, what) in [
-        // From outside render 20 and wool 30, then the lintel; from inside plaster 20 and the lintel.
+        // From outside render 20 and wool 30, then the lintel, over the whole frame.
         (3000.3, 30.7, 2410.0, "Test render"),
         (3000.3, 30.7, 2435.0, "Test wool"),
         (3000.3, 30.7, 2460.0, "Test concrete"),
-        (3000.3, -50.7, 2410.0, "Test plaster"),
-        (3000.3, -50.7, 2430.0, "Test concrete"),
-        (3000.3, -50.7, 2615.0, "Test concrete"),
-        (3000.3, -50.7, 2625.0, "Test block"),
+        (3000.3, -20.7, 2435.0, "Test wool"),
+        (3000.3, -20.7, 2455.0, "Test concrete"),
+        // Inside it is open 30 higher, plastered up to the lintel's level underside and down the back of the frame.
+        (3000.3, -50.7, 2435.0, "Test plaster"),
+        (3000.3, -150.7, 2435.0, "Test plaster"),
+        (3000.3, -50.7, 2455.0, "Test concrete"),
+        (3000.3, -50.7, 2645.0, "Test concrete"),
+        (3000.3, -50.7, 2655.0, "Test block"),
+        (3000.3, -35.7, 2410.0, "Test plaster"),
+        (2390.3, -100.7, 2420.0, "Test plaster"),
+        (2370.3, -100.7, 2440.0, "Test block"),
         // The corner is whole: each layer goes round it.
         (2390.3, 30.7, 2410.0, "Test render"),
         (2365.3, 30.7, 2410.0, "Test wool"),
@@ -401,6 +412,9 @@ fn the_layers_turn_under_the_head_and_the_lintel_stands_on_them() {
         (3000.3, 100.7, 2500.0, "Test wool"),
     ] {
         assert_eq!(solid_at(&s, x, y, z), [what], "{x} {y} {z}");
+    }
+    for (y, z) in [(-50.7, 2425.0), (-195.7, 2425.0), (-100.7, 2405.0)] {
+        assert!(solid_at(&s, 3000.3, y, z).is_empty(), "{y} {z}: open");
     }
     for z in [2405.0, 2430.0, 2460.0] {
         let k = cut(&s, w, z).unwrap();
@@ -427,8 +441,10 @@ fn the_sills_stand_in_a_recess_of_the_wall() {
         }
         let sill = |m: &str, over: f64, sides: f64, slope: f64| json!({"material": m, "thickness": 30, "overhang": over, "sides": sides, "slope": slope});
         change(&mut s, json!({"outer_sill": sill("Test concrete", 40.0, 50.0, 10.0), "inner_sill": sill("Test block", 25.0, 0.0, 0.0)}));
-        let [lo, _] = surround::frame(&s.model, s.model.elements.get(o).unwrap()).unwrap();
-        let drop = (200.0 - lo) * 0.1;
+        // With no object the leaf is a panel of 50 in the middle. The outer sill is level under the frame, and slopes from there.
+        let [lo, hi] = surround::frame(&s.model, s.model.elements.get(o).unwrap()).unwrap();
+        let (lo, hi) = if object { (lo, hi) } else { (lo - 25.0, hi + 25.0) };
+        let drop = (200.0 - hi) * 0.1;
         for (x, y, z, wall, window) in [
             // Outside: in the wall, past its face, past a jamb; over its slope and under it.
             (3000.3, 200.3, 885.0 - drop, None, Some("Test concrete")),
@@ -436,8 +452,13 @@ fn the_sills_stand_in_a_recess_of_the_wall() {
             (3000.3, 250.3, 880.0 - drop, None, None),
             (2360.3, 200.3, 885.0 - drop, None, Some("Test concrete")),
             (2340.3, 200.3, 885.0 - drop, Some("Test render"), None),
-            (3000.3, 200.3, 895.0, None, None),
+            (3000.3, 200.3, 900.0 - drop / 2.0, None, None),
             (3000.3, 200.3, 850.0 - drop, Some("Test render"), None),
+            (3000.3, hi - 5.3, 898.0, None, Some("Test concrete")),
+            (3000.3, hi - 5.3, 867.0, Some(if object { "Test wool" } else { "Test block" }), None),
+            // The two don't meet: under the frame the insulation parts them.
+            (3000.3, lo + 5.3, 885.0, Some("Test wool"), None),
+            (3000.3, lo + 5.3, 865.0, Some(if object { "Test wool" } else { "Test block" }), None),
             // Inside, as deep as the frame.
             (3000.3, lo - 5.3, 885.0, None, Some("Test block")),
             (3000.3, -220.3, 885.0, None, Some("Test block")),
@@ -480,6 +501,104 @@ fn a_fixed_hole_leaves_the_window_the_smaller() {
         change(&mut s, json!({"outside": {"layers": 1, "thicknesses": [700]}}));
         assert_eq!(size(&s), [1200.0, 1500.0, 1200.0, 1500.0]);
     }
+}
+
+#[test]
+fn the_jambs_widen_inside_little_by_little_or_at_once() {
+    // The panel in the middle stands from -25 to 25 and the inside face is at -205: 180 to widen in.
+    for (shape, object) in [("splayed", false), ("straight", false), ("splayed", true), ("straight", true)] {
+        let (mut s, w, o) = turned();
+        if object {
+            framed_object(&mut s);
+            run(&mut s, "modify", json!({"id": o, "object": "Framed", "variant": "A", "surround": "S"}));
+        }
+        change(&mut s, json!({"head": true, "inner_reveal": {"widen": 90, "shape": shape}}));
+        let [lo, _] = surround::frame(&s.model, s.model.elements.get(o).unwrap()).unwrap();
+        let near = if object { lo } else { lo - 25.0 };
+        let straight = shape == "straight";
+        // The opening's side at `y`.
+        let side = |y: f64| 2400.0 - if straight { 90.0 } else { 90.0 * (near - y) / (near + 205.0) };
+        for z in [1000.0, 1500.3, 2390.0] {
+            for y in [near - 30.3, -120.3, -180.3, -203.3] {
+                let x = side(y);
+                assert!(solid_at(&s, x + 3.0, y, z).is_empty(), "{shape} {object}: open at {y} {z}");
+                assert_eq!(solid_at(&s, x - 5.0, y, z), ["Test plaster"], "{shape} {object}: {y} {z}");
+                let x = 6000.0 - x;
+                assert!(solid_at(&s, x - 3.0, y, z).is_empty(), "{shape} {object}: open at {y} {z}, the other side");
+                assert_eq!(solid_at(&s, x + 5.0, y, z), ["Test plaster"], "{shape} {object}: {y} {z}, the other side");
+            }
+            // Behind the frame, and outside it, it is as wide as the window.
+            assert_eq!(solid_at(&s, 2395.0, near + 5.3, z).len(), 1);
+            assert!(solid_at(&s, 2403.0, near + 5.3, z).is_empty());
+        }
+        if straight {
+            assert_eq!(solid_at(&s, 2350.0, near - 10.3, 1500.3), ["Test plaster"], "square behind the frame");
+        }
+        // Nothing stands twice, nor is missing, round the opening and under its lintel.
+        for z in [1500.0, 2405.0, 2425.0, 2440.0, 2470.0] {
+            let k = cut(&s, w, z).unwrap();
+            for x in (2100..3900).step_by(23) {
+                for y in (-200..200).step_by(17) {
+                    let (x, y) = (f64::from(x) + 0.3, f64::from(y) + 0.7);
+                    assert_eq!(at(&k, x, y).len(), 1, "{shape} {object} {z}: {x} {y}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn each_edge_turns_or_not_with_a_reveal_and_sills() {
+    let sill = json!({"material": "Test concrete", "thickness": 30});
+    for shape in ["splayed", "straight"] {
+        for (omit, head, bottom) in [(true, true, true), (true, false, true), (false, false, true), (true, true, false)] {
+            let (mut s, w, _) = turned();
+            change(&mut s, json!({"omit_jambs": omit, "head": head, "sill_return": bottom, "inner_reveal": {"widen": 90, "shape": shape}}));
+            for z in [870.0, 885.0, 1500.0, 2405.0, 2425.0, 2440.0] {
+                // None where nothing turns at this height: the wall's plain layers.
+                let Some(k) = cut(&s, w, z) else { continue };
+                for x in (2100..3900).step_by(23) {
+                    for y in (-200..200).step_by(17) {
+                        let (x, y) = (f64::from(x) + 0.3, f64::from(y) + 0.7);
+                        assert_eq!(at(&k, x, y).len(), 1, "{shape} {omit} {head} {bottom} {z}: {x} {y}");
+                    }
+                }
+            }
+            // The core comes up to the opening at a side left plain, and the render goes under it where it turns there.
+            assert_eq!(solid_at(&s, 2395.0, 60.3, 1500.3), [if omit { "Test block" } else { "Test render" }]);
+            assert_eq!(solid_at(&s, 3000.3, 60.3, 890.3), [if bottom { "Test render" } else { "Test block" }]);
+            change(&mut s, json!({"outer_sill": sill, "inner_sill": sill}));
+            assert!(solid_at(&s, 3000.3, 60.3, 890.3).is_empty(), "the sill's place is its own");
+            assert_eq!(solid_at(&s, 3000.3, -10.3, 890.3), ["Test wool"], "what parts the sills");
+        }
+    }
+}
+
+#[test]
+fn quantities_follow_the_shape_of_the_opening() {
+    let (mut s, w, _) = turned();
+    let volume = |s: &Session| surround::body(&s.model, w).unwrap().volume();
+    change(&mut s, json!({"head": false}));
+    let plain = volume(&s);
+    // 180 from behind the frame to the inside face, both sides; straight, less the plaster's own 20 behind the frame.
+    change(&mut s, json!({"inner_reveal": {"widen": 90}}));
+    assert!((plain - volume(&s) - 90.0 * 180.0 * 1500.0).abs() < 1.0);
+    change(&mut s, json!({"inner_reveal": {"widen": 90, "shape": "straight"}}));
+    assert!((plain - volume(&s) - 2.0 * 90.0 * 160.0 * 1500.0).abs() < 1.0);
+    // The outer sill is in from the frame's middle, level under the frame; the inner one from behind the frame.
+    let sill = |slope: f64| json!({"material": "Test concrete", "thickness": 30, "slope": slope});
+    change(&mut s, json!({"inner_reveal": null, "outer_sill": sill(0.0), "inner_sill": sill(0.0)}));
+    assert!((plain - volume(&s) - 1200.0 * 30.0 * (205.0 + 180.0)).abs() < 1.0);
+    change(&mut s, json!({"outer_sill": sill(10.0)}));
+    let wedge = 1200.0 * 180.0 * 18.0 / 2.0;
+    assert!((plain - volume(&s) - 1200.0 * 30.0 * (205.0 + 180.0) - wedge).abs() < 1.0);
+}
+
+#[test]
+fn a_reveal_too_wide_for_its_wall_is_left_out() {
+    let (mut s, _, o) = turned();
+    change(&mut s, json!({"inner_reveal": {"widen": 1e6}}));
+    assert_eq!(surround::widened(&s.model, s.model.elements.get(o).unwrap()), 0.0);
 }
 
 #[test]
@@ -555,6 +674,7 @@ fn a_plan_a_section_and_the_3d_view_are_brought_up_to_date() {
         ("opening_surround", json!({"category": "window", "type": "W", "surround": "S"})),
         ("type", json!({"category": "opening surround", "name": "S", "head": true, "fixed_hole": true})),
         ("type", json!({"category": "opening surround", "name": "S", "outer_sill": {"thickness": 30, "overhang": 40, "slope": 5}})),
+        ("type", json!({"category": "opening surround", "name": "S", "inner_reveal": {"widen": 60}})),
         ("modify", json!({"id": o, "frame_offset": 20})),
         ("modify", json!({"id": o, "surround": null})),
     ] {

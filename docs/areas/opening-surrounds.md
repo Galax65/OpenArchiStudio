@@ -14,13 +14,23 @@ under its head, the lintel over it and the sills under it. Archicad turns a comp
   core steps back by the returns, so the masonry's hole is the larger. `surround::around` gives upright boxes along the wall, and
   `walls::run_on` carves them out of the wall's layers after the joins, at every height. Plans, sections, the 3D view and a section
   box's faces read only that. A lintel's layer is numbered after the type's own: read layers with `surround::layers`, not
-  `Model::type_layers`, wherever a place comes from `run_on`. A turned layer's pattern runs across the wall (`Skins::turned`).
-- **The head.** With `head` the layers go round the top as round the jambs, each layer's corner whole. The lintel then stands on the
-  thinner of the returns, and the thicker is cut into it, as into the core at the jambs; its `height` is from there.
-- **The sills**, `outer_sill` and `inner_sill`, are solids of the door or the window (`surround::sills`), from the frame's inner side
-  out and in: material, thickness, overhang past the wall's face, sides into the jambs and slope. Their top is the opening's bottom
-  by the frame, in either way of giving the size. The wall is cut where they stand (`surround::cuts`, which every wall body reads in
-  place of `Model::opening_voids`), so its volume is the less. A plan shows their edges past the wall.
+  `Model::type_layers`, wherever a place comes from `run_on`. A turned layer's pattern runs across the wall (`Skins::turned`), and shows
+  at every scale the layer's own does, however thin it is there.
+- **The head.** With `head` the layers go round the top as round the jambs, each layer's corner whole. A lintel is then whole and
+  level on the thicker of the returns, which go over the whole frame; on the other side, the inside as a rule, the opening goes up
+  to the lintel from behind the frame, its own returns under it and down the back of the frame (`surround::turning`).
+- **The reveal.** `inner_reveal` widens the opening inside, each side by `widen` at the interior face: `splayed`, little by little
+  from the frame, or `straight`, at once behind it. The inside's layers follow it, and the inner sill is as wide. One that would
+  pass the wall's end is left out.
+- **What is open** of the wall, where it isn't the hole alone, is `surround::voids`, which plans read in place of
+  `Model::opening_voids`.
+- **The sills**, `outer_sill` and `inner_sill`, are solids of the door or the window (`surround::sills`), the outer from the
+  middle of the frame out and the inner from its inner side in, so neither goes through the wall. Between them, under the frame,
+  is the innermost of the layers that turn from outside, the insulation as a rule. Each has a material, a thickness, an overhang
+  past the wall's face, sides into the jambs and slope, which starts past the frame. Their top is the opening's bottom by the
+  frame, in either way of giving the size. The wall is cut where they stand (`surround::cuts`, which every wall body reads in
+  place of `Model::opening_voids`), so its volume is the less. A plan shows their edges past the wall, whose face they cover,
+  and a section their material.
 - **The size.** As it starts, the size of the door or the window is the opening's, and the masonry's hole is the larger. With
   `fixed_hole` it is the hole's, and the opening is the smaller by the returns: `Model::opening_type`, its object's forms, schedules
   and IFC all have it smaller (`Model::fitted`, which seeds the object's Width and Height), and `Model::opening_nominal` is the size
