@@ -450,6 +450,28 @@ fn master_fields_preserve_literal_separators_and_only_join_inside_tokens() {
     }
 }
 
+// Text boxes on a master may hold whole paragraphs. A native title block
+// limits each symbol independently. Keep the line breaks and all characters
+// of a literal note even if a single source line exceeds that limit.
+fn master_lines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    for mut line in text.split('\n') {
+        while let Some((at, _)) = line.char_indices().nth(openarchistudio_core::model::MAX_TEXT) {
+            lines.push(&line[..at]);
+            line = &line[at..];
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+#[test]
+fn long_master_notes_keep_unicode_and_blank_lines() {
+    let first = "Ж".repeat(openarchistudio_core::model::MAX_TEXT);
+    let note = format!("{first}中\n\nLast");
+    assert_eq!(master_lines(&note), [first.as_str(), "中", "", "Last"]);
+}
+
 impl Project<'_> {
     /// The lettering of `t`, which is its own: a text of the file has no type to be of.
     fn lettering(&mut self, t: &TextBox) -> Result<TextType> {
@@ -534,6 +556,37 @@ impl Project<'_> {
                     label["letter_spacing"] = json!(spacing);
                 }
             }
+        }
+        if label["value"].as_str().is_some_and(|s| s.chars().count() > openarchistudio_core::model::MAX_TEXT) {
+            // Never break a parameter expression in the middle of a field.
+            require(!t.text.contains(['{', '}']) && master_fields(t.text.trim()).is_none(), "oversized master field")?;
+            let lines = master_lines(&t.text);
+            require(lines.len() <= openarchistudio_core::object::MAX_SYMBOLS.saturating_sub(symbols.len()), "master text line count")?;
+            let pitch = t.height / lines.len() as f64;
+            let centre = (lines.len() - 1) as f64 * 0.5;
+            let seed = openarchistudio_core::import::seed(&id.to_be_bytes());
+            let mut first = true;
+            let mut plain = style.clone();
+            plain.border = false;
+            plain.border_size = None;
+            let name = named(types, &format!("{} {}", t.font, t.size), &plain);
+            require(types.len() <= openarchistudio_core::object::MAX_TEXT_TYPES, "text types limit")?;
+            for (i, text) in lines.into_iter().enumerate() {
+                if text.trim().is_empty() {
+                    continue;
+                }
+                let offset = (centre - i as f64) * pitch;
+                let guid = if first { native_guid(id) } else { openarchistudio_core::ids::Guid::seeded(seed, i as u64) };
+                first = false;
+                let angle = t.angle.to_degrees();
+                let align = ["left", "center", "right"][t.justify];
+                symbols.push(json!({"text":{"at":[x-offset*sin,y+offset*cos],"height":t.size,"angle":angle,"align":align,"valign":"middle","text_type":name,"value":text},"guid":guid}));
+                if let Some(n) = t.pen {
+                    self.session.model_mut().pen_sets.numbers.insert(guid, n);
+                }
+            }
+            self.report.partial(id, "master note split across text symbols");
+            return Ok(());
         }
         symbols.push(json!({"text":label,"guid":native_guid(id)}));
         if let Some(n) = t.pen {

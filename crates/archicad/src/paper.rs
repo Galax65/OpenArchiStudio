@@ -1,6 +1,35 @@
 //! Native title blocks, layouts and placed views.
 use super::*;
 
+// A browser path must be unambiguous after both trimming and shortening.
+// Count characters, not UTF-8 bytes, and reserve space for the suffix.
+pub(super) fn folder_label(source: &str, mut taken: impl FnMut(&str) -> bool) -> String {
+    let base = source.trim().replace('/', "∕");
+    let mut suffix = String::new();
+    let mut index = 1;
+    loop {
+        let room = openarchistudio_core::browser::MAX_NAME - suffix.len();
+        let prefix: String = base.chars().take(room).collect();
+        let name = format!("{}{suffix}", prefix.trim_end());
+        if !taken(&name) {
+            return name;
+        }
+        index += 1;
+        suffix = format!(" ({index})");
+    }
+}
+
+#[test]
+fn folder_labels_keep_their_suffix_beyond_the_browser_limit() {
+    let stem = "界".repeat(openarchistudio_core::browser::MAX_NAME);
+    let first = folder_label(&format!("  {stem} A"), |_| false);
+    let second = folder_label(&format!("{stem} B"), |name| name == first);
+    assert_eq!(first, stem);
+    assert_eq!(second.chars().count(), openarchistudio_core::browser::MAX_NAME);
+    assert!(second.ends_with(" (2)"));
+    assert_eq!(folder_label("  A/B  ", |_| false), "A∕B");
+}
+
 fn point(v: Data<'_>, at: usize) -> Result<[f64; 2]> {
     let p = v.point::<2>(at)?;
     require(p.iter().all(|x| x.abs() < 20000.), "drawing extent")?;
@@ -76,18 +105,14 @@ impl BookOrder {
                 let code = node.text(at)?;
                 let name = node.text(at + 7 + 2 * node.int(at)?)?;
                 let label = if name.is_empty() { code.clone() } else { name };
-                let base = label.trim().replace('/', "∕");
-                if base.is_empty() {
+                if label.trim().is_empty() {
                     continue;
                 }
                 // The native browser addresses a folder by its path, even
                 // when the source has distinct nodes with identical names.
-                let mut label = base.clone();
-                let mut suffix = 1;
-                while self.folders.iter().any(|(name, parent, ..)| parent.as_deref() == folder && name == &label) {
-                    suffix += 1;
-                    label = format!("{base} ({suffix})");
-                }
+                let label = folder_label(&label, |candidate| {
+                    self.folders.iter().any(|(name, parent, ..)| parent.as_deref() == folder && name == candidate)
+                });
                 let path = folder.map_or_else(|| label.clone(), |p| format!("{p}/{label}"));
                 self.folders.push((label, folder.map(str::to_owned), child, code));
                 self.visit(db, child, Some(&path), depth + 1)?;

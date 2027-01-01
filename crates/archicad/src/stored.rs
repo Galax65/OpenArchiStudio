@@ -1,14 +1,14 @@
 //! Source files embedded inside a placed drawing's compressed display data.
 //! Do not look up the external path or execute any display instructions.
 use super::*;
-use flate2::read::ZlibDecoder;
+use flate2::{Decompress, FlushDecompress, Status};
 use openarchistudio_core::{
     geom::P2,
     model::{Element, PlacedImage},
     pdf_in::PdfDoc,
     texture::{MAX_PLACED_SIDE, Picture},
 };
-use std::io::Read;
+use std::borrow::Cow;
 
 struct Asset {
     picture: String,
@@ -28,7 +28,19 @@ impl Stored {
         Ok(Self { assets: HashMap::new(), budget })
     }
 
-    fn inflate(&mut self, v: Data<'_>, progress: &Progress) -> Result<Vec<u8>> {
+    fn payload<'a>(&mut self, v: Data<'a>, progress: &Progress) -> Result<Cow<'a, [u8]>> {
+        let revision = v.short(42)?;
+        if matches!(revision, 2 | 3) {
+            // These records have no clip directory. Stay inside the first
+            // sized field, excluding the following references and previews.
+            require(v.byte(44)? == 1, "drawing data version")?;
+            let record = Data(v.bytes(39, v.int(35)?)?);
+            if revision == 2 {
+                require(record.short(30)? == 0x204, "drawing data header")?;
+                return Ok(Cow::Borrowed(record.bytes(30, 6 + record.int(32)?)?));
+            }
+            return self.inflate(record, 22, revision, progress).map(Cow::Owned);
+        }
         let n = v.int(69)?;
         require(n <= v.0.len().saturating_sub(73) / 6, "drawing clip count")?;
         let mut i = 73;
@@ -40,34 +52,105 @@ impl Stored {
             v.bytes(i + 6, len)?;
             i += 6 + len;
         }
-        let size = v.int(i)?.checked_sub(i - 47).ok_or("drawing size")?;
+        self.inflate(v, i, revision, progress).map(Cow::Owned)
+    }
+
+    fn inflate(&mut self, v: Data<'_>, i: usize, revision: usize, progress: &Progress) -> Result<Vec<u8>> {
+        let prefix = if revision == 3 { 0 } else { i - 47 };
+        let size = v.int(i)?.checked_sub(prefix).ok_or("drawing size")?;
         require(v.byte(i + 8)? == 1, "unsupported drawing compression")?;
         let packed = v.bytes(i + 13, v.int(i + 9)?)?;
         // DEFLATE can encode at most 258 bytes per length/distance pair
         // (at least two bits). Do not allocate the declared size up front.
-        require(size <= packed.len().saturating_mul(1032), "impossible drawing expansion")?;
-        let mut stream = ZlibDecoder::new(packed);
+        let limit = packed.len().saturating_mul(1032);
+        require(size <= limit, "impossible drawing expansion")?;
+        // The older display list can extend beyond its nominal byte count.
+        // Bound this variation to one page and check the complete zlib stream.
+        // A sized 0x206 inner record instead adds exactly four bytes.
+        let extra = match revision {
+            3 => 65536,
+            0x304 => 4,
+            _ => 0,
+        };
+        let ceiling = size.saturating_add(extra).min(limit);
+        let mut stream = Decompress::new(true);
         let mut decoded = Vec::new();
         let mut page = [0u8; 65536];
         loop {
             self.budget.check()?;
             progress.check()?;
-            let n = stream.read(&mut page).map_err(|e| format!("drawing compression {e}"))?;
-            if n == 0 {
-                break;
-            }
-            require(n <= size.saturating_sub(decoded.len()), "drawing overflow")?;
+            let before = stream.total_in() as usize;
+            let status =
+                stream.decompress(&packed[before..], &mut page, FlushDecompress::None).map_err(|e| format!("drawing compression {e}"))?;
+            let n = stream.total_out() as usize - decoded.len();
+            require(n <= ceiling.saturating_sub(decoded.len()), "drawing overflow")?;
             if decoded.capacity() - decoded.len() < n {
-                let more = (size - decoded.len()).min(decoded.len().max(page.len()));
+                let more = (ceiling - decoded.len()).min(decoded.len().max(page.len()));
                 let more = more.min(self.budget.left().unwrap_or(u64::MAX).min(usize::MAX as u64) as usize);
                 require(more >= n, "drawing memory budget")?;
                 decoded.try_reserve_exact(more).map_err(|e| e.to_string())?;
             }
             decoded.extend_from_slice(&page[..n]);
+            if status == Status::StreamEnd {
+                break;
+            }
+            require(n != 0 || stream.total_in() as usize > before, "truncated drawing stream")?;
         }
-        require(decoded.len() == size, "truncated drawing")?;
+        let body = Data(&decoded);
+        match revision {
+            3 => require(decoded.len() >= size && body.short(0)? == 5, "earlier drawing length")?,
+            0x304 if decoded.len() != size => {
+                require(decoded.len() == size + 4 && body.short(0)? == 0x206 && body.int(2)? + 6 == decoded.len(), "sized drawing length")?;
+            }
+            _ => require(decoded.len() == size, "truncated drawing")?,
+        }
         Ok(decoded)
     }
+}
+
+#[test]
+fn drawing_payload_respects_the_inner_length_and_record_boundary() {
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
+    let mut stored = Stored::new().unwrap();
+    let progress = Progress::new();
+    let compressed = |revision: u16, body: &[u8], size: u32| {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(body).unwrap();
+        let packed = encoder.finish().unwrap();
+        let mut bytes = vec![0; if revision == 3 { 61 } else { 73 }];
+        bytes[42..44].copy_from_slice(&revision.to_le_bytes());
+        if revision == 3 {
+            bytes[44] = 1;
+        }
+        bytes.extend(size.to_le_bytes());
+        bytes.extend([0, 0, 0, 0, 1]);
+        bytes.extend((packed.len() as u32).to_le_bytes());
+        bytes.extend(packed);
+        let n = (bytes.len() - 39) as u32;
+        bytes[35..39].copy_from_slice(&n.to_le_bytes());
+        bytes
+    };
+    let mut note = [6, 2, 4, 0, 0, 0, 1, 2, 3, 4];
+    let mut bytes = compressed(0x304, &note, 32);
+    assert_eq!(stored.payload(Data(&bytes), &progress).unwrap().as_ref(), note);
+    bytes.pop();
+    assert!(stored.payload(Data(&bytes), &progress).is_err());
+    note[2] = 5;
+    assert!(stored.payload(Data(&compressed(0x304, &note, 32)), &progress).is_err());
+    let legacy = [5, 0, 1, 2, 3, 4];
+    let mut bytes = compressed(3, &legacy, 4);
+    assert_eq!(stored.payload(Data(&bytes), &progress).unwrap().as_ref(), legacy);
+    bytes[35] -= 1;
+    assert!(stored.payload(Data(&bytes), &progress).is_err());
+    let mut raw = vec![0; 69];
+    raw[35] = 38;
+    raw[42] = 2;
+    raw[44] = 1;
+    raw.extend([4, 2, 2, 0, 0, 0, 10, 11, 99]);
+    assert_eq!(stored.payload(Data(&raw), &progress).unwrap().as_ref(), &raw[69..77]);
+    raw[71] = 3;
+    assert!(stored.payload(Data(&raw), &progress).is_err());
 }
 
 // A length-prefixed source follows a variable style table. Check signatures,
@@ -121,7 +204,7 @@ fn source_path(v: Data<'_>, id: Id, pdf: bool) -> Result<String> {
 
 impl Project<'_> {
     fn load_asset(&mut self, stored: &mut Stored, key: Id) -> Result<Asset> {
-        let data = stored.inflate(self.db.get(key), self.progress)?;
+        let data = stored.payload(self.db.get(key), self.progress)?;
         let (file, bounds) = source(Data(&data), self.progress)?;
         let title = format!("Drawing {:08x}", key >> 96);
         let (pic, doc) = if file.starts_with(b"%PDF-") {

@@ -1977,12 +1977,11 @@ impl Project<'_> {
                 sources.push(data);
             }
             if !rows.is_empty() && !folder.trim().is_empty() {
-                let name: String = folder.replace('/', "∕").chars().take(openarchistudio_core::model::MAX_TEXT).collect();
-                if labels.insert(name.clone()) {
-                    let mut group = Folder::new(&name);
-                    group.items = rows;
-                    folders.push(group);
-                }
+                let name = paper::folder_label(&folder, |candidate| labels.contains(candidate));
+                let mut group = Folder::new(&name);
+                labels.insert(name);
+                group.items = rows;
+                folders.push(group);
             }
         }
         let m = self.session.model_mut();
