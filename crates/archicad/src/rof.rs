@@ -1,4 +1,4 @@
-//! Archicad 27 and 30 ROF FDB containers. All offsets are relative to a checked
+//! Archicad ROF FDB containers. All offsets are relative to a checked
 //! block. Never follow references outside the file or execute library code.
 //! Format notes: https://www.innerscene.com/tools/pln-file-format
 //! QuickLZ level 1: https://github.com/ReSpeak/quicklz/blob/master/Format.md
@@ -77,6 +77,7 @@ fn quicklz(src: Data<'_>, limit: usize, out: &mut Vec<u8>) -> Result<usize> {
         out.extend_from_slice(src.bytes(pos, size)?);
         return Ok(packed);
     }
+    let header = pos;
     let mut last = [usize::MAX; 4096];
     let mut cursor = out.len();
     let end = cursor + size;
@@ -100,8 +101,12 @@ fn quicklz(src: Data<'_>, limit: usize, out: &mut Vec<u8>) -> Result<usize> {
             }
             let base = last[token >> 4];
             require(base < start && (3..=end - start).contains(&n), "QuickLZ reference")?;
-            for i in base..base + n {
-                out.push(out[i]);
+            if base + n <= start {
+                out.extend_from_within(base..base + n);
+            } else {
+                for i in base..base + n {
+                    out.push(out[i]);
+                }
             }
         } else {
             out.push(src.byte(pos)? as u8);
@@ -117,8 +122,26 @@ fn quicklz(src: Data<'_>, limit: usize, out: &mut Vec<u8>) -> Result<usize> {
             cursor = out.len();
         }
     }
-    require(pos == packed, "QuickLZ length")?;
-    Ok(pos)
+    // QuickLZ pads the compressed body to at least nine bytes. A tiny
+    // final chunk still occupies that space in the enclosing record.
+    require(pos == packed || (pos < packed && packed == header + 9), "QuickLZ length")?;
+    Ok(packed)
+}
+
+#[test]
+fn short_compressed_tail_consumes_its_padding_only() {
+    let mut out = vec![12];
+    let chunk = [0x45, 12, 3, 0, 0, 0, 128, 11, 22, 33, 99, 88, 0x44, 4, 1, 44];
+    let next = quicklz(Data(&chunk), 4, &mut out).unwrap();
+    assert_eq!(next, 12);
+    quicklz(Data(&chunk[next..]), 1, &mut out).unwrap();
+    assert_eq!(out, [12, 11, 22, 33, 44]);
+    for bad in [11, 13] {
+        let mut bytes = chunk;
+        bytes[1] = bad;
+        assert!(quicklz(Data(&bytes), 3, &mut Vec::new()).is_err());
+    }
+    assert!(quicklz(Data(&chunk[..11]), 3, &mut Vec::new()).is_err());
 }
 
 // Large resources can span many chunks. Check actual headroom before

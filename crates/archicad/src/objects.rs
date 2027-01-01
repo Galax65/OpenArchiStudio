@@ -18,6 +18,10 @@ pub(super) const MAX_ROW_CHAIRS: usize = 32;
 // its local insertion point. Normalize the reflection before comparing anchors.
 type Anchors = HashMap<(Id, Id, bool), Option<[i8; 2]>>;
 
+fn placement_at(db: &Records, v: Data<'_>) -> Result<usize> {
+    earlier::Layout::read(db).map_or(Ok(129), |layout| layout.object_at(v))
+}
+
 pub(super) fn bounds_record(v: Data<'_>, x: f64, y: f64) -> Result<[f64; 4]> {
     let [l, r, b, t] = [v.number(48)?, v.number(56)?, v.number(64)?, v.number(72)?];
     require((v.number(114)? - x).hypot(v.number(122)? - y) < 0.0001 && l < r && b < t, "component footprint")?;
@@ -32,12 +36,13 @@ fn anchors(db: &Records) -> Anchors {
         let v = db.get(id);
         let sample = || -> Result<_> {
             let part = db.one(v, "part")?;
-            let [x, y, a, w, d] = [v.number(129)?, v.number(137)?, v.number(145)?, v.number(161)?, v.number(169)?];
+            let at = placement_at(db, v)?;
+            let [x, y, a, w, d] = [v.number(at)?, v.number(at + 8)?, v.number(at + 16)?, v.number(at + 32)?, v.number(at + 40)?];
             let [l, r, b, t] = bounds_record(db.one(v, "bounds")?, x, y)?;
             let (dx, dy) = ((l + r) * 0.5 - x, (b + t) * 0.5 - y);
             let half =
                 |x: f64| -> Option<i8> { (x.is_finite() && x.abs() < 1.001 && (x - x.round()).abs() < 1e-6).then_some(x.round() as i8) };
-            let sign = if v.byte(124)? == 0 { 1. } else { -1. };
+            let sign = if v.byte(at - 5)? == 0 { 1. } else { -1. };
             let u = half(2. * sign * (dx * a.cos() + dy * a.sin()) / if w.abs() < 1e-8 { d } else { w });
             let v = half(2. * (dy * a.cos() - dx * a.sin()) / d);
             Ok((anchor_id(part, w)?, u.zip(v).map(|(x, y)| [x, y])))
@@ -315,7 +320,9 @@ impl Project<'_> {
         let horizontal = cylinder && p.get("dist_x") > 0.001 && p.get("zzyzx") == 0.;
         let placement = || -> Result<_> {
             let level = self.databases.get(&db.link(v, "database")?).ok_or("not a model storey")?;
-            let [x, y, a, z, w, mut d] = [v.number(129)?, v.number(137)?, v.number(145)?, v.number(153)?, v.number(161)?, v.number(169)?];
+            let at = placement_at(db, v)?;
+            let [x, y, a, z, w, mut d] =
+                [v.number(at)?, v.number(at + 8)?, v.number(at + 16)?, v.number(at + 24)?, v.number(at + 32)?, v.number(at + 40)?];
             let [l, r, b, t] = if db.many(v, "bounds").is_empty() {
                 let previous = known.get_or_init(|| anchors(db)).get(&anchor_id(db.get(part), w)?);
                 let [u, j] = match previous {
@@ -324,7 +331,7 @@ impl Project<'_> {
                 }
                 .ok_or("no verified insertion anchor")?;
                 let width = if w.abs() < 1e-8 { d } else { w };
-                let dx = f64::from(u) * width * if v.byte(124)? == 0 { 0.5 } else { -0.5 };
+                let dx = f64::from(u) * width * if v.byte(at - 5)? == 0 { 0.5 } else { -0.5 };
                 let dy = f64::from(j) * d * 0.5;
                 let (s, c) = a.sin_cos();
                 let (cx, cy) = (x + dx * c - dy * s, y + dx * s + dy * c);
@@ -341,7 +348,7 @@ impl Project<'_> {
                 (w, p.first(&["fullheight", "zzyzx"], 0.))
             };
             require(w > 0.001 && w < 100. && d > 0.001 && d < 100. && h > 1. && h < 1e5, "component size")?;
-            let mirrored = v.byte(124)? != 0;
+            let mirrored = v.byte(at - 5)? != 0;
             let angle = (a.to_degrees() + if mirrored { 180. } else { 0. }).rem_euclid(360.);
             let lo = p.get("ac_bottomlevel");
             let mut offset = z * 1000. + if (p.get("ac_toplevel") - lo - h).abs() < 0.1 { lo } else { 0. };

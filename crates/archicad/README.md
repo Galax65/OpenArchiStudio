@@ -4,7 +4,9 @@ The [BIMCraft integration](../../docs/bimcraft.md) supplies shared geometry. Ope
 layer combinations and conversion to editable project elements. For a meaningful sheet comparison, install the source
 fonts before import and check the report for substitutions. A substitute can change text widths and anchor positions.
 
-OpenArchiStudio experimentally reads a subset of Archicad 27 and 30 project records offline. Choose **Open…** (Ctrl+O) and select a PLN or PLA to start a new unsaved project, or **File → Import PLN/PLA into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
+OpenArchiStudio reads a subset of Archicad project records offline. Choose **Open…** (Ctrl+O) and select a PLN or PLA to start a new unsaved project, or **File → Import PLN/PLA into Project** for one undoable insertion. Save a working copy as `.arch`. Both paths build a model in a private Rust session. The source file is read-only. No external reader, Archicad installation, script interpreter or CLI process is involved.
+
+Import is experimental. The reader selects field layouts by record revision. Earlier projects with length-prefixed storey rows have more limited support than the Archicad 27 and 30 layouts. It can recover storeys, straight walls, slab contours, hosted opening sizes, some objects, lines and layouts. Openings can use simplified geometry. Check the compatibility report for omissions before using a drawing or an IFC export. Earlier wall finishes, composites, view settings, annotations and sheet graphics may differ, and some structural classes are skipped.
 
 | Input | Supported | Limits |
 |---|---|---|

@@ -716,7 +716,7 @@ impl Project<'_> {
         Ok(())
     }
 
-    fn detail_line(&mut self, id: Id, view: openarchistudio_core::ids::Guid) {
+    pub(super) fn detail_line(&mut self, id: Id, view: openarchistudio_core::ids::Guid) {
         let result = (|| -> Result<()> {
             let data = self.db.get(id);
             let arc = self.db.is(id, "arc");
@@ -732,7 +732,7 @@ impl Project<'_> {
             let curve = if arc {
                 circular_arc(data)?
             } else {
-                let [x, y, a, b] = data.point(164)?;
+                let [x, y, a, b] = data.point(earlier::Layout::read(self.db).map_or(164, |l| l.line_at(false)))?;
                 openarchistudio_core::curves::Curve::line(P2(x, y), P2(a, b))
             };
             let pair = self.db.one(data, "line-marker").ok();

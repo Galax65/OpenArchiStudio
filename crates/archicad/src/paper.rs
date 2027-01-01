@@ -175,6 +175,8 @@ impl Project<'_> {
 
     pub(super) fn book(&mut self, mut ink: hatch::Ink) -> Result<()> {
         let db = self.db;
+        let layout = earlier::Layout::read(db);
+        let label = if layout == Some(earlier::Layout::Short) { 56 } else { 59 };
         let mut skipped = 0;
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
@@ -187,15 +189,24 @@ impl Project<'_> {
         for &id in db.ids("master") {
             self.progress.check()?;
             let v = db.get(id);
-            let name = v.text(59)?;
+            let mut name = v.text(label)?;
+            let base = name.clone();
+            let mut suffix = 1;
+            while self.session.model.browser.masters.contains_key(&name) {
+                suffix += 1;
+                name = format!("{base} ({suffix})");
+            }
             let mut symbols = Vec::new();
             self.paper_fills(id, &mut ink, Some(&mut symbols))?;
             let mut extent = [0.0_f64; 2];
             for kind in ["line", "border"] {
                 for ref_id in db.many(v, kind) {
                     let r = db.get(ref_id);
-                    let [x, y] = point(r, 164)?;
-                    let [a, b] = point(r, 180)?;
+                    let at = layout.map_or(164, |l| l.line_at(kind == "border"));
+                    let (Ok([x, y]), Ok([a, b])) = (point(r, at), point(r, at + 16)) else {
+                        self.report.skip(kind, ref_id, "drawing extent");
+                        continue;
+                    };
                     extent = [extent[0].max(x).max(a), extent[1].max(y).max(b)];
                     if kind == "line" {
                         let style = r.short(118).ok().and_then(|index| self.line_types.get(&index));
@@ -225,12 +236,7 @@ impl Project<'_> {
                 "object",
                 &json!({"category":"title_block","name":name,"types":{"Standard":{}},"parameters":[{"name":"Sheet Width","value":w},{"name":"Sheet Height","value":h}],"symbols":symbols,"text_types":types}),
             )?;
-            let mut master = name.clone();
-            let mut suffix = 1;
-            while self.session.model.browser.masters.contains_key(&master) {
-                suffix += 1;
-                master = format!("{name} ({suffix})");
-            }
+            let master = name.clone();
             construct(
                 &mut self.session,
                 "master_layout",
@@ -253,14 +259,28 @@ impl Project<'_> {
             masters.insert(id, master);
             self.progress.step(1);
         }
-        let order = BookOrder::read(db)?;
+        let order = match BookOrder::read(db) {
+            Ok(order) => order,
+            Err(reason) if layout.is_some() => {
+                let sheets = db
+                    .ids("layout")
+                    .iter()
+                    .map(|&id| {
+                        self.report.partial(id, &reason);
+                        (id, None)
+                    })
+                    .collect();
+                BookOrder { folders: Vec::new(), sheets, seen: HashSet::new() }
+            }
+            Err(reason) => return Err(reason),
+        };
         // A repeated number across two subsets is evidence of independent
         // numbering. Preserve the actual number in every view of the book.
         let mut assigned = HashMap::new();
         let mut independent = HashSet::new();
         for (id, folder) in &order.sheets {
             let v = db.get(*id);
-            let number = v.text(65 + 2 * v.int(59)?)?;
+            let number = v.text(label + 6 + 2 * v.int(label)?)?;
             if !number.is_empty()
                 && let Some(previous) = assigned.insert(number, folder)
                 && previous != folder
@@ -292,7 +312,7 @@ impl Project<'_> {
         let mut sheets = Vec::new();
         for (id, folder) in order.sheets {
             let v = db.get(id);
-            let source = v.text(65 + 2 * v.int(59)?)?;
+            let source = v.text(label + 6 + 2 * v.int(label)?)?;
             let mut number = if source.is_empty() { (sheets.len() + 1).to_string() } else { source.clone() };
             let mut n = 1;
             let scope = folder.as_ref().filter(|name| independent.contains(*name)).cloned();
@@ -314,7 +334,7 @@ impl Project<'_> {
             self.report.partial(id, "incomplete sheet graphics");
             openarchistudio_core::commands::sheet_with_guid(
                 &mut self.session,
-                &json!({"number":number,"name":v.text(59)?,"master":master,"subset":folder,"info":{}}),
+                &json!({"number":number,"name":v.text(label)?,"master":master,"subset":folder,"info":{}}),
                 Some(native_guid(id)),
             )?;
             // The master is shared. Its title block instance belongs to

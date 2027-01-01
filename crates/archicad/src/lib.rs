@@ -1,7 +1,8 @@
-//! Experimental, read-only import of the observed Archicad 27 and 30 project layouts.
+//! Experimental, read-only import of Archicad projects and archives.
 //! The decoder only produces data. Commands are chosen here and executed on a
 //! private session, never parsed from file text or run against the live model.
 mod content;
+mod earlier;
 mod embedded;
 mod hatch;
 mod layers;
@@ -453,62 +454,60 @@ fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64, usize)> {
     let thickness = v.mm(shift + 131)?;
     require(thickness > 0., "slab thickness")?;
     p["offset"] = json!(round(v.mm(shift + 114)? + v.mm(shift + 123)?));
-    let contour = |at: usize| -> Result<(Value, usize)> {
-        let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
-        require((4..=65536).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
-        require(arcs <= n, "slab arc count")?;
-        let points = at + 28;
-        let data = points + 16 * n;
-        let ends = data + if arcs > 0 { 16 * (arcs + 1) } else { 0 };
-        let mut sweeps = HashMap::new();
-        for i in 1..=arcs {
-            let p = data + i * 16;
-            let j = v.int(p)?;
-            let angle = v.number(p + 8)?.to_degrees();
-            require(
-                j > 0 && j < n && v.int(p + 4)? == j + 1 && angle.abs() < 360. && sweeps.insert(j, angle).is_none(),
-                "slab arc indices",
-            )?;
-        }
-        let mut start = v.int(ends)?;
-        require(start == 0 && v.int(ends + 4 * k)? == n, "contour limits")?;
-        let mut loops = Vec::new();
-        let mut sketch = Vec::<openarchistudio_core::sketch::SketchLine>::new();
-        for j in 1..=k {
-            let end = v.int(ends + 4 * j)?;
-            require(end >= start + 4 && end <= n, "slab contour")?;
-            let mut ring = (start..end).map(|i| v.point::<2>(points + 16 * i)).collect::<Result<Vec<_>>>()?;
-            if arcs > 0 {
-                for (i, pair) in ring.windows(2).enumerate() {
-                    let [x, y] = pair[0];
-                    let [a, b] = pair[1];
-                    let angle = sweeps.remove(&(start + i + 1)).unwrap_or(0.);
-                    sketch.push(
-                        openarchistudio_core::curves::Curve::arc(
-                            openarchistudio_core::geom::P2(x, y),
-                            openarchistudio_core::geom::P2(a, b),
-                            angle,
-                        )
-                        .into(),
-                    );
-                }
-            }
-            require(ring.pop() == ring.first().copied(), "open contour")?;
-            loops.push(ring);
-            start = end;
-        }
-        require(sweeps.is_empty(), "unused slab arc")?;
-        let fields = if arcs > 0 { json!({"sketch":sketch}) } else { json!({"boundary":loops[0],"openings":loops[1..]}) };
-        // The default edge finish follows the polygon, loop indices, and one
-        // 27-byte trim record for each edge (closing vertices excluded).
-        let side = ends + 81 + 8 * k + 8 * n + 27 * (n - k);
-        Ok((fields, side))
-    };
-    let (profile, side) = contour(shift + 323).or_else(|_| contour(shift + 427))?;
+    let (profile, side) = slab_contour(v, shift + 323).or_else(|_| slab_contour(v, shift + 427))?;
     for (field, value) in profile.as_object().ok_or("floor profile")? {
         p[field] = value.clone();
     }
     Ok((shift, thickness, side))
+}
+
+fn slab_contour(v: Data<'_>, at: usize) -> Result<(Value, usize)> {
+    let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
+    require((4..=65536).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
+    require(arcs <= n, "slab arc count")?;
+    let points = at + 28;
+    let data = points + 16 * n;
+    let ends = data + if arcs > 0 { 16 * (arcs + 1) } else { 0 };
+    let mut sweeps = HashMap::new();
+    for i in 1..=arcs {
+        let p = data + i * 16;
+        let j = v.int(p)?;
+        let angle = v.number(p + 8)?.to_degrees();
+        require(j > 0 && j < n && v.int(p + 4)? == j + 1 && angle.abs() < 360. && sweeps.insert(j, angle).is_none(), "slab arc indices")?;
+    }
+    let mut start = v.int(ends)?;
+    require(start == 0 && v.int(ends + 4 * k)? == n, "contour limits")?;
+    let mut loops = Vec::new();
+    let mut sketch = Vec::<openarchistudio_core::sketch::SketchLine>::new();
+    for j in 1..=k {
+        let end = v.int(ends + 4 * j)?;
+        require(end >= start + 4 && end <= n, "slab contour")?;
+        let mut ring = (start..end).map(|i| v.point::<2>(points + 16 * i)).collect::<Result<Vec<_>>>()?;
+        if arcs > 0 {
+            for (i, pair) in ring.windows(2).enumerate() {
+                let [x, y] = pair[0];
+                let [a, b] = pair[1];
+                let angle = sweeps.remove(&(start + i + 1)).unwrap_or(0.);
+                sketch.push(
+                    openarchistudio_core::curves::Curve::arc(
+                        openarchistudio_core::geom::P2(x, y),
+                        openarchistudio_core::geom::P2(a, b),
+                        angle,
+                    )
+                    .into(),
+                );
+            }
+        }
+        require(ring.pop() == ring.first().copied(), "open contour")?;
+        loops.push(ring);
+        start = end;
+    }
+    require(sweeps.is_empty(), "unused slab arc")?;
+    let fields = if arcs > 0 { json!({"sketch":sketch}) } else { json!({"boundary":loops[0],"openings":loops[1..]}) };
+    // The default edge finish follows the polygon, loop indices, and one
+    // 27-byte trim record for each edge (closing vertices excluded).
+    let side = ends + 81 + 8 * k + 8 * n + 27 * (n - k);
+    Ok((fields, side))
 }
 
 /// A storey lower than the default cut height would show the walls of the storey over it as cut, and its own as uncut. Only a
@@ -581,29 +580,47 @@ impl Storeys {
         }
     }
 
+    // A sized storey row includes its final flags, but neither the revision
+    // nor the length word. Check each row against its independent story.
+    fn elevations(v: Data<'_>, levels: &mut BTreeMap<i32, Level>) -> Result<()> {
+        let mut cursor = 50;
+        let sized = v.short(cursor)? == 0x101;
+        for level in levels.values_mut() {
+            let at = if sized {
+                require(v.short(cursor)? == 0x101, "storey row revision")?;
+                let len = v.int(cursor + 2)?;
+                let at = cursor + 6;
+                let row = Data(v.bytes(at, len)?);
+                require(row.int(10)? <= 65536 && len == 18 + 2 * row.int(10)?, "storey row length")?;
+                cursor = at + len;
+                at
+            } else {
+                let at = cursor + 2;
+                cursor = at + 17 + 2 * v.int(at + 10)?;
+                at
+            };
+            require(v.text(at + 10)? == level.name, "storey table mismatch")?;
+            level.elevation = v.mm(at)?;
+        }
+        Ok(())
+    }
+
     fn read(db: &Records) -> Result<Self> {
         let mut databases = HashMap::new();
         let mut levels = BTreeMap::new();
         for &id in db.ids("story") {
             let v = db.get(id);
             let database = db.link(v, "database")?;
-            let i = i32::from(v.short(60)? as i16);
-            let name = v.text(64)?;
-            require(
-                name == db.get(database).text(49)? && !levels.contains_key(&i) && databases.insert(database, i).is_none(),
-                "storey mismatch",
-            )?;
+            let linked = db.get(database);
+            let (index, label) = if v.int(49)? == 4 && v.short(53)? == 3 && linked.short(39)? == 4 { (57, 54) } else { (60, 49) };
+            let i = i32::from(v.short(index)? as i16);
+            let name = v.text(index + 4)?;
+            require(name == linked.text(label)? && !levels.contains_key(&i) && databases.insert(database, i).is_none(), "storey mismatch")?;
             levels.insert(i, Level { source: id, name, elevation: f64::NAN });
         }
         require(!levels.is_empty(), "no supported Archicad storeys")?;
         if let [table] = db.ids("storeys") {
-            let v = db.get(*table);
-            let mut cursor = 52;
-            for level in levels.values_mut() {
-                require(v.text(cursor + 10)? == level.name, "storey table mismatch")?;
-                level.elevation = v.mm(cursor)?;
-                cursor += 19 + 2 * v.int(cursor + 10)?;
-            }
+            Self::elevations(db.get(*table), &mut levels)?;
         } else {
             // A wall constrained to the next storey supplies both datums.
             for &id in db.ids("wall") {
@@ -634,6 +651,28 @@ impl Storeys {
             .filter(|z| z.is_finite())
             .ok_or_else(|| "unknown storey elevation".into())
     }
+}
+
+#[test]
+fn sized_storeys_use_utf16_lengths_and_signed_elevations() {
+    let mut table = vec![0; 50];
+    let mut levels = BTreeMap::new();
+    for (number, name, z) in [(-1, "Lower 🌱", -2.75_f64), (0, "", 0.)] {
+        let n = name.encode_utf16().count() as u32;
+        table.extend([1, 1]);
+        table.extend((18 + 2 * n).to_le_bytes());
+        table.extend(z.to_le_bytes());
+        table.extend([1, 0]);
+        table.extend(n.to_le_bytes());
+        table.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+        table.extend([0; 4]);
+        levels.insert(number, Level { source: 1, name: name.into(), elevation: f64::NAN });
+    }
+    Storeys::elevations(Data(&table), &mut levels).unwrap();
+    assert_eq!([levels[&-1].elevation, levels[&0].elevation], [-2750., 0.]);
+    assert!(Storeys::elevations(Data(&table[..table.len() - 1]), &mut levels).is_err());
+    table[52] -= 1;
+    assert!(Storeys::elevations(Data(&table), &mut levels).is_err());
 }
 
 #[test]
@@ -765,6 +804,9 @@ impl<'a> Project<'a> {
     }
     fn build(&mut self, source: &Path) -> Result<()> {
         let db = self.db;
+        if let Some(layout) = earlier::Layout::read(db) {
+            return self.earlier_project(layout);
+        }
         self.progress.phase(
             ui_msg!("Reading fills and surfaces"),
             (db.ids("fill-definition").len() + db.ids("surface").len()) as u64,
@@ -851,8 +893,9 @@ impl<'a> Project<'a> {
                 } else if kind == "skylight" {
                     self.skylight(id, v)
                 } else {
-                    let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
-                    self.element(kind, id, v, floor)
+                    db.link(v, "database")
+                        .and_then(|database| self.databases.get(&database).copied().ok_or_else(|| "unknown storey".to_string()))
+                        .and_then(|floor| self.element(kind, id, v, floor))
                 };
                 if let Err(e) = result {
                     self.report.skip(kind, id, &e);
@@ -1027,6 +1070,10 @@ impl<'a> Project<'a> {
         self.surfaces.get(&i).map(String::as_str).ok_or_else(|| "unknown surface".into())
     }
     fn element(&mut self, kind: &'static str, id: Id, v: Data<'_>, floor: i32) -> Result<()> {
+        self.construct_element(kind, id, v, floor, None)
+    }
+
+    fn construct_element(&mut self, kind: &'static str, id: Id, v: Data<'_>, floor: i32, layout: Option<earlier::Layout>) -> Result<()> {
         let db = self.db;
         let level = native_guid(self.levels[&floor].source);
         let mut p = json!({"level":level});
@@ -1036,13 +1083,28 @@ impl<'a> Project<'a> {
         let mut wall_section = None;
         let mut wall_base = 0.;
         let mut wall_cut_pen = None;
+        let mut wall_axis = None;
         let mut beam_section = None;
         let mut column_steps = Vec::new();
         let mut composite = None;
         let mut reversed = false;
         let mut roof_shape = None;
-        let (base, dims) = match kind {
-            "wall" => {
+        let (base, dims) = match (kind, layout) {
+            ("wall", Some(layout)) if layout.short_indices() => {
+                let wall = layout.wall(v, &self.levels, floor)?;
+                reversed = wall.reversed;
+                wall_base = wall.base;
+                wall_axis = Some(wall.axis);
+                wall.apply(&mut p);
+                self.report.partial(id, "wall without skin assembly or edge overrides");
+                (wall.material, vec![wall.thickness])
+            }
+            ("floor", Some(layout)) => {
+                let (material, thickness) = layout.floor(v, &mut p)?;
+                self.report.partial(id, "slab without skin assembly or edge overrides");
+                (material, vec![thickness])
+            }
+            ("wall", _) => {
                 let wall = wall_data::Section::read(v, Some((&self.levels, floor)), &self.composites)?;
                 let at = wall.at;
                 wall_cut_pen = wall.cut_pen(v);
@@ -1133,7 +1195,7 @@ impl<'a> Project<'a> {
                 }
                 (base, vec![t])
             }
-            "floor" => {
+            ("floor", _) => {
                 let (shift, thickness, side) = slab(v, &mut p)?;
                 p["home_plan_only"] = json!(true);
                 self.floor_styles.insert(id, (shift, side));
@@ -1146,11 +1208,11 @@ impl<'a> Project<'a> {
                 }
                 (self.base(v, shift + 187)?, vec![thickness])
             }
-            "multi-roof" => {
+            ("multi-roof", _) => {
                 let roof = roofs::read_multi(v, &mut p, &mut finishes, |reason| self.report.partial(id, reason))?;
                 (self.base(v, roof.material_at)?, vec![roof.thickness])
             }
-            "roof" => {
+            ("roof", _) => {
                 let plane = roofs::read(v, &mut p, &mut finishes)?;
                 let base = self.base(v, plane.material_at)?;
                 roof_shape = plane.shape;
@@ -1162,7 +1224,7 @@ impl<'a> Project<'a> {
                 self.report.partial(id, detail);
                 (base, vec![plane.thickness])
             }
-            "column" | "beam" => {
+            ("column" | "beam", _) => {
                 let col = kind == "column";
                 let segments = db.many(v, if col { "colseg" } else { "beamseg" });
                 let stack = if col && (segments.len() > 1 || v.int(113).is_ok_and(|n| n > 1)) {
@@ -1241,12 +1303,12 @@ impl<'a> Project<'a> {
                 }
                 (base, dimensions)
             }
-            "window" | "door" => return self.opening(id, v, kind, floor),
-            "morph" => return self.solid(id, v, floor),
-            "shell" => return self.shell(id, v, floor),
-            "stair" if v.int(6128).is_ok_and(|n| (2..=256).contains(&n)) => return self.straight_stair(id, v, floor),
-            "stair" => return self.stair(id, v, floor),
-            "railing" => return self.railing(id, v, floor),
+            ("window" | "door", _) => return self.opening(id, v, kind, floor),
+            ("morph", _) => return self.solid(id, v, floor),
+            ("shell", _) => return self.shell(id, v, floor),
+            ("stair", _) if v.int(6128).is_ok_and(|n| (2..=256).contains(&n)) => return self.straight_stair(id, v, floor),
+            ("stair", _) => return self.stair(id, v, floor),
+            ("railing", _) => return self.railing(id, v, floor),
             _ => return Err("unsupported element".into()),
         };
         let kind = if kind == "multi-roof" { "roof" } else { kind };
@@ -1254,7 +1316,7 @@ impl<'a> Project<'a> {
         let section = if circular { "Ø" } else { "" };
         let mat = match self.building_names.get(&base) {
             Some(name) => name.clone(),
-            None => self.finish(self.materials[&base])?.to_owned(),
+            None => self.finish(*self.materials.get(&base).ok_or("unknown building material")?)?.to_owned(),
         };
         // What it is built of and how thick, as nothing in the file names it.
         let (what, title) = match (&wall_section, composite, &beam_section) {
@@ -1328,8 +1390,10 @@ impl<'a> Project<'a> {
             if let Some(pen) = wall_cut_pen {
                 self.session.model_mut().project_layers.symbols.entry(native_guid(id)).or_default().fill_pen = Some(pen);
             }
-            let at = wall_start(v)?;
-            let [x, y, u, w] = v.point(at)?;
+            let [x, y, u, w] = match wall_axis {
+                Some(axis) => axis,
+                None => v.point(wall_start(v)?)?,
+            };
             self.walls.insert(
                 id,
                 Wall {
