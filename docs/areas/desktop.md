@@ -1288,6 +1288,25 @@ See [Graphisoft's parameter transfer reference](https://help.graphisoft.com/AC/2
 and [transfer set settings](https://help.graphisoft.com/AC/29/INT/_AC29_Help/030_Interaction/030_Interaction-99.htm).
 OpenArchiStudio's Favorites import materials and object definitions. They do not apply instance settings.
 
+### Align and Distribute
+
+**Edit → Align** lines up two or more selected elements: Align Left, Right, Top and Bottom bring each to the edge of the one farthest
+that way, which stays. Center Horizontally puts their centres on a horizontal line halfway up the selection, Center Vertically on a
+vertical one halfway across. **Edit → Distribute** keeps the two at the ends and spaces the centres of the others evenly between them:
+Along X, Along Y, or Along XY, from the top left one to the bottom right one. Each choice is one undo step and can be given a
+shortcut; none has one to begin with.
+
+An element is taken by the box round it, in the axes of the view on screen: a turned plan's left is the left of the screen, and in a
+section or an elevation up is up, so windows line up by their heads. A selection group goes as one, unless groups are suspended. A wall
+takes its doors and windows along and keeps its joints, as Move does. A door or a window picked without its wall only slides along it.
+In a section or an elevation the commands move what Move moves there: openings in straight walls, free components, model groups and
+the view's own annotation. A level, a dimension or a tag has no box and stays; the status says how many did. The 3D view is not
+covered, nor are Archicad's Special Align and Special Distribute.
+
+The engine's command is `arrange` (`commands/arranging.rs`), with the view's id in `view`. See Graphisoft on
+[Align](https://help.graphisoft.com/AC/30/INT/Topics/030_Interaction/030_Interaction-77.html) and
+[Distribute](https://help.graphisoft.com/AC/30/INT/Topics/030_Interaction/030_Interaction-78.html).
+
 ## The action panel
 
 Archicad's pet palette (`canvas/contours.rs`; what an edit makes is the core's `contour.rs`, and the command `edit_contour`).

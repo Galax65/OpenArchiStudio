@@ -25,7 +25,7 @@ area are in `docs/areas/`, which this file points at by task.
 first line says which: `files`, `params` (what they read their parameters with), `pictures`, `looks` (a view's graphics), `drawings`
 (sections, sheets), `building` (levels, walls, openings, floors, rooms), `roofs`, `stairways`, `masses`, `structure`, `runs`, `electrical`, `sizing` (the
 building codes' sizing), `standards`, `grounds` (the site), `project_place`, `osm`, `imports`, `notes` and `note_types` (annotation), `materials`, `definitions`
-(parameters and objects), `types`, `styles`, `settings`, `modify`, `moving`, `shaping`, `naming`, `removal`, `queries`. `engine.rs`: `Session`, which runs them (rollback, undo).
+(parameters and objects), `types`, `styles`, `settings`, `modify`, `moving`, `arranging` (Align and Distribute), `shaping`, `naming`, `removal`, `queries`. `engine.rs`: `Session`, which runs them (rollback, undo).
 `bridge.rs`: the control port's protocol, which the window and `mcp --connect` share. `central.rs`, `central/`: a project worked on in a shared folder
 ([worksharing](../../docs/worksharing-agents.md)). `cowork.rs`: what Co-Work needs of the engine: the deltas that keep a guest's copy the host's model,
 a guest's command on the host, each person undoing their own edits ([Co-Work](../../docs/areas/cowork.md)). `publish.rs`: publishing sets and `publish`.

@@ -5,6 +5,7 @@
 #[path = "../shared/drawn.rs"]
 mod drawn;
 
+mod arrange_tests;
 mod bridge_tests;
 mod central_folder_files_tests;
 mod central_folder_local_tests;

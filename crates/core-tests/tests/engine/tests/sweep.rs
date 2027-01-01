@@ -30,6 +30,10 @@ pub(super) fn check() {
         ("inject_settings", json!({"category":"wall", "ids":[100002], "settings":{"height":-1e300, "top_storeys":null, "slant":89.9}})),
         ("inject_settings", json!({"category":"wall", "ids":[100002], "settings":{"top_storeys":u64::MAX, "params":7, "type":[]}})),
         ("inject_settings", json!({"category":[], "ids":[100002], "settings":{}})),
+        ("arrange", json!({"ids":[100002, 100003, 100004], "align":"left"})),
+        ("arrange", json!({"ids":[100002, 100003, 100004, 100002], "distribute":"xy", "ungrouped":true})),
+        ("arrange", json!({"ids":[100002, u64::MAX], "align":"top", "view":"Level 1"})),
+        ("arrange", json!({"ids":[100002, 100003], "align":5, "distribute":[], "view":{}})),
         // Elevation label types, with their real keys, and the labels that name them.
         ("spot_elevation_type", json!({"name":"Metres 3", "units":"m", "decimals":3, "symbol":"triangle", "font":"Arial"})),
         ("level_type", json!({"name":"GB/T 50001", "units":"m", "decimals":3, "show_name":true, "symbol":"triangle"})),
@@ -41,6 +45,8 @@ pub(super) fn check() {
     let elevation = base.execute("elevation", &json!({"facing": "south"})).map_or(Value::Null, |r| r["id"].clone());
     // Orient to View, to each kind of view and to what isn't one, with its box and without.
     targeted.extend([
+        ("arrange", json!({"ids": [100002, 100003, 100004], "view": elevation.clone(), "align": "center_horizontally"})),
+        ("arrange", json!({"ids": [section.clone(), elevation.clone()], "view": section.clone(), "distribute": "x"})),
         ("orient_to_view", json!({"to": section.clone()})),
         ("orient_to_view", json!({"to": elevation.clone(), "box": false})),
         ("orient_to_view", json!({"to": "Level 1", "ceiling": true, "view": "{3D}"})),
