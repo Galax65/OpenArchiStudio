@@ -82,7 +82,7 @@ fn split(m: &Model, s: &Solid, stratum: &Stratum, meter: &mut Meter) -> Option<P
     let id = s.owner();
     let w = m.wall(id)?;
     let skins = stratum.skins.as_ref()?;
-    let layers = m.type_layers("wall", &w.type_name);
+    let layers = crate::surround::layers(m, id);
     let (Solid::Prism { color, tex, vis, part, .. } | Solid::Mesh { color, tex, vis, part, .. }) = s else { return None };
     let look = |k: usize| {
         let l = layers.get(k)?;

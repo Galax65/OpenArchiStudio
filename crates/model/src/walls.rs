@@ -2660,7 +2660,7 @@ pub fn wall_cut_order(m: &Model, id: Id) -> Result<Vec<Id>, String> {
 }
 
 fn opening_cuts(m: &Model, id: Id, index: Option<&Index>) -> Vec<Vec<[crate::view3d::P3; 3]>> {
-    let mut out: Vec<_> = openings_of(m, id, index).flat_map(|e| m.opening_voids(e)).collect();
+    let mut out: Vec<_> = openings_of(m, id, index).flat_map(|e| crate::surround::cuts(m, e)).collect();
     out.extend(m.hosted_voids(id).into_iter().flat_map(|(_, v)| v));
     out
 }
@@ -3426,7 +3426,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
     let holes: Vec<Hole> = candidates
         .filter_map(|e| match e {
             Element::Door(o) | Element::Window(o) if o.host == guid => {
-                if voided && !m.opening_voids_local(e).is_empty() {
+                if voided && !crate::surround::cuts(m, e).is_empty() {
                     return None;
                 }
                 hole(m, w, e, o)

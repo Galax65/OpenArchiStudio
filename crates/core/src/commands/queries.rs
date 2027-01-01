@@ -39,6 +39,7 @@ pub(super) fn inspect(s: &mut Session, p: &Value) -> R {
             + m.types.shell.len()
             + m.types.railing.len()
             + m.types.framing.len()
+            + m.types.opening_surround.len()
             + m.types.structural_column.len()
             + m.types.footing.len()
             + m.types.runs.values().map(BTreeMap::len).sum::<usize>();

@@ -563,6 +563,19 @@ impl Model {
     pub fn library_uses(&self) -> BTreeMap<(Kind, String), usize> {
         let mut uses = BTreeMap::new();
         self.clone().lib_refs_mut(&mut |kind, name| *uses.entry((kind.clone(), name.clone())).or_insert(0) += 1);
+        // A surround given to a type is no use of that type: it goes with it.
+        for of in &self.types.surround_of {
+            let keys = match &of.object {
+                Some(o) => vec![(Kind::Object, o.clone()), (Kind::ObjectVariant, format!("{o}: {}", of.variant))],
+                None => vec![(Kind::Type(of.category.clone()), of.variant.clone())],
+            };
+            for key in keys {
+                if let Some(n) = uses.get_mut(&key) {
+                    *n -= 1;
+                }
+            }
+        }
+        uses.retain(|_, n| *n > 0);
         uses
     }
 
@@ -588,6 +601,7 @@ impl Model {
                 "cornermullion" => self.types.corner_mullion.remove(name).is_some(),
                 "framing" => self.types.framing.remove(name).is_some(),
                 "framingsystem" => self.types.framing_system.remove(name).is_some(),
+                "openingsurround" => self.types.opening_surround.remove(name).is_some(),
                 "structuralcolumn" => self.types.structural_column.remove(name).is_some(),
                 "footing" => self.types.footing.remove(name).is_some(),
                 "toposolid" => self.types.toposolid.remove(name).is_some(),
@@ -643,6 +657,7 @@ impl Model {
                 "cornermullion" => mv(&mut self.types.corner_mullion, from, to),
                 "framing" => mv(&mut self.types.framing, from, to),
                 "framingsystem" => mv(&mut self.types.framing_system, from, to),
+                "openingsurround" => mv(&mut self.types.opening_surround, from, to),
                 "structuralcolumn" => mv(&mut self.types.structural_column, from, to),
                 "footing" => mv(&mut self.types.footing, from, to),
                 "toposolid" => mv(&mut self.types.toposolid, from, to),
@@ -679,7 +694,7 @@ impl Model {
             for (category, names) in categories {
                 let kind = Kind::Type(category.to_string());
                 let mut gone: Vec<&str> = names.iter().copied().filter(|n| unused(&kind, n)).collect();
-                if gone.len() == names.len() {
+                if gone.len() == names.len() && category != "openingsurround" {
                     let keep = self.default_type(category).filter(|d| gone.contains(d)).or(gone.first().copied());
                     gone.retain(|n| Some(*n) != keep);
                 }
@@ -743,6 +758,7 @@ impl Model {
         add(Kind::Type("cornermullion".into()), &mut t.corner_mullion.keys());
         add(Kind::Type("framing".into()), &mut t.framing.keys());
         add(Kind::Type("framingsystem".into()), &mut t.framing_system.keys());
+        add(Kind::Type("openingsurround".into()), &mut t.opening_surround.keys());
         add(Kind::Type("structuralcolumn".into()), &mut t.structural_column.keys());
         add(Kind::Type("footing".into()), &mut t.footing.keys());
         for (cat, types) in &t.runs {
@@ -1233,6 +1249,11 @@ impl Model {
         if self.library_in_step() {
             return;
         }
+        // What a type that is gone was given goes with it.
+        if self.types.surround_of.iter().any(|of| !crate::surround::stands(self, of)) {
+            let left = self.types.surround_of.iter().filter(|of| crate::surround::stands(self, of)).cloned().collect();
+            self.types.surround_of = left;
+        }
         let now = self.library_names();
         let keep: std::collections::BTreeSet<&(Kind, String)> = now.iter().collect();
         let gone: Vec<Id> =
@@ -1499,10 +1520,15 @@ impl crate::model::Element {
             Element::Ramp(x) if !x.type_name.is_empty() => f(&Kind::Type(category), &mut x.type_name),
             Element::Column(c) | Element::StructuralColumn(c) | Element::Footing(c) => f(&Kind::Type(category), &mut c.type_name),
             run_arm!(r) => f(&Kind::Type(category), &mut r.type_name),
-            Element::Door(o) | Element::Window(o) => match &mut o.object {
-                Some(object) => object_and_type(object, &mut o.type_name, f),
-                None => f(&Kind::Type(category), &mut o.type_name),
-            },
+            Element::Door(o) | Element::Window(o) => {
+                match &mut o.object {
+                    Some(object) => object_and_type(object, &mut o.type_name, f),
+                    None => f(&Kind::Type(category), &mut o.type_name),
+                }
+                if let Some(surround) = o.surround.as_mut().filter(|n| !n.is_empty()) {
+                    f(&Kind::Type("openingsurround".into()), surround);
+                }
+            }
             Element::Circuit(c) => {
                 for v in c.voltages_mut() {
                     f(&Kind::Voltage, v);
@@ -1686,6 +1712,21 @@ impl Model {
             for section in framing.sections.values_mut().filter(|x| !x.material.is_empty()) {
                 f(&Kind::Material, &mut section.material);
             }
+        }
+        for lintel in t.opening_surround.values_mut().filter_map(|x| x.lintel.as_mut()).filter(|l| !l.material.is_empty()) {
+            f(&Kind::Material, &mut lintel.material);
+        }
+        for s in t.opening_surround.values_mut().flat_map(|x| [&mut x.outer_sill, &mut x.inner_sill]).flatten() {
+            if !s.material.is_empty() {
+                f(&Kind::Material, &mut s.material);
+            }
+        }
+        for of in &mut t.surround_of {
+            match &mut of.object {
+                Some(object) => object_and_type(object, &mut of.variant, f),
+                None => f(&Kind::Type(of.category.clone()), &mut of.variant),
+            }
+            f(&Kind::Type("openingsurround".into()), &mut of.surround);
         }
         // A Framing System type follows a Framing Rule, and each role's section may name a material.
         for s in t.framing_system.values_mut() {

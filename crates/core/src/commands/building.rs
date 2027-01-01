@@ -527,6 +527,11 @@ pub(super) fn build_opening(m: &Model, p: &Value, is_door: bool) -> Result<Openi
         flip_hand: flag(c, p, "flip_hand")?,
         merge_cut: flag(c, p, "merge_cut")?,
         slanted: flag(c, p, "slanted")?,
+        surround: p
+            .get("surround")
+            .filter(|v| !v.is_null())
+            .map(|v| v.as_str().map(str::to_owned))
+            .map_or(Ok(None), |v| v.map(Some).ok_or_else(|| bad(c, "`surround` is an opening surround's name, or \"\" for none")))?,
     };
     Ok(o)
 }

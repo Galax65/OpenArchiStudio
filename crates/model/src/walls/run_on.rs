@@ -10,6 +10,7 @@ use super::{Arm, Index, arms, boundaries, end_geometry, faces, hole, layer_geome
 use crate::geom::{self, P2};
 use crate::ids::Guid;
 use crate::model::{Element, Function, Id, Layer, Model, Wall};
+use crate::surround::{self, Patch};
 
 /// How far past an edge what lies against it is looked for, mm.
 const PAST: f64 = 0.1;
@@ -63,6 +64,16 @@ pub struct Skins {
     pub rings: Vec<(usize, Vec<P2>)>,
     /// The lines between two layers, and between a layer and a stronger one of another material in another wall.
     pub lines: Vec<Vec<P2>>,
+    /// The rings of layers turned across the wall into an opening's jamb ([`crate::surround`]), by their place in `rings`, and how
+    /// thick each layer is there.
+    pub turned: Vec<(usize, f64)>,
+}
+
+impl Skins {
+    /// Whether ring `i` is of a layer turned into a jamb.
+    pub fn is_turned(&self, i: usize) -> bool {
+        self.turned.iter().any(|(at, _)| *at == i)
+    }
 }
 
 /// Between two heights, a wall's layers as the walls it meets there leave them.
@@ -79,14 +90,20 @@ pub struct Stratum {
 /// Wall `id`'s layers from its base to its top, cut as [`skins`] has them: one stratum for each stretch of its height the walls
 /// it meets, and the doors and windows in them, are the same. None where no join changes them.
 pub fn strata(m: &Model, id: Id, index: Option<&Index>, shown: &dyn Fn(Id) -> bool) -> Option<Vec<Stratum>> {
-    let w = m.wall(id).filter(|w| takes(m, w))?;
+    let w = m.wall(id)?;
+    let around = surround::around(m, id);
+    let joins = takes(m, w);
+    if !joins && around.is_empty() {
+        return None;
+    }
     let (base, top) = (m.base_z(w), m.top_z(w));
     let thickest = index.map_or_else(|| m.wall_index().thickest(), Index::thickest);
     let reach = geom::ring_box(&outline_at_in(m, id, index, (base + top) / 2.0), thickest);
     let mut heights = vec![base, top];
+    heights.extend(around.iter().flat_map(|p| p.z));
     let combination = index.map_or(0, |i| i.combination);
     for other in m.lookup().walls_near_at(&[(reach, base, top)], thickest + 1.0) {
-        let Some(o) = m.wall(other).filter(|o| other != id && takes(m, o)) else { continue };
+        let Some(o) = m.wall(other).filter(|o| joins && other != id && takes(m, o)) else { continue };
         // Walls excluded by intersection group cannot split this wall into additional strata.
         if !m.layers_join(combination, id, other) {
             continue;
@@ -111,7 +128,7 @@ pub fn strata(m: &Model, id: Id, index: Option<&Index>, shown: &dyn Fn(Id) -> bo
     for z in heights.windows(2) {
         let &[lo, hi] = z else { continue };
         let middle = (lo + hi) / 2.0;
-        let skins = skins(m, id, index, middle, shown);
+        let skins = skins_round(m, id, index, middle, shown, &around);
         if let Some(last) = out.last_mut().filter(|l| l.skins == skins) {
             last.z.1 = hi;
             continue;
@@ -154,13 +171,88 @@ struct Skin {
     rank: (u16, std::cmp::Reverse<Guid>),
 }
 
-/// Wall `id`'s layers cut at height `z`, each less what stronger layers of the other walls there fill; none where the joins
-/// leave them as [`layer_geometry_at`] has them. `shown` is whether the view draws a wall's layers: one it doesn't cuts nothing.
+/// Wall `id`'s layers cut at height `z`, each less what stronger layers of the other walls there fill, and as the surrounds of its
+/// openings turn them ([`crate::surround`]); none where neither changes them from what [`layer_geometry_at`] has. `shown` is whether
+/// the view draws a wall's layers: one it doesn't cuts nothing.
 pub fn skins(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(Id) -> bool) -> Option<Skins> {
+    skins_round(m, id, index, z, shown, &surround::around(m, id))
+}
+
+fn skins_round(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(Id) -> bool, around: &[Patch]) -> Option<Skins> {
+    let mut here = around.iter().filter(|p| p.z[0] <= z && z < p.z[1]).peekable();
+    let met = met(m, id, index, z, shown, here.peek().is_some());
+    if here.peek().is_none() {
+        return met.filter(|m| m.changed).map(|m| Skins { rings: m.rings, lines: m.lines, turned: Vec::new() });
+    }
+    let w = m.wall(id)?;
+    let (mut rings, stronger) = match met {
+        Some(met) => (met.rings, met.stronger),
+        None => {
+            let geometry = layer_geometry_at(m, id, index, Some(z));
+            let count = m.type_layers("wall", &w.type_name).len().min(geometry.lines.len().saturating_sub(1));
+            ((0..count).map(|k| (k, geometry.band(k))).filter(|(_, r)| geom::area(r).abs() > 1.0).collect(), Vec::new())
+        }
+    };
+    let (axis, own) = (w.axis(), outline_at_in(m, id, index, z));
+    // Each piece turned: its place in `rings`, which a later patch may cut in several.
+    let mut thick: Vec<Option<f64>> = vec![None; rings.len()];
+    for p in here {
+        let patch = vec![axis.at(p.s[0], p.off[0]), axis.at(p.s[1], p.off[0]), axis.at(p.s[1], p.off[1]), axis.at(p.s[0], p.off[1])];
+        let round = geom::ring_box(&patch, 0.0);
+        let (mut left, mut left_thick) = (Vec::new(), Vec::new());
+        for ((k, ring), t) in rings.into_iter().zip(thick) {
+            let parts = if meets(geom::ring_box(&ring, 0.0), round) { minus(&[ring], &patch) } else { vec![ring] };
+            for part in parts.into_iter().filter(|r| r.len() >= 3 && geom::area(r).abs() > 1.0) {
+                left.push((k, part));
+                left_thick.push(t);
+            }
+        }
+        // No further than the wall goes.
+        let mut within = vec![patch];
+        for outside in minus(&within, &own) {
+            within = minus(&within, &outside);
+        }
+        for part in within.into_iter().filter(|r| r.len() >= 3 && geom::area(r).abs() > 1.0) {
+            left.push((p.layer, part));
+            left_thick.push(p.turned);
+        }
+        (rings, thick) = (left, left_thick);
+    }
+    let lines = lines_between(&rings, &stronger);
+    let turned = thick.into_iter().enumerate().filter_map(|(i, t)| Some((i, t?))).collect();
+    Some(Skins { rings, lines, turned })
+}
+
+/// The lines round `rings`, a wall's layers: a layer's with those after it, so each once, and with what `stronger` has of other walls.
+fn lines_between(rings: &[(usize, Vec<P2>)], stronger: &[(usize, Vec<P2>)]) -> Vec<Vec<P2>> {
+    let mut lines = Vec::new();
+    for (k, ring) in rings {
+        let round = geom::ring_box(ring, PAST);
+        let next: Vec<&[P2]> = rings.iter().filter(|(o, _)| o > k).map(|(_, r)| r.as_slice()).collect();
+        let others = stronger.iter().filter(|(of, r)| of == k && meets(geom::ring_box(r, 0.0), round));
+        let others: Vec<&[P2]> = others.map(|(_, r)| r.as_slice()).collect();
+        lines.extend(against(ring, &next));
+        lines.extend(against(ring, &others));
+    }
+    lines
+}
+
+/// A wall's layers where it meets others, before any opening's surround.
+struct Met {
+    rings: Vec<(usize, Vec<P2>)>,
+    lines: Vec<Vec<P2>>,
+    /// The layers of other walls each of its own ends on, of another material: whose they end, by place, and their rings.
+    stronger: Vec<(usize, Vec<P2>)>,
+    /// Whether the joins change them at all.
+    changed: bool,
+}
+
+/// Wall `id`'s layers at height `z` as the joins leave them; `round`, though they change nothing, with what its openings' lines need.
+fn met(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(Id) -> bool, round: bool) -> Option<Met> {
     let w = m.wall(id).filter(|w| takes(m, w))?;
     let (own, mut changed) = run(m, (id, w), index, z, shown);
-    let round = |rings: &[Skin]| rings.iter().map(|s| geom::ring_box(&s.ring, PAST)).reduce(join);
-    let reach = round(&own)?;
+    let extent = |rings: &[Skin]| rings.iter().map(|s| geom::ring_box(&s.ring, PAST)).reduce(join);
+    let reach = extent(&own)?;
     let combination = index.map_or(0, |i| i.combination);
     let mut others: Vec<Skin> = Vec::new();
     // The lookup finds location lines. A reference offset can put a face more than a wall's thickness away.
@@ -171,7 +263,7 @@ pub fn skins(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(Id
             continue;
         }
         let (theirs, _) = run(m, (other, o), index, z, shown);
-        if round(&theirs).is_none_or(|b| !meets(b, reach)) {
+        if extent(&theirs).is_none_or(|b| !meets(b, reach)) {
             continue;
         }
         // A door or a window there leaves nothing to cut with.
@@ -195,20 +287,15 @@ pub fn skins(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(Id
         }
         rings.extend(left.into_iter().map(|r| (skin.layer, r)));
     }
-    if !changed {
-        return None;
-    }
-    let mut lines = Vec::new();
-    for (k, ring) in &rings {
-        // Each line once: a layer's with those after it, and a weaker one's with a stronger wall's.
-        let next: Vec<&[P2]> = rings.iter().filter(|(o, _)| o > k).map(|(_, r)| r.as_slice()).collect();
-        lines.extend(against(ring, &next));
-        let (Some(layer), Some(skin)) = (layers.get(*k), own.iter().find(|s| s.layer == *k)) else { continue };
+    let mut stronger = Vec::new();
+    for skin in own.iter().filter(|_| changed || round) {
+        let Some(layer) = layers.get(skin.layer) else { continue };
         let differs = |o: &&Skin| o.rank > skin.rank && o.material(m) != Some(layer.material.as_str());
-        let stronger: Vec<&[P2]> = others.iter().filter(differs).map(|o| o.ring.as_slice()).collect();
-        lines.extend(against(ring, &stronger));
+        stronger.extend(others.iter().filter(differs).map(|o| (skin.layer, o.ring.clone())));
     }
-    Some(Skins { rings, lines })
+    // What the joins leave as it is needs no lines: a surround makes its own.
+    let lines = if changed { lines_between(&rings, &stronger) } else { Vec::new() };
+    Some(Met { rings, lines, stronger, changed })
 }
 
 impl Skin {

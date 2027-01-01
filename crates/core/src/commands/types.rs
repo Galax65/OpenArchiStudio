@@ -531,13 +531,23 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
             crate::framing::sync_wall_types(m);
             json!(t)
         }
+        // An opening surround: the fields given, whole, over its own.
+        "openingsurround" => {
+            let mut v = json!(m.types.opening_surround.get(&name).cloned().unwrap_or_default());
+            for (k, val) in p.as_object().into_iter().flatten().filter(|(k, _)| !matches!(k.as_str(), "category" | "name")) {
+                v[k] = if val.is_null() && matches!(k.as_str(), "outside" | "inside") { json!({}) } else { val.clone() };
+            }
+            let t: crate::surround::Surround = serde_json::from_value(v).map_err(|e| bad(c, format!("an opening surround: {e}")))?;
+            m.types.opening_surround.insert(name.clone(), t.clone());
+            json!(t)
+        }
         other => {
             return Err(bad(
                 c,
                 format!(
                     "`{other}` has no types; use wall, floor, ceiling, door, window, column, structural column, footing, beam, \
                      strip footing, pipe, conduit, cable tray, wire, down conductor, earthing conductor, cable, roof, railing, room, \
-                     curtain panel, mullion, corner mullion or framing"
+                     curtain panel, mullion, corner mullion, framing or opening surround"
                 ),
             ));
         }

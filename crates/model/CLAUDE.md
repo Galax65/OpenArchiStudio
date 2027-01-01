@@ -26,7 +26,7 @@ no model, lower.
 - `walls.rs` (`walls/index.rs`): faces, mitred caps, outlines; `walls/compound.rs`: compound walls' cores at square corners;
   `walls/run_on.rs`: where each layer ends at a join, by its material's priority, in a plan and at every height ([materials](../../docs/areas/materials.md));
   `walls/slant.rs`, `walls/profile.rs`: slanted, profiled walls. `curtain.rs`, `curtain/surface.rs`: [curtain walls](../../docs/areas/curtain-walls.md).
-  `shells.rs`: [shells](../../docs/areas/shells.md). `morphs.rs`: [morphs](../../docs/areas/morphs.md); `morphs/plan.rs`: one edited in a plan. `stairs.rs`, `ramps.rs`, `railings.rs`; `framing.rs`: wood framing worked out, never stored.
+  `shells.rs`: [shells](../../docs/areas/shells.md). `morphs.rs`: [morphs](../../docs/areas/morphs.md); `morphs/plan.rs`: one edited in a plan. `stairs.rs`, `ramps.rs`, `railings.rs`; `framing.rs`: wood framing worked out, never stored. `surround.rs`: [opening surrounds](../../docs/areas/opening-surrounds.md), the layers turned into a door's or a window's jambs and its lintel, worked out for `walls/run_on.rs`.
   `doors.rs`: sectional and roller equipment. `massing.rs`: what an element made from a mass remembers ([masses](../../docs/areas/massing.md)).
   `hosting.rs`, `workplane.rs`: hosted components, reference planes, work planes. `component_geometry.rs`: object geometry reused in an operation; `derived/values.rs`: an object's values, box and plan marks, kept by type and values.
   `cut_bodies.rs`: bodies cut from others, kept by what they were cut from. `contour.rs`: an outline, a line or a wall edited by its nodes and edges. `wand.rs`: the outline at a point of what a view shows, the Magic Wand's.

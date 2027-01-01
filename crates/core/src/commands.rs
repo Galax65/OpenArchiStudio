@@ -248,6 +248,8 @@ mod structure;
 
 mod styles;
 
+mod surrounds;
+
 mod transfer;
 
 mod types;
@@ -873,19 +875,19 @@ pub static ALL: &[Command] = &[
     edit(
         "door",
         ui_msg!("Door"),
-        "{at: [x,y] | wall: id, offset?, sill?, sill_anchor?: {level, offset}, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?} in the wall under `at`, \
+        "{at: [x,y] | wall: id, offset?, sill?, sill_anchor?: {level, offset}, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, flip_hand?, slanted?, merge_cut?, surround?} in the wall under `at`, \
          or in `wall` centred `offset` mm from its start; without `level`, prefer the lowest level at or above elevation 0 \
          whose plan cuts a wall there, then the highest below 0; with `object`, choose its `variant` (the first by default), \
          which sizes the opening and draws the door; an explicit `level` different from the wall's places it at that \
          level's elevation, otherwise at the wall's base. `sill` raises its threshold from there. `sill_anchor` fixes the threshold relative to a level in mm. Extended inserts only cut the part that intersects this wall. In a slanted \
-         wall it stands upright unless `slanted`, when it leans with the wall. `merge_cut` permits an overlapping cut in the same wall",
+         wall it stands upright unless `slanted`, when it leans with the wall. `merge_cut` permits an overlapping cut in the same wall. `surround`: an opening surround of its own (\"\", none) in place of its type's, see `opening_surround`",
         door,
     )
     .menu("Architecture > Door"),
     edit(
         "window",
         ui_msg!("Window"),
-        "{at: [x,y] | wall: id, offset?, sill?, sill_anchor?: {level, offset}, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?} like door; `sill` defaults to the \
+        "{at: [x,y] | wall: id, offset?, sill?, sill_anchor?: {level, offset}, frame_offset?, type? | object?, variant?, values?, level?, mark?, flip_facing?, slanted?, merge_cut?, surround?} like door; `sill` defaults to the \
          type's (an object's `Sill Height`) and must be under the wall's top. The head may rise above it \
          (the wall is cut up to its top)",
         window,
@@ -2459,11 +2461,11 @@ pub static ALL: &[Command] = &[
     edit(
         "type",
         ui_msg!("Edit Type"),
-        "{category: wall|floor|ceiling|door|window|column|structuralcolumn|footing|roof|railing|room|toposolid|framing|beam|stripfooting|pipe|duct|conduit|\
+        "{category: wall|floor|ceiling|door|window|column|structuralcolumn|footing|roof|railing|room|toposolid|framing|opening surround|beam|stripfooting|pipe|duct|conduit|\
          cabletray|wire|downconductor|groundconductor|cable|curtainpanel|mullion|cornermullion, name, thickness?, tangent_arcs? (floors, build arc faces on tangents) | width?, height?, sill?, operation? | width?, depth?, round?, sides? (round columns, 8 to 256), \
          material?, steps?: [{from,width,depth}], profile?, shape?, outline?, web?, flange?, radius?, clear_section? | height?, spacing?, rails?, posts?, panel?, transition?, extra?, extension?, plan?, line_visible?, line_hidden? | floor?, floor_offset?, ceiling?, ceiling_offset?, colour?\
          | spacing?, layout?, thickness?, depth?, material?, bottom_plates?, top_plates?, kings?, jacks?, window_rough?, door_rough?, headers?, \
-         sill_plates?, corner?, tee?, blocking?, stock?, rim?, lap?, bridging?, trimmers?, under_partitions?, ridge?} creates the type, or \
+         sill_plates?, corner?, tee?, blocking?, stock?, rim?, lap?, bridging?, trimmers?, under_partitions?, ridge? | outside?, inside?, head?, lintel?, outer_sill?, inner_sill?, fixed_hole?} creates the type, or \
          changes it everywhere it's used. \
          A straight wall's `wall_section` ({name, skins: [{outline: [[x,z], ...], material?, exterior_edges?}]}, null to remove) sweeps a section in mm \
          from the inside face towards the outside face, scaled to the type thickness and wall height. \
@@ -2520,7 +2522,15 @@ pub static ALL: &[Command] = &[
          have `grid`: its square tiles' width, mm, which reflected ceiling plans draw (0, none); a railing type, `height` (its \
          rail over what it runs along) and `spacing` (its balusters' centres, 0 for none). Floor, roof, ceiling and toposolid \
          types may have `layers` too, from the top down; a layer's `material` is one of the library's (see `material`). A \
-         toposolid type's `thickness` is how thick its toposolids are",
+         toposolid type's `thickness` is how thick its toposolids are. An opening surround (see `opening_surround`) has \
+         `outside` and `inside` ({layers: how many turn into the jambs from that face in, never the core, thicknesses?: [mm | null, …] \
+         of each in the return, as in the wall where null or left out, depth?: mm in from the face, null as far as the frame}) and \
+         `lintel` ({material, height, bearing: mm past the masonry each side, depth?: mm from the core's inner face, null all of \
+         the core}, or null for none), `head` (true: the layers turn under the head too), `outer_sill` and `inner_sill` ({material, \
+         thickness, overhang?: mm past the wall's face, sides?: mm into the wall past each jamb, slope?: mm it drops in each 100}, or \
+         null for none; their top is the opening's bottom) and `fixed_hole` (true: the size of the door or the window is the \
+         masonry's hole, and it is drawn and scheduled the smaller by what turns into it; false, as it starts: it keeps its size and \
+         the hole is the larger)",
         edit_type,
     ),
     edit_files(
@@ -3802,6 +3812,17 @@ pub static ALL: &[Command] = &[
          the stair's `value`, the rule's `limit` and a `message` saying what to change; `count` is how many findings there are in \
          all. It reads and never changes a stair: one outside the rules is still built",
         stair_check,
+    ),
+    edit(
+        "opening_surround",
+        ui_msg!("Opening Surround"),
+        "{category: door|window, type | object, variant?, surround: name | null} gives the doors or windows of a type an opening \
+         surround, one of the project's (see `type` {category: opening surround}), or none: how the wall's layers turn into the \
+         opening's jambs and the lintel over it. An object without `variant`: all of them. A door or a window may have its own \
+         instead, its `surround` (a name; \"\" for none; null, its type's again). The opening keeps its size, and the wall's core \
+         steps back by what turns in front of it. Plans, sections and 3D views show it; IFC doesn't yet. Straight, \
+         upright walls with layers and rectangular openings only: others stay as they are",
+        surrounds::opening_surround,
     ),
     edit(
         "frame",

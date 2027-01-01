@@ -36,6 +36,7 @@ mod map_tests;
 mod memory_tests;
 mod ods_catalogue_tests;
 mod odt_tests;
+mod opening_surround_tests;
 mod orient_tests;
 mod osm_import_tests;
 mod parameter_tests;

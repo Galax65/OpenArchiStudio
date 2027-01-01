@@ -16,6 +16,8 @@ type Objects = BTreeMap<String, ObjectDefinition>;
 type Inputs = BTreeMap<String, Val>;
 type Marks = Arc<Vec<Tagged>>;
 type Voids = Vec<Vec<[P3; 3]>>;
+/// The width and height an opening's hole leaves it, in place of its own ([`Model::fitted`]).
+pub(crate) type Size = Option<[f64; 2]>;
 const BUDGET: usize = 64 << 20;
 
 /// What is worked out of one state of the objects, by what it is of. Past [`BUDGET`] all of it is let go.
@@ -177,11 +179,11 @@ impl Model {
     pub(crate) fn opening_body(
         &self,
         o: &Opening,
-        depth: f64,
+        (depth, size): (f64, Size),
         make: impl FnOnce() -> Result<Vec<Piece>, String>,
     ) -> Result<Arc<Vec<Piece>>, String> {
         let make = || make().map(Arc::new);
-        let Some(key) = self.insert_key(o, depth) else { return make() };
+        let Some(key) = self.insert_key(o, depth, size) else { return make() };
         let weigh = |(_, text): &(_, String), p: &Arc<Vec<Piece>>| text.capacity() + crate::cut_bodies::bytes(p);
         self.derived.kept(&self.objects, |v| &mut v.inserts, key, weigh, make)
     }
@@ -189,26 +191,35 @@ impl Model {
     pub(crate) fn insert_symbols(
         &self,
         o: &Opening,
-        depth: f64,
+        (depth, size): (f64, Size),
         make: impl FnOnce() -> Result<Vec<Tagged>, String>,
     ) -> Result<Marks, String> {
         let make = || make().map(Arc::new);
-        let Some(key) = self.insert_key(o, depth) else { return make() };
+        let Some(key) = self.insert_key(o, depth, size) else { return make() };
         let weigh = |(_, text): &(_, String), marks: &Marks| text.capacity() + crate::component_geometry::marks_weight(marks);
         self.derived.kept(&self.objects, |v| &mut v.insert_marks, key, weigh, make)
     }
 
-    pub(crate) fn insert_voids(&self, o: &Opening, depth: f64, make: impl FnOnce() -> Result<Voids, String>) -> Result<Arc<Voids>, String> {
+    pub(crate) fn insert_voids(
+        &self,
+        o: &Opening,
+        (depth, size): (f64, Size),
+        make: impl FnOnce() -> Result<Voids, String>,
+    ) -> Result<Arc<Voids>, String> {
         let make = || make().map(Arc::new);
-        let Some(key) = self.insert_key(o, depth) else { return make() };
+        let Some(key) = self.insert_key(o, depth, size) else { return make() };
         let weigh = |(_, text): &(_, String), cuts: &Arc<Voids>| {
             text.capacity() + cuts.iter().map(|t| std::mem::size_of_val(t) + t.capacity() * size_of::<[P3; 3]>()).sum::<usize>()
         };
         self.derived.kept(&self.objects, |v| &mut v.voids, key, weigh, make)
     }
 
-    fn insert_key(&self, o: &Opening, depth: f64) -> Option<(u64, String)> {
-        Some((depth.to_bits(), self.variant(o.object.as_deref()?, &o.type_name, &o.params)?))
+    fn insert_key(&self, o: &Opening, depth: f64, size: Size) -> Option<(u64, String)> {
+        let mut key = self.variant(o.object.as_deref()?, &o.type_name, &o.params)?;
+        if let Some([width, height]) = size {
+            key.push_str(&format!(" {width} {height}"));
+        }
+        Some((depth.to_bits(), key))
     }
 
     /// Resolved inputs shared by equal variants. Each placement still owns
@@ -256,9 +267,15 @@ impl Model {
 }
 
 impl Derived {
-    pub(crate) fn opening_values(&self, objects: &Shared<Objects>, book: &Book, o: &Opening, wall: f64) -> Result<Arc<Inputs>, String> {
+    pub(crate) fn opening_values(
+        &self,
+        objects: &Shared<Objects>,
+        book: &Book,
+        o: &Opening,
+        (wall, size): (f64, Size),
+    ) -> Result<Arc<Inputs>, String> {
         let name = o.object.as_ref().ok_or("missing opening object")?;
-        self.variant_values(objects, book, name, &o.type_name, &o.params, wall)
+        self.seeded_values(objects, book, (name, &o.type_name, &o.params), wall, size)
     }
 
     fn variant_values(
@@ -270,8 +287,23 @@ impl Derived {
         params: &BTreeMap<String, serde_json::Value>,
         wall: f64,
     ) -> Result<Arc<Inputs>, String> {
+        self.seeded_values(objects, book, (name, variant, params), wall, None)
+    }
+
+    fn seeded_values(
+        &self,
+        objects: &Shared<Objects>,
+        book: &Book,
+        (name, variant, params): (&str, &str, &BTreeMap<String, serde_json::Value>),
+        wall: f64,
+        size: Size,
+    ) -> Result<Arc<Inputs>, String> {
         let object = objects.get(name).ok_or_else(|| format!("object `{name}` doesn't exist"))?;
-        let seeds = book.view_seeds(object);
+        let mut seeds = book.view_seeds(object);
+        if let Some([width, height]) = size {
+            seeds.insert(crate::object::WIDTH.into(), Val::Number(width));
+            seeds.insert(crate::object::HEIGHT.into(), Val::Number(height));
+        }
         let make = || {
             // Different edits and wall depths can share syntax, never a
             // result. The enclosing object identity invalidates both.

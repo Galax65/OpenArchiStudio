@@ -330,7 +330,10 @@ impl CapSource {
                 for (owner, source, ring) in section.pieces {
                     let Some(p) = source.and_then(|i| self.pieces.get(i)) else { continue };
                     let member = crate::object::visibility::framing(p.solid.vis());
-                    let layer: Option<&Layer> = p.layer.and_then(|k| layers_of(m, owner).get(k));
+                    let layers = layers_of(m, owner);
+                    // Past its type's own, a wall's lintels.
+                    let lintels = p.layer.filter(|k| *k >= layers.len()).map(|_| crate::surround::layers(m, owner));
+                    let layer: Option<&Layer> = p.layer.and_then(|k| lintels.as_deref().unwrap_or(layers).get(k));
                     // A framing member's in the framing type's material, where it has one of its own.
                     let framing = member.filter(|m| *m).and(layer).zip(crate::framing::material_of(m, owner));
                     let own = framing.map(|(l, material)| Layer { material: material.to_string(), ..l.clone() });

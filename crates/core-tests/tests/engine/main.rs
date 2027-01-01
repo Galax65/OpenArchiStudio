@@ -54,6 +54,7 @@ mod selection_tests;
 mod shared_parameter_tests;
 mod shortcuts_tests;
 mod steel_tests;
+mod surround_tests;
 mod survey_tests;
 mod sweep_payloads;
 mod tests;

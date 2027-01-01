@@ -260,6 +260,7 @@ pub(super) fn place(s: &mut Session, p: &Value) -> R {
                 "flip_facing",
                 "flip_hand",
                 "slanted",
+                "surround",
                 "plan_pen",
                 "model_fill",
                 "plan_view",

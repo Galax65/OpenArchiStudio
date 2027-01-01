@@ -196,7 +196,7 @@ impl Model {
             return None;
         }
         let depth = self.opening_depth_at(wall, o.offset);
-        let values = self.derived.opening_values(&self.objects, &self.model_options, o, depth).ok()?;
+        let values = self.derived.opening_values(&self.objects, &self.model_options, o, (depth, None)).ok()?;
         let range = if let Some(i) = input {
             let state = i.state(&values);
             if state.locked || !state.listed() || !i.choices.is_empty() || i.role.is_some_and(|r| r != role) {

@@ -57,7 +57,7 @@ impl crate::model::Model {
             Element::Door(o) | Element::Window(o) => {
                 let wall = self.wall(o.host)?;
                 let depth = self.opening_depth_at(wall, o.offset);
-                self.derived.opening_values(&self.objects, &self.model_options, o, depth).ok()?
+                self.derived.opening_values(&self.objects, &self.model_options, o, (depth, None)).ok()?
             }
             _ => return Some(def.input_states(variant, element.params()?)),
         };
