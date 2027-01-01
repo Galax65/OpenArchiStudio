@@ -1158,15 +1158,15 @@ impl BimApp {
 
     /// Ctrl+Z while sketching: the last change to the lines taken back (a line drawn, a trim, a fillet, a grip moved).
     pub(crate) fn unsketch(&mut self) {
-        if let Some(sk) = &mut self.sketch
-            && sk.undo()
-        {
+        if self.sketch.as_mut().is_some_and(Sketch::undo) {
             self.drawing.fillet.retain(|(l, _)| matches!(l, draw::Picked::Element(_)));
             self.drawing.trim = None;
             self.drawing.align_reference = None;
             if matches!(self.tool, Tool::Align(Some(_))) {
                 self.tool = Tool::Align(None);
             }
+        } else if !matches!(&self.tool, Tool::SketchLine(chain) if !chain.is_empty()) {
+            self.undo_given();
         }
         if let Tool::SketchLine(chain) = &mut self.tool {
             chain.clear();

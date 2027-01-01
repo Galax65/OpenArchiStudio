@@ -4057,42 +4057,34 @@ impl BimApp {
         }
     }
 
-    /// Create Similar: the tool that makes what's selected, one element, with its type picked.
-    fn create_similar(&mut self) {
-        let m = Arc::clone(&self.session.model);
-        let picked = match self.selection.as_slice() {
-            &[id] => m.elements.get(id).map(|e| (id, e)),
-            _ => None,
-        };
-        let tool = match picked.map(|(_, e)| e) {
-            Some(Element::Wall(_)) => Tool::Wall(Vec::new()),
-            Some(Element::Door(_)) => Tool::Door,
-            Some(Element::Window(_)) => Tool::Window,
-            Some(Element::Floor(_)) => Tool::Floor,
-            Some(Element::Ceiling(_)) => Tool::Ceiling,
-            Some(Element::Shaft(_)) => Tool::Shaft(None),
-            Some(Element::Mass(_)) => Tool::Mass(Vec::new()),
-            Some(Element::Roof(r)) if r.extrusion.is_some() => Tool::ExtrusionRoof(Vec::new()),
-            Some(Element::Roof(_)) => Tool::Roof,
-            Some(Element::Shell(_)) => Tool::Shell(Vec::new()),
-            Some(Element::Morph(_)) => Tool::Morph(Vec::new()),
-            Some(Element::Column(_)) => Tool::Column,
-            Some(Element::StructuralColumn(_)) => Tool::Stand("structuralcolumn"),
-            Some(Element::Footing(_)) => Tool::Stand("footing"),
-            Some(e) if e.run().is_some() => Tool::Run(e.category(), None),
-            Some(Element::Component(c)) => {
-                self.component = Some((c.object.clone(), c.type_name.clone()));
-                Tool::Component
-            }
-            Some(Element::Stair(_)) => Tool::Stair(Vec::new()),
-            Some(Element::Ramp(_)) => Tool::Ramp(Vec::new()),
-            Some(Element::Railing(_)) => Tool::Railing(Vec::new()),
-            Some(Element::Room(_)) => Tool::Room,
-            Some(Element::RoomSeparator(_)) => Tool::RoomSeparator(None),
-            Some(Element::Level(_)) => Tool::Level,
-            Some(Element::Grid(_)) => Tool::Grid(None),
-            Some(Element::RefPlane(_)) => Tool::ReferencePlane(None),
-            Some(Element::Dimension(d)) => match d.kind {
+    /// The tool that makes what `e` is, if one does.
+    fn tool_like(e: &Element) -> Option<Tool> {
+        Some(match e {
+            Element::Wall(_) => Tool::Wall(Vec::new()),
+            Element::Door(_) => Tool::Door,
+            Element::Window(_) => Tool::Window,
+            Element::Floor(_) => Tool::Floor,
+            Element::Ceiling(_) => Tool::Ceiling,
+            Element::Shaft(_) => Tool::Shaft(None),
+            Element::Mass(_) => Tool::Mass(Vec::new()),
+            Element::Roof(r) if r.extrusion.is_some() => Tool::ExtrusionRoof(Vec::new()),
+            Element::Roof(_) => Tool::Roof,
+            Element::Shell(_) => Tool::Shell(Vec::new()),
+            Element::Morph(_) => Tool::Morph(Vec::new()),
+            Element::Column(_) => Tool::Column,
+            Element::StructuralColumn(_) => Tool::Stand("structuralcolumn"),
+            Element::Footing(_) => Tool::Stand("footing"),
+            e if e.run().is_some() => Tool::Run(e.category(), None),
+            Element::Component(_) => Tool::Component,
+            Element::Stair(_) => Tool::Stair(Vec::new()),
+            Element::Ramp(_) => Tool::Ramp(Vec::new()),
+            Element::Railing(_) => Tool::Railing(Vec::new()),
+            Element::Room(_) => Tool::Room,
+            Element::RoomSeparator(_) => Tool::RoomSeparator(None),
+            Element::Level(_) => Tool::Level,
+            Element::Grid(_) => Tool::Grid(None),
+            Element::RefPlane(_) => Tool::ReferencePlane(None),
+            Element::Dimension(d) => match d.kind {
                 DimKind::Aligned => Tool::Dimension(DimMode::Aligned, Vec::new()),
                 DimKind::Linear if d.orient == Some(openarchistudio_core::model::Orient::Vertical) => {
                     Tool::Dimension(DimMode::Vertical, Vec::new())
@@ -4101,33 +4093,56 @@ impl BimApp {
                 DimKind::Angular => Tool::Angular(Vec::new()),
                 k @ (DimKind::Radial | DimKind::Diameter | DimKind::ArcLength) => Tool::Round(k, Vec::new()),
             },
-            Some(Element::Text(_)) => Tool::Text,
-            Some(Element::DetailLine(l)) => {
-                self.line_style.clone_from(&l.style);
-                self.line_markers = [l.start_marker, l.end_marker];
-                Tool::DetailLine(Vec::new())
-            }
-            Some(Element::Spot(sp)) if sp.slope => Tool::SpotSlope,
-            Some(Element::Spot(sp)) if sp.coordinate => Tool::SpotCoordinate(None),
-            Some(Element::Spot(_)) => Tool::Spot,
-            Some(Element::NorthArrow(_)) => Tool::NorthArrow,
-            Some(Element::Tag(_)) => Tool::Tag,
-            Some(Element::Section(_)) => Tool::Section(None),
-            Some(Element::Elevation(_)) => Tool::Elevation,
+            Element::Text(_) => Tool::Text,
+            Element::DetailLine(_) => Tool::DetailLine(Vec::new()),
+            Element::Spot(sp) if sp.slope => Tool::SpotSlope,
+            Element::Spot(sp) if sp.coordinate => Tool::SpotCoordinate(None),
+            Element::Spot(_) => Tool::Spot,
+            Element::NorthArrow(_) => Tool::NorthArrow,
+            Element::Tag(_) => Tool::Tag,
+            Element::Section(_) => Tool::Section(None),
+            Element::Elevation(_) => Tool::Elevation,
             // Nothing, several, or a sheet's viewport: nothing to place one like.
-            _ => {
-                self.status = Status { text: t("select one element to create one like it first").into(), error: true };
-                return;
-            }
-        };
-        if let Some((id, e)) = picked
-            && let Some(name) = properties::type_in(&element_json(&m, id))
-        {
-            self.types.insert(e.category(), name.to_owned());
-        }
+            _ => return None,
+        })
+    }
+
+    /// Whether a tool makes what `e` is.
+    pub(crate) fn makes(e: &Element) -> bool {
+        Self::tool_like(e).is_some()
+    }
+
+    /// Takes up the tool that makes what `e` is, where one does.
+    pub(crate) fn take_tool_like(&mut self, e: &Element) {
+        let Some(tool) = Self::tool_like(e) else { return };
         self.set_tool(tool);
         // A structural floor's likeness is structural.
-        self.floor_structural = matches!(picked.map(|(_, e)| e), Some(Element::Floor(f)) if f.structural);
+        self.floor_structural = matches!(e, Element::Floor(f) if f.structural);
+    }
+
+    /// Create Similar: the tool that makes what's selected, one element, with its type picked.
+    fn create_similar(&mut self) {
+        let m = Arc::clone(&self.session.model);
+        let picked = match self.selection.as_slice() {
+            &[id] => m.elements.get(id).map(|e| (id, e)).filter(|(_, e)| Self::makes(e)),
+            _ => None,
+        };
+        let Some((id, e)) = picked else {
+            self.status = Status { text: t("select one element to create one like it first").into(), error: true };
+            return;
+        };
+        match e {
+            Element::Component(c) => self.component = Some((c.object.clone(), c.type_name.clone())),
+            Element::DetailLine(l) => {
+                self.line_style.clone_from(&l.style);
+                self.line_markers = [l.start_marker, l.end_marker];
+            }
+            _ => {}
+        }
+        if let Some(name) = properties::type_in(&element_json(&m, id)) {
+            self.types.insert(e.category(), name.to_owned());
+        }
+        self.take_tool_like(e);
     }
 
     /// SA retains the visible-in-view scope; the menus also offer the entire project.
@@ -4259,6 +4274,7 @@ impl BimApp {
         }
         self.ac.selection_corner = None;
         self.ac.marquee = false;
+        self.ac.transfer.forget_given();
         self.project_tab.clear();
         if tool == Tool::NorthArrow && self.plan_key().is_none() {
             self.status = Status { text: t("Open a plan to place a north arrow").into(), error: true };

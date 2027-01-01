@@ -3241,7 +3241,7 @@ impl BimApp {
             "Roof by Face" => self.by_mass("roof_by_face"),
             "Update to Face" => self.by_mass("update_by_face"),
             "Match Properties" => self.match_properties(),
-            "Pick Up Parameters" => self.pick_up_parameters(self.selection.first().copied()),
+            "Pick Up Parameters" => self.pick_up_parameters(self.selection.first().copied(), false),
             "Inject Parameters" => self.inject_parameters(&self.selection.clone()),
             "Beam" => self.set_tool(Tool::Run("beam", None)),
             "Pipe" => self.set_tool(Tool::Run("pipe", None)),

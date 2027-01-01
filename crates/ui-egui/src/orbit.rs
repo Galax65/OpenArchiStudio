@@ -2561,7 +2561,9 @@ impl BimApp {
         let edit_point = self.edit_point(&model, on_view, shift);
         let editing = self.edits_3d();
         // An Edit Boundary begun here: its lines on the element's plane, a drag from a picked one's end holding its grip.
-        let sketch_z = self.sketch_surface();
+        // With the eyedropper's or the syringe's keys held over a contour with no line down, a click is theirs, not the contour's.
+        let transfers = self.transfers_over_tool(click_modifiers(ui));
+        let sketch_z = self.sketch_surface().filter(|_| !transfers);
         let last = self.orbit.camera.map(|c| Camera { width: w, height: h, ..c });
         let held = self.sketch3d_grab(ui, &response, sketch_z.zip(last).map(|(surface, cam)| Plane { cam, rect, ppp, surface }));
         // Pick in View, taking the work plane's surface or points: clicks are its, not the selection's.
@@ -2642,7 +2644,7 @@ impl BimApp {
         let wall_preview = self.wall_preview();
         let magnet = self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
-        let over_tool = self.sketch.is_none() && (self.selects_over_tool(mods) || self.transfers_over_tool(mods));
+        let over_tool = transfers || self.sketch.is_none() && self.selects_over_tool(mods);
         let o = &mut self.orbit;
         o.detail_most = self.scan_points;
         (o.rect, o.ppp) = (rect, ppp);

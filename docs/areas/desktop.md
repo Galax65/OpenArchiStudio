@@ -1254,13 +1254,14 @@ nothing for Quick Selection. Sketches and the object editor keep Ctrl to add and
 
 ### The eyedropper and the syringe
 
-Archicad's Parameter Transfer (`transfer.rs`). Alt+click takes the settings of an element (`BimApp::pick_up_parameters`), which are then
-those of the tool that makes its kind: its type, a wall's or a column's top and a wall's location line, a door's, a window's or a
+Archicad's Parameter Transfer (`transfer.rs`). Alt+click takes the settings of an element (`BimApp::pick_up_parameters`) and takes up the
+tool that makes its kind (Create Similar's choice, `BimApp::tool_like`; where no tool makes one, the tool in hand stays), set to them: its type, a wall's or a column's top and a wall's location line, a door's, a window's or a
 component's object and values, a detail line's style and markers. Ctrl+Alt+click (⌘+Option+click on a Mac) gives an element of the same
 kind all that was taken, as one undo step (`inject_parameters`). By the pointer an eyedropper or a syringe shows while the keys are held.
 Both work in plans, sections, sheets, schedules and the 3D view, with Modify or a tool that has no point down
-(`transfers_over_tool`); the selection and the tool in hand stay as they are. The toolbar's Pick Up Parameters and Inject Parameters do the
-same with the selection: from its first element, into all of it. They are actions with no key of their own, which Keyboard Shortcuts can give.
+(`transfers_over_tool`), a Floor, Ceiling, Roof or Shaft tool whose contour has no line yet among them: there Ctrl+Z takes back what the
+syringe gave (`undo_given`). The syringe leaves the selection and the tool in hand as they are. The toolbar's Pick Up Parameters and Inject Parameters do the
+same with the selection, from its first element, into all of it, and leave Modify in hand. They are actions with no key of their own, which Keyboard Shortcuts can give.
 
 What a setting is, is the core's (`openarchistudio_core::transfer`, the commands `pick_up_settings` and `inject_settings`): never where an
 element is, its shape, what it is attached to, its Mark or its Element ID. A roof's pitch and a stair's dimensions are its shape. What was
