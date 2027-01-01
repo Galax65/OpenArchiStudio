@@ -2,7 +2,7 @@
 //! An assembly identifier can be shared by hundreds of different parts.
 use super::{Project, Result, native_guid};
 use openarchistudio_core::ids::Guid;
-use openarchistudio_core::model::{Element, Function, Location, MAX_TEXT, Model, ProjectParameter, Wall};
+use openarchistudio_core::model::{Element, Location, MAX_TEXT, Model, ProjectParameter, Wall};
 use openarchistudio_core::solid_operations::Kind;
 use std::collections::BTreeSet;
 
@@ -250,35 +250,6 @@ fn link_crossings(m: &mut Model, pairs: &BTreeSet<(u128, [Guid; 2])>, triples: &
     }
 }
 
-/// Whether the load-bearing skin of roof `over` cuts every skin of the wall:
-/// the higher priority of two building materials wins where they meet.
-fn outranks(m: &Model, wall: &Wall, over: Guid) -> bool {
-    let Some(Element::Roof(roof)) = m.elements.get(over) else { return false };
-    let priority = |name: &str| m.materials.get(name)?.building.as_ref().map(|b| b.priority);
-    let (Some(roof), Some(wall)) = (m.types.roof.get(&roof.type_name), m.types.wall.get(&wall.type_name)) else { return false };
-    let core = roof.layers.iter().filter(|l| l.function == Function::Structure).filter_map(|l| priority(&l.material)).max();
-    let skins: Option<Vec<_>> = wall.layers.iter().map(|l| priority(&l.material)).collect();
-    core.zip(skins).is_some_and(|(core, skins)| !skins.is_empty() && skins.iter().all(|&skin| skin < core))
-}
-
-/// Whether the wall's own top reaches the underside of what trims it all
-/// along, so that ending there only takes material away.
-fn reaches(m: &Model, wall: &Wall, over: Guid) -> bool {
-    const STEPS: u32 = 64;
-    let Some(key) = m.elements.id(over) else { return false };
-    let top = m.own_top(wall);
-    let way = wall.end - wall.start;
-    let (left, right) = openarchistudio_core::walls::faces(m, wall);
-    wall.arc == 0.
-        && (0..=STEPS).all(|i| {
-            let on = wall.start + way * (f64::from(i) / f64::from(STEPS));
-            let side = way.unit().perp();
-            [on + side * left, on + side * right]
-                .into_iter()
-                .all(|q| openarchistudio_core::walls::underside(m, key, q).is_none_or(|z| z <= top + 0.001))
-        })
-}
-
 impl Project<'_> {
     pub(super) fn element_marks(&mut self) -> Result<()> {
         let db = self.db;
@@ -476,7 +447,6 @@ impl Project<'_> {
     pub(super) fn wall_trims(&mut self) -> Result<()> {
         let db = self.db;
         let m = self.session.model_mut();
-        let mut trimmed = Vec::new();
         for &id in db.ids("wall-trim") {
             self.progress.check()?;
             let link = db.get(id);
@@ -492,16 +462,8 @@ impl Project<'_> {
             {
                 w.attach_top = Some(native_guid(b));
                 w.trim_top = true;
-                trimmed.push((native_guid(a), native_guid(b)));
             } else {
                 self.report.partial(id, "unresolved wall trim or unsupported cutting surface");
-            }
-        }
-        // A roof of a higher priority runs on over the wall, which stops below it.
-        trimmed.retain(|&(wall, roof)| m.wall(wall).is_some_and(|w| outranks(m, w, roof) && reaches(m, w, roof)));
-        for (wall, _) in trimmed {
-            if let Some(Element::Wall(w)) = m.elements.get_mut(wall) {
-                w.trim_top = false;
             }
         }
         if !db.ids("wall-gable").is_empty() {
@@ -1893,7 +1855,9 @@ mod tests {
         use crate::rof::{Id, Records};
         use crate::{Progress, construct, identify};
         // The priority of the wall's skins, the wall's height, whether it stops below.
-        for (skins, height, below) in [([300, 700], 5000, true), ([300, 760], 5000, false), ([300, 700], 2500, false)] {
+        for (skins, height, below) in
+            [([300, 700], 5000, true), ([300, 740], 5000, false), ([300, 760], 5000, false), ([300, 700], 2500, true)]
+        {
             let key = |n| Id::from_be_bytes([n; 16]);
             let mut db = Records::default();
             db.ground();
@@ -1926,12 +1890,21 @@ mod tests {
             let reply = construct(s, "roof", &args).unwrap();
             identify(s, &reply, key(2)).unwrap();
             project.wall_trims().unwrap();
-            let m = &project.session.model;
-            let wall = m.wall(native_guid(key(1))).unwrap();
-            assert_eq!((wall.attach_top, wall.trim_top), (Some(native_guid(key(2))), !below));
-            let top = openarchistudio_core::walls::top_at(m, wall, 2000.);
-            let expected = if below { 3000. } else { f64::from(height).min(3200.) };
-            assert!((top - expected).abs() < 0.001, "{top}");
+            let m = project.session.model_mut();
+            let (wall_id, roof_id) = (native_guid(key(1)), native_guid(key(2)));
+            let wall = m.wall(wall_id).unwrap();
+            assert_eq!((wall.attach_top, wall.trim_top), (Some(roof_id), true));
+            let top = |m: &Model| openarchistudio_core::walls::top_at(m, m.wall(wall_id).unwrap(), 2000.);
+            let height = f64::from(height);
+            assert!((top(m) - height.min(if below { 3000. } else { 3200. })).abs() < 0.001);
+            // A change of priority can reverse the joint. Raising the roof can never lift the wall.
+            m.materials.get_mut("Deck").unwrap().building.as_mut().unwrap().priority = 100;
+            assert!((top(m) - height.min(3200.)).abs() < 0.001);
+            m.materials.get_mut("Deck").unwrap().building.as_mut().unwrap().priority = 800;
+            assert!((top(m) - height.min(3000.)).abs() < 0.001);
+            let Some(Element::Roof(roof)) = m.elements.get_mut(roof_id) else { panic!("missing roof") };
+            roof.offset = 6000.;
+            assert!((top(m) - height).abs() < 0.001);
         }
     }
 }

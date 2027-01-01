@@ -361,7 +361,7 @@ pub struct Wall {
     /// Signed plan distance from the drawn axis to the selected line, positive to the left, in mm.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reference_offset: f64,
-    /// With a top attachment, trim to its exterior without increasing the height.
+    /// Trim to the outer face, or under a higher-priority roof, without increasing the height.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trim_top: bool,
     /// Independent cuts in the wall's local frame.

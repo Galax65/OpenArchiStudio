@@ -1814,8 +1814,7 @@ fn canopy(m: &Model, e: &Element) -> Option<Vec<(Vec<P2>, Plane)>> {
 }
 
 impl Model {
-    /// A top trim stops at the outer surface or the wall's nominal
-    /// height, whichever it encounters first.
+    /// A top trim can lower the wall but never raise it above its nominal height.
     pub fn can_trim_wall(&self, id: Id) -> bool {
         match self.elements.get(id) {
             Some(Element::Roof(_) | Element::Floor(_)) => true,
@@ -1823,6 +1822,15 @@ impl Model {
             _ => false,
         }
     }
+}
+
+/// A structural roof skin wins only against strictly lower, known wall priorities.
+/// Re-evaluate the joint after edits, keeping the height limit on both faces of a pitched roof.
+pub(crate) fn roof_outranks(m: &Model, w: &Wall, roof: &crate::model::Roof) -> bool {
+    let priority = |l: &Layer| m.materials.get(&l.material)?.building.as_ref().map(|b| b.priority);
+    let (Some(roof), Some(wall)) = (m.types.roof.get(&roof.type_name), m.types.wall.get(&w.type_name)) else { return false };
+    let Some(core) = roof.layers.iter().filter(|l| l.function == Function::Structure).filter_map(priority).max() else { return false };
+    !wall.layers.is_empty() && wall.layers.iter().all(|l| priority(l).is_some_and(|p| p < core))
 }
 
 fn trim_limit(m: &Model, w: &Wall) -> Bound {
@@ -1835,6 +1843,7 @@ fn trim_limit(m: &Model, w: &Wall) -> Bound {
     };
     let faces = match m.elements.get(target) {
         Some(e @ (Element::Component(_) | Element::Shell(_))) => canopy(m, e).unwrap_or_default(),
+        Some(Element::Roof(r)) if roof_outranks(m, w, r) => Bound::of(m, Some(target), false, own).regions,
         _ => Bound::of(m, Some(target), true, own).regions,
     };
     let regions = faces

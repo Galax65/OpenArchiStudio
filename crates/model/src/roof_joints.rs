@@ -128,7 +128,7 @@ impl Model {
             parts.into_iter().map(|(ring, bottom, top)| Prism { ring, bottom, top, curve: None, section_skin: None }).collect();
         for wall in self.lookup().referrers(&guid) {
             let Some(Element::Wall(w)) = self.elements.get(wall) else { continue };
-            if w.attach_top != Some(guid) || !w.trim_top || !w.join || !self.layers_join(0, id, wall) {
+            if w.attach_top != Some(guid) || !w.trim_top || !w.join || !self.layers_join(0, id, wall) || walls::roof_outranks(self, w, r) {
                 continue;
             }
             for part in walls::body_prisms(self, wall, None, true, true, walls::Purpose::Model) {
