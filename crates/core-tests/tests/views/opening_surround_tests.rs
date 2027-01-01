@@ -592,6 +592,17 @@ fn quantities_follow_the_shape_of_the_opening() {
     change(&mut s, json!({"outer_sill": sill(10.0)}));
     let wedge = 1200.0 * 180.0 * 18.0 / 2.0;
     assert!((plain - volume(&s) - 1200.0 * 30.0 * (205.0 + 180.0) - wedge).abs() < 1.0);
+
+    // With no lintel, turned layers or boards, only the splay changes the ordinary wall volume.
+    change(&mut s, json!({"inner_reveal": {"widen": 90}, "omit_jambs": true, "lintel": null, "outer_sill": null, "inner_sill": null}));
+    let splayed = plain - 90.0 * 180.0 * 1500.0;
+    assert!((splayed - volume(&s)).abs() < 1.0);
+    // The slope exposes a triangular strip each side. Its width and depth both grow linearly from zero.
+    change(&mut s, json!({"inner_sill": sill(10.0)}));
+    let sides = 2.0 * 90.0 * 180.0 * 18.0 / 3.0;
+    assert!((splayed - volume(&s) - 1380.0 * 180.0 * 30.0 - wedge - sides).abs() < 1.0);
+    assert!(solid_at(&s, 2350.3, -165.3, 894.3).is_empty());
+    assert_eq!(solid_at(&s, 2320.3, -165.3, 894.3), ["Test block"]);
 }
 
 #[test]

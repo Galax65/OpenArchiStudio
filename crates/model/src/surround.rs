@@ -510,6 +510,8 @@ struct Turning {
     /// What is open of the wall, where the opening widens or is the higher on one side: outlines in plan, along the wall and
     /// across it, each from where to where up. None where it is the hole alone.
     open: Vec<(Vec<P2>, [f64; 2])>,
+    /// Part of the opening over a sloped inner sill, from the back of the frame to the room.
+    inner_gap: Vec<P2>,
 }
 
 /// The layers turned into both jambs of `hole`, under its head and under its sill.
@@ -637,6 +639,7 @@ fn turning(
         }
     }
     let mut open = Vec::new();
+    let mut inner_gap = Vec::new();
     if up || widened > 0.0 {
         // Round from the jamb at its start outside to the one at its end.
         let mut start = vec![P2(hole.s0, ext + PAST)];
@@ -645,6 +648,13 @@ fn turning(
             start.push(P2(hole.s0 - widened, if straight { step } else { int }));
         }
         start.push(P2(hole.s0 - widened, int - PAST));
+        if widened > 0.0 && s.inner_sill.as_ref().is_some_and(|sill| sill.slope > 0.0) {
+            let mut inside = start.clone();
+            if let Some(first) = inside.first_mut() {
+                first.1 = near;
+            }
+            inner_gap = mirrored(inside, hole);
+        }
         open.push((mirrored(start, hole), [hole.bottom, hole.top]));
     }
     if up {
@@ -657,7 +667,7 @@ fn turning(
         // From a little under the head, so that no skin is left between the two.
         open.push((mirrored(start, hole), [hole.top - 1.0, hole.top + rise]));
     }
-    Some(Turning { patches: out.into_inner(), wide, widened, open })
+    Some(Turning { patches: out.into_inner(), wide, widened, open, inner_gap })
 }
 
 /// The outline whose one side is `start`, along the wall and across it, and whose other is the same at the hole's other jamb.
@@ -670,6 +680,8 @@ fn mirrored(mut start: Vec<P2>, hole: &walls::Hole) -> Vec<P2> {
 /// A sill where it stands: along the wall, and across it from the frame to its edge, mm to the left of the wall's axis.
 struct Placed<'a> {
     sill: &'a Sill,
+    /// Non-rectangular clearance above the board, in wall coordinates. The ears embedded in the wall stay covered.
+    gap: Vec<P2>,
     s: [f64; 2],
     frame: f64,
     edge: f64,
@@ -743,8 +755,8 @@ fn placed<'a>(m: &'a Model, e: &'a Element) -> Option<(&'a Wall, walls::Hole, Ve
     let [lo, hi] = leaf(frame(m, e)?, (ext, int));
     // The outer one goes in under the frame as far as its middle, and no further: the two never meet through the wall.
     let middle = (lo + hi) / 2.0;
-    let wider = widened(m, e);
-    let one = |sill: &'a Option<Sill>, face: f64, out: f64| {
+    let (wider, gap) = shaped(m, e).map(|t| (t.widened, t.inner_gap)).unwrap_or_default();
+    let one = |sill: &'a Option<Sill>, face: f64, out: f64, gap: Vec<P2>| {
         let sill = sill.as_ref()?;
         let (edge, frame) = (face + out * sill.overhang, if out > 0.0 { middle } else { lo });
         // The inner one as wide as the opening is at the face.
@@ -752,6 +764,7 @@ fn placed<'a>(m: &'a Model, e: &'a Element) -> Option<(&'a Wall, walls::Hole, Ve
         let s = [hole.s0 - sides, hole.s1 + sides];
         ((edge - frame).abs() > LEAST).then_some(Placed {
             sill,
+            gap,
             s,
             frame,
             edge,
@@ -759,7 +772,7 @@ fn placed<'a>(m: &'a Model, e: &'a Element) -> Option<(&'a Wall, walls::Hole, Ve
             z: hole.bottom,
         })
     };
-    let all: Vec<_> = [one(&s.outer_sill, ext, 1.0), one(&s.inner_sill, int, -1.0)].into_iter().flatten().collect();
+    let all: Vec<_> = [one(&s.outer_sill, ext, 1.0, Vec::new()), one(&s.inner_sill, int, -1.0, gap)].into_iter().flatten().collect();
     (!all.is_empty()).then_some((w, hole, all))
 }
 
@@ -860,7 +873,19 @@ pub(crate) fn cuts(m: &Model, e: &Element) -> Vec<Vec<[P3; 3]>> {
         let edge = if p.edge > p.frame { ext.max(p.edge) } else { int.min(p.edge) };
         out.push(p.solid(w, p.s, edge, false));
         // Between the jambs, what a sloping one leaves over it too.
-        if p.sill.slope > 0.0 {
+        if !p.gap.is_empty() {
+            let ring = |top: bool| {
+                p.gap
+                    .iter()
+                    .map(|q| {
+                        let at = axis.at(q.0, q.1);
+                        let depth = if top { 0.0 } else { p.sill.thickness + p.drop((q.1 - p.frame).abs()) };
+                        [at.0, at.1, p.z - depth]
+                    })
+                    .collect()
+            };
+            out.push(walls::slant::closed(ring(false), ring(true)));
+        } else if p.sill.slope > 0.0 {
             out.push(p.solid(w, [hole.s0, hole.s1], edge, true));
         }
     }

@@ -83,6 +83,22 @@ msgid "Into Each Jamb"
 msgstr "Заход в каждый откос"
 
 #: crates/ui-egui/src/surround_ui.rs
+msgid "Splayed"
+msgstr "С рассветом"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Straight, behind the frame"
+msgstr "Прямой уступ за рамой"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Widen Each Side"
+msgstr "Расширение с каждой стороны"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Widening"
+msgstr "Форма откоса"
+
+#: crates/ui-egui/src/surround_ui.rs
 msgid "Jambs From Inside"
 msgstr "Внутренние откосы"
 

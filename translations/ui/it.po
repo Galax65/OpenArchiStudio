@@ -83,6 +83,22 @@ msgid "Into Each Jamb"
 msgstr "Incasso per spalletta"
 
 #: crates/ui-egui/src/surround_ui.rs
+msgid "Splayed"
+msgstr "Strombata"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Straight, behind the frame"
+msgstr "A gradino dietro il telaio"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Widen Each Side"
+msgstr "Allargamento per lato"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Widening"
+msgstr "Forma della spalletta"
+
+#: crates/ui-egui/src/surround_ui.rs
 msgid "Jambs From Inside"
 msgstr "Spallette interne"
 

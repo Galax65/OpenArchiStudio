@@ -21,7 +21,8 @@ under its head, the lintel over it and the sills under it. Archicad turns a comp
   to the lintel from behind the frame, its own returns under it and down the back of the frame (`surround::turning`).
 - **The reveal.** `inner_reveal` widens the opening inside, each side by `widen` at the interior face: `splayed`, little by little
   from the frame, or `straight`, at once behind it. The inside's layers follow it, and the inner sill is as wide. One that would
-  pass the wall's end is left out.
+  pass the wall's end is left out. A widening changes the net wall volume even when no layer turns. Above a sloping inner
+  sill the recess follows the reveal, leaving the ends of the board embedded in the wall.
 - **What is open** of the wall, where it isn't the hole alone, is `surround::voids`, which plans read in place of
   `Model::opening_voids`.
 - **The sills**, `outer_sill` and `inner_sill`, are solids of the door or the window (`surround::sills`), the outer from the
