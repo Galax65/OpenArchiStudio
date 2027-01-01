@@ -1027,7 +1027,13 @@ impl<'a> Project<'a> {
                     }
                 } else {
                     let surface = building_surface(v, start)?;
-                    if let Err(why) = self.building_attribute(v, start, index, surface, name) {
+                    if !self.surfaces.contains_key(&surface) {
+                        // The building material still names a real layer.
+                        // Don't make every host and opening depend on an
+                        // optional surface or invent a link to another one.
+                        self.plain_material(index, surface, &name);
+                        self.report.partial(id, "building material without a resolved surface or physical properties");
+                    } else if let Err(why) = self.building_attribute(v, start, index, surface, name) {
                         self.report.partial(id, &why);
                     }
                     require(self.materials.insert(index, surface).is_none(), "ambiguous material")?;
@@ -1037,6 +1043,25 @@ impl<'a> Project<'a> {
         }
         Ok(())
     }
+    fn plain_material(&mut self, index: usize, surface: usize, name: &str) {
+        use openarchistudio_core::model::MAX_TEXT;
+        let m = self.session.model_mut();
+        let mut mat = self.surfaces.get(&surface).and_then(|s| m.materials.get(s)).cloned().unwrap_or_default();
+        mat.surface_index = None;
+        let label_for = |suffix: &str| {
+            let stem: String = name.trim().chars().take(MAX_TEXT - suffix.chars().count()).collect();
+            format!("{}{suffix}", stem.trim_end())
+        };
+        let mut label = label_for("");
+        let mut suffix = index;
+        while m.materials.contains_key(&label) {
+            label = label_for(&format!(" · {suffix}"));
+            suffix += 1;
+        }
+        self.building_names.insert(index, label.clone());
+        m.materials.insert(label, mat);
+    }
+
     fn building_attribute(&mut self, v: Data<'_>, start: usize, index: usize, surface: usize, mut name: String) -> Result<()> {
         let finish = self.finish(surface)?.to_owned();
         let m = self.session.model_mut();

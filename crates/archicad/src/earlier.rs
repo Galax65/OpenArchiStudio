@@ -227,19 +227,12 @@ impl Project<'_> {
                 } else {
                     let finish = v.short(after_name(v, fields + 2)? + 10)?;
                     require(self.materials.insert(key, finish).is_none(), "ambiguous building material")?;
-                    if finish == 0 || self.surfaces.contains_key(&finish) {
-                        let m = self.session.model_mut();
-                        // A building material can deliberately have no surface.
-                        // Its walls still have a valid section and identity.
-                        let mut mat = self.surfaces.get(&finish).map(|surface| m.materials[surface].clone()).unwrap_or_default();
-                        mat.surface_index = None;
-                        let name = if m.materials.contains_key(&name) { format!("{name} · {key}") } else { name };
-                        if let std::collections::btree_map::Entry::Vacant(slot) = m.materials.entry(name.clone()) {
-                            self.building_names.insert(key, name.clone());
-                            slot.insert(mat);
-                        }
+                    self.plain_material(key, finish, &name);
+                    if self.surfaces.contains_key(&finish) {
+                        self.report.partial(id, "surface only, no physical properties");
+                    } else {
+                        self.report.partial(id, "building material without a resolved surface or physical properties");
                     }
-                    self.report.partial(id, "surface only, no physical properties");
                 }
             }
         }

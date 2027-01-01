@@ -1360,8 +1360,9 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let mut project = super::Project::new(&db, &progress).unwrap();
     for i in [21, 22, 23] {
         let name = format!("Skin {i}");
-        project.session.model_mut().materials.entry(name.clone()).or_default();
-        project.building_names.insert(i, name);
+        project.plain_material(i, i, &name);
+        assert_eq!(project.building_names[&i], name);
+        assert_eq!(project.session.model.materials[&name].surface_index, None);
         project.materials.insert(i, i);
     }
     project.element("wall", key(7), db.get(key(7)), 0).unwrap();

@@ -403,11 +403,13 @@ impl<'a> Section<'a> {
     pub fn location(&self, v: Data<'_>) -> Result<&'static str> {
         let pos = if v.short(47)? == 131 { self.fields + 239 } else { after_links(v, self.fields + 240)? + 1 };
         Ok(match v.byte(pos)? {
-            0 => "exterior-finish",
-            1 => "centre",
-            2 => "interior-finish",
             3 if self.composite.is_some() => "exterior-core",
+            4 if self.composite.is_some() => "core-centre",
             5 if self.composite.is_some() => "interior-core",
+            // A single structural layer is its own core.
+            0 | 3 => "exterior-finish",
+            1 | 4 => "centre",
+            2 | 5 => "interior-finish",
             _ => return Err("wall reference".into()),
         })
     }
@@ -445,6 +447,10 @@ fn straight_wall_with_edge_records_retains_its_axis_and_material() {
     assert_eq!(section.cut_pen(Data(&wall)), None);
     wall[s + 221] = 1;
     assert_eq!(section.cut_pen(Data(&wall)), None);
+    for (reference, name) in [(3, "exterior-finish"), (4, "centre"), (5, "interior-finish")] {
+        wall[s + 245] = reference;
+        assert_eq!(section.location(Data(&wall)).unwrap(), name);
+    }
     wall[s + 205] = 0;
     assert!(Section::read(Data(&wall), None, &composites).is_err());
 }
