@@ -1746,12 +1746,37 @@ msgid "Air Terminals"
 msgstr "Молниеприёмники"
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/arrange.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/sketch.rs
 msgid "Align"
 msgstr "Выровнять"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Bottom"
+msgstr "Выровнять по нижнему краю"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Left"
+msgstr "Выровнять по левому краю"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Right"
+msgstr "Выровнять по правому краю"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Top"
+msgstr "Выровнять по верхнему краю"
+
+#: crates/core/src/commands.rs
+msgid "Align and Distribute"
+msgstr "Выравнивание и распределение"
 
 #: crates/ui-egui/src/editor/dimensions.rs
 #: crates/ui-rune/src/object/dims/edit.rs
@@ -4370,6 +4395,11 @@ msgstr "Центр (спереди/сзади)"
 msgid "Center (Left/Right)"
 msgstr "Центр (слева/справа)"
 
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Center Horizontally"
+msgstr "Выровнять центры по горизонтали"
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Center Mark Visible"
@@ -4378,6 +4408,11 @@ msgstr "Показывать маркер центра"
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Center Marks"
 msgstr "Метки центра"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Center Vertically"
+msgstr "Выровнять центры по вертикали"
 
 #: crates/model/src/draw.rs
 #: crates/ui-egui/src/editor/document.rs
@@ -8761,8 +8796,24 @@ msgid "Distance or radius"
 msgstr "Расстояние или радиус"
 
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/arrange.rs
 msgid "Distribute"
 msgstr "Распределение"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along Y"
+msgstr "Распределить по оси Y"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along XY"
+msgstr "Распределить по диагонали XY"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along X"
+msgstr "Распределить по оси X"
 
 #: crates/parametric/src/fixtures.rs
 msgid "Distribution Board"
@@ -10020,6 +10071,10 @@ msgstr "Элемент {}"
 #: crates/core/src/commands.rs
 msgid "Elements"
 msgstr "Элементы"
+
+#: crates/ui-egui/src/arrange.rs
+msgid "Elements left where they were: {}"
+msgstr "На месте осталось элементов — {}"
 
 #: crates/ui-egui/src/opening.rs
 msgid "Elements not converted: {}."
@@ -24820,6 +24875,10 @@ msgstr "Выберите элемент, свойства которого ну�
 #: crates/ui-egui/src/browser.rs
 msgid "Select an item in the Project Browser to rename."
 msgstr "Выберите элемент в диспетчере проекта для переименования."
+
+#: crates/ui-egui/src/arrange.rs
+msgid "Select at least two elements in a plan, a section or an elevation"
+msgstr "Выберите хотя бы два элемента на плане, разрезе или фасаде"
 
 #: crates/ui-egui/src/selection_groups.rs
 msgid "Select at least two elements or groups"
