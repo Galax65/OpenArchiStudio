@@ -9175,7 +9175,7 @@ impl Model {
     /// it the same whichever way the opening stands.
     fn opening_placement_as(&self, o: &Opening, slanted: bool) -> Option<crate::hosting::Placement> {
         let w = self.wall(o.host)?;
-        let sill = self.own_base(w) + o.sill;
+        let sill = self.own_base(w) + o.sill + crate::surround::lift(self, o);
         let across = if slanted || w.slant == 0.0 { sill } else { sill + self.opening_rise(o) / 2.0 };
         let axis = w.axis();
         let centre = w.opening_step(o.offset).map_or_else(|| walls::centre(self, w), |(_, shift)| shift);
@@ -9231,10 +9231,7 @@ impl Model {
     /// `offset` and `sill` until a plane of the object's own takes the origin over (O1).
     pub fn opening_middle(&self, o: &Opening) -> (f64, f64) {
         let [x, _, z] = self.opening_origin(o);
-        if x == 0.0 && z == 0.0 {
-            return (o.offset, o.sill);
-        }
-        (o.offset - x, o.sill - z)
+        (o.offset - x, o.sill - z + crate::surround::lift(self, o))
     }
 
     /// Width that fits entirely inside the wall. This measurement is

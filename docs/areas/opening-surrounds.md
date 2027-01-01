@@ -30,8 +30,12 @@ under its head, the lintel over it and the sills under it. Archicad turns a comp
   other's, unless its depth is given.
 - **Where.** Straight, upright walls of layers, unframed, with no profile, cuts or curtain grid, and rectangular openings, an object's
   void included. Any other wall or opening is left as it is.
-- **Not yet.** Layers turned under the sill; IFC and the layers' quantities, which still read the wall's plain layers, and neither
-  has lintels or sills. Views that don't draw a wall's layers don't show it. Copied to another project, an
+- **Edges.** Jambs are enabled unless `omit_jambs` is true. Set `head` and `sill_return` independently. With a fixed hole,
+  the bottom return lifts the frame. Where a board is also fitted its recess takes precedence over the return.
+- **Quantities and IFC.** For straight walls with level ends and rectangular openings, the cut layer solids supply both the
+  material takeoff and styled IFC wall body. Each thickness is measured separately. Boards belong to the filling in IFC
+  and count with the host in takeoff. Board area is horizontal, thickness vertical. The void remains as a reference.
+- **Limits.** Sloping attachments, solid operations and mixed non-rectangular voids use ordinary wall export and quantities. Views that don't draw a wall's layers don't show it. Copied to another project, an
   opening brings its own surround, not the one its type is given.
 - **The window.** Properties of a door or a window has Opening Surround (its own, By Type or None, with `…` to edit it or make one)
   and Opening Surround of Type; its Settings the first. A surround's Type Properties also open from the browser, under Objects

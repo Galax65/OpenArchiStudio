@@ -1654,6 +1654,15 @@ fn member_quantities(
 /// both through its thickness (m³), its joins aside. An attached wall has no single height; its volumes follow its
 /// clipped prisms, its side areas those volumes over its thickness.
 pub fn wall_quantities(m: &Model, id: Id, wl: &crate::model::Wall) -> Vec<(&'static str, &'static str, f64)> {
+    wall_quantities_with(m, id, wl, crate::surround::body(m, id).as_ref())
+}
+
+fn wall_quantities_with(
+    m: &Model,
+    id: Id,
+    wl: &crate::model::Wall,
+    body: Option<&crate::surround::Body>,
+) -> Vec<(&'static str, &'static str, f64)> {
     let (length, width) = (wl.axis().length(), m.thickness(wl));
     let mut values = vec![("Length", "LENGTH", length), ("Width", "LENGTH", width)];
     if wl.attach_top.is_none() && wl.attach_base.is_none() {
@@ -1661,7 +1670,13 @@ pub fn wall_quantities(m: &Model, id: Id, wl: &crate::model::Wall) -> Vec<(&'sta
     }
     let volume = |openings| walls::prisms(m, id, openings).iter().map(walls::prism_volume).sum::<f64>();
     let gross = volume(false);
-    let net = if m.solid_target(id) { m.volume(id).unwrap_or_else(|| volume(true)) } else { volume(true) };
+    let net = if let Some(body) = body {
+        body.volume()
+    } else if m.solid_target(id) {
+        m.volume(id).unwrap_or_else(|| volume(true))
+    } else {
+        volume(true)
+    };
     // Of a type the project doesn't have, it is 0 thick: no side is known from its volume.
     if width > 0.0 {
         values.extend([("GrossSideArea", "AREA", gross / width / 1e6), ("NetSideArea", "AREA", net / width / 1e6)]);
@@ -1966,6 +1981,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     }
     // Walls as (entity, placement), for the openings in them.
     let mut placed: BTreeMap<Id, (u64, u64)> = BTreeMap::new();
+    let mut precut = BTreeSet::new();
     // Floors, ceilings and roofs as (entity, placement, its height), for the shafts through them.
     let mut hosts: BTreeMap<Id, (u64, u64, f64)> = BTreeMap::new();
     // Stairs and ramps as (entity, placement, its height, its parts), for the railings along them.
@@ -2005,8 +2021,36 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let axis_rep = w.add(format!("IFCSHAPEREPRESENTATION(#{axis},'Axis','Curve2D',(#{line}))"));
                 // Its outline swept up, mitred where it joins others as the plan's is; attached to a roof or a floor, with an
                 // edited profile, or taller than what it joins, a closed shell for each of its prisms.
+                let surround = crate::surround::body(m, id);
                 let shape = w.shape_or(m, id, at, &[axis_rep], |w| {
-                    if walls::slant::lofted(m, id, None) {
+                    if let Some(body) = &surround {
+                        precut.insert(id);
+                        let mut items = Vec::new();
+                        for part in &body.parts {
+                            let p = &part.solid;
+                            let mut ring = p.ring.clone();
+                            if geom::area(&ring) < 0.0 {
+                                ring.reverse()
+                            }
+                            let lift = |plane: &walls::Plane| {
+                                ring.iter()
+                                    .map(|&q| {
+                                        let x = local(q);
+                                        [x.0, x.1, plane.at(q) - base]
+                                    })
+                                    .collect::<Vec<_>>()
+                            };
+                            let item = w.shell(&lift(&p.bottom), &lift(&p.top));
+                            if !part.layer.material.is_empty()
+                                && let (_, Some(style)) = w.material_style(m, &part.layer.material)
+                            {
+                                w.add(format!("IFCSTYLEDITEM(#{item},(#{style}),$)"));
+                            }
+                            items.push(item);
+                        }
+                        let rep = w.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','Brep',({}))", w.body, refs(&items)));
+                        w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep},#{axis_rep}))"))
+                    } else if walls::slant::lofted(m, id, None) {
                         // Slanted, or joined to a slanted wall: the pieces it is lofted from, each a closed face set in its frame.
                         let sets: Vec<u64> = walls::slant::pieces(m, id, false, None)
                             .iter()
@@ -2074,7 +2118,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 products.insert(id, ent);
                 placed.insert(id, (ent, at));
                 w.typed("IFCWALLTYPE", ".STANDARD.", &wl.type_name, ent);
-                let values = wall_quantities(m, id, wl);
+                let values = wall_quantities_with(m, id, wl, surround.as_ref());
                 w.quantities(ent, "Qto_WallBaseQuantities", &values, id);
                 // Framed, its members are its parts; it keeps its own body, the whole wall, as an assembly's does.
                 if !m.solid_target(id)
@@ -3173,7 +3217,8 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
         let lean = rate.abs() * (2.0 * (o.sill.abs() + t.height));
         let (thick, _) = walls::faces_at(m, wl, Some(m.own_base(wl)));
         let thick = (thick - walls::faces_at(m, wl, Some(m.own_base(wl))).1).max(m.thickness(wl));
-        let role = m.elements.id(o.host).map_or("Body", |host| solids::opening_role(m, host));
+        let cut = m.elements.id(o.host).is_some_and(|host| precut.contains(&host));
+        let role = if cut { "Reference" } else { m.elements.id(o.host).map_or("Body", |host| solids::opening_role(m, host)) };
         let (opening_at, shape) = if voids.is_empty() {
             let profile = w.rectangle(P2(t.width / 2.0, 0.0), P2(t.width, thick + 20.0 + 2.0 * bow + 2.0 * lean));
             (at, w.extrusions(&[(profile, 0., t.height)], &[], None, role))
@@ -3217,23 +3262,46 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
             [p[0], p[1] + rate * (sill + up), p[2]]
         };
         let mut made_of: Vec<u64> = Vec::new();
+        let mut boards = if cut { crate::surround::sills(m, e) } else { Vec::new() };
+        // The sills are world solids. Put them into the same local axes as the filling.
+        let (dx, dy) = if local.is_some() { (0.0, across) } else { (-t.width / 2.0, o.frame_offset) };
+        let origin = axis.at(middle + dx, walls::centre(m, wl) + dy);
+        for p in boards.iter_mut().flat_map(|b| b.tris.iter_mut().flatten()) {
+            let q = P2(p[0], p[1]) - origin;
+            *p = [q.dot(way), q.dot(way.perp()), p[2] - m.own_base(wl) - sill];
+        }
         let (fill_at, shape) = match local {
             Some((mut pieces, _)) => {
                 for p in pieces.iter_mut().flat_map(|piece| piece.tris.iter_mut().flatten()) {
                     *p = leaning(*p);
                 }
+                pieces.extend(boards);
                 let fill_at = w.place(Some(at), (t.width / 2.0, across, 0.0), None);
                 (fill_at, w.object_shape(m, id, fill_at, &pieces, &mut made_of))
             }
             None => {
                 let fill_at = w.place(Some(at), (0.0, o.frame_offset, 0.0), None);
                 let shape = w.shape_or(m, id, fill_at, &[], |w| {
-                    if rate != 0.0 {
+                    if rate != 0.0 || !boards.is_empty() {
                         let ring = |z: f64| {
                             [[0.0, -25.0], [t.width, -25.0], [t.width, 25.0], [0.0, 25.0]].map(|[x, y]| leaning([x, y, z])).to_vec()
                         };
                         let set = w.faceset(&walls::slant::closed(ring(0.0), ring(t.height)));
-                        w.tessellated(&[set])
+                        let mut items = vec![set];
+                        for board in boards {
+                            let item = w.faceset(&board.tris);
+                            if !board.material.is_empty() {
+                                let (mat, style) = w.material_style(m, &board.material);
+                                if let Some(style) = style {
+                                    w.add(format!("IFCSTYLEDITEM(#{item},(#{style}),$)"));
+                                }
+                                if !made_of.contains(&mat) {
+                                    made_of.push(mat);
+                                }
+                            }
+                            items.push(item);
+                        }
+                        w.tessellated(&items)
                     } else {
                         let profile = w.rectangle(P2(t.width / 2.0, 0.0), P2(t.width, 50.0));
                         w.body(profile, 0.0, t.height, &[])

@@ -557,13 +557,18 @@ pub fn eval(m: &Model, t: &Takeoff) -> Result<Eval, String> {
         let area_m2 = area.net / 1e6;
         // A bent layer holds more on the outside of its bend than on the inside.
         let bent = if let Element::Shell(s) = e { s.layer_volumes(m, layers.len()) } else { Vec::new() };
-        for (k, layer) in layers.iter().enumerate() {
+        let body = if cat == "wall" { crate::surround::body(m, *id) } else { None };
+        let ordinary = layers.iter().enumerate().map(|(k, layer)| {
+            let volume = bent.get(k).map_or(area_m2 * (layer.thickness / 1000.0), |v| v / 1e9);
+            (layer, area_m2, volume)
+        });
+        let measured = body.iter().flat_map(crate::surround::Body::amounts);
+        for (layer, area_m2, volume_m3) in ordinary.filter(|_| body.is_none()).chain(measured) {
             if layer.material.trim().is_empty() {
                 warnings.insert(format!("{id}: a layer of {cat} type `{type_name}` has no material (`layer_without_material`)"));
                 continue;
             }
             let mass = m.materials.get(&layer.material).map(|mat| Mass { density: mat.density, per_area: mat.mass_per_m2 });
-            let volume_m3 = bent.get(k).map_or(area_m2 * (layer.thickness / 1000.0), |v| v / 1e9);
             let kg = match mass.filter(Mass::known) {
                 Some(mass) => Some(mass.of(area_m2, if area_m2 > 0. { volume_m3 / area_m2 * 1000. } else { layer.thickness })),
                 None => {

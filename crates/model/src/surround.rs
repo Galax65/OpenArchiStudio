@@ -28,6 +28,9 @@ const PAST: f64 = 10.0;
 /// What is too thin to draw, mm.
 const LEAST: f64 = 0.01;
 
+mod quantities;
+pub use quantities::{Body, Part, body};
+
 /// A project's opening surround, by name in `types.opening_surround`. Nothing set turns nothing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +46,11 @@ pub struct Surround {
     /// Whether the layers turn under the head as they do into the jambs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub head: bool,
+    /// Omit the two sides independently of horizontal returns.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omit_jambs: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sill_return: bool,
     /// Whether the size of the door or the window is the masonry's hole, and what turns into it leaves the door or the window the
     /// smaller; else the opening keeps its size and the hole is the larger.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -218,7 +226,44 @@ pub(crate) fn shrink(m: &Model, category: &str, o: &Opening, square: impl FnOnce
     let w = m.wall(o.host).filter(|w| takes(m, w))?;
     let [outer, inner] = sides(m.type_layers("wall", &w.type_name), s);
     let wide = total(&outer).max(total(&inner));
-    (wide > LEAST && square()).then_some([2.0 * wide, if s.head { wide } else { 0.0 }])
+    let across = if s.omit_jambs { 0.0 } else { 2.0 * wide };
+    let up = (u8::from(s.head) + u8::from(s.sill_return)) as f64 * wide;
+    (wide > LEAST && square()).then_some([across, up])
+}
+
+/// Lift the frame from the rough sill when the given height includes a bottom return.
+/// Resolve the host occurrence for types whose names exist in both catalogs.
+pub(crate) fn lift(m: &Model, o: &Opening) -> f64 {
+    if !m.types.opening_surround.values().any(|s| s.fixed_hole && s.sill_return) {
+        return 0.0;
+    }
+    let category = if let Some(f) = o.object.as_ref().and_then(|n| m.objects.get(n)) {
+        if f.category == crate::object::Category::Door { "door" } else { "window" }
+    } else if !m.types.door.contains_key(&o.type_name) {
+        "window"
+    } else if !m.types.window.contains_key(&o.type_name) {
+        "door"
+    } else {
+        m.lookup()
+            .referrers(&o.host)
+            .filter_map(|id| m.elements.get(id))
+            .find_map(|e| match e {
+                Element::Door(x) | Element::Window(x) if std::ptr::eq(x, o) || x == o => Some(e.category()),
+                _ => None,
+            })
+            .unwrap_or("window")
+    };
+    let Some(s) = name_as(m, category, o).and_then(|n| m.types.opening_surround.get(n)).filter(|s| s.fixed_hole && s.sill_return) else {
+        return 0.0;
+    };
+    let Some([across, up]) = shrink(m, category, o, || true) else { return 0.0 };
+    let fits = if o.object.is_some() {
+        m.fitted(o).is_some()
+    } else {
+        let types = if category == "door" { &m.types.door } else { &m.types.window };
+        types.get(&o.type_name).is_some_and(|t| t.width - across >= 1.0 && t.height - up >= 1.0)
+    };
+    if fits { up / if s.head { 2.0 } else { 1.0 } } else { 0.0 }
 }
 
 /// The name of the surround a type of doors or windows is given.
@@ -352,7 +397,7 @@ fn found(m: &Model, id: Id) -> (Vec<Patch>, Vec<&str>) {
             lintels.len() - 1
         });
         // It lies on the thinner of the returns under it, and the thicker is cut into it, as into the core at the jambs.
-        let (past, foot) = (wide + l.bearing, hole.top + if s.head { thin } else { 0.0 });
+        let (past, foot) = (if s.omit_jambs { 0.0 } else { wide } + l.bearing, hole.top + if s.head { thin } else { 0.0 });
         out.push(Patch {
             layer: layers.len() + of,
             s: [hole.s0 - past, hole.s1 + past],
@@ -426,11 +471,18 @@ fn jambs(
             }
             // Round the head each goes up as far as the one within it, and over both jambs.
             let top = hole.top + if s.head { along[0] } else { 0.0 };
-            for s in [[hole.s0 - along[1], hole.s0 - along[0]], [hole.s1 + along[0], hole.s1 + along[1]]] {
-                out.push(Patch { layer: k, s, off, z: [hole.bottom, top], turned: Some(thick) });
+            let bottom = hole.bottom - if s.sill_return { along[0] } else { 0.0 };
+            if !s.omit_jambs {
+                for s in [[hole.s0 - along[1], hole.s0 - along[0]], [hole.s1 + along[0], hole.s1 + along[1]]] {
+                    out.push(Patch { layer: k, s, off, z: [bottom, top], turned: Some(thick) });
+                }
+            }
+            let extra = if s.omit_jambs { 0.0 } else { along[1] };
+            let over = [hole.s0 - extra, hole.s1 + extra];
+            if s.sill_return {
+                out.push(Patch { layer: k, s: over, off, z: [bottom - thick, bottom], turned: Some(thick) });
             }
             if s.head {
-                let over = [hole.s0 - along[1], hole.s1 + along[1]];
                 out.push(Patch { layer: k, s: over, off, z: [top, top + thick], turned: Some(thick) });
             }
         }

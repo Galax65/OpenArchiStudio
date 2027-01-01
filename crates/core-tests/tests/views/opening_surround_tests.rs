@@ -355,6 +355,32 @@ fn change(s: &mut Session, p: Value) {
 }
 
 #[test]
+fn turned_layers_displace_the_core_and_export_at_their_actual_thickness() {
+    use openarchistudio_core::{ifc, takeoff};
+    let (mut s, w, o) = turned();
+    change(&mut s, json!({"head":true,"sill_return":true}));
+    let body = surround::body(&s.model, w).unwrap();
+    assert!((body.volume() - (6000. * 3000. - 1200. * 1500.) * 410.).abs() < 1.0, "{}", body.volume());
+    let result = takeoff::eval(&s.model, &takeoff::Takeoff { by: takeoff::By::Layer, ..Default::default() }).unwrap();
+    let row = |name: &str, t: f64| result.rows.iter().find(|r| r.material == name && r.thickness == Some(t)).unwrap();
+    assert!(row("Test render", 20.).area_m2.unwrap() > 16.2);
+    assert!(row("Test wool", 30.).volume_m3.unwrap() > 0.);
+    assert!(row("Test concrete", 250.).volume_m3.unwrap() > 0.);
+    let file = ifc::export(&s.model);
+    assert!(file.contains("'Reference'") && file.contains("IFCSTYLEDITEM") && file.contains("Test concrete"));
+    change(&mut s, json!({"fixed_hole":true,"omit_jambs":true}));
+    let e = s.model.elements.get(o).unwrap();
+    let dims = s.model.opening_type(e).unwrap();
+    assert_eq!((dims.width, dims.height), (1200., 1400.));
+    assert_eq!(s.model.opening_hole(e, 1200.).unwrap().bottom, 950.);
+    change(&mut s, json!({"outer_sill":{"material":"Test concrete","slope":5,"thickness":30,"overhang":40}}));
+    let body = surround::body(&s.model, w).unwrap();
+    assert_eq!(body.boards.len(), 1);
+    let file = ifc::export(&s.model);
+    assert!(file.contains("IFCWINDOW(") && file.contains("IFCRELFILLSELEMENT("));
+}
+
+#[test]
 fn the_layers_turn_under_the_head_and_the_lintel_stands_on_them() {
     let (mut s, w, _) = turned();
     change(&mut s, json!({"head": true}));

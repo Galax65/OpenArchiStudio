@@ -30455,6 +30455,14 @@ msgstr ""
 msgid "Turn Under the Head"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn at the Jambs"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn at the Sill"
+msgstr ""
+
 #: crates/ui-egui/src/underlay.rs
 msgid "Turn the underlay about a point picked in the view"
 msgstr ""

@@ -170,6 +170,8 @@ pub(crate) struct SurroundRows {
     /// Its height, its bearing and its depth.
     sizes: [Length; 3],
     head: bool,
+    jambs: bool,
+    sill_return: bool,
     fixed_hole: bool,
     /// The outer and the inner.
     sills: [SillRows; 2],
@@ -253,6 +255,8 @@ impl SurroundRows {
             lintel: l.is_some(),
             material: l.map(|l| l.material.clone()).unwrap_or_default(),
             head: s.head,
+            jambs: !s.omit_jambs,
+            sill_return: s.sill_return,
             fixed_hole: s.fixed_hole,
             sills: [&s.outer_sill, &s.inner_sill].map(|s| SillRows::new(m.units, s.as_ref())),
             sizes: [l.map(|l| l.height), l.map(|l| l.bearing), l.and_then(|l| l.depth)].map(|v| Length::new(m.units, v)),
@@ -276,7 +280,9 @@ impl SurroundRows {
             }
         }
         if GROUPS.get(2) == Some(&group) {
+            tb.check(t(msg!("Turn at the Jambs")), &mut self.jambs);
             tb.check(t(msg!("Turn Under the Head")), &mut self.head);
+            tb.check(t(msg!("Turn at the Sill")), &mut self.sill_return);
             let given = [t(msg!("The opening: the hole grows")).to_owned(), t(msg!("The masonry hole: the opening shrinks")).to_owned()];
             let mut shown = given.get(usize::from(self.fixed_hole)).cloned().unwrap_or_default();
             tb.pick(t(msg!("Size Given Is Of")), &mut shown, &given);
@@ -314,6 +320,8 @@ impl SurroundRows {
             }
             p[key] = json!({"layers": layers, "thicknesses": each, "depth": depth.read(units, t(msg!("Depth")))?});
         }
+        p["omit_jambs"] = json!(!self.jambs);
+        p["sill_return"] = json!(self.sill_return);
         (p["head"], p["fixed_hole"]) = (json!(self.head), json!(self.fixed_hole));
         for (key, sill) in ["outer_sill", "inner_sill"].into_iter().zip(&self.sills) {
             p[key] = sill.params(units)?;
