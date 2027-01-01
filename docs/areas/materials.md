@@ -16,14 +16,16 @@ adds a surface of that look, named after it (`Brick (Surface)`). Other building 
 the new surface, including when a replacement finish was supplied explicitly.
 
 New projects keep the original surfaces and BM-01 through BM-03. The [starter catalogue](../../crates/model/src/model/catalog.rs)
-adds 24 building materials and 28 finishes, 24 vector or tonal fills with region types, 10 line patterns with
+adds 52 building materials and 35 finishes, 24 vector or tonal fills with region types, 10 line patterns with
 styles, and 12 layered types across walls, slabs, roofs and ceilings. English and Russian names follow the project
 language. Opening a project does not install or overwrite attributes. The catalogue is independent of the object library.
 
-The editable priorities place structural steel (940) above concrete (820–850), structural timber (690–710),
+The editable priorities place structural steel (940) above concrete (760–850), structural timber (690–710),
 masonry (530–670), screeds and boards (340–470), finishes (280–350), insulation (160–240) and membranes (90–110).
-These are drawing preferences. Mass uses the project's generic estimating defaults where available. Check physical
-values against product data before analysis. The [junction sample](../../samples/README.md#attribute-library-and-junctions)
+These are drawing preferences. Conductivities, and the densities of the materials in `catalog/more.rs`, are in
+`crates/model/data/material-properties.json` with the table and row each was read in. Other masses are the project's
+generic estimating defaults where available. What has no source stays 0, as heat capacity and embodied energy and
+carbon do: add a number only with its source. Check physical values against product data before analysis. The [junction sample](../../samples/README.md#attribute-library-and-junctions)
 shows the effect on wall ends and the construction of the adjacent slab.
 
 **Options > Element Attributes > Attribute Manager** opens the same manager as **Manage > Asset Manager**.

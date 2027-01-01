@@ -1455,3 +1455,143 @@ msgstr ""
 #: crates/core/src/schedule.rs:223
 #~ msgid "Family"
 #~ msgstr "Oggetto"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · brushed steel"
+msgstr "Metallo · acciaio spazzolato"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · pale aluminium"
+msgstr "Metallo · alluminio chiaro"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Stone · honed sand"
+msgstr "Pietra · sabbia levigata"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Panel · raw fibre"
+msgstr "Pannello · fibra grezza"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Panel · grey cement"
+msgstr "Pannello · cemento grigio"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Foam · pale rose"
+msgstr "Schiuma · rosa chiaro"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Roofing · bitumen"
+msgstr "Copertura · bitume"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · stainless steel"
+msgstr "Metallo · acciaio inossidabile"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · aluminium"
+msgstr "Metallo · alluminio"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · copper sheet"
+msgstr "Metallo · lamiera di rame"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Concrete · medium density"
+msgstr "Calcestruzzo · media densità"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Concrete · aerated slab"
+msgstr "Calcestruzzo · lastra aerata"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · sandstone"
+msgstr "Muratura · arenaria"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · limestone"
+msgstr "Muratura · calcare"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · lightweight block"
+msgstr "Muratura · blocco alleggerito"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · aerated block"
+msgstr "Muratura · blocco aerato"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · mortar"
+msgstr "Muratura · malta"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Glazing · insulating unit"
+msgstr "Vetrazione · vetrocamera"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Timber · hardwood"
+msgstr "Legno · latifoglia"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · chipboard"
+msgstr "Rivestimento · truciolare"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · fibre cement"
+msgstr "Rivestimento · fibrocemento"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · fibreboard"
+msgstr "Rivestimento · pannello di fibra"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · wood wool slab"
+msgstr "Rivestimento · lana di legno"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · extruded polystyrene"
+msgstr "Isolante · polistirene estruso"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · expanded polystyrene"
+msgstr "Isolante · polistirene espanso"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · polyurethane board"
+msgstr "Isolante · poliuretano"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · phenolic board"
+msgstr "Isolante · schiuma fenolica"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · dense plaster"
+msgstr "Finitura · intonaco denso"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · lightweight plaster"
+msgstr "Finitura · intonaco alleggerito"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · external render"
+msgstr "Finitura · intonaco esterno"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · concrete roof tile"
+msgstr "Finitura · tegola in calcestruzzo"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · asphalt"
+msgstr "Finitura · asfalto"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · stone chippings"
+msgstr "Finitura · graniglia di pietra"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Membrane · bituminous"
+msgstr "Membrana · bituminosa"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Membrane · breather"
+msgstr "Membrana · traspirante"

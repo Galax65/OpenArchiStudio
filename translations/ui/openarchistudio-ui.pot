@@ -6407,12 +6407,20 @@ msgstr ""
 msgid "Concrete cover by exposure class, steel ratios, bars, stirrups and skin bars, used by the reinforcement check."
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Concrete · aerated slab"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Concrete · aggregate"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Concrete · basalt"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Concrete · medium density"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
@@ -11338,12 +11346,32 @@ msgstr ""
 msgid "Finish with a riser onto the floor above. Off, the last tread is level with that floor."
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · asphalt"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Finish · cement screed"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Finish · ceramic facing"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · concrete roof tile"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · dense plaster"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · external render"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · lightweight plaster"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
@@ -11356,6 +11384,10 @@ msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Finish · roof tile"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · stone chippings"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
@@ -11736,6 +11768,10 @@ msgstr ""
 
 #: crates/ui-egui/src/fly.rs
 msgid "Fly mode on"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Foam · pale rose"
 msgstr ""
 
 #: crates/ui-egui/src/camera.rs
@@ -12357,6 +12393,10 @@ msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Glazing · clear pane"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Glazing · insulating unit"
 msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
@@ -14082,6 +14122,14 @@ msgstr ""
 msgid "Insulation · acoustic mat"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · expanded polystyrene"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · extruded polystyrene"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Insulation · fibre"
 msgstr ""
@@ -14092,6 +14140,14 @@ msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Insulation · mineral wool"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · phenolic board"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · polyurethane board"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
@@ -15475,6 +15531,18 @@ msgstr ""
 msgid "Linework: click an edge to draw it in another line style, or hide it, in this view only"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · chipboard"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · fibre cement"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · fibreboard"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Lining · gypsum core"
 msgstr ""
@@ -15485,6 +15553,10 @@ msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Lining · strand board"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · wood wool slab"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -16295,6 +16367,10 @@ msgstr ""
 msgid "Masking Region: sketch an area that hides what's under it, in this view"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · aerated block"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Masonry · cellular"
 msgstr ""
@@ -16311,8 +16387,24 @@ msgstr ""
 msgid "Masonry · hollow block"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · lightweight block"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · limestone"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Masonry · load-bearing brick"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · mortar"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · sandstone"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -16587,6 +16679,14 @@ msgstr ""
 msgid "Membrane"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Membrane · bituminous"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Membrane · breather"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Membrane · vapour control"
 msgstr ""
@@ -16635,8 +16735,20 @@ msgstr ""
 msgid "Metal"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · aluminium"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Metal · blue zinc"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · brushed steel"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · copper sheet"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
@@ -16647,12 +16759,20 @@ msgstr ""
 msgid "Metal · fine section"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · pale aluminium"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Metal · patinated copper"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Metal · powder black"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · stainless steel"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
@@ -20026,6 +20146,14 @@ msgstr ""
 
 #: crates/ui-egui/src/settings.rs
 msgid "Panel colour"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Panel · grey cement"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Panel · raw fibre"
 msgstr ""
 
 #: crates/parametric/src/graphics.rs
@@ -24148,6 +24276,10 @@ msgstr ""
 msgid "Roof · warm flat roof"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Roofing · bitumen"
+msgstr ""
+
 #: crates/model/src/model/catalog.rs
 msgid "Roofing · graphite"
 msgstr ""
@@ -27558,6 +27690,10 @@ msgstr ""
 msgid "Stone · dune paving"
 msgstr ""
 
+#: crates/model/src/model/catalog/more.rs
+msgid "Stone · honed sand"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Stool"
 msgstr ""
@@ -30538,6 +30674,10 @@ msgstr ""
 
 #: crates/model/src/model/catalog.rs
 msgid "Timber · cross section"
+msgstr ""
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Timber · hardwood"
 msgstr ""
 
 #: crates/model/src/model/catalog.rs
