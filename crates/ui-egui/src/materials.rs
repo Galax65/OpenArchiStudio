@@ -184,6 +184,15 @@ impl MaterialsDialog {
         d
     }
 
+    pub(crate) fn sampled(mut self, m: &Model, name: Option<&String>) -> Self {
+        if let Some(n) = name
+            && m.materials.get(n).is_some_and(|x| !self.surfaces_only || x.building.is_none())
+        {
+            self.pick(n.clone());
+        }
+        self
+    }
+
     /// Material `name` picked, what was being typed for the last one let go.
     fn pick(&mut self, name: String) {
         self.name.clone_from(&name);

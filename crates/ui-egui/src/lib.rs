@@ -6822,7 +6822,10 @@ impl BimApp {
         panel(ui, "Settings", |ui| {
             let tip = msg!("Materials: the project's library, each material's colour in 3D and the patterns its cut and its surfaces show");
             if big_button(ui, Icon::Materials, "Materials", self.materials_dialog.is_some(), tip).clicked() {
-                self.materials_dialog = Some(materials::MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref()));
+                self.materials_dialog = Some(
+                    materials::MaterialsDialog::new(&self.session.model, self.favorites_path.as_ref())
+                        .sampled(&self.session.model, self.ac.transfer.material.as_ref()),
+                );
             }
             let tip = msg!(
                 "Building Materials: what the layers of walls, floors and roofs are built of, and the priority that says which goes through where they meet"
@@ -6876,7 +6879,8 @@ impl BimApp {
                 }
                 let tip = msg!("Line Styles: the pen, colour and line pattern detail lines draw in");
                 if list_row(ui, Icon::ThinLines, "Line Styles", false, tip).clicked() {
-                    self.line_styles_dialog = Some(linestyles::LineStylesDialog::new(&self.session.model));
+                    self.line_styles_dialog =
+                        Some(linestyles::LineStylesDialog::new(&self.session.model).sampled(self.ac.transfer.style.as_ref()));
                 }
                 let tip = msg!("Line Patterns: the dashes, dots, spaces and shapes lines are drawn with");
                 if list_row(ui, Icon::LinePatterns, "Line Patterns", false, tip).clicked() {
@@ -6884,7 +6888,8 @@ impl BimApp {
                 }
                 let tip = msg!("Fill Patterns: the patterns filled regions and materials fill with, simple or made from lines drawn");
                 if list_row(ui, Icon::FillPatterns, "Fill Patterns", false, tip).clicked() {
-                    self.fill_patterns_dialog = Some(fillpatterns::FillPatternsDialog::new(&self.session.model));
+                    self.fill_patterns_dialog =
+                        Some(fillpatterns::FillPatternsDialog::new(&self.session.model).sampled(self.ac.transfer.fill.as_ref()));
                 }
                 let tip = msg!(
                     "Halftone/Underlay: how far toward the paper halftone draws, and so a plan's underlay between its bottom and its view depth"

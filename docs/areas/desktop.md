@@ -1256,6 +1256,8 @@ nothing for Quick Selection. Sketches and the object editor keep Ctrl to add and
 
 Hold **Alt** and click an element to sample it. The editor switches to the matching tool where available. It keeps
 the settings for each tool, including object inputs and layer, and fills the active criteria in Find and Select.
+The pen, line, fill and material dialogs open on the sampled attribute when it exists. For a layered construction
+the first named material is used. A picked morph face supplies its own surface.
 **Ctrl+Alt+click** (**⌘+Option+click** on macOS) injects the last sample into an element of the same kind.
 Repeated clicks reuse the sample even if the original element has since changed or been deleted.
 

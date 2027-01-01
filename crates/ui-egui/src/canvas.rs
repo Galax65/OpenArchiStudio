@@ -4847,6 +4847,7 @@ impl BimApp {
                 p[if object.is_some() { "variant" } else { "type" }] = json!(t);
             }
             self.object_defaults(cat, &mut p);
+            self.ac.transfer.opening(self.session.model.uid, cat, &mut p);
         } else if let Some(t) = self.types.get(cat) {
             p["type"] = json!(t);
         }

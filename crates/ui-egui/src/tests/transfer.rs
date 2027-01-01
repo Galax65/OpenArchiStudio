@@ -141,6 +141,8 @@ fn a_window_hands_its_object_to_the_next_one_and_its_sill_to_another() {
     h.state_mut().pick_up_parameters(Some(a), false);
     let Some(Element::Window(shown)) = h.state().session.model.elements.get(a).cloned() else { panic!() };
     assert_eq!(h.state().opening_pick("window"), (shown.object, Some(shown.type_name)));
+    let params = h.state().typed("window", serde_json::json!({}));
+    assert_eq!(params["sill"].as_f64(), Some(sill(&h, a)));
     h.state_mut().inject_parameters(&[b]);
     assert_eq!(sill(&h, a), sill(&h, b));
 }

@@ -683,7 +683,9 @@ impl BimApp {
                 }
                 if tab == Tab::Manage {
                     if ui.button(t(msg!("Lines…"))).clicked() {
-                        self.line_styles_dialog = Some(crate::linestyles::LineStylesDialog::patterns(&self.session.model));
+                        self.line_styles_dialog = Some(
+                            crate::linestyles::LineStylesDialog::patterns(&self.session.model).sampled(self.ac.transfer.pattern.as_ref()),
+                        );
                         ui.close();
                     }
                     if ui.button(t(msg!("Pens and Colors"))).clicked() {
@@ -691,16 +693,20 @@ impl BimApp {
                         ui.close();
                     }
                     if ui.button(t(msg!("Fills…"))).clicked() {
-                        self.fill_patterns_dialog = Some(crate::fillpatterns::FillPatternsDialog::new(&self.session.model));
+                        self.fill_patterns_dialog =
+                            Some(crate::fillpatterns::FillPatternsDialog::new(&self.session.model).sampled(self.ac.transfer.fill.as_ref()));
                         ui.close();
                     }
                     if ui.button(t(msg!("Surfaces…"))).clicked() {
-                        self.materials_dialog =
-                            Some(crate::materials::MaterialsDialog::surfaces(&self.session.model, self.favorites_path.as_ref()));
+                        self.materials_dialog = Some(
+                            crate::materials::MaterialsDialog::surfaces(&self.session.model, self.favorites_path.as_ref())
+                                .sampled(&self.session.model, self.ac.transfer.surface.as_ref()),
+                        );
                         ui.close();
                     }
                     if ui.button(t(msg!("Building Materials…"))).clicked() {
-                        self.constructions = Some(crate::constructions::Dialog::new(&self.session.model));
+                        self.constructions =
+                            Some(crate::constructions::Dialog::new(&self.session.model).sampled(self.ac.transfer.material.as_ref()));
                         ui.close();
                     }
                 }

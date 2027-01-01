@@ -33,6 +33,12 @@ pub(crate) struct Held {
     pub(crate) set: String,
     pub(crate) editor: Option<sets::Editor>,
     face_finish: Option<String>,
+    pub(crate) pen: Option<u8>,
+    pub(crate) material: Option<String>,
+    pub(crate) surface: Option<String>,
+    pub(crate) pattern: Option<String>,
+    pub(crate) style: Option<String>,
+    pub(crate) fill: Option<String>,
     hover: Option<egui::Pos2>,
     anchor: Option<egui::Rect>,
     popup: bool,
@@ -48,6 +54,48 @@ impl Held {
             &self.set
         } else {
             "all"
+        }
+    }
+
+    /// A project opening uses `type` at placement and `variant` in the stored element.
+    /// Populate the preview too, so clearance and the frame position match the click.
+    pub(crate) fn opening(&self, uid: u64, category: &str, p: &mut Value) {
+        let Some(settings) = self.defaults.get(category).filter(|_| self.project == Some(uid)) else { return };
+        if settings["object"] != p["object"] || &settings["variant"] != p.get("variant").unwrap_or(&p["type"]) {
+            return;
+        }
+        for key in ["sill", "frame_offset", "slanted", "surround", "values"] {
+            let field = if key == "values" && p["object"].is_null() { "params" } else { key };
+            if p.get(field).is_none() && !settings[key].is_null() {
+                p[field] = settings[key].clone();
+            }
+        }
+    }
+
+    fn attributes(&mut self, model: &openarchistudio_core::model::Model, id: Id, category: &str, settings: &Value) {
+        if let Some(pen) = model.element_pen(id) {
+            self.pen = Some(pen);
+        }
+        let style = settings["style"].as_str().or_else(|| settings["line_style"].as_str());
+        if let Some((name, line)) = style.and_then(|n| model.line_styles.get_key_value(n)) {
+            self.style = Some(name.clone());
+            self.pattern.clone_from(&line.pattern);
+        }
+        let ty = settings["type"].as_str().unwrap_or_default();
+        if category == "region"
+            && let Some(region) = model.region_types.get(ty)
+        {
+            self.fill = region.foreground.clone().or_else(|| region.background.clone());
+        }
+        let material = settings["material"]
+            .as_str()
+            .or_else(|| model.type_layers(category, ty).iter().find(|l| !l.material.is_empty()).map(|l| l.material.as_str()));
+        if let Some((name, m)) = material.and_then(|n| model.materials.get_key_value(n)) {
+            self.material = Some(name.clone());
+            self.surface = Some(m.building.as_ref().map_or_else(|| name.clone(), |b| b.finish.clone()));
+        }
+        if let Some(surface) = settings["surface"].as_str() {
+            self.surface = Some(surface.into());
         }
     }
 
@@ -184,6 +232,7 @@ impl BimApp {
             *held = Held::default();
         }
         held.project = Some(m.uid);
+        held.attributes(&m, id, category, &reply["settings"]);
         held.defaults.insert(category.to_owned(), reply["settings"].clone());
         held.reply = Some(reply);
         held.face_finish = None;
@@ -292,12 +341,14 @@ impl BimApp {
                 Element::Column(c) | Element::StructuralColumn(c) => c.level,
                 _ => return (None, None),
             };
-            match settings[TOP_STOREYS].as_u64().and_then(|n| usize::try_from(n).ok()) {
-                // Up to the next level, on whichever storey it is drawn.
-                Some(1) => (None, None),
-                Some(n) => (level_up(&m, level, n).and_then(|g| m.elements.id(g)).map(Some), None),
-                None => (Some(None), settings["height"].as_f64().map(|h| m.units.length(h))),
-            }
+            let level = self.plan_level().map_or(level, |id| m.guid(id));
+            let height = settings["height"].as_f64().map(|h| m.units.length(h));
+            let to = match settings[TOP_STOREYS].as_u64().and_then(|n| usize::try_from(n).ok()) {
+                Some(1) => None,
+                Some(n) => Some(level_up(&m, level, n).and_then(|g| m.elements.id(g))),
+                None => Some(None),
+            };
+            (to, height)
         };
         match e {
             Element::Wall(_) => {
@@ -306,10 +357,15 @@ impl BimApp {
                 self.wall_height = height.unwrap_or_else(|| self.wall_height.clone());
                 self.wall_location = settings["location"].as_str().and_then(Location::from_name).unwrap_or_default();
             }
-            Element::Column(_) => {
+            Element::Column(_) | Element::StructuralColumn(_) => {
                 let (to, height) = top();
                 self.column_top = to;
                 self.column_height = height.unwrap_or_else(|| self.column_height.clone());
+            }
+            e if e.run().is_some() => {
+                if let Ok(j) = serde_json::from_value(settings["justify"].clone()) {
+                    self.run_justify = j;
+                }
             }
             Element::DetailLine(l) => {
                 self.line_style.clone_from(&l.style);
@@ -334,6 +390,7 @@ impl BimApp {
             let finish = morph.finish(model, f.finish.as_deref()).to_owned();
             self.pick_up_parameters(Some(id), true);
             if !self.status.error {
+                self.ac.transfer.surface = Some(finish.clone());
                 self.ac.transfer.face_finish = Some(finish.clone());
                 self.status.text = tf("Face surface: {}", &[&finish]);
             }

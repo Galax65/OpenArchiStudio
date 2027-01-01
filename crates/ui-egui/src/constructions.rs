@@ -82,6 +82,15 @@ fn pen(ui: &mut Ui, m: &Model, n: &mut i16, bg: bool) {
 }
 
 impl Dialog {
+    pub(crate) fn sampled(mut self, name: Option<&String>) -> Self {
+        if let Some(n) = name
+            && let Some(i) = self.rows.iter().position(|r| &r.name == n)
+        {
+            self.picked = i;
+            self.reveal = true;
+        }
+        self
+    }
     pub(crate) fn new(m: &Model) -> Self {
         let rows = m.materials.iter().filter_map(|(n, x)| Item::from(n, x)).collect();
         Self {

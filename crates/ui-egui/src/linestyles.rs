@@ -83,6 +83,15 @@ impl LineStylesDialog {
         LineStylesDialog { tab: 0, filter: String::new(), styles, patterns, gone, creator: None, error: None, held }
     }
 
+    pub(crate) fn sampled(mut self, name: Option<&String>) -> Self {
+        if let Some(n) = name
+            && if self.tab == 0 { self.held.1.contains_key(n) } else { self.held.0.contains_key(n) }
+        {
+            self.filter.clone_from(n);
+        }
+        self
+    }
+
     /// Open on the Patterns tab, as Manage > Annotation Settings > Line Patterns does.
     pub(crate) fn patterns(m: &Model) -> LineStylesDialog {
         LineStylesDialog { tab: 1, ..Self::new(m) }

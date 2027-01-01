@@ -79,7 +79,7 @@ impl BimApp {
             book.sets.insert(n, Arc::new(Set::new(name)));
             current = n;
         }
-        let number = self.selection.first().and_then(|id| m.element_pen(*id)).unwrap_or(1);
+        let number = self.selection.first().and_then(|id| m.element_pen(*id)).or(self.ac.transfer.pen).unwrap_or(1);
         self.pens = Some(Editor {
             target,
             book,

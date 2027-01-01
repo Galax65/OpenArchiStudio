@@ -115,6 +115,15 @@ enum Step {
 
 impl FillPatternsDialog {
     /// Open on the project's region types and fill patterns.
+    pub(crate) fn sampled(mut self, name: Option<&String>) -> Self {
+        if let Some(n) = name
+            && self.patterns.iter().any(|r| &r.name == n)
+        {
+            self.search.clone_from(n);
+        }
+        self
+    }
+
     pub(crate) fn new(m: &Model) -> FillPatternsDialog {
         let patterns: Vec<PatternRow> =
             m.fill_patterns.iter().map(|(n, p)| PatternRow { was: Some(n.clone()), name: n.clone(), pattern: p.clone() }).collect();
