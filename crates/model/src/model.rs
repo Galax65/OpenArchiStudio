@@ -5594,6 +5594,7 @@ pub struct ShellType {
     pub layers: Vec<Layer>,
 }
 
+mod catalog;
 mod column_steps;
 pub use column_steps::{ColumnStep, MAX_COLUMN_STEPS};
 
@@ -7337,6 +7338,7 @@ impl Model {
         m.types.stair = stair_types();
         m.types.ramp = ramp_types();
         crate::curtain::starter_types(&mut m);
+        catalog::install(&mut m, language);
         for i in 0..stories.count {
             m.insert(Element::Level(Level::new(language.story_name(i + 1), i as f64 * f64::from(stories.height))));
         }

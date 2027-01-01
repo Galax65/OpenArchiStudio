@@ -770,7 +770,7 @@ pub(crate) fn layer_bands(model: &Model, name: &str) -> Vec<(f32, Option<[u8; 3]
 }
 
 /// Wall type `name` as its section shows it, in `rect`: its layers side by side; a curtain wall's panels between mullions.
-fn type_sample(ui: &Ui, rect: Rect, model: &Model, category: &str, name: &str) {
+pub(crate) fn type_sample(ui: &Ui, rect: Rect, model: &Model, category: &str, name: &str) {
     if category == "wall" {
         wall_type_sample(ui, rect, model, name);
         return;

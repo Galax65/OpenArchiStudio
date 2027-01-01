@@ -31,7 +31,7 @@ fn colour([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-fn material_sample(ui: &Ui, model: &Model, rect: Rect, mat: &Material) {
+pub(crate) fn material_sample(ui: &Ui, model: &Model, rect: Rect, mat: &Material) {
     if !ui.is_rect_visible(rect) {
         return;
     }

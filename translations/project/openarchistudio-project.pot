@@ -64,6 +64,18 @@ msgstr ""
 msgid "Bench"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Blockwork 600 × 250"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Board courses 150"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Board · laminated"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Bookcase"
 msgstr ""
@@ -76,12 +88,28 @@ msgstr ""
 msgid "Bottom Transom Height"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Break mark"
+msgstr ""
+
 #: crates/model/src/model.rs
 msgid "Brick"
 msgstr ""
 
 #: crates/parametric/src/fills.rs
 msgid "Brick 225 x 75"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · iron blue"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · kiln red"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · sand buff"
 msgstr ""
 
 #: crates/core/src/commands/looks.rs
@@ -117,6 +145,14 @@ msgstr ""
 msgid "Ceramic tile"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Ceramic · ink"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Ceramic · sea mist"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Chair"
 msgstr ""
@@ -145,12 +181,36 @@ msgstr ""
 msgid "Comparative"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Concealed seam"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Concrete"
 msgstr ""
 
 #: crates/model/src/model.rs
 msgid "Concrete block"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · aggregate"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · basalt"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · pale cast"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · precast"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · reinforced"
 msgstr ""
 
 #: crates/model/src/panel_schedule.rs
@@ -205,12 +265,20 @@ msgstr ""
 msgid "Date"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Decking 120"
+msgstr ""
+
 #: crates/parametric/src/object/title_block.rs
 msgid "Default Title Block"
 msgstr ""
 
 #: crates/model/src/panel_schedule.rs
 msgid "Demand Factor"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Demolition trace"
 msgstr ""
 
 #: crates/core/src/commands/drawings.rs
@@ -283,6 +351,10 @@ msgstr ""
 msgid "Double Swing"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Double seam"
+msgstr ""
+
 #: crates/drawing/src/title_starters.rs
 msgid "Drawn by"
 msgstr ""
@@ -344,8 +416,40 @@ msgstr ""
 msgid "Fabric"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Fabric · flax"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Facade panels 1200 × 600"
+msgstr ""
+
 #: crates/model/src/schedule.rs
 msgid "Faces"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · cement screed"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · ceramic facing"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · lime plaster"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · oak parquet"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · roof tile"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · terrazzo"
 msgstr ""
 
 #: crates/parametric/src/model.rs
@@ -358,6 +462,10 @@ msgstr ""
 
 #: crates/model/src/shells/tool.rs
 msgid "Flat"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Flexible joint"
 msgstr ""
 
 #: crates/core/src/commands/rebar_detail.rs
@@ -422,8 +530,28 @@ msgstr ""
 msgid "Glass"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Glass · amber"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · bottle green"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · highlights"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · opal"
+msgstr ""
+
 #: crates/parametric/src/object.rs
 msgid "Glazed Door"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glazing · clear pane"
 msgstr ""
 
 #: crates/model/src/model.rs
@@ -603,6 +731,30 @@ msgstr ""
 msgid "Insulation"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Insulation edge"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · acoustic mat"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · fibre"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · foam"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · mineral wool"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · rigid foam"
+msgstr ""
+
 #: crates/model/src/coordinates.rs
 msgid "Internal"
 msgstr ""
@@ -652,6 +804,18 @@ msgstr ""
 msgid "Library Part Name"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Lining · gypsum core"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · plywood"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · strand board"
+msgstr ""
+
 #: crates/parametric/src/fixtures.rs
 msgid "Load"
 msgstr ""
@@ -692,6 +856,26 @@ msgstr ""
 msgid "Masking"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · cellular"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · ceramic"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · facing brick"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · hollow block"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · load-bearing brick"
+msgstr ""
+
 #: crates/core/src/commands/masses.rs
 #: crates/model/src/schedule.rs
 msgid "Mass"
@@ -722,12 +906,52 @@ msgstr ""
 msgid "Membrane"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Membrane · vapour control"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Membrane · waterproof"
+msgstr ""
+
 #: crates/core/src/commands/types.rs
 #: crates/model/src/curtain.rs
 #: crates/model/src/model.rs
 #: crates/model/src/quantities.rs
 #: crates/parametric/src/object.rs
 msgid "Metal"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · blue zinc"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · dark bronze"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · fine section"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · patinated copper"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · powder black"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · structural steel"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · warm brass"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · zinc-coated sheet"
 msgstr ""
 
 #: crates/parametric/src/object.rs
@@ -879,6 +1103,10 @@ msgstr ""
 msgid "Patch Panel"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Pavers 600 × 300"
+msgstr ""
+
 #: crates/model/src/model.rs
 msgid "Paving"
 msgstr ""
@@ -916,6 +1144,22 @@ msgstr ""
 msgid "Plaster"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · chalk"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · rose clay"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · storm"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · thyme"
+msgstr ""
+
 #: crates/model/src/panel_schedule.rs
 msgid "Poles"
 msgstr ""
@@ -940,6 +1184,10 @@ msgstr ""
 
 #: crates/drawing/src/title_starters.rs
 msgid "Project no."
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Projection above"
 msgstr ""
 
 #: crates/core/src/commands/grounds.rs
@@ -968,6 +1216,10 @@ msgstr ""
 
 #: crates/parametric/src/fixtures.rs
 msgid "Recessed Luminaire"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Render · fine grain"
 msgstr ""
 
 #: crates/drawing/src/title_starters.rs
@@ -1002,6 +1254,18 @@ msgstr ""
 msgid "Roof tiles"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Roof · tiled timber"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Roof · warm flat roof"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Roofing · graphite"
+msgstr ""
+
 #: crates/core/src/commands/building.rs
 msgid "Room"
 msgstr ""
@@ -1020,6 +1284,10 @@ msgstr ""
 
 #: crates/model/src/shells/tool.rs
 msgid "Ruled"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Running bond 260 × 75"
 msgstr ""
 
 #: crates/parametric/src/fills.rs
@@ -1058,6 +1326,10 @@ msgstr ""
 
 #: crates/parametric/src/model.rs
 msgid "Sectional"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Setting out"
 msgstr ""
 
 #: crates/model/src/schedule.rs
@@ -1164,6 +1436,22 @@ msgstr ""
 msgid "Single Door"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Slab · floating parquet"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · terrazzo on grade"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · timber deck"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · wet room"
+msgstr ""
+
 #: crates/model/src/shells/tool.rs
 msgid "Slanted"
 msgstr ""
@@ -1192,6 +1480,10 @@ msgstr ""
 msgid "Sofa"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Soil · bands"
+msgstr ""
+
 #: crates/parametric/src/fills.rs
 msgid "Solid Black"
 msgstr ""
@@ -1212,6 +1504,10 @@ msgstr ""
 msgid "Spare"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Standing seams 500"
+msgstr ""
+
 #: crates/model/src/steel.rs
 msgid "Steel List"
 msgstr ""
@@ -1228,6 +1524,18 @@ msgstr ""
 msgid "Stock Length"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Stone · almond terrazzo"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · bedding"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · dune paving"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Stool"
 msgstr ""
@@ -1238,6 +1546,14 @@ msgstr ""
 
 #: crates/model/src/schedule.rs
 msgid "Surface Area"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Survey boundary"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Suspended ceiling · birch"
 msgstr ""
 
 #: crates/parametric/src/model.rs
@@ -1273,8 +1589,24 @@ msgstr ""
 msgid "Tile 300"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Tile 600 × 600"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Timber"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · cross section"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · laminated panel"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · structural"
 msgstr ""
 
 #: crates/drawing/src/title_starters.rs
@@ -1283,6 +1615,22 @@ msgstr ""
 
 #: crates/model/src/schedule.rs
 msgid "To Room Number"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 10%"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 25%"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 50%"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 75%"
 msgstr ""
 
 #: crates/model/src/schedule.rs
@@ -1371,6 +1719,26 @@ msgstr ""
 msgid "Wall Schedule"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Wall · acoustic lining"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · brick facing on concrete"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · rendered block"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · solid brick partition"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · timber panel"
+msgstr ""
+
 #: crates/model/src/object.rs
 msgid "Wardrobe"
 msgstr ""
@@ -1385,6 +1753,10 @@ msgstr ""
 
 #: crates/model/src/model.rs
 msgid "Water"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Waterproofing line"
 msgstr ""
 
 #: crates/model/src/schedule.rs
@@ -1417,6 +1789,26 @@ msgstr ""
 
 #: crates/model/src/model.rs
 msgid "Wood"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · birch plywood"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · charred battens"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · honey oak boards"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · smoked walnut boards"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · whitewashed ash boards"
 msgstr ""
 
 #: crates/model/src/object.rs

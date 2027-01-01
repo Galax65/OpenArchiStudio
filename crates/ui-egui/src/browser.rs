@@ -2594,7 +2594,7 @@ impl BimApp {
     /// Objects, each its types: one picked, the Component tool places it. Folded but on its own tab.
     /// Objects: each category of the system's (walls, floors, doors, grids…) with its types, then the project's component objects.
     /// Project Browser's New Type…: Type Properties over a name the project doesn't use yet, made on OK.
-    fn new_type(&mut self, category: &'static str) {
+    pub(crate) fn new_type(&mut self, category: &'static str) {
         let m = &self.session.model;
         let base = crate::lang::category(category, false);
         let taken: Vec<&str> = m.type_names(category);

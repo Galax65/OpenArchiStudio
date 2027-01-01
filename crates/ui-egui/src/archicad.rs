@@ -682,6 +682,11 @@ impl BimApp {
                     ui.close();
                 }
                 if tab == Tab::Manage {
+                    if ui.button(t(msg!("Attribute Manager…"))).clicked() {
+                        self.open_asset_manager();
+                        ui.close();
+                    }
+                    ui.separator();
                     if ui.button(t(msg!("Lines…"))).clicked() {
                         self.line_styles_dialog = Some(
                             crate::linestyles::LineStylesDialog::patterns(&self.session.model).sampled(self.ac.transfer.pattern.as_ref()),
@@ -707,6 +712,10 @@ impl BimApp {
                     if ui.button(t(msg!("Building Materials…"))).clicked() {
                         self.constructions =
                             Some(crate::constructions::Dialog::new(&self.session.model).sampled(self.ac.transfer.material.as_ref()));
+                        ui.close();
+                    }
+                    if ui.button(t(msg!("Composites…"))).clicked() {
+                        self.open_composites();
                         ui.close();
                     }
                 }

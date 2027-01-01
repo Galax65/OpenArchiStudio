@@ -687,7 +687,21 @@ fn the_starter_library_has_ground_and_finishes_shown_by_a_picture() {
     }
     assert_eq!(s.model.materials["Water"].transparency, 50, "water is half see-through");
     assert_eq!(s.model.materials["Grass"].transparency, 0);
-    // Held as the JPEGs they ship as: a new project stays small, its ten pictures under 48 kB.
+    // The full-size offline tiles keep their physical repeats without enlarging every new project.
+    for (name, repeat) in [
+        ("Brick · kiln red", [1040., 1050.]),
+        ("Wood · birch plywood", [1220., 1220.]),
+        ("Wood · honey oak boards", [1800., 1200.]),
+        ("Wood · smoked walnut boards", [1800., 1200.]),
+        ("Wood · whitewashed ash boards", [1800., 1200.]),
+        ("Stone · almond terrazzo", [900., 900.]),
+    ] {
+        let tile = s.model.materials[name].texture.as_ref().unwrap();
+        let pic = &s.model.images[&tile.image];
+        let decoded = openarchistudio_core::texture::Picture::from_file(name, pic.file().to_vec()).unwrap();
+        assert_eq!(decoded.size(), (1024, 1024));
+        assert_eq!(tile.size, repeat);
+    }
     let text = serde_json::to_string(&s.model.images).unwrap();
     assert!(text.len() < 48_000, "{} bytes", text.len());
     let back = openarchistudio_core::model::Model::read(&serde_json::to_string(&s.model).unwrap()).unwrap().0;

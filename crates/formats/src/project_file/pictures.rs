@@ -3,7 +3,7 @@
 //! Lengths imply the offsets. No links to paths outside this document.
 use super::*;
 use crate::memory::Budget;
-use crate::texture::{MAX_BYTES, Picture};
+use crate::texture::{FinishTile, MAX_BYTES, Picture};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -18,6 +18,17 @@ struct File {
     id: String,
     name: String,
     bytes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tile: Option<FinishTile>,
+}
+
+impl File {
+    fn picture(&self, image: &[u8]) -> Result<Picture, String> {
+        match self.tile {
+            Some(tile) => Ok(tile.picture().clone()),
+            None => Picture::from_project(self.name.clone(), image.to_vec()),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,7 +53,11 @@ fn file_list<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<File>, D::Er
         fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
             let mut rows = Vec::<File>::new();
             while let Some(file) = seq.next_element::<File>()? {
-                if rows.len() == MAX_FILES || !(1..=MAX_BYTES).contains(&file.bytes) || rows.last().is_some_and(|p| p.id >= file.id) {
+                if rows.len() == MAX_FILES
+                    || (file.bytes == 0) != file.tile.is_some()
+                    || file.bytes > MAX_BYTES
+                    || rows.last().is_some_and(|p| p.id >= file.id)
+                {
                     return Err(serde::de::Error::custom(INVALID));
                 }
                 rows.push(file);
@@ -63,7 +78,9 @@ pub fn store_pictures(images: &BTreeMap<String, Picture>) -> bool {
     let mut sum = 0usize;
     for (id, picture) in images {
         index = index.saturating_add(64).saturating_add(id.len().saturating_add(picture.name().len()).saturating_mul(6));
-        sum = sum.saturating_add(picture.file().len());
+        if picture.finish_tile().is_none() {
+            sum = sum.saturating_add(picture.file().len());
+        }
     }
     index <= INDEX_BYTES && sum > PIECE
 }
@@ -78,8 +95,10 @@ pub fn archive_pictures(mut text: String, images: &BTreeMap<String, Picture>) ->
     let mut files = Vec::with_capacity(images.len());
     let mut data = Vec::with_capacity(images.len());
     for (id, picture) in images {
-        files.push(File { id: id.clone(), name: picture.name().into(), bytes: picture.file().len() });
-        data.push(picture.file());
+        let tile = picture.finish_tile();
+        let bytes = if tile.is_some() { &[][..] } else { picture.file() };
+        files.push(File { id: id.clone(), name: picture.name().into(), bytes: bytes.len(), tile });
+        data.push(bytes);
     }
     let index = serde_json::to_string(&Index { version: 1, files }).map_err(|e| e.to_string())?;
     if images.is_empty() || images.len() > MAX_FILES || index.len() > INDEX_BYTES {
@@ -190,7 +209,7 @@ fn read_pair<'a>(files: impl Iterator<Item = (File, &'a [u8])> + Send, budget: &
         while !extra || spare_decoder(budget) {
             let item = pending().as_mut().and_then(Iterator::next);
             let Some((file, image)) = item else { break };
-            let decoded = budget.check().and_then(|()| Picture::from_project(file.name, image.to_vec()));
+            let decoded = budget.check().and_then(|()| file.picture(image));
             match decoded {
                 Ok(picture) => {
                     done.insert(file.id, picture);
@@ -237,7 +256,8 @@ impl PictureFiles {
         let mut result = BTreeMap::new();
         for (file, image) in jobs {
             budget.check()?;
-            result.insert(file.id, Picture::from_project(file.name, image.to_vec())?);
+            let picture = file.picture(image)?;
+            result.insert(file.id, picture);
         }
         budget.check()?;
         Ok(result)
@@ -278,6 +298,14 @@ pub(super) fn restore(text: &str, mut data: &[u8], most: u64) -> Result<String, 
             out.push(',');
         }
         out.push_str(&id);
+        if let Some(tile) = file.tile {
+            out.push(':');
+            out.push_str(&serde_json::to_string(tile.picture()).map_err(|e| e.to_string())?);
+            if out.len() as u64 + 1 + (text.len() - end) as u64 > most {
+                return Err("the project pictures exceed the text extraction limit".into());
+            }
+            continue;
+        }
         out.push_str(":{\"name\":");
         out.push_str(&name);
         out.push_str(",\"png\":\"");
@@ -349,7 +377,7 @@ mod tests {
         assert!(spare_decoder(&budget));
         let jpg = include_bytes!("../../testdata/gradient.jpg").as_slice();
         let data = [("a", jpg), ("b", jpg), ("c", jpg), ("d", jpg)];
-        let job = |(id, bytes): (&str, &'static [u8])| (File { id: id.into(), name: id.into(), bytes: bytes.len() }, bytes);
+        let job = |(id, bytes): (&str, &'static [u8])| (File { id: id.into(), name: id.into(), bytes: bytes.len(), tile: None }, bytes);
         let images = read_pair(data.into_iter().map(job).inspect(|_| USED.store(1, Ordering::Relaxed)), &budget).unwrap();
         assert!(!spare_decoder(&budget));
         assert_eq!(images.len(), 4);

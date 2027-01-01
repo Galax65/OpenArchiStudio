@@ -1434,3 +1434,297 @@ msgstr "пространственный"
 #: crates/core/src/schedule.rs:223
 #~ msgid "Family"
 #~ msgstr "Объект"
+
+msgid "Blockwork 600 × 250"
+msgstr "Блоки 600 × 250"
+
+msgid "Board · laminated"
+msgstr "Плита · слоистая"
+
+msgid "Board courses 150"
+msgstr "Доски с шагом 150"
+
+msgid "Break mark"
+msgstr "Обрыв"
+
+msgid "Brick · iron blue"
+msgstr "Кирпич · воронёный"
+
+msgid "Brick · kiln red"
+msgstr "Кирпич · красная глина"
+
+msgid "Brick · sand buff"
+msgstr "Кирпич · песочный"
+
+msgid "Ceramic · ink"
+msgstr "Керамика · чернила"
+
+msgid "Ceramic · sea mist"
+msgstr "Керамика · морская дымка"
+
+msgid "Concealed seam"
+msgstr "Скрытый стык"
+
+msgid "Concrete · aggregate"
+msgstr "Бетон · заполнитель"
+
+msgid "Concrete · basalt"
+msgstr "Бетон · базальт"
+
+msgid "Concrete · pale cast"
+msgstr "Бетон · светлый монолит"
+
+msgid "Concrete · precast"
+msgstr "Бетон · сборный"
+
+msgid "Concrete · reinforced"
+msgstr "Бетон · железобетон"
+
+msgid "Decking 120"
+msgstr "Террасная доска 120"
+
+msgid "Demolition trace"
+msgstr "Демонтаж"
+
+msgid "Double seam"
+msgstr "Двойной шов"
+
+msgid "Fabric · flax"
+msgstr "Ткань · лён"
+
+msgid "Facade panels 1200 × 600"
+msgstr "Фасадные панели 1200 × 600"
+
+msgid "Finish · cement screed"
+msgstr "Отделка · цементная стяжка"
+
+msgid "Finish · ceramic facing"
+msgstr "Отделка · керамическая плитка"
+
+msgid "Finish · lime plaster"
+msgstr "Отделка · известковая штукатурка"
+
+msgid "Finish · oak parquet"
+msgstr "Отделка · дубовый паркет"
+
+msgid "Finish · roof tile"
+msgstr "Отделка · черепица"
+
+msgid "Finish · terrazzo"
+msgstr "Отделка · терраццо"
+
+msgid "Flexible joint"
+msgstr "Гибкий шов"
+
+msgid "Glass · amber"
+msgstr "Стекло · янтарь"
+
+msgid "Glass · bottle green"
+msgstr "Стекло · бутылочное"
+
+msgid "Glass · highlights"
+msgstr "Стекло · блики"
+
+msgid "Glass · opal"
+msgstr "Стекло · опал"
+
+msgid "Glazing · clear pane"
+msgstr "Остекление · прозрачное"
+
+msgid "Insulation · acoustic mat"
+msgstr "Изоляция · акустический мат"
+
+msgid "Insulation · fibre"
+msgstr "Утеплитель · волокнистый"
+
+msgid "Insulation · foam"
+msgstr "Утеплитель · вспененный"
+
+msgid "Insulation · mineral wool"
+msgstr "Изоляция · минеральная вата"
+
+msgid "Insulation · rigid foam"
+msgstr "Изоляция · жёсткий пенопласт"
+
+msgid "Insulation edge"
+msgstr "Кромка утеплителя"
+
+msgid "Lining · gypsum core"
+msgstr "Обшивка · гипсокартон"
+
+msgid "Lining · plywood"
+msgstr "Обшивка · фанера"
+
+msgid "Lining · strand board"
+msgstr "Обшивка · ориентированная плита"
+
+msgid "Masonry · cellular"
+msgstr "Кладка · ячеистый блок"
+
+msgid "Masonry · ceramic"
+msgstr "Кладка · керамика"
+
+msgid "Masonry · facing brick"
+msgstr "Кладка · облицовочный кирпич"
+
+msgid "Masonry · hollow block"
+msgstr "Кладка · пустотный блок"
+
+msgid "Masonry · load-bearing brick"
+msgstr "Кладка · несущий кирпич"
+
+msgid "Membrane · vapour control"
+msgstr "Мембрана · пароизоляция"
+
+msgid "Membrane · waterproof"
+msgstr "Мембрана · гидроизоляция"
+
+msgid "Metal · blue zinc"
+msgstr "Металл · сизый цинк"
+
+msgid "Metal · dark bronze"
+msgstr "Металл · тёмная бронза"
+
+msgid "Metal · fine section"
+msgstr "Металл · мелкое сечение"
+
+msgid "Metal · patinated copper"
+msgstr "Металл · медная патина"
+
+msgid "Metal · powder black"
+msgstr "Металл · чёрная эмаль"
+
+msgid "Metal · structural steel"
+msgstr "Металл · конструкционная сталь"
+
+msgid "Metal · warm brass"
+msgstr "Металл · латунь"
+
+msgid "Metal · zinc-coated sheet"
+msgstr "Металл · оцинкованный лист"
+
+msgid "Pavers 600 × 300"
+msgstr "Мощение 600 × 300"
+
+msgid "Plaster · chalk"
+msgstr "Штукатурка · мел"
+
+msgid "Plaster · rose clay"
+msgstr "Штукатурка · розовая глина"
+
+msgid "Plaster · storm"
+msgstr "Штукатурка · гроза"
+
+msgid "Plaster · thyme"
+msgstr "Штукатурка · тимьян"
+
+msgid "Projection above"
+msgstr "Проекция сверху"
+
+msgid "Render · fine grain"
+msgstr "Штукатурка · мелкое зерно"
+
+msgid "Roof · tiled timber"
+msgstr "Крыша · черепица по дереву"
+
+msgid "Roof · warm flat roof"
+msgstr "Крыша · утеплённая плоская"
+
+msgid "Roofing · graphite"
+msgstr "Кровля · графит"
+
+msgid "Running bond 260 × 75"
+msgstr "Перевязка 260 × 75"
+
+msgid "Setting out"
+msgstr "Разбивочная ось"
+
+msgid "Slab · floating parquet"
+msgstr "Перекрытие · плавающий паркет"
+
+msgid "Slab · terrazzo on grade"
+msgstr "Перекрытие · терраццо по грунту"
+
+msgid "Slab · timber deck"
+msgstr "Перекрытие · деревянный настил"
+
+msgid "Slab · wet room"
+msgstr "Перекрытие · мокрое помещение"
+
+msgid "Soil · bands"
+msgstr "Грунт · полосы"
+
+msgid "Standing seams 500"
+msgstr "Фальцы 500"
+
+msgid "Stone · almond terrazzo"
+msgstr "Камень · миндальное терраццо"
+
+msgid "Stone · bedding"
+msgstr "Камень · слоистый"
+
+msgid "Stone · dune paving"
+msgstr "Камень · песчаное мощение"
+
+msgid "Survey boundary"
+msgstr "Граница участка"
+
+msgid "Suspended ceiling · birch"
+msgstr "Подвесной потолок · берёза"
+
+msgid "Tile 600 × 600"
+msgstr "Плитка 600 × 600"
+
+msgid "Timber · cross section"
+msgstr "Древесина · поперёк волокон"
+
+msgid "Timber · laminated panel"
+msgstr "Дерево · клеёная панель"
+
+msgid "Timber · structural"
+msgstr "Дерево · конструкционный брус"
+
+msgid "Tone 10%"
+msgstr "Тон 10%"
+
+msgid "Tone 25%"
+msgstr "Тон 25%"
+
+msgid "Tone 50%"
+msgstr "Тон 50%"
+
+msgid "Tone 75%"
+msgstr "Тон 75%"
+
+msgid "Wall · acoustic lining"
+msgstr "Стена · акустическая облицовка"
+
+msgid "Wall · brick facing on concrete"
+msgstr "Стена · кирпич по бетону"
+
+msgid "Wall · rendered block"
+msgstr "Стена · оштукатуренный блок"
+
+msgid "Wall · solid brick partition"
+msgstr "Стена · кирпичная перегородка"
+
+msgid "Wall · timber panel"
+msgstr "Стена · деревянная панель"
+
+msgid "Waterproofing line"
+msgstr "Контур гидроизоляции"
+
+msgid "Wood · birch plywood"
+msgstr "Дерево · берёзовая фанера"
+
+msgid "Wood · charred battens"
+msgstr "Дерево · обожжённая рейка"
+
+msgid "Wood · honey oak boards"
+msgstr "Дерево · доска из медового дуба"
+
+msgid "Wood · smoked walnut boards"
+msgstr "Дерево · доска из тёмного ореха"
+
+msgid "Wood · whitewashed ash boards"
+msgstr "Дерево · доска из белёного ясеня"

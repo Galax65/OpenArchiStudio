@@ -149,6 +149,23 @@ fn a_oasassets_takes_what_an_asset_needs_and_brings_it_back_with_its_guid() {
         assert_eq!(b.model.library.guid(&kind, name), a.model.library.guid(&kind, name), "{kind:?} {name} keeps its GUID");
     }
     assert!(!b.model.region_types.contains_key("Decking"), "what wasn't chosen stayed out");
+
+    // A selected stack brings its finishes, fills and picture across and follows the renamed copies.
+    let wall = "Wall · brick facing on concrete";
+    let v = run(&mut a, "export_assets", json!({"path": path, "wall_layers": [wall]}));
+    assert_eq!(v["wall_layers"], 1);
+    assert_eq!(v["pictures"], 1);
+    let v = run(&mut b, "import_assets", json!({"path": path, "wall_layers": [wall], "existing": "rename"}));
+    assert_eq!(v["left_out"], json!([]), "{v}");
+    let copy = format!("{wall} 2");
+    let layer = &b.model.types.wall[&copy].layers[0];
+    assert_ne!(layer.id, b.model.types.wall[wall].layers[0].id);
+    let brick = &b.model.materials[&layer.material];
+    assert_eq!(brick.building.as_ref().unwrap().finish, "Brick · kiln red 2");
+    assert_eq!(brick.cut_pattern.as_deref(), Some("Masonry · ceramic 2"));
+    assert_eq!(brick.texture, b.model.materials["Brick · kiln red"].texture);
+    run(&mut b, "undo", json!({}));
+    assert!(!b.model.types.wall.contains_key(&copy));
 }
 
 #[test]

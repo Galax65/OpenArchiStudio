@@ -23,7 +23,7 @@ use crate::style::{ERROR_HEIGHT, boxed_text, dialog_room, dialog_row, pal};
 use crate::{BimApp, Status};
 
 /// The dialog's tabs.
-mod creator;
+pub(crate) mod creator;
 pub(crate) mod markers;
 
 const TABS: [&str; 2] = [msg!("Styles"), "Patterns"];

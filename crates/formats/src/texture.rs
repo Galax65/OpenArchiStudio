@@ -18,7 +18,9 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+mod finishes;
 mod reading;
+pub use finishes::FinishTile;
 
 pub use reading::png_frame;
 use reading::{Brought, bring, decode, is_jpeg, upright, whole};
@@ -424,26 +426,33 @@ impl PartialEq for Picture {
     }
 }
 
-/// How a picture goes in a project file: its name, and its file as base64 under `png`, the name it has always had. It's a
-/// PNG, or a JPEG kept as it came, which every version reads, as both are read from their first bytes.
+/// Only immutable tiles shipped in the application can be referenced by key.
+/// A user's pictures always carry the original bytes, even with a matching name.
 #[derive(Serialize, Deserialize)]
-struct PictureFile {
-    name: String,
-    png: String,
+#[serde(untagged, deny_unknown_fields)]
+enum PictureFile {
+    File { name: String, png: String },
+    BuiltIn { tile: FinishTile },
 }
 
 impl TryFrom<PictureFile> for Picture {
     type Error = String;
 
     fn try_from(f: PictureFile) -> Result<Picture, String> {
-        let bytes = unbase64(&f.png).ok_or("a picture's data isn't base64")?;
-        Picture::from_project(f.name, bytes)
+        match f {
+            PictureFile::File { name, png } => Picture::from_project(name, unbase64(&png).ok_or("a picture's data isn't base64")?),
+            PictureFile::BuiltIn { tile } => Ok(tile.picture().clone()),
+        }
     }
 }
 
 impl Serialize for Picture {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        PictureFile { name: self.name.clone(), png: crate::commands::base64(&self.png) }.serialize(s)
+        match self.finish_tile() {
+            Some(tile) => PictureFile::BuiltIn { tile },
+            None => PictureFile::File { name: self.name.clone(), png: crate::commands::base64(&self.png) },
+        }
+        .serialize(s)
     }
 }
 

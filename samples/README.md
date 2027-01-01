@@ -5,6 +5,19 @@ The packaged CLI already includes the BIMCraft libraries.
 
 These examples build editable projects from original text inputs with the same Rust engine as the desktop. They use fictional data and the built-in library. Generation works offline with a built CLI. Run the commands from the repository root. The output under `target/` is disposable.
 
+## Attribute library and junctions
+
+```sh
+cargo run --locked --offline -p openarchistudio-cli -- run --script samples/attribute-junction.txt --save target/attributes.arch --save target/attributes.ifc
+```
+
+In an English project the fine plan shows the 150 mm brick partition meeting the 435 mm exterior wall.
+Its core (MS-30, 670) goes through the internal plaster (FN-10, 280) and stops at the reinforced concrete
+(RC-10, 850). Open **Facade and slab** to see the build-up at the 300 mm slab. Check the clinker and oak
+in a textured 3D view and the layers in **Assembly quantities**. In the Attribute Manager, follow the
+wall's outer layer to MS-10 and its brick surface. Change the surface, undo, save and reopen the project.
+The exported IFC should retain the wall and floor material layers.
+
 ## Editing and sheet navigation
 
 From the repository root, run the core example for an office tower, a scrambled mesh and a survey.

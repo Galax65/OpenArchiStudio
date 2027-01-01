@@ -12,10 +12,11 @@
 //! `format` is refused, and so is one past [`MAX_FILE`] or with more than [`MAX_ASSETS`] assets.
 
 pub use crate::assets::KINDS;
+use crate::assets::composite;
 use crate::library::Entry;
 use crate::library::Kind;
 use crate::model::Guid;
-use crate::model::Model;
+use crate::model::{Layer, MAX_LAYERS, Model, RoofType, WallType};
 use crate::texture::Picture;
 use serde::Deserialize;
 use serde::Serialize;
@@ -52,6 +53,14 @@ struct File {
     line_styles: BTreeMap<String, Asset>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pictures: BTreeMap<String, PictureAsset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    wall_layers: BTreeMap<String, Asset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    floor_layers: BTreeMap<String, Asset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    roof_layers: BTreeMap<String, Asset>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    ceiling_layers: BTreeMap<String, Asset>,
 }
 
 /// An asset: its GUID, and what a project file writes of it.
@@ -98,16 +107,8 @@ impl Existing {
     }
 }
 
-/// The library kind each of [`KINDS`] is.
 fn kind_of(kind: &str) -> Kind {
-    match kind {
-        "materials" => Kind::Material,
-        "fill_types" => Kind::FilledRegionType,
-        "fill_patterns" => Kind::FillPattern,
-        "line_patterns" => Kind::LinePattern,
-        "line_styles" => Kind::LineStyle,
-        _ => Kind::Picture,
-    }
+    crate::assets::library_kind(kind).unwrap_or(Kind::Picture)
 }
 
 /// Whether `sel` takes asset `name` of `kind`: an empty selection takes everything, else only the kinds it names.
@@ -125,36 +126,48 @@ fn closure(m: &Model, sel: &Selection) -> BTreeSet<(&'static str, String)> {
             }
         }
     }
-    let needs: Vec<(&'static str, String)> = out
-        .iter()
-        .flat_map(|(kind, name)| {
-            let mut n: Vec<(&'static str, String)> = Vec::new();
-            match *kind {
-                "materials" => {
-                    if let Some(x) = m.materials.get(name) {
-                        n.extend([&x.cut_pattern, &x.surface_pattern].into_iter().flatten().map(|p| ("fill_patterns", p.clone())));
-                        if let Some(tx) = x.texture.as_ref().filter(|tx| !tx.image.is_empty()) {
-                            n.push(("pictures", tx.image.clone()));
-                        }
-                    }
+    // Stacks -> building materials -> finishes -> fills and images.
+    let mut needs = Vec::new();
+    for (kind, name) in &out {
+        if let Some(category) = composite(kind) {
+            for layer in m.type_layers(category, name) {
+                if !layer.material.is_empty() {
+                    needs.push(("materials", layer.material.clone()));
                 }
-                "fill_types" => {
-                    if let Some(x) = m.region_types.get(name) {
-                        n.extend([&x.foreground, &x.background].into_iter().flatten().map(|p| ("fill_patterns", p.clone())));
-                    }
-                }
-                "line_styles" => {
-                    if let Some(p) = m.line_styles.get(name).and_then(|x| x.pattern.as_ref()) {
-                        n.push(("line_patterns", p.clone()));
-                    }
-                }
-                _ => {}
             }
-            n
-        })
-        .collect();
-    // Only what the project holds: a material's built-in pattern is no fill pattern of its own.
-    out.extend(needs.into_iter().filter(|(kind, name)| crate::assets::names(m, kind).contains(name)));
+        }
+    }
+    out.extend(needs.drain(..));
+    for (kind, name) in &out {
+        if *kind == "materials"
+            && let Some(b) = m.materials.get(name).and_then(|x| x.building.as_ref())
+        {
+            needs.push(("materials", b.finish.clone()));
+        }
+    }
+    out.extend(needs.drain(..));
+    for (kind, name) in &out {
+        match *kind {
+            "materials" => {
+                if let Some(x) = m.materials.get(name) {
+                    needs.extend(x.fills().map(|p| ("fill_patterns", p.clone())));
+                    needs.extend(x.pictures().map(|tx| ("pictures", tx.image.clone())));
+                }
+            }
+            "fill_types" => {
+                if let Some(x) = m.region_types.get(name) {
+                    needs.extend([&x.foreground, &x.background].into_iter().flatten().map(|p| ("fill_patterns", p.clone())));
+                }
+            }
+            "line_styles" => {
+                if let Some(p) = m.line_styles.get(name).and_then(|x| x.pattern.as_ref()) {
+                    needs.push(("line_patterns", p.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    out.extend(needs);
     out
 }
 
@@ -172,6 +185,14 @@ pub fn export(m: &Model, sel: &Selection) -> Result<(Vec<u8>, BTreeMap<&'static 
             "fill_patterns" => m.fill_patterns.get(name).map(serde_json::to_value),
             "line_patterns" => m.line_patterns.get(name).map(serde_json::to_value),
             "line_styles" => m.line_styles.get(name).map(serde_json::to_value),
+            "wall_layers" | "floor_layers" | "roof_layers" | "ceiling_layers" => {
+                // A stack carries no reference into the source project's part registry.
+                let mut layers = m.type_layers(composite(kind).ok_or("unknown composite")?, name).to_vec();
+                for l in &mut layers {
+                    (l.id, l.guid) = (0, Guid::default());
+                }
+                Some(serde_json::to_value(layers))
+            }
             _ => {
                 let Some(p) = m.images.get(name) else { continue };
                 let entry = format!("images/{name}.{}", p.extension());
@@ -188,6 +209,10 @@ pub fn export(m: &Model, sel: &Selection) -> Result<(Vec<u8>, BTreeMap<&'static 
             "fill_types" => &mut file.fill_types,
             "fill_patterns" => &mut file.fill_patterns,
             "line_patterns" => &mut file.line_patterns,
+            "wall_layers" => &mut file.wall_layers,
+            "floor_layers" => &mut file.floor_layers,
+            "roof_layers" => &mut file.roof_layers,
+            "ceiling_layers" => &mut file.ceiling_layers,
             _ => &mut file.line_styles,
         };
         to.insert(name.clone(), asset);
@@ -244,11 +269,17 @@ pub fn import(m: &mut Model, bytes: &[u8], sel: &Selection, existing: Existing) 
         ("line_patterns", file.line_patterns.len()),
         ("line_styles", file.line_styles.len()),
         ("pictures", file.pictures.len()),
+        ("wall_layers", file.wall_layers.len()),
+        ("floor_layers", file.floor_layers.len()),
+        ("roof_layers", file.roof_layers.len()),
+        ("ceiling_layers", file.ceiling_layers.len()),
     ] {
         if n > MAX_ASSETS {
             return Err(format!("it holds {n} {kind}; an assets file holds up to {MAX_ASSETS} of each"));
         }
     }
+    let expanded = selected_materials(&file, sel);
+    let sel = &expanded;
     let mut out = Imported::default();
     // What each of the file's names goes by here, by kind, for the assets that name them.
     let mut here: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
@@ -278,21 +309,43 @@ pub fn import(m: &mut Model, bytes: &[u8], sel: &Selection, existing: Existing) 
         }
     }
     // Then what others need, then what needs them.
-    for kind in ["fill_patterns", "line_patterns", "fill_types", "line_styles", "materials"] {
+    for kind in [
+        "fill_patterns",
+        "line_patterns",
+        "fill_types",
+        "line_styles",
+        "materials",
+        "wall_layers",
+        "floor_layers",
+        "roof_layers",
+        "ceiling_layers",
+    ] {
         let assets = match kind {
             "materials" => &file.materials,
             "fill_types" => &file.fill_types,
             "fill_patterns" => &file.fill_patterns,
             "line_patterns" => &file.line_patterns,
+            "wall_layers" => &file.wall_layers,
+            "floor_layers" => &file.floor_layers,
+            "roof_layers" => &file.roof_layers,
+            "ceiling_layers" => &file.ceiling_layers,
             _ => &file.line_styles,
         };
-        for (name, asset) in assets {
+        let mut entries: Vec<_> = assets.iter().collect();
+        if kind == "materials" {
+            entries.sort_by_key(|(_, a)| a.value.get("building").is_some());
+        }
+        let mut names: BTreeSet<String> = match composite(kind) {
+            Some(category) => m.type_names(category).into_iter().map(str::to_owned).collect(),
+            None => crate::assets::names(m, kind).into_iter().collect(),
+        };
+        for (name, asset) in entries {
             if !chosen(sel, kind, name) && !needed(&file, kind, name, sel) {
                 continue;
             }
             let mut value = asset.value.clone();
             rename_refs(kind, &mut value, &here);
-            let taken = crate::assets::names(m, kind).contains(name);
+            let taken = names.contains(name);
             let to = match (taken, existing) {
                 (false, _) => name.clone(),
                 (true, Existing::Skip) => {
@@ -301,15 +354,13 @@ pub fn import(m: &mut Model, bytes: &[u8], sel: &Selection, existing: Existing) 
                     continue;
                 }
                 (true, Existing::Replace) => name.clone(),
-                (true, Existing::Rename) => {
-                    let names = crate::assets::names(m, kind);
-                    (2..).map(|k| format!("{name} {k}")).find(|n| !names.contains(n)).unwrap_or_default()
-                }
+                (true, Existing::Rename) => (2..).map(|k| format!("{name} {k}")).find(|n| !names.contains(n)).unwrap_or_default(),
             };
             if let Err(why) = put(m, kind, &to, value) {
                 out.left_out.push((kind, name.clone(), why));
                 continue;
             }
+            names.insert(to.clone());
             here.entry(kind).or_default().insert(name.clone(), to.clone());
             if !taken {
                 keep_guid(m, &kind_of(kind), &to, asset.guid);
@@ -326,6 +377,33 @@ pub fn import(m: &mut Model, bytes: &[u8], sel: &Selection, existing: Existing) 
     Ok(out)
 }
 
+/// Expand a partial import as well as a partial export. An absent selection means everything.
+fn selected_materials(file: &File, sel: &Selection) -> Selection {
+    let mut expanded = sel.clone();
+    if sel.is_empty() || matches!(sel.get("materials"), Some(None)) {
+        return expanded;
+    }
+    let names = expanded.entry("materials".to_owned()).or_default().get_or_insert_with(BTreeSet::new);
+    for (kind, stacks) in [
+        ("wall_layers", &file.wall_layers),
+        ("floor_layers", &file.floor_layers),
+        ("roof_layers", &file.roof_layers),
+        ("ceiling_layers", &file.ceiling_layers),
+    ] {
+        for (name, stack) in stacks {
+            if chosen(sel, kind, name)
+                && let Some(layers) = stack.value.as_array()
+            {
+                names.extend(layers.iter().filter_map(|l| l.get("material")?.as_str().map(str::to_owned)));
+            }
+        }
+    }
+    let finishes: Vec<_> =
+        names.iter().filter_map(|n| file.materials.get(n)?.value.pointer("/building/finish")?.as_str().map(str::to_owned)).collect();
+    names.extend(finishes);
+    expanded
+}
+
 /// Whether asset `name` of `kind` is one that an asset `sel` chooses from `file` needs.
 fn needed(file: &File, kind: &str, name: &str, sel: &Selection) -> bool {
     if sel.is_empty() {
@@ -334,12 +412,16 @@ fn needed(file: &File, kind: &str, name: &str, sel: &Selection) -> bool {
     let names = |v: &Value, keys: &[&str]| keys.iter().any(|k| v.get(*k).and_then(Value::as_str) == Some(name));
     match kind {
         "fill_patterns" => {
-            file.materials.iter().any(|(n, a)| chosen(sel, "materials", n) && names(&a.value, &["cut_pattern", "surface_pattern"]))
-                || file.fill_types.iter().any(|(n, a)| chosen(sel, "fill_types", n) && names(&a.value, &["foreground", "background"]))
+            file.materials.iter().any(|(n, a)| {
+                chosen(sel, "materials", n)
+                    && (names(&a.value, &["cut_pattern", "surface_pattern"])
+                        || ["cut_background", "surface_background"].iter().any(|k| a.value.get(*k).is_some_and(|v| names(v, &["fill"]))))
+            }) || file.fill_types.iter().any(|(n, a)| chosen(sel, "fill_types", n) && names(&a.value, &["foreground", "background"]))
         }
         "line_patterns" => file.line_styles.iter().any(|(n, a)| chosen(sel, "line_styles", n) && names(&a.value, &["pattern"])),
         "pictures" => file.materials.iter().any(|(n, a)| {
-            chosen(sel, "materials", n) && a.value.get("texture").and_then(|t| t.get("image")).and_then(Value::as_str) == Some(name)
+            chosen(sel, "materials", n)
+                && ["texture", "cut_image", "surface_image"].iter().any(|k| a.value.get(*k).is_some_and(|v| names(v, &["image"])))
         }),
         _ => false,
     }
@@ -358,11 +440,24 @@ fn rename_refs(kind: &str, value: &mut Value, here: &BTreeMap<&'static str, BTre
         "materials" => {
             swap(value.get_mut("cut_pattern"), "fill_patterns");
             swap(value.get_mut("surface_pattern"), "fill_patterns");
-            swap(value.get_mut("texture").and_then(|t| t.get_mut("image")), "pictures");
+            swap(value.pointer_mut("/building/finish"), "materials");
+            for key in ["cut_background", "surface_background"] {
+                swap(value.get_mut(key).and_then(|t| t.get_mut("fill")), "fill_patterns");
+            }
+            for key in ["texture", "cut_image", "surface_image"] {
+                swap(value.get_mut(key).and_then(|t| t.get_mut("image")), "pictures");
+            }
         }
         "fill_types" => {
             swap(value.get_mut("foreground"), "fill_patterns");
             swap(value.get_mut("background"), "fill_patterns");
+        }
+        _ if composite(kind).is_some() => {
+            if let Some(layers) = value.as_array_mut() {
+                for l in layers {
+                    swap(l.get_mut("material"), "materials");
+                }
+            }
         }
         "line_styles" => swap(value.get_mut("pattern"), "line_patterns"),
         _ => {}
@@ -374,7 +469,16 @@ fn put(m: &mut Model, kind: &str, name: &str, value: Value) -> Result<(), String
     let why = |e: serde_json::Error| format!("this OpenArchiStudio can't read it: {e}");
     match kind {
         "materials" => {
-            let x = serde_json::from_value(value).map_err(why)?;
+            let mut x: crate::model::Material = serde_json::from_value(value).map_err(why)?;
+            if let Some(b) = &x.building {
+                let finish =
+                    m.materials.get(&b.finish).filter(|f| f.building.is_none()).ok_or_else(|| format!("missing finish {}", b.finish))?;
+                x.follow_finish(finish);
+            } else {
+                for follower in m.materials.values_mut().filter(|mat| mat.building.as_ref().is_some_and(|b| b.finish == name)) {
+                    follower.follow_finish(&x);
+                }
+            }
             m.materials.insert(name.to_string(), x);
         }
         "fill_types" => {
@@ -385,6 +489,50 @@ fn put(m: &mut Model, kind: &str, name: &str, value: Value) -> Result<(), String
         }
         "line_patterns" => {
             m.line_patterns.insert(name.to_string(), serde_json::from_value(value).map_err(why)?);
+        }
+        _ if composite(kind).is_some() => {
+            let category = composite(kind).ok_or("unknown composite")?;
+            let mut layers: Vec<Layer> = serde_json::from_value(value).map_err(why)?;
+            if layers.is_empty() || layers.len() > MAX_LAYERS {
+                return Err("invalid number of layers".into());
+            }
+            let old = m.type_layers(category, name);
+            for (i, l) in layers.iter_mut().enumerate() {
+                (l.id, l.guid) = old.get(i).map(|p| (p.id, p.guid)).unwrap_or_default();
+                if !l.material.is_empty() && !m.materials.contains_key(&l.material) {
+                    return Err(format!("missing material {}", l.material));
+                }
+            }
+            let thickness = layers.iter().map(|l| l.thickness).sum();
+            // Only transfer the build-up. Retain the host's own geometry and settings.
+            let (total, stack) = match category {
+                "wall" => {
+                    let t = m.types.wall.entry(name.into()).or_insert_with(|| WallType {
+                        thickness,
+                        layers: Vec::new(),
+                        framing: None,
+                        wall_section: None,
+                        curtain: None,
+                    });
+                    if t.curtain.is_some() {
+                        return Err("a curtain wall has no layer stack".into());
+                    }
+                    (&mut t.thickness, &mut t.layers)
+                }
+                "floor" => {
+                    let t = m.types.floor.entry(name.into()).or_default();
+                    (&mut t.thickness, &mut t.layers)
+                }
+                "roof" => {
+                    let t = m.types.roof.entry(name.into()).or_insert_with(|| RoofType { thickness, layers: Vec::new(), framing: None });
+                    (&mut t.thickness, &mut t.layers)
+                }
+                _ => {
+                    let t = m.types.ceiling.entry(name.into()).or_default();
+                    (&mut t.thickness, &mut t.layers)
+                }
+            };
+            (*total, *stack) = (thickness, layers);
         }
         _ => {
             m.line_styles.insert(name.to_string(), serde_json::from_value(value).map_err(why)?);

@@ -2579,7 +2579,6 @@ msgid "Assembly"
 msgstr ""
 
 #: crates/core/src/commands.rs
-#: crates/ui-egui/src/asset_manager.rs
 msgid "Asset Manager"
 msgstr ""
 
@@ -2700,6 +2699,14 @@ msgstr ""
 #: crates/ui-egui/src/assistant.rs
 #: crates/ui-rune/src/ui/assistant.rs
 msgid "Attached files go to {} with your message."
+msgstr ""
+
+#: crates/ui-egui/src/asset_manager.rs
+msgid "Attribute Manager"
+msgstr ""
+
+#: crates/ui-egui/src/archicad.rs
+msgid "Attribute Manager…"
 msgstr ""
 
 #: crates/model/src/project_info.rs
@@ -3206,6 +3213,18 @@ msgstr ""
 msgid "Blocking Heights"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Blockwork 600 × 250"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Board courses 150"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Board · laminated"
+msgstr ""
+
 #: crates/ui-egui/src/materials.rs
 msgid "Boards"
 msgstr ""
@@ -3410,6 +3429,7 @@ msgstr ""
 msgid "Break Drawing Link"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
 #: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Break mark"
 msgstr ""
@@ -3424,6 +3444,18 @@ msgstr ""
 
 #: crates/parametric/src/fills.rs
 msgid "Brick 225 x 75"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · iron blue"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · kiln red"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Brick · sand buff"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -4276,6 +4308,14 @@ msgstr ""
 
 #: crates/model/src/model.rs
 msgid "Ceramic tile"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Ceramic · ink"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Ceramic · sea mist"
 msgstr ""
 
 #: crates/ui-egui/src/editor/sketch.rs
@@ -6293,6 +6333,14 @@ msgstr ""
 msgid "Component schedules"
 msgstr ""
 
+#: crates/ui-egui/src/asset_manager.rs
+msgid "Composites"
+msgstr ""
+
+#: crates/ui-egui/src/archicad.rs
+msgid "Composites…"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/settings.rs
 msgid "Compressed save"
@@ -6301,6 +6349,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Computation Height"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concealed seam"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -6318,6 +6370,26 @@ msgstr ""
 
 #: crates/model/src/codes.rs
 msgid "Concrete cover by exposure class, steel ratios, bars, stirrups and skin bars, used by the reinforcement check."
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · aggregate"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · basalt"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · pale cast"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · precast"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Concrete · reinforced"
 msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
@@ -7808,6 +7880,10 @@ msgstr ""
 msgid "Decision for {}"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Decking 120"
+msgstr ""
+
 #: crates/ui-egui/src/editor/visibility.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/select_title_block/options.rs
@@ -8153,6 +8229,10 @@ msgstr ""
 
 #: crates/ui-egui/src/phasing.rs
 msgid "Demolition"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Demolition trace"
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
@@ -8823,6 +8903,10 @@ msgstr ""
 
 #: crates/parametric/src/model.rs
 msgid "Double Swing"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Double seam"
 msgstr ""
 
 #: crates/ui-egui/src/objects/openings.rs
@@ -9787,6 +9871,7 @@ msgstr ""
 msgid "Editor"
 msgstr ""
 
+#: crates/ui-egui/src/asset_manager.rs
 #: crates/ui-egui/src/editor/extrusion.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/graphics.rs
@@ -10649,6 +10734,14 @@ msgstr ""
 msgid "Fabric"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Fabric · flax"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Facade panels 1200 × 600"
+msgstr ""
+
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Face = triangle index + barycentric coordinates; edge/vertex = native mesh index."
 msgstr ""
@@ -11190,6 +11283,30 @@ msgstr ""
 msgid "Finish with a riser onto the floor above. Off, the last tread is level with that floor."
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Finish · cement screed"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · ceramic facing"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · lime plaster"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · oak parquet"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · roof tile"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Finish · terrazzo"
+msgstr ""
+
 #: crates/ui-egui/src/railingtype.rs
 msgid "Finish: stop editing the hosts"
 msgstr ""
@@ -11314,6 +11431,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Flexible"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Flexible joint"
 msgstr ""
 
 #: crates/ui-egui/src/dimtypes.rs
@@ -12159,8 +12280,28 @@ msgstr ""
 msgid "Glass thickness"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Glass · amber"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · bottle green"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · highlights"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glass · opal"
+msgstr ""
+
 #: crates/parametric/src/object.rs
 msgid "Glazed Door"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Glazing · clear pane"
 msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
@@ -13878,6 +14019,30 @@ msgstr ""
 msgid "Insulation Width"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Insulation edge"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · acoustic mat"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · fibre"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · foam"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · mineral wool"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Insulation · rigid foam"
+msgstr ""
+
 #: crates/ui-egui/src/electrical.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Insulation:"
@@ -14646,6 +14811,7 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/asset_manager.rs
 #: crates/ui-egui/src/context/plan.rs
 #: crates/ui-egui/src/project_layers.rs
 #: crates/ui-egui/src/properties.rs
@@ -15252,6 +15418,18 @@ msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Linework: click an edge to draw it in another line style, or hide it, in this view only"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · gypsum core"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · plywood"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Lining · strand board"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -16062,6 +16240,26 @@ msgstr ""
 msgid "Masking Region: sketch an area that hides what's under it, in this view"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · cellular"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · ceramic"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · facing brick"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · hollow block"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Masonry · load-bearing brick"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/model/src/schedule.rs
 #: crates/ui-egui/src/lib.rs
@@ -16334,6 +16532,14 @@ msgstr ""
 msgid "Membrane"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Membrane · vapour control"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Membrane · waterproof"
+msgstr ""
+
 #: crates/ui-egui/src/parameters.rs
 msgid "Merge"
 msgstr ""
@@ -16372,6 +16578,38 @@ msgstr ""
 
 #: crates/parametric/src/object.rs
 msgid "Metal"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · blue zinc"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · dark bronze"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · fine section"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · patinated copper"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · powder black"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · structural steel"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · warm brass"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Metal · zinc-coated sheet"
 msgstr ""
 
 #: crates/ui-egui/src/shell.rs
@@ -17662,6 +17900,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/panel.rs
 msgid "New {}"
+msgstr ""
+
+#: crates/ui-egui/src/asset_manager.rs
+msgid "New…"
 msgstr ""
 
 #: crates/ui-egui/src/sectiontypes.rs
@@ -20086,6 +20328,10 @@ msgstr ""
 msgid "Patterns appear in plans, ceiling plans, section cuts and filled regions."
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Pavers 600 × 300"
+msgstr ""
+
 #: crates/model/src/model.rs
 msgid "Paving"
 msgstr ""
@@ -20129,6 +20375,7 @@ msgid "Pending pitch edits: edges {}"
 msgstr ""
 
 #: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/asset_manager.rs
 #: crates/ui-egui/src/graphic_overrides.rs
 #: crates/ui-egui/src/pen_sets.rs
 msgid "Pens and Colors"
@@ -21224,6 +21471,22 @@ msgstr ""
 msgid "Plaster"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · chalk"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · rose clay"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · storm"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Plaster · thyme"
+msgstr ""
+
 #: crates/ui-egui/src/pyaddins.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Player"
@@ -21716,6 +21979,7 @@ msgstr ""
 msgid "Print set {} saved."
 msgstr ""
 
+#: crates/ui-egui/src/asset_manager.rs
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/properties.rs
 msgid "Priority"
@@ -21963,6 +22227,10 @@ msgstr ""
 
 #: crates/ui-egui/src/standards.rs
 msgid "Projection Pen"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Projection above"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/view.rs
@@ -23161,6 +23429,10 @@ msgstr ""
 msgid "Render"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Render · fine grain"
+msgstr ""
+
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/dock.rs
@@ -23813,6 +24085,18 @@ msgstr ""
 msgid "Roof {}: eave elevation {} → {}"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Roof · tiled timber"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Roof · warm flat roof"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Roofing · graphite"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Roofs"
@@ -24190,6 +24474,10 @@ msgstr ""
 
 #: crates/ui-egui/src/objects/import.rs
 msgid "Running Archicad"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Running bond 260 × 75"
 msgstr ""
 
 #: crates/ui-egui/src/pyaddins.rs
@@ -24671,6 +24959,10 @@ msgstr ""
 
 #: crates/ui-egui/src/browser.rs
 msgid "Search Project Map…"
+msgstr ""
+
+#: crates/ui-egui/src/asset_manager.rs
+msgid "Search attributes"
 msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
@@ -25383,6 +25675,10 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
 msgid "Set: the work plane, a plane picked in the view (a point's, the level or a reference plane)"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Setting out"
 msgstr ""
 
 #: crates/ui-egui/src/editor/document.rs
@@ -26229,6 +26525,22 @@ msgstr ""
 msgid "Slab top elevation"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Slab · floating parquet"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · terrazzo on grade"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · timber deck"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Slab · wet room"
+msgstr ""
+
 #: crates/ui-egui/src/select_title_block/sketch.rs
 msgid "Slabs"
 msgstr ""
@@ -26434,6 +26746,10 @@ msgstr ""
 
 #: crates/ui-egui/src/display.rs
 msgid "Soft shadows where faces meet inside a corner"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Soil · bands"
 msgstr ""
 
 #: crates/ui-egui/src/editor/extrusion.rs
@@ -26909,6 +27225,10 @@ msgstr ""
 msgid "Standard name"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Standing seams 500"
+msgstr ""
+
 #: crates/ui-egui/src/railingtype.rs
 msgid "Stands on"
 msgstr ""
@@ -27165,6 +27485,18 @@ msgstr ""
 #: crates/ui-egui/src/steel.rs
 #: crates/ui-rune/src/discipline/quantities.rs
 msgid "Stock length"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · almond terrazzo"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · bedding"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Stone · dune paving"
 msgstr ""
 
 #: crates/model/src/object.rs
@@ -27519,6 +27851,7 @@ msgid "Suppress trailing zeros"
 msgstr ""
 
 #: crates/model/src/schedule.rs
+#: crates/ui-egui/src/asset_manager.rs
 #: crates/ui-egui/src/find_select/palette.rs
 #: crates/ui-egui/src/materials.rs
 #: crates/ui-egui/src/properties.rs
@@ -27645,10 +27978,18 @@ msgstr ""
 msgid "Survey Point {}"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Survey boundary"
+msgstr ""
+
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/selection_groups.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Suspend groups"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Suspended ceiling · birch"
 msgstr ""
 
 #: crates/ui-egui/src/coordinates.rs
@@ -30092,6 +30433,10 @@ msgstr ""
 msgid "Tile 300"
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Tile 600 × 600"
+msgstr ""
+
 #: crates/ui-egui/src/materials.rs
 msgid "Tile Height"
 msgstr ""
@@ -30130,6 +30475,18 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Timber Wall Framing"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · cross section"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · laminated panel"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Timber · structural"
 msgstr ""
 
 #: crates/drawing/src/title_starters.rs
@@ -30207,6 +30564,22 @@ msgstr ""
 #: crates/ui-egui/src/assistant.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Tokens used"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 10%"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 25%"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 50%"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Tone 75%"
 msgstr ""
 
 #: crates/ui-egui/src/fillpatterns.rs
@@ -30387,6 +30760,10 @@ msgstr ""
 #: crates/ui-egui/src/filter.rs
 #: crates/ui-rune/src/discipline/subset.rs
 msgid "Total selected items: {}"
+msgstr ""
+
+#: crates/ui-egui/src/asset_manager.rs
+msgid "Total thickness · {} mm"
 msgstr ""
 
 #: crates/ui-egui/src/orbit.rs
@@ -32054,6 +32431,26 @@ msgstr ""
 msgid "Wall of a boundary line is gone: the line stays as drawn."
 msgstr ""
 
+#: crates/model/src/model/catalog.rs
+msgid "Wall · acoustic lining"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · brick facing on concrete"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · rendered block"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · solid brick partition"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wall · timber panel"
+msgstr ""
+
 #: crates/ui-egui/src/lib.rs
 msgid "Wall: each click builds a wall; Enter or Esc ends the chain"
 msgstr ""
@@ -32113,6 +32510,10 @@ msgstr ""
 
 #: crates/model/src/model.rs
 msgid "Water"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Waterproofing line"
 msgstr ""
 
 #: crates/ui-egui/src/linestyles/creator.rs
@@ -32618,6 +33019,26 @@ msgstr ""
 
 #: crates/model/src/model.rs
 msgid "Wood"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · birch plywood"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · charred battens"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · honey oak boards"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · smoked walnut boards"
+msgstr ""
+
+#: crates/model/src/model/catalog.rs
+msgid "Wood · whitewashed ash boards"
 msgstr ""
 
 #: crates/core/src/commands.rs

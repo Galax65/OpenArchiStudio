@@ -33,7 +33,7 @@ pub(super) fn paint(ui: &Ui, segments: &[Segment], rect: Rect, k: f32, curved: b
 }
 
 /// A straight sample of `segments` in `ink`, a solid line where there are none: a row of a Line Style list.
-pub(super) fn paint_in(ui: &Ui, segments: &[Segment], rect: Rect, k: f32, ink: egui::Color32) {
+pub(crate) fn paint_in(ui: &Ui, segments: &[Segment], rect: Rect, k: f32, ink: egui::Color32) {
     if segments.is_empty() {
         ui.painter().line_segment([rect.left_center(), rect.right_center()], Stroke::new(1.5, ink));
     } else {

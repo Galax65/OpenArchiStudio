@@ -14,13 +14,36 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 /// The kinds the Asset Manager lists, as `assets` names them, in the order its tabs have them.
-pub const KINDS: [&str; 6] = ["materials", "fill_types", "fill_patterns", "line_patterns", "line_styles", "pictures"];
+pub const KINDS: [&str; 10] = [
+    "materials",
+    "fill_types",
+    "fill_patterns",
+    "line_patterns",
+    "line_styles",
+    "pictures",
+    "wall_layers",
+    "floor_layers",
+    "roof_layers",
+    "ceiling_layers",
+];
+
+/// A stack belongs to a type, so equal names in different categories are independent.
+pub fn composite(kind: &str) -> Option<&'static str> {
+    match kind {
+        "wall_layers" => Some("wall"),
+        "floor_layers" => Some("floor"),
+        "roof_layers" => Some("roof"),
+        "ceiling_layers" => Some("ceiling"),
+        _ => None,
+    }
+}
 
 /// Their names, for an error.
-pub const KIND_NAMES: &str = "materials, fill_types, fill_patterns, line_patterns, line_styles or pictures";
+pub const KIND_NAMES: &str =
+    "materials, fill_types, fill_patterns, line_patterns, line_styles, pictures, wall_layers, floor_layers, roof_layers or ceiling_layers";
 
 /// The library kind each of [`KINDS`] is.
-fn library_kind(kind: &str) -> Option<Kind> {
+pub fn library_kind(kind: &str) -> Option<Kind> {
     Some(match kind {
         "materials" => Kind::Material,
         "fill_types" => Kind::FilledRegionType,
@@ -28,7 +51,7 @@ fn library_kind(kind: &str) -> Option<Kind> {
         "line_patterns" => Kind::LinePattern,
         "line_styles" => Kind::LineStyle,
         "pictures" => Kind::Picture,
-        _ => return None,
+        _ => Kind::Type(composite(kind)?.into()),
     })
 }
 
@@ -124,10 +147,13 @@ pub fn users(m: &Model) -> BTreeMap<(Kind, String), Vec<User>> {
         f.clone().library_refs_mut(&mut |kind, entry| add(kind, entry, User::Object(name.clone())));
     }
     for (name, x) in m.materials.iter() {
-        if let Some(tx) = &x.texture {
+        if let Some(b) = &x.building {
+            add(&Kind::Material, &b.finish, User::Material(name.clone()));
+        }
+        for tx in x.pictures() {
             add(&Kind::Picture, &tx.image, User::Material(name.clone()));
         }
-        for p in [&x.cut_pattern, &x.surface_pattern].into_iter().flatten() {
+        for p in x.fills() {
             add(&Kind::FillPattern, p, User::Material(name.clone()));
         }
     }
@@ -164,7 +190,13 @@ pub fn users(m: &Model) -> BTreeMap<(Kind, String), Vec<User>> {
 
 /// Whether the Asset Manager lists entries of `kind`.
 fn library_kind_listed(kind: &Kind) -> bool {
-    KINDS.iter().any(|k| library_kind(k).as_ref() == Some(kind))
+    match kind {
+        Kind::Type(c) => matches!(c.as_str(), "wall" | "floor" | "roof" | "ceiling"),
+        _ => matches!(
+            kind,
+            Kind::Material | Kind::FilledRegionType | Kind::FillPattern | Kind::LinePattern | Kind::LineStyle | Kind::Picture
+        ),
+    }
 }
 
 /// The names of the project's assets of one of [`KINDS`], in order.
@@ -176,6 +208,9 @@ pub fn names(m: &Model, kind: &str) -> Vec<String> {
         "line_patterns" => m.line_patterns.keys().cloned().collect(),
         "line_styles" => m.line_styles.keys().cloned().collect(),
         "pictures" => m.images.keys().cloned().collect(),
+        _ if composite(kind).is_some() => {
+            m.layered_types().filter(|(c, _, _, l)| Some(*c) == composite(kind) && !l.is_empty()).map(|(_, n, ..)| n.to_owned()).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -214,10 +249,19 @@ pub fn list(m: &Model, kind: Option<&str>) -> Value {
 /// What `delete_assets` takes away, by kind and name: each refused while something uses it, saying what.
 pub fn delete(m: &mut Model, chosen: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
     let users = users(m);
+    let uses = chosen.iter().any(|(k, _)| composite(k).is_some()).then(|| m.library_uses());
     for (kind, name) in chosen {
         let Some(lk) = library_kind(kind) else { return Err(format!("`{kind}` is {KIND_NAMES}")) };
         if !names(m, kind).contains(name) {
             return Err(format!("the project has no {} named `{name}`", lk.label()));
+        }
+        if let Some(category) = composite(kind) {
+            if !m.type_names(category).iter().any(|n| !chosen.iter().any(|(k, gone)| k == kind && gone == *n)) {
+                return Err(format!("keep at least one {category} type"));
+            }
+            if uses.as_ref().is_some_and(|u| u.contains_key(&(lk.clone(), name.clone()))) {
+                return Err(format!("{category} type `{name}` is in use"));
+            }
         }
         // What else of the chosen uses it goes with it, so a material and its own picture are taken together.
         let by: Vec<String> = users
@@ -253,9 +297,14 @@ pub fn delete(m: &mut Model, chosen: &[(String, String)]) -> Result<Vec<(String,
             "line_styles" => {
                 m.line_styles.remove(name);
             }
-            _ => {
+            "pictures" => {
                 m.images.remove(name);
                 m.pdfs.remove(name);
+            }
+            _ => {
+                if let Some(lk) = library_kind(kind) {
+                    m.remove_entry(&lk, name);
+                }
             }
         }
     }
@@ -269,6 +318,7 @@ fn user_is(u: &User, kind: &str, name: &str) -> bool {
         User::Material(n) => kind == "materials" && n == name,
         User::FillType(n) => kind == "fill_types" && n == name,
         User::LineStyle(n) => kind == "line_styles" && n == name,
+        User::Type { category, name: n, .. } => composite(kind) == Some(category.as_str()) && n == name,
         _ => false,
     }
 }

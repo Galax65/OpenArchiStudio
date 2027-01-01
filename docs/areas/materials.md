@@ -15,9 +15,27 @@ The `material` command's `building` merges over what the material has. A surface
 adds a surface of that look, named after it (`Brick (Surface)`). Other building materials using the old name follow
 the new surface, including when a replacement finish was supplied explicitly.
 
-New projects keep the original surfaces and add three ready-to-use building materials. Concrete (BM-01, 800)
-passes through brick (BM-02, 600), and both pass through insulation (BM-03, 200). These are editable starting
-values. Existing layer assignments stay as they are. Imported Archicad projects use their own building materials.
+New projects keep the original surfaces and BM-01 through BM-03. The [starter catalogue](../../crates/model/src/model/catalog.rs)
+adds 24 building materials and 28 finishes, 24 vector or tonal fills with region types, 10 line patterns with
+styles, and 12 layered types across walls, slabs, roofs and ceilings. English and Russian names follow the project
+language. Opening a project does not install or overwrite attributes. The catalogue is independent of the object library.
+
+The editable priorities place structural steel (940) above concrete (820–850), structural timber (690–710),
+masonry (530–670), screeds and boards (340–470), finishes (280–350), insulation (160–240) and membranes (90–110).
+These are drawing preferences. Mass uses the project's generic estimating defaults where available. Check physical
+values against product data before analysis. The [junction sample](../../samples/README.md#attribute-library-and-junctions)
+shows the effect on wall ends and the construction of the adjacent slab.
+
+**Options > Element Attributes > Attribute Manager** opens the same manager as **Manage > Asset Manager**.
+Filter materials by role and search by name, code, classification or linked surface. Search composites by name or
+layer material. Pick a row to inspect its preview and follow links in either direction. Double-click to edit.
+**Composites** opens the layer stacks directly. The new surfaces use real-scale vector patterns on drawings
+and [original offline tiles](../../crates/formats/assets/finishes/README.md) or procedural textures in 3D.
+
+The `.oasassets` selection keys `wall_layers`, `floor_layers`, `roof_layers` and `ceiling_layers` transfer a
+type's layer stack with its materials, surfaces, fills and pictures. Geometry, framing systems and other
+host settings stay in their project. **Replace** retains existing layer IDs by position. **Bring in renamed**
+remaps the imported links, including shared finishes. Keep the project's values to reuse a local finish.
 
 - **Materials** lists both. A building material's row ends with its priority; Make Building Material gives a surface one. What comes from
   its surface is greyed, with a link to the surface. Options > Element Attributes > Surfaces… opens the same window as **Surfaces**, with

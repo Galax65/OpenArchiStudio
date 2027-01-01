@@ -545,7 +545,7 @@ pub static ALL: &[Command] = &[
     other(
         "assets",
         ui_msg!("Asset Manager"),
-        "{kind?: materials|fill_types|fill_patterns|line_patterns|line_styles|pictures} what the project draws with, as the \
+        "{kind?: materials|fill_types|fill_patterns|line_patterns|line_styles|pictures|wall_layers|floor_layers|roof_layers|ceiling_layers} what the project draws with, as the \
          Asset Manager lists it: a list for each kind (`kind` answers its own alone), a row each with its `name`, library `id` \
          and `guid`, `uses` and `used_by`, where it is used: `{kind: element, id, category}` (a detail line its style, a face \
          painted its material, a filled region its type), `{kind: type, category, name, what}` (a wall type's layer, a pipe \
@@ -558,7 +558,7 @@ pub static ALL: &[Command] = &[
     edit(
         "delete_assets",
         ui_msg!("Delete Assets"),
-        "{materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?} takes the named assets \
+        "{materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?, wall_layers?, floor_layers?, roof_layers?, ceiling_layers?} takes the named assets \
          out of the project, as the Asset Manager's Delete does: refused, saying what uses it, for one something else uses \
          (what is among those named, as a material's own picture, goes with it). Returns `deleted` ({kind, name})",
         delete_assets,
@@ -566,7 +566,7 @@ pub static ALL: &[Command] = &[
     other_files(
         "export_assets",
         ui_msg!("Export Assets"),
-        "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?} writes the \
+        "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?, wall_layers?, floor_layers?, roof_layers?, ceiling_layers?} writes the \
          project's assets to a .oasassets file, to bring into another project with `import_assets`: those the lists name (a list \
          given as true takes every asset of its kind), or with none, every asset. What they need goes with them: a material's \
          fill patterns and picture, a fill type's patterns, a line style's line pattern. A .oasassets is a zip: `assets.json` (each \
@@ -578,7 +578,7 @@ pub static ALL: &[Command] = &[
     edit_files(
         "import_assets",
         ui_msg!("Import Assets"),
-        "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?, existing?: \
+        "{path, materials?: [name, …], fill_types?, fill_patterns?, line_patterns?, line_styles?, pictures?, wall_layers?, floor_layers?, roof_layers?, ceiling_layers?, existing?: \
          skip|replace|rename} brings the assets of a .oasassets file (`export_assets`) into the project: those the lists name (true \
          for every asset of a kind), or with none, all of them, and what they need. An asset whose name the project has is \
          `existing`: skip (the default) keeps the project's, and what needs it uses it; replace puts the file's in its place; \
