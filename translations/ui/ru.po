@@ -3,6 +3,230 @@
 msgid ""
 msgstr "Project-Id-Version: OpenArchiStudio\nLanguage: ru\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+#: crates/ui-egui/src/transfer.rs
+msgid " · Skipped: {}"
+msgstr " · Пропущено: {}"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "All settings"
+msgstr "Все настройки"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "All tools"
+msgstr "Все инструменты"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Appearance only"
+msgstr "Только оформление"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "As in the wall"
+msgstr "Как в стене"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Bearing Each Side"
+msgstr "Опирание с каждой стороны"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Checked settings are injected. Geometry, host, mark and element ID stay with the target."
+msgstr "Шприц перенесёт отмеченные настройки. Геометрия, основа, марка и ID элемента сохранятся."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Click a matching element to inject settings. Esc cancels."
+msgstr "Щёлкните по элементу того же типа, чтобы передать настройки. Esc для отмены."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Click an element to pick up its settings. Esc cancels."
+msgstr "Щёлкните по элементу, чтобы взять его настройки. Esc для отмены."
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Construction and systems"
+msgstr "Конструкция и инженерные системы"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Duplicate transfer set name."
+msgstr "Имя набора переноса уже используется."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Edit Opening Surround"
+msgstr "Изменить обрамление проёма"
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/shortcuts.rs
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Element Transfer Settings"
+msgstr "Настройки переноса параметров"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Elevation and sill height"
+msgstr "Отметка и высота подоконника"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Face surface: {}"
+msgstr "Покрытие грани: {}"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Height and top link"
+msgstr "Высота и привязка верха"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Hole"
+msgstr "Проём"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Inner Sill"
+msgstr "Подоконник"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Into Each Jamb"
+msgstr "Заход в каждый откос"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Jambs From Inside"
+msgstr "Внутренние откосы"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Jambs From Outside"
+msgstr "Наружные откосы"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Keep height and placement"
+msgstr "Сохранить высоту и положение"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Layer {}: Thickness in the Jamb"
+msgstr "Слой {}: толщина на откосе"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Layers to Turn"
+msgstr "Число заворачиваемых слоёв"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Lintel"
+msgstr "Перемычка"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "New Opening Surround"
+msgstr "Новое обрамление проёма"
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/surround_ui.rs
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Opening Surround"
+msgstr "Обрамление проёма"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Opening Surround of Type"
+msgstr "Обрамление проёма по типу"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Outer Sill"
+msgstr "Отлив"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Past the Wall Face"
+msgstr "Выступ за плоскость стены"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Pens, lines, fills, surfaces and text"
+msgstr "Перья, линии, штриховки, покрытия и текст"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Pick up a morph or a morph face first."
+msgstr "Сначала возьмите параметры морфа или его грани."
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Properties and object inputs"
+msgstr "Свойства и параметры объекта"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Properties only"
+msgstr "Только свойства"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Reference line, alignment and slant"
+msgstr "Линия привязки, выравнивание и наклон"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Save a copy"
+msgstr "Сохранить копию"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Save a copy to customize these settings."
+msgstr "Чтобы изменить эти настройки, сохраните копию."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Size Given Is Of"
+msgstr "Заданный размер"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Slope, %"
+msgstr "Уклон, %"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The masonry hole: the opening shrinks"
+msgstr "Проём в кладке задан, заполнение уменьшается"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The opening: the hole grows"
+msgstr "Заполнение задано, проём в кладке увеличивается"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "The target is pinned or on a locked layer."
+msgstr "Элемент закреплён или находится на заблокированном слое."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "The target or transfer set does not allow surface changes."
+msgstr "Элемент или набор переноса не допускает изменения покрытия."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The whole core"
+msgstr "На всю толщину ядра"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Transfer set file is too large."
+msgstr "Файл наборов переноса слишком большой."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn Under the Head"
+msgstr "Заворачивать под перемычку"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn at the Jambs"
+msgstr "Заворачивать на боковые откосы"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn at the Sill"
+msgstr "Заворачивать под подоконник"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Type, object and variant"
+msgstr "Тип, объект и вариант"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Unknown transfer set format."
+msgstr "Неизвестный формат набора переноса."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Up to the frame"
+msgstr "До рамы"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Use separate settings for this tool"
+msgstr "Отдельные настройки для этого инструмента"
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category"
+msgid "Opening Surround"
+msgstr "Обрамление проёма"
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category-plural"
+msgid "Opening Surrounds"
+msgstr "Обрамления проёмов"
+
 #: crates/ui-egui/src/lib.rs
 msgid " Left out: {}{}."
 msgstr " Пропущено: {}{}."

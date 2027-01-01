@@ -3181,7 +3181,8 @@ impl BimApp {
         self.cowork_seen.pointer = local.map(|q| (key, view.mm(q)));
         // Clicks carry their modifiers even when no key event came with them, as a test's or a synthesized event's do.
         let mods = click_modifiers(ui);
-        let magnet = self.magnet(ui);
+        let transferring = self.transfer_keys(mods).is_some();
+        let magnet = transferring || self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
         let over_tool = self.selects_over_tool(mods) || self.transfers_over_tool(mods);
         let selecting = self.tool == Tool::Modify || over_tool;
@@ -3265,7 +3266,8 @@ impl BimApp {
             Some(_) if selecting && !sketching && !magnet => picks(node.as_slice(), false),
             Some(q) if selecting && !sketching => {
                 let ranked = d.pick_all_ranked(q, STICK);
-                let picked = picks(&ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>(), false);
+                let candidates = ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+                let picked = if transferring && scope.is_none() { candidates } else { picks(&candidates, false) };
                 let ranked: BTreeMap<Id, f64> = ranked.into_iter().collect();
                 crate::chain::order_under(&model, key, view.mm(q), picked, &ranked)
             }

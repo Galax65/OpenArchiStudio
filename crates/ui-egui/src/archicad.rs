@@ -265,11 +265,19 @@ impl BimApp {
                     ui.spacing_mut().item_spacing.x = 1.0;
                     let ctx = ui.ctx().clone();
                     let editing = self.editing_tools;
+                    let armed = self.ac.transfer.armed;
                     let button = |ui: &mut Ui, icon, key: &'static str| {
                         if ribbon::scale_hides(key) || (!editing && ribbon::tool_hidden(key)) {
                             return false;
                         }
                         let r = icon_button(ui, icon, key);
+                        if matches!(
+                            (icon, armed),
+                            (Icon::Eyedropper, Some(crate::transfer::Transfer::PickUp))
+                                | (Icon::Syringe, Some(crate::transfer::Transfer::Inject))
+                        ) {
+                            ui.painter().rect_stroke(r.rect, 5., Stroke::new(1.5, pal().accent), StrokeKind::Inside);
+                        }
                         if editing {
                             let rect = r.rect;
                             edit_tool(ui, r, rect, key);

@@ -2541,7 +2541,7 @@ impl BimApp {
         }
         // A wall's, a slab's or another element's corners and edges, with the action panel (`orbit/contours.rs`).
         let board = self.space_board(rect);
-        let ready = !placement_captured && !shaping_morph && self.contours_ready();
+        let ready = !placement_captured && !shaping_morph && self.transfer_keys(click_modifiers(ui)).is_none() && self.contours_ready();
         let under = self.canvas.contours.hovered.take().filter(|_| hover.is_some());
         let reshaping = board.as_ref().is_some_and(|b| self.contour_controls(ui, &response, b, &[], under, ready));
         if reshaping {
@@ -2643,7 +2643,7 @@ impl BimApp {
         let mods = click_modifiers(ui);
         let transfer = self.transfer_keys(ui.input(|i| i.modifiers));
         let wall_preview = self.wall_preview();
-        let magnet = self.magnet(ui);
+        let magnet = self.transfer_keys(mods).is_some() || self.magnet(ui);
         let temporary = self.temporary_magnet(ui);
         let over_tool = transfers || self.sketch.is_none() && self.selects_over_tool(mods);
         let o = &mut self.orbit;

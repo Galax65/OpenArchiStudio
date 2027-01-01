@@ -55,12 +55,18 @@ impl Held {
             bar(base, end, 4., paper, Stroke::new(w, c));
         }
         if valid {
-            let last = if matches!(hit, Hit::Area | Hit::Edge) { (base + end) / 2.0 } else { end - 1.0 };
-            bar(base + 1., last, 2.7, fill, Stroke::NONE);
+            let last = match hit {
+                Hit::Node => end - 1.,
+                Hit::Reference | Hit::Area => (base + end) / 2.,
+                Hit::Edge => base,
+            };
+            if hit != Hit::Edge {
+                bar(base + 1., last, 2.7, fill, Stroke::NONE);
+            }
             if matches!(hit, Hit::Reference | Hit::Edge) {
-                for i in 0..4 {
+                for i in (if hit == Hit::Reference { 2 } else { 0 })..4 {
                     let s = base + 2.0 + i as f32 * 3.5;
-                    line(point(s, -2.8), point(s + 2., 2.8), 1., if s < last { paper } else { ink });
+                    line(point(s, -2.8), point(s + 2., 2.8), 1., ink);
                 }
             }
         }

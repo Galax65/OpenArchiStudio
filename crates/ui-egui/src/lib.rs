@@ -1910,7 +1910,24 @@ fn icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
         ui.painter().rect_stroke(rect, 6.0, style::focus_ring(), StrokeKind::Inside);
     }
     icons::paint(ui.painter(), icon, Rect::from_center_size(rect.center(), vec2(18.0, 18.0)), ink);
-    r.on_hover_text(label)
+    let keys = match icon {
+        Icon::Eyedropper => {
+            if cfg!(target_os = "macos") {
+                "⌥"
+            } else {
+                "Alt"
+            }
+        }
+        Icon::Syringe => {
+            if cfg!(target_os = "macos") {
+                "⌘ + ⌥"
+            } else {
+                "Ctrl + Alt"
+            }
+        }
+        _ => return r.on_hover_text(label),
+    };
+    r.on_hover_text(format!("{label}  ·  {keys}"))
 }
 
 /// The app bar's AI button: lit while it is `on`, a checkbox to a screen reader, what a click turns on or off.
@@ -8867,6 +8884,7 @@ impl BimApp {
             return self.rebar_detail_view(ui, id);
         }
         let Some((id, sc)) = self.shown_schedule() else { return };
+        let transfer = self.transfer_keys(ui.input(|i| i.modifiers));
         // The right-click menu, on the schedule and on each of its cells.
         let groups = self.context_items();
         let levels = self.level_choices();
@@ -8931,7 +8949,20 @@ impl BimApp {
                         ids.retain(|id| self.session.model.elements.contains_key(*id));
                         let row = ui.interact(rect, ui.id().with(("schedule row", index)), Sense::click());
                         if row.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            if let Some(mode) = transfer
+                                && let Some(at) = row.hover_pos()
+                            {
+                                self.ac.transfer.cursor(
+                                    ui,
+                                    at,
+                                    mode,
+                                    &self.session.model,
+                                    ids.first().copied(),
+                                    crate::transfer::Hit::Area,
+                                );
+                            } else {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
                             ui.painter().rect_filled(rect, 2.0, pal().accent.gamma_multiply(0.12));
                         }
                         if row.clicked() {

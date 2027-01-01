@@ -310,6 +310,22 @@ fn in_3d_a_face_takes_a_surface_of_its_own_from_the_panel() {
 }
 
 #[test]
+fn a_face_finish_moves_separately_and_undo_restores_only_that_face() {
+    use crate::transfer::Transfer;
+    let (mut h, id) = block3d();
+    let name = h.state().session.model.materials.keys().next().unwrap().clone();
+    h.state_mut().run("edit_morph", json!({"id":id,"action":"finish","faces":[0],"material":name})).unwrap();
+    let before = h.state().session.model.morph(id).unwrap().body.clone();
+    h.state_mut().transfer_face(id, 0, Transfer::PickUp);
+    h.state_mut().transfer_face(id, 1, Transfer::Inject);
+    let morph = h.state().session.model.morph(id).unwrap();
+    assert_eq!(morph.body.faces[1].finish.as_deref(), Some(name.as_str()), "{}", h.state().status.text);
+    assert_eq!(morph.body.faces[2], before.faces[2]);
+    h.state_mut().run("undo", json!({})).unwrap();
+    assert_eq!(h.state().session.model.morph(id).unwrap().body, before);
+}
+
+#[test]
 fn the_plans_panel_goes_with_the_plan() {
     let mut h = app("");
     let id = drawn(&mut h, Method::Rectangle, &[CORNERS[0], CORNERS[2]]);

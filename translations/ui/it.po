@@ -3,6 +3,230 @@
 msgid ""
 msgstr "Project-Id-Version: OpenArchiStudio\nLanguage: it\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+#: crates/ui-egui/src/transfer.rs
+msgid " · Skipped: {}"
+msgstr " · Ignorati: {}"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "All settings"
+msgstr "Tutte le impostazioni"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "All tools"
+msgstr "Tutti gli strumenti"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Appearance only"
+msgstr "Solo aspetto"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "As in the wall"
+msgstr "Come nella parete"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Bearing Each Side"
+msgstr "Appoggio per lato"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Checked settings are injected. Geometry, host, mark and element ID stay with the target."
+msgstr "Vengono trasferite le impostazioni selezionate. Geometria, supporto, marca e ID restano invariati."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Click a matching element to inject settings. Esc cancels."
+msgstr "Fai clic su un elemento dello stesso tipo per trasferire le impostazioni. Esc per annullare."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Click an element to pick up its settings. Esc cancels."
+msgstr "Fai clic su un elemento per prelevarne le impostazioni. Esc per annullare."
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Construction and systems"
+msgstr "Struttura e impianti"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Duplicate transfer set name."
+msgstr "Nome del set di trasferimento duplicato."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Edit Opening Surround"
+msgstr "Modifica contorno del foro"
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/shortcuts.rs
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Element Transfer Settings"
+msgstr "Impostazioni di trasferimento parametri"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Elevation and sill height"
+msgstr "Quota e altezza del davanzale"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Face surface: {}"
+msgstr "Superficie della faccia: {}"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Height and top link"
+msgstr "Altezza e vincolo superiore"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Hole"
+msgstr "Foro"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Inner Sill"
+msgstr "Davanzale interno"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Into Each Jamb"
+msgstr "Incasso per spalletta"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Jambs From Inside"
+msgstr "Spallette interne"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Jambs From Outside"
+msgstr "Spallette esterne"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Keep height and placement"
+msgstr "Mantieni altezza e posizione"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Layer {}: Thickness in the Jamb"
+msgstr "Strato {}: spessore nella spalletta"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Layers to Turn"
+msgstr "Strati da risvoltare"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Lintel"
+msgstr "Architrave"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "New Opening Surround"
+msgstr "Nuovo contorno del foro"
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/properties.rs
+#: crates/ui-egui/src/surround_ui.rs
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Opening Surround"
+msgstr "Contorno del foro"
+
+#: crates/ui-egui/src/properties.rs
+msgid "Opening Surround of Type"
+msgstr "Contorno del foro per tipo"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Outer Sill"
+msgstr "Davanzale esterno"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Past the Wall Face"
+msgstr "Sporgenza dal muro"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Pens, lines, fills, surfaces and text"
+msgstr "Penne, linee, retini, superfici e testo"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Pick up a morph or a morph face first."
+msgstr "Preleva prima i parametri di una forma o di una sua faccia."
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Properties and object inputs"
+msgstr "Proprietà e parametri oggetto"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Properties only"
+msgstr "Solo proprietà"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Reference line, alignment and slant"
+msgstr "Linea di riferimento, allineamento e inclinazione"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Save a copy"
+msgstr "Salva una copia"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Save a copy to customize these settings."
+msgstr "Salva una copia per modificare queste impostazioni."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Size Given Is Of"
+msgstr "Dimensione assegnata"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Slope, %"
+msgstr "Pendenza, %"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The masonry hole: the opening shrinks"
+msgstr "Foro murario fisso, serramento ridotto"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The opening: the hole grows"
+msgstr "Serramento fisso, foro murario ampliato"
+
+#: crates/ui-egui/src/transfer.rs
+msgid "The target is pinned or on a locked layer."
+msgstr "L’elemento è fissato o si trova su un lucido bloccato."
+
+#: crates/ui-egui/src/transfer.rs
+msgid "The target or transfer set does not allow surface changes."
+msgstr "L’elemento o il set non consente di modificare la superficie."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The whole core"
+msgstr "Intero nucleo"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Transfer set file is too large."
+msgstr "File dei set di trasferimento troppo grande."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn Under the Head"
+msgstr "Risvolto sotto l’architrave"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn at the Jambs"
+msgstr "Risvolto sulle spallette"
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn at the Sill"
+msgstr "Risvolto sotto il davanzale"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Type, object and variant"
+msgstr "Tipo, oggetto e variante"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Unknown transfer set format."
+msgstr "Formato del set di trasferimento sconosciuto."
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Up to the frame"
+msgstr "Fino al telaio"
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Use separate settings for this tool"
+msgstr "Impostazioni specifiche per questo strumento"
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category"
+msgid "Opening Surround"
+msgstr "Contorno del foro"
+
+#: crates/ui-egui/src/lang.rs
+msgctxt "category-plural"
+msgid "Opening Surrounds"
+msgstr "Contorni dei fori"
+
 #: crates/ui-egui/src/lib.rs
 msgid " Left out: {}{}."
 msgstr " Esclusi: {}{}."
