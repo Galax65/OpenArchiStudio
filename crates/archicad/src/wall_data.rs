@@ -5,7 +5,7 @@ use openarchistudio_core::model::{Element, MAX_POINTS, Model, WallTopCut};
 
 /// Variable-length reference lists can precede both the element ID and
 /// the reference line. Each link carries a GUID and a local identifier.
-fn after_links(v: Data<'_>, count_at: usize) -> Result<usize> {
+pub(super) fn after_links(v: Data<'_>, count_at: usize) -> Result<usize> {
     let count = v.int(count_at)?;
     require(count <= 65536, "wall link count")?;
     let mut at = count_at + 4;

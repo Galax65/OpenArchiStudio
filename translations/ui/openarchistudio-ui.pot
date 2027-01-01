@@ -3549,6 +3549,7 @@ msgstr ""
 msgid "Building material"
 msgstr ""
 
+#: crates/archicad/src/earlier.rs
 #: crates/archicad/src/lib.rs
 msgid "Building object geometry"
 msgstr ""
@@ -3565,6 +3566,7 @@ msgstr ""
 msgid "Building the index"
 msgstr ""
 
+#: crates/archicad/src/earlier.rs
 #: crates/archicad/src/lib.rs
 msgid "Building walls and slabs"
 msgstr ""
@@ -21363,6 +21365,7 @@ msgstr ""
 msgid "Preparing object surfaces"
 msgstr ""
 
+#: crates/archicad/src/earlier.rs
 #: crates/archicad/src/lib.rs
 msgid "Preparing views and attributes"
 msgstr ""
@@ -22209,6 +22212,7 @@ msgstr ""
 msgid "Reading masses"
 msgstr ""
 
+#: crates/archicad/src/earlier.rs
 #: crates/archicad/src/lib.rs
 msgid "Reading materials"
 msgstr ""

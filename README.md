@@ -48,7 +48,7 @@ cargo run --locked -p openarchistudio -- target/apartment.arch
 
 ## File exchange
 
-Use IFC for model exchange and DWG or DXF for drawings. **Experimental PLN and PLA import** reads a subset of Archicad 27 and 30 data offline. Open a copy with **File → Open** and save it as `.arch`. Check the import report, openings, objects and quantities before relying on the result. PLN and PLA are read-only. See [import coverage](crates/archicad/README.md).
+Use IFC for model exchange and DWG or DXF for drawings. **Experimental PLN and PLA import** reads Archicad project data offline. Coverage varies by record revision and is more limited for older files. Open a copy with **File → Open** and save it as `.arch`. Check the import report, openings, objects and quantities before relying on the result. PLN and PLA are read-only. See [import coverage](crates/archicad/README.md).
 
 ## License and credits
 

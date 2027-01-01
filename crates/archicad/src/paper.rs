@@ -18,15 +18,16 @@ fn paper_size(name: &str, [x, y]: [f64; 2]) -> [usize; 2] {
     if x > y { [h, w] } else { [w, h] }
 }
 
-// In AC27 paper belongs to the master navigator item. Layout and master
+// Paper belongs to the master navigator item. Layout and master
 // databases have different GUIDs from their corresponding navigator nodes.
 fn paper(db: &Records, v: Data<'_>) -> Result<([f64; 2], [f64; 4])> {
     let mut r = v;
     for kind in ["master-info", "master-link", "master-node", "navigator-data"] {
         r = db.one(r, kind)?;
     }
-    let size = r.point::<2>(94)?;
-    let [left, top, right, bottom] = r.point::<4>(110)?;
+    let at = if earlier::Layout::read(db) == Some(earlier::Layout::Short) { 91 } else { 94 };
+    let size = r.point::<2>(at)?;
+    let [left, top, right, bottom] = r.point::<4>(at + 16)?;
     let margins = [top, bottom, left, right];
     require(
         size.into_iter().all(|v| (openarchistudio_core::model::MIN_PAPER..=openarchistudio_core::model::MAX_PAPER).contains(&v))
@@ -71,8 +72,9 @@ impl BookOrder {
             }
             let node = db.get(child);
             if kind == "subset" {
-                let code = node.text(58)?;
-                let name = node.text(65 + 2 * node.int(58)?)?;
+                let at = if earlier::Layout::read(db) == Some(earlier::Layout::Short) { 55 } else { 58 };
+                let code = node.text(at)?;
+                let name = node.text(at + 7 + 2 * node.int(at)?)?;
                 let label = if name.is_empty() { code.clone() } else { name };
                 let label = label.replace('/', "∕");
                 if label.trim().is_empty() {

@@ -18,6 +18,7 @@ pub(super) struct StraightWall {
     pub material: usize,
     height: f64,
     offset: f64,
+    location: &'static str,
     top: Option<(Id, f64)>,
 }
 
@@ -27,7 +28,7 @@ impl StraightWall {
         p["points"] = if self.reversed { json!([[a, b], [x, y]]) } else { json!([[x, y], [a, b]]) };
         p["height"] = json!(self.height);
         p["base_offset"] = json!(self.base);
-        p["location"] = json!("exterior-finish");
+        p["location"] = json!(self.location);
         p["reference_offset"] = json!(self.offset);
         if let Some((id, offset)) = self.top {
             p["top_level"] = json!(native_guid(id));
@@ -77,9 +78,9 @@ impl Layout {
 
     pub fn wall(self, v: Data<'_>, levels: &BTreeMap<i32, Level>, floor: i32) -> Result<StraightWall> {
         self.header(v, 49)?;
-        let name = if self == Self::Short { 89 } else { 122 };
-        require(v.int(name - 6)? == 0 && v.short(name - 2)? == 1, "wall links")?;
-        let at = after_name(v, name)?;
+        let name = wall_data::after_links(v, if self == Self::Short { 83 } else { 116 })?;
+        require(v.short(name)? == 1, "wall id header")?;
+        let at = after_name(v, name + 2)?;
         let axis = v.point(at)?;
         let direction = v.int(at + 40)?;
         let [thickness, other, offset] = v.point(at + 65)?;
@@ -94,7 +95,17 @@ impl Layout {
         require(matches!(direction, 1 | 3) && thickness == other && thickness > 0. && height > 0., "wall section")?;
         let section = at + if self == Self::Short { 195 } else { 187 };
         require(matches!(v.short(section)?, 1..=3), "wall construction")?;
-        Ok(StraightWall { axis, reversed: direction == 1, base, thickness, material: v.short(section + 2)?, height, offset, top })
+        let links = at + if self == Self::Short { 246 } else { 206 };
+        require(v.short(links - 2)? == 1, "wall reference header")?;
+        // The simplified section has no separate skins. Keep the corresponding
+        // side for references to the core of a compound wall.
+        let location = match v.byte(wall_data::after_links(v, links)? + 1)? {
+            0 | 3 => "exterior-finish",
+            1 => "centre",
+            2 | 5 => "interior-finish",
+            _ => return Err("wall reference".into()),
+        };
+        Ok(StraightWall { axis, reversed: direction == 1, base, thickness, material: v.short(section + 2)?, height, offset, location, top })
     }
 
     pub fn floor(self, v: Data<'_>, p: &mut Value) -> Result<(usize, f64)> {
@@ -298,7 +309,7 @@ impl Project<'_> {
 
 #[test]
 fn short_wall_keeps_the_axis_and_uses_the_next_storey() {
-    let mut bytes = vec![0; 320];
+    let mut bytes = vec![0; 380];
     bytes[49] = 3;
     bytes[87] = 1;
     bytes[89] = 1;
@@ -306,6 +317,12 @@ fn short_wall_keeps_the_axis_and_uses_the_next_storey() {
     let at = 95;
     bytes[at + 40] = 1;
     bytes[at + 195] = 1;
+    bytes[at + 244] = 1;
+    bytes[at + 246] = 1;
+    bytes[at + 250] = 6;
+    bytes[at + 252] = 4;
+    bytes[at + 268] = 1;
+    bytes[at + 273] = 2;
     bytes[at + 197..at + 199].copy_from_slice(&513u16.to_le_bytes());
     for (i, n) in [(16, 5.5_f64), (65, 0.18), (73, 0.18), (125, -0.2), (141, 0.1)] {
         bytes[at + i..at + i + 8].copy_from_slice(&n.to_le_bytes());
@@ -319,6 +336,7 @@ fn short_wall_keeps_the_axis_and_uses_the_next_storey() {
     assert_eq!(wall.top, Some((11, -200.)));
     let mut p = json!({});
     wall.apply(&mut p);
+    assert_eq!(p["location"], "interior-finish");
     assert_eq!(p["points"], json!([[5500., 0.], [0., 0.]]));
     assert!(Layout::Indexed.wall(Data(&bytes), &levels, -1).is_err());
     assert!(Layout::Short.wall(Data(&bytes[..at + 198]), &levels, -1).is_err());

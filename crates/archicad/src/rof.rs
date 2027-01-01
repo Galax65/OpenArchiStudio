@@ -155,18 +155,24 @@ fn reserve(out: &mut Vec<u8>, size: usize, budget: &openarchistudio_core::memory
 }
 
 fn group(
-    x: Data<'_>,
+    length: usize,
+    mut read: impl FnMut(usize, usize, &mut Vec<u8>) -> Result<()>,
+    buf: &mut Vec<u8>,
     remaining: &mut usize,
     budget: &openarchistudio_core::memory::Budget,
-    check: &dyn Fn() -> Result<()>,
 ) -> Result<Vec<u8>> {
+    // Keep only one packed chunk alongside the decoded records. A single
+    // library group can span hundreds of megabytes, even in a small model.
+    let mut take = |at: usize, n: usize, buf: &mut Vec<u8>| {
+        require(at <= length && n <= length - at, "group extent")?;
+        read(at, n, buf)
+    };
+    take(0, 32, buf)?;
+    let x = Data(buf);
     require(x.id(0)? == 0x79a8a99645b44af3983833c33a061b06, "group signature")?;
     let (size, count) = (x.long(16)?, x.long(24)?);
     require(
-        count > 0
-            && count <= x.0.len().saturating_sub(32) / 7
-            && (count..=count.saturating_mul(1 << 20)).contains(&size)
-            && size <= *remaining,
+        count > 0 && count <= (length - 32) / 7 && (count..=count.saturating_mul(1 << 20)).contains(&size) && size <= *remaining,
         "group size",
     )?;
     *remaining -= size;
@@ -174,15 +180,44 @@ fn group(
     reserve(&mut out, size, budget)?;
     let mut pos = 32;
     for _ in 0..count {
-        check()?;
-        let n = x.int(pos)?;
+        take(pos, 4, buf)?;
+        let n = Data(buf).int(0)?;
         pos += 4;
-        let used = quicklz(Data(x.bytes(pos, n)?), (size - out.len()).min(1 << 20), &mut out)?;
+        take(pos, n, buf)?;
+        let used = quicklz(Data(buf), (size - out.len()).min(1 << 20), &mut out)?;
         require(used == n, "group chunk")?;
         pos += n;
     }
-    require(out.len() == size && pos + 2 + x.short(pos)? == x.0.len(), "group trailer")?;
+    take(pos, 2, buf)?;
+    require(out.len() == size && pos + 2 + Data(buf).short(0)? == length, "group trailer")?;
     Ok(out)
+}
+
+#[test]
+fn group_reads_individual_chunks_and_bounds_the_trailer() {
+    let mut packed = 0x79a8a99645b44af3983833c33a061b06_u128.to_be_bytes().to_vec();
+    packed.extend(4_u64.to_le_bytes());
+    packed.extend(2_u64.to_le_bytes());
+    packed.extend([5, 0, 0, 0, 0x44, 5, 2, 1, 2, 5, 0, 0, 0, 0x44, 5, 2, 3, 4, 1, 0, 0]);
+    let decode = |length| {
+        let mut remaining = 4;
+        group(
+            length,
+            |at, n, buf| {
+                assert!(n <= 32 && at + n <= length);
+                buf.clear();
+                buf.extend_from_slice(&packed[at..at + n]);
+                Ok(())
+            },
+            &mut Vec::new(),
+            &mut remaining,
+            &openarchistudio_core::memory::Budget::none(),
+        )
+    };
+    assert_eq!(decode(packed.len()).unwrap(), [1, 2, 3, 4]);
+    for len in 0..packed.len() {
+        assert!(decode(len).is_err());
+    }
 }
 
 fn payload(
@@ -471,26 +506,31 @@ impl Records {
     pub fn is(&self, id: Id, kind: &str) -> bool {
         self.objects.get(&id).is_some_and(|r| r.0 == kind)
     }
-    pub fn many(&self, v: Data<'_>, kind: &str) -> Vec<Id> {
-        // Preserve the order of the links in the owner, ignoring repeated ids.
-        let mut seen = HashSet::new();
-        let Some(group) = self.groups.get(kind) else { return Vec::new() };
-        v.0.windows(16)
-            .filter_map(|s| {
+    fn links<'a>(&'a self, v: Data<'a>, kind: &'a str) -> impl Iterator<Item = Id> + 'a {
+        self.groups.get(kind).into_iter().flat_map(move |group| {
+            v.0.windows(16).filter_map(move |s| {
                 let prefix = u16::from_be_bytes([s[0], s[1]]) as usize;
                 if group.prefixes[prefix >> 6] & (1u64 << (prefix & 63)) == 0 {
                     return None;
                 }
                 let id = Id::from_be_bytes(s.try_into().ok()?);
-                (self.objects.get(&id)?.0 == kind && seen.insert(id)).then_some(id)
+                (self.objects.get(&id)?.0 == kind).then_some(id)
             })
-            .collect()
+        })
+    }
+    pub fn many(&self, v: Data<'_>, kind: &str) -> Vec<Id> {
+        // Preserve the order of the links in the owner, ignoring repeated ids.
+        let mut seen = HashSet::new();
+        self.links(v, kind).filter(|id| seen.insert(*id)).collect()
     }
     pub fn link(&self, v: Data<'_>, kind: &str) -> Result<Id> {
-        match self.many(v, kind).as_slice() {
-            [id] => Ok(*id),
-            _ => Err(format!("ambiguous or missing {kind} link")),
+        let mut links = self.links(v, kind);
+        if let Some(first) = links.next()
+            && links.all(|id| id == first)
+        {
+            return Ok(first);
         }
+        Err(format!("ambiguous or missing {kind} link"))
     }
     pub fn one(&self, v: Data<'_>, kind: &str) -> Result<Data<'_>> {
         Ok(self.get(self.link(v, kind)?))
@@ -1641,6 +1681,9 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
         }
         pos += size;
     }
+    // Do not retain the root directory allocation for the rest of the read.
+    drop(buf);
+    let mut buf = Vec::new();
     let classes = Data(class_bytes.as_deref().ok_or("missing class table")?);
     require(directory, "missing directory")?;
     rows.sort_unstable();
@@ -1656,16 +1699,18 @@ pub(super) fn decode(file: std::fs::File, progress: &Progress, cancelled: &dyn F
     for (i, size, tag, expected) in rows {
         require(i >= pos, "overlapping allocations")?;
         pos = i + size as u64;
-        read(i, size, &mut buf)?;
-        let mut x = Data(&buf);
         let unpacked;
-        if tag == 65400 {
-            unpacked = group(x, &mut expanded, &budget, &check).map_err(|e| format!("PLN group at {i}: {e}"))?;
-            x = Data(&unpacked);
+        let mut x = if tag == 65400 {
+            unpacked = group(size, |at, n, dst| read(i + at as u64, n, dst), &mut buf, &mut expanded, &budget)
+                .map_err(|e| format!("PLN group at {i}: {e}"))?;
+            Data(&unpacked)
         } else {
+            read(i, size, &mut buf)?;
+            let x = Data(&buf);
             let item = x.block(0)?;
             require(item.short(6)? == tag && item.0.len() == size && item.id(11)? == expected, "allocation mismatch")?;
-        }
+            x
+        };
         while !x.0.is_empty() {
             check()?;
             let raw = x.block(0)?;
