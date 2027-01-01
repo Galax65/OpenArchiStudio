@@ -2534,7 +2534,8 @@ impl BimApp {
         // nearby vertices) behind its outline on every mouse move.
         let hover = hover.filter(|_| !placement_captured);
         // A selected morph's parts, and an edit of one that follows the pointer (`orbit/morphs.rs`).
-        let shaping_morph = !placement_captured && self.shape_morph(ui, &response, rect, hover);
+        let shaping_morph =
+            !placement_captured && self.transfer_keys(click_modifiers(ui)).is_none() && self.shape_morph(ui, &response, rect, hover);
         if shaping_morph {
             model = self.view_model();
         }
@@ -3140,7 +3141,15 @@ impl BimApp {
         self.canvas.contours.hovered = hovered;
         let transfer = transfer.filter(|_| (modify || over_tool) && !flying);
         if let (Some(transfer), Some(at)) = (transfer, hover) {
-            crate::transfer::cursor(ui, at, transfer);
+            use crate::transfer::Hit;
+            let hit = if node.is_some() {
+                Hit::Node
+            } else if contour.is_some() {
+                Hit::Edge
+            } else {
+                Hit::Area
+            };
+            self.ac.transfer.cursor(ui, at, transfer, &model, hovered, hit);
         } else if modify
             && magnet
             && (temporary || hovered.is_some())
@@ -3964,7 +3973,7 @@ impl BimApp {
             let near = || {
                 if Some(at) == hover { node.or(contour) } else { node_at(&o.picker, at).or_else(|| edge_at(&o.picker, at)) }
             };
-            if modify && !magnet && self.roof_edge_edit.is_none() {
+            if modify && !magnet && self.roof_edge_edit.is_none() && transfer.is_none() {
                 near()
             } else if chooses_owner && Some(at) == hover {
                 hovered
@@ -4008,6 +4017,20 @@ impl BimApp {
             None
         };
         match clicked {
+            Some(found)
+                if let Some(mode) = self.transfer_keys(click_modifiers(ui))
+                    && !flying =>
+            {
+                if let Some(id) = found
+                    && let Some(at) = click
+                    && let Some(face) = self.transfer_morph_face(&model, rect, at, id)
+                {
+                    self.transfer_face(id, face, mode);
+                } else {
+                    self.pick_up(found.into_iter().collect(), click_modifiers(ui));
+                }
+                self.canvas.chain_clear();
+            }
             Some(_) if self.roof_edge_edit.is_some() => self.roof_edge_pick(roof_edge_hit, click_modifiers(ui)),
             Some(_) if self.curtain_face_tool() => {
                 let on = click.and_then(face_at);

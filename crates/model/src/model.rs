@@ -5755,6 +5755,8 @@ pub struct Types {
     /// Which door and window types have which of them, each type once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub surround_of: Vec<crate::surround::SurroundOf>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub transfer_sets: crate::transfer::Sets,
 }
 
 /// What a project parameter holds: text, a number, a length (mm), or yes or no.
@@ -13794,6 +13796,7 @@ impl Model {
             crate::framing::check_type(self, n, t)?;
         }
         crate::surround::check(self)?;
+        crate::transfer::validate_sets(&self.types.transfer_sets)?;
         for (n, t) in self.types.wall.iter() {
             if let Some(section) = &t.wall_section {
                 section.check()?;

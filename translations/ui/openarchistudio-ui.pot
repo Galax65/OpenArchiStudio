@@ -11,6 +11,10 @@ msgstr ""
 msgid " Moved {}, {} mm to bring it near the origin."
 msgstr ""
 
+#: crates/ui-egui/src/transfer.rs
+msgid " · Skipped: {}"
+msgstr ""
+
 #: crates/ui-egui/src/shortcuts.rs
 msgid "\"{}\" is already assigned to \"{}\""
 msgstr ""
@@ -1768,6 +1772,10 @@ msgstr ""
 msgid "All relevant stories"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "All settings"
+msgstr ""
+
 #: crates/ui-egui/src/export/mod.rs
 msgid "All sheets ({}), in one file"
 msgstr ""
@@ -1778,6 +1786,10 @@ msgstr ""
 
 #: crates/ui-egui/src/solid_operations/palette.rs
 msgid "All targets"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "All tools"
 msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
@@ -2218,6 +2230,10 @@ msgstr ""
 #: crates/ui-egui/src/editor/connectors.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Apparent Load (VA)"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Appearance only"
 msgstr ""
 
 #: crates/ui-rune/src/discipline/codecheck.rs
@@ -3896,6 +3912,7 @@ msgstr ""
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/takeoff.rs
 #: crates/ui-egui/src/templates.rs
+#: crates/ui-egui/src/transfer/sets.rs
 #: crates/ui-egui/src/typeprops.rs
 #: crates/ui-egui/src/viewrange.rs
 #: crates/ui-egui/src/workplane.rs
@@ -4508,6 +4525,10 @@ msgstr ""
 msgid "Checked by"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Checked settings are injected. Geometry, host, mark and element ID stay with the target."
+msgstr ""
+
 #: crates/ui-egui/src/drawing_manager/updates.rs
 #: crates/ui-egui/src/drawing_manager.rs
 msgid "Checking drawings…"
@@ -4920,6 +4941,10 @@ msgstr ""
 msgid "Click a linked model or a CAD drawing: this project takes its shared coordinates. Esc cancels."
 msgstr ""
 
+#: crates/ui-egui/src/transfer.rs
+msgid "Click a matching element to inject settings. Esc cancels."
+msgstr ""
+
 #: crates/ui-egui/src/framing_diagram.rs
 msgid "Click a member to see what sets it"
 msgstr ""
@@ -5069,6 +5094,10 @@ msgstr ""
 
 #: crates/ui-egui/src/draw.rs
 msgid "Click an edge to take its whole outline, or inside a closed area to take that."
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Click an element to pick up its settings. Esc cancels."
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -6453,6 +6482,10 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/stairtype.rs
 msgid "Construction"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Construction and systems"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/options.rs
@@ -7893,6 +7926,7 @@ msgstr ""
 #: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/templates.rs
+#: crates/ui-egui/src/transfer/sets.rs
 #: crates/ui-rune/src/discipline/codecheck.rs
 #: crates/ui-rune/src/discipline/electrical.rs
 #: crates/ui-rune/src/discipline/patternlines.rs
@@ -9153,6 +9187,10 @@ msgstr ""
 msgid "Duplicate standard"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Duplicate transfer set name."
+msgstr ""
+
 #: crates/ui-egui/src/browser.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Duplicate with Detailing"
@@ -9812,9 +9850,17 @@ msgstr ""
 msgid "Element Inventory"
 msgstr ""
 
+#: crates/ui-egui/src/archicad.rs
 #: crates/ui-egui/src/context.rs
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Element Settings"
+msgstr ""
+
+#: crates/core/src/commands.rs
+#: crates/ui-egui/src/archicad.rs
+#: crates/ui-egui/src/shortcuts.rs
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Element Transfer Settings"
 msgstr ""
 
 #: crates/ui-egui/src/graphic_overrides.rs
@@ -9907,6 +9953,10 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Elevation Types"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Elevation and sill height"
 msgstr ""
 
 #: crates/ui-egui/src/properties.rs
@@ -10365,6 +10415,7 @@ msgstr ""
 #: crates/ui-egui/src/export/mod.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/objects.rs
+#: crates/ui-egui/src/transfer/sets.rs
 msgid "Export"
 msgstr ""
 
@@ -10586,6 +10637,10 @@ msgstr ""
 
 #: crates/ui-egui/src/adaptive_editor.rs
 msgid "Face = triangle index + barycentric coordinates; edge/vertex = native mesh index."
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Face surface: {}"
 msgstr ""
 
 #: crates/model/src/schedule.rs
@@ -12615,6 +12670,10 @@ msgstr ""
 msgid "Height above floor"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Height and top link"
+msgstr ""
+
 #: crates/ui-egui/src/site/mod.rs
 msgid "Height of a building with none: `{}` is not a length"
 msgstr ""
@@ -13252,6 +13311,7 @@ msgstr ""
 #: crates/ui-egui/src/objects/import.rs
 #: crates/ui-egui/src/objects.rs
 #: crates/ui-egui/src/parameters.rs
+#: crates/ui-egui/src/transfer/sets.rs
 #: crates/ui-rune/src/messages.rs
 msgid "Import"
 msgstr ""
@@ -13584,6 +13644,7 @@ msgid "Inherit pen"
 msgstr ""
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/shortcuts.rs
 msgid "Inject Parameters"
 msgstr ""
 
@@ -14221,6 +14282,10 @@ msgstr ""
 msgid "Keep going depth"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Keep height and placement"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 msgid "Keep individual edge pitches"
 msgstr ""
@@ -14522,6 +14587,7 @@ msgstr ""
 #: crates/ui-egui/src/select_title_block/drawing.rs
 #: crates/ui-egui/src/select_title_block/picture.rs
 #: crates/ui-egui/src/stairsettings.rs
+#: crates/ui-egui/src/transfer/sets.rs
 msgid "Layer"
 msgstr ""
 
@@ -17188,6 +17254,7 @@ msgstr ""
 #: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 #: crates/ui-egui/src/select_title_block.rs
+#: crates/ui-egui/src/transfer/sets.rs
 #: crates/ui-egui/src/wall_section.rs
 #: crates/ui-egui/src/workplane.rs
 #: crates/ui-rune/src/discipline/framing_system.rs
@@ -18419,6 +18486,7 @@ msgstr ""
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/takeoff.rs
 #: crates/ui-egui/src/templates.rs
+#: crates/ui-egui/src/transfer/sets.rs
 #: crates/ui-egui/src/typeprops.rs
 #: crates/ui-egui/src/viewrange.rs
 #: crates/ui-egui/src/workplane.rs
@@ -19105,6 +19173,7 @@ msgstr ""
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/surround_ui.rs
+#: crates/ui-egui/src/transfer/sets.rs
 msgid "Opening Surround"
 msgstr ""
 
@@ -20057,6 +20126,10 @@ msgstr ""
 msgid "Pens and Colors (Model Views)"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Pens, lines, fills, surfaces and text"
+msgstr ""
+
 #: upstream/BIMCraft/crates/core/src/units.rs
 msgid "Percent"
 msgstr ""
@@ -20228,6 +20301,7 @@ msgid "Pick Point and Specify"
 msgstr ""
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/shortcuts.rs
 msgid "Pick Up Parameters"
 msgstr ""
 
@@ -20630,6 +20704,10 @@ msgstr ""
 #: crates/ui-egui/src/editor/views.rs
 #: crates/ui-rune/src/object/dims/pick.rs
 msgid "Pick two references or more, then click where the dimension goes."
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "Pick up a morph or a morph face first."
 msgstr ""
 
 #: crates/ui-egui/src/find_select/palette.rs
@@ -21891,6 +21969,14 @@ msgstr ""
 msgid "Properties"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Properties and object inputs"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Properties only"
+msgstr ""
+
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/lib.rs
 msgid "Properties: show or hide the palette"
@@ -22608,6 +22694,10 @@ msgstr ""
 msgid "Reference Tower"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Reference line, alignment and slant"
+msgstr ""
+
 #: crates/ui-egui/src/standards.rs
 msgid "References"
 msgstr ""
@@ -23009,6 +23099,7 @@ msgstr ""
 #: crates/ui-egui/src/renovation.rs
 #: crates/ui-egui/src/standards.rs
 #: crates/ui-egui/src/templates.rs
+#: crates/ui-egui/src/transfer/sets.rs
 #: crates/ui-egui/src/typeprops.rs
 msgid "Rename"
 msgstr ""
@@ -24197,6 +24288,14 @@ msgstr ""
 #: crates/ui-egui/src/shortcuts.rs
 #: crates/ui-rune/src/discipline/reinforce.rs
 msgid "Save Preset"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Save a copy"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Save a copy to customize these settings."
 msgstr ""
 
 #: crates/ui-egui/src/settings.rs
@@ -29241,6 +29340,14 @@ msgstr ""
 msgid "The systems that feed a board: the phases and wires, the voltages, and the earthing."
 msgstr ""
 
+#: crates/ui-egui/src/transfer.rs
+msgid "The target is pinned or on a locked layer."
+msgstr ""
+
+#: crates/ui-egui/src/transfer.rs
+msgid "The target or transfer set does not allow surface changes."
+msgstr ""
+
 #: crates/ui-egui/src/project_templates.rs
 msgid "The template {} isn't there any more; it was taken off the list."
 msgstr ""
@@ -30249,6 +30356,10 @@ msgstr ""
 msgid "Transfer To"
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Transfer set file is too large."
+msgstr ""
+
 #: crates/ui-egui/src/parameters.rs
 msgid "Transfer to {}"
 msgstr ""
@@ -30688,6 +30799,10 @@ msgstr ""
 msgid "Type where the project is, or the system's name or code."
 msgstr ""
 
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Type, object and variant"
+msgstr ""
+
 #: crates/ui-egui/src/typeprops.rs
 msgid "Type:"
 msgstr ""
@@ -30927,6 +31042,10 @@ msgstr ""
 
 #: crates/ui-egui/src/shortcuts.rs
 msgid "Unknown modifier: \"{}\""
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Unknown transfer set format."
 msgstr ""
 
 #: crates/ui-egui/src/editor/view_graphics.rs
@@ -31193,6 +31312,10 @@ msgstr ""
 
 #: crates/ui-egui/src/solid_operations.rs
 msgid "Use own attributes"
+msgstr ""
+
+#: crates/ui-egui/src/transfer/sets.rs
+msgid "Use separate settings for this tool"
 msgstr ""
 
 #: crates/ui-egui/src/select_title_block/drawing.rs

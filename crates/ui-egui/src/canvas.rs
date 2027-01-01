@@ -3854,7 +3854,10 @@ impl BimApp {
             // What lay under the press, which the hand may have left by the time the button came up. Walls' Outline's
             // Ctrl click always looks again: its hover was taken without Ctrl, when a wall was not what it sought.
             let found = if Some(q) == local && !outline_walls { hovered } else { under_at(q) };
-            if self.tool == Tool::Modify
+            if self.transfer_keys(click_modifiers(ui)).is_some() {
+                self.pick_up(found.into_iter().collect(), click_modifiers(ui));
+                self.canvas.chain_clear();
+            } else if self.tool == Tool::Modify
                 && !sketching
                 && self.roof_edge_edit.is_none()
                 && self.dimension_refs_edit.is_none()
@@ -4337,7 +4340,19 @@ impl BimApp {
         }
         let transfer = self.transfer_keys(ui.input(|i| i.modifiers)).filter(|_| selecting && !self.passive);
         if let (Some(transfer), Some(q)) = (transfer, local) {
-            crate::transfer::cursor(ui, pos(rect.min, q), transfer);
+            use crate::transfer::Hit;
+            let mm = view.mm(q);
+            let near = f64::from(PICK) / view.scale;
+            let hit = if let Some(w) = hovered.and_then(|id| model.wall(id))
+                && w.axis().project(mm).1.abs() <= near
+            {
+                if mm.dist(w.start).min(mm.dist(w.end)) <= near { Hit::Node } else { Hit::Reference }
+            } else if hovered.is_some_and(|id| d.pick_all_edges(q, PICK).contains(&id)) {
+                Hit::Edge
+            } else {
+                Hit::Area
+            };
+            self.ac.transfer.cursor(ui, pos(rect.min, q), transfer, &model, hovered, hit);
         } else if self.tool == Tool::Modify
             && magnet
             && (temporary || hovered.is_some())

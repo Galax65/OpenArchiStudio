@@ -2619,6 +2619,8 @@ impl BimApp {
         }
         self.made_in();
         let params = &self.in_ceiling(id, params);
+        let picked = self.ac.transfer.placement(self.session.model.uid, id, params);
+        let params = picked.as_ref().unwrap_or(params);
         let result = match &mut self.cowork {
             Some(cowork::Live::Guest(joined)) => joined.exec(&mut self.session, id, params),
             _ => self.session.execute(id, params),
@@ -3371,6 +3373,7 @@ impl BimApp {
             || self.materials_dialog.is_some()
             || self.constructions.is_some()
             || self.object_dialog.is_some()
+            || self.ac.transfer.editor.is_some()
             || self.favorites_dialog.is_some()
             || self.parameter_manager.is_some()
             || self.classification.is_some()
@@ -4275,6 +4278,7 @@ impl BimApp {
         }
         self.ac.selection_corner = None;
         self.ac.marquee = false;
+        self.ac.transfer.armed = None;
         self.ac.transfer.forget_given();
         self.project_tab.clear();
         if tool == Tool::NorthArrow && self.plan_key().is_none() {
@@ -4817,6 +4821,10 @@ impl BimApp {
     /// Escape: dismiss the error, drop the chain being drawn, else leave the tool, else clear the
     /// selection.
     fn escape(&mut self) {
+        if self.ac.transfer.armed.take().is_some() {
+            self.status = Status::default();
+            return;
+        }
         if self.moving.take().is_some() {
             self.status = Status::default();
             return;
@@ -9056,6 +9064,7 @@ impl BimApp {
         if self.house_colours_open {
             self.house_colours_open = crate::view_house::colours_dialog(ctx, &mut self.house_colours);
         }
+        self.transfer_window(ctx);
         self.favorites_window(ctx);
         self.object_editor_window(ctx);
         self.sync_object_tab();

@@ -987,7 +987,22 @@ impl Session {
         let before = Arc::clone(&self.model);
         let verified = self.verified.as_ref().is_some_and(|v| Arc::ptr_eq(v, &before));
         let (run, first_new, session) = (cmd.run, self.model.next_id, self.made_in());
-        let result = catch_unwind(AssertUnwindSafe(|| run(self, params)))
+        let place = || {
+            if let Some(defaults) = params.get("picked_defaults")
+                && let Some(category) = crate::transfer::placement(cmd.id)
+            {
+                let mut placement = params.clone();
+                if let Some(map) = placement.as_object_mut() {
+                    map.remove("picked_defaults");
+                }
+                let value = run(self, &placement)?;
+                crate::commands::transfer::apply_defaults(self, first_new, category, defaults)?;
+                Ok(value)
+            } else {
+                run(self, params)
+            }
+        };
+        let result = catch_unwind(AssertUnwindSafe(place))
             .unwrap_or_else(|p| Err(format!("internal error in `{}`: {}", cmd.id, panic_text(p.as_ref()))))
             .and_then(|v| {
                 if Arc::ptr_eq(&before, &self.model) {

@@ -460,7 +460,7 @@ impl BimApp {
         }
         let mods = click_modifiers(ui);
         if let (Some(transfer), Some((u, v))) = (self.transfer_keys(ui.input(|i| i.modifiers)), local) {
-            crate::transfer::cursor(ui, rect.min + vec2(u, v), transfer);
+            self.ac.transfer.cursor(ui, rect.min + vec2(u, v), transfer, &self.session.model, hovered, crate::transfer::Hit::Area);
         }
         if let (Tool::DetailLine(path), Some(own)) = (&self.tool, own)
             && !self.transfers_over_tool(mods)
@@ -691,7 +691,7 @@ impl BimApp {
         // A transfer takes precedence over placing a note or opening the double-clicked element.
         if let Some(transfer) = transfer {
             if let Some(at) = mouse {
-                crate::transfer::cursor(ui, at, transfer);
+                self.ac.transfer.cursor(ui, at, transfer, &model, hovered, crate::transfer::Hit::Area);
             }
             if let Some(q) = self.clicked_at(&response).filter(|_| !reshaping) {
                 self.pick_up(pick(q).into_iter().collect(), mods);

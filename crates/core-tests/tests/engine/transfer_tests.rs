@@ -174,6 +174,30 @@ fn every_kind_of_element_takes_the_settings_of_its_own_kind() {
 }
 
 #[test]
+fn custom_sets_follow_the_project_and_new_instances_keep_their_own_identity() {
+    let mut s = tower();
+    let a = wall(&mut s, 0., json!({"height":2400,"room_bounding":false,"slant":4}));
+    let b = wall(&mut s, 4000., json!({"height":3100}));
+    run(&mut s, "transfer_sets", json!({"sets":{"Geometry":{"omit":["construction","properties"]}}}));
+    let before = s.model.clone();
+    assert!(s.execute("inject_settings", &json!({"from":a,"ids":[b],"set":"unknown"})).is_err());
+    assert!(s.execute("transfer_sets", &json!({"sets":{"all":{}}})).is_err());
+    assert_eq!(s.model.types.transfer_sets, before.types.transfer_sets);
+    run(&mut s, "inject_settings", json!({"from":a,"ids":[b],"set":"Geometry"}));
+    assert_eq!(s.model.wall(b).unwrap().height, 2400.);
+    assert!(s.model.wall(b).unwrap().room_bounding);
+    let placed = wall(&mut s, 8000., json!({"picked_defaults":{"room_bounding":false,"slant":4.}}));
+    assert!(!s.model.wall(placed).unwrap().room_bounding);
+    assert_eq!(s.model.wall(placed).unwrap().slant, 4.);
+    run(&mut s, "undo", json!({}));
+    assert!(s.model.wall(placed).is_none());
+    run(&mut s, "undo", json!({}));
+    assert_eq!(s.model.wall(b).unwrap().height, 3100.);
+    run(&mut s, "undo", json!({}));
+    assert!(s.model.types.transfer_sets.is_empty());
+}
+
+#[test]
 fn what_cannot_be_transferred_is_refused_and_changes_nothing() {
     let mut s = tower();
     let a = wall(&mut s, 0.0, json!({"type": "Exterior - 300mm"}));

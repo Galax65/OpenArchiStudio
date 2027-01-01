@@ -4,16 +4,17 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Modifiers, Pos2, Rect, Ui, vec2};
+use egui::Modifiers;
 use openarchistudio_core::model::{Element, Id, Location};
 use openarchistudio_core::transfer::{TOP_STOREYS, level_up};
 use openarchistudio_i18n::msg;
 use serde_json::{Value, json};
 
-use crate::icons::{self, Icon};
+mod cursor;
+pub(crate) mod sets;
 use crate::lang::{t, tf};
-use crate::style::pal;
 use crate::{BimApp, Status, Tool};
+pub(crate) use cursor::Hit;
 
 /// What a click takes or gives, by the keys held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,11 +27,57 @@ pub(crate) enum Transfer {
 #[derive(Default)]
 pub(crate) struct Held {
     reply: Option<Value>,
+    project: Option<u64>,
+    defaults: BTreeMap<String, Value>,
+    pub(crate) armed: Option<Transfer>,
+    pub(crate) set: String,
+    pub(crate) editor: Option<sets::Editor>,
+    face_finish: Option<String>,
+    hover: Option<egui::Pos2>,
+    anchor: Option<egui::Rect>,
+    popup: bool,
     /// How many times the syringe gave it over a contour with no line down: what Ctrl+Z there takes back.
     given: usize,
 }
 
 impl Held {
+    pub(crate) fn active_set(&self, m: &openarchistudio_core::model::Model) -> &str {
+        if self.project.is_none_or(|uid| uid == m.uid)
+            && (openarchistudio_core::transfer::Set::PRESETS.contains(&self.set.as_str()) || m.types.transfer_sets.contains_key(&self.set))
+        {
+            &self.set
+        } else {
+            "all"
+        }
+    }
+
+    pub(crate) fn placement(&self, uid: u64, command: &str, params: &Value) -> Option<Value> {
+        use openarchistudio_core::transfer::{Group, placement};
+        if self.project != Some(uid) {
+            return None;
+        }
+        let category = placement(command)?;
+        let mut defaults = self.defaults.get(category)?.clone();
+        let fields = defaults.as_object_mut()?;
+        // Never reselect an old object after the user chose another one.
+        if ["type", "object", "variant"].iter().any(|key| params.get(key).is_some_and(|v| fields.get(*key) != Some(v))) {
+            return None;
+        }
+        fields.retain(|key, _| {
+            !matches!(Group::of(key), Group::Type | Group::Layer)
+                && params.get(key).is_none()
+                && !(key == "top_storeys" && (params.get("top_level").is_some() || params.get("height").is_some()))
+                && !(key == "height" && params.get("top_level").is_some())
+                && !(key == "values" && params.get("params").is_some())
+        });
+        if fields.is_empty() {
+            return None;
+        }
+        let mut p = params.clone();
+        p["picked_defaults"] = defaults;
+        Some(p)
+    }
+
     /// Another tool, and another contour: Ctrl+Z there is not for what was given before.
     pub(crate) fn forget_given(&mut self) {
         self.given = 0;
@@ -46,8 +93,55 @@ impl BimApp {
             Some(sketch) => waits && sketch.waits_for_its_first_line(),
             None => waits || self.tool == Tool::Modify,
         };
-        let on = mods.alt && !mods.shift && !self.passive && self.archicad_selection() && !self.outline_pending && ready;
-        on.then_some(if mods.command { Transfer::Inject } else { Transfer::PickUp })
+        if !ready
+            || self.passive
+            || self.outline_pending
+            || self.roof_edge_edit.is_some()
+            || self.dimension_refs_edit.is_some()
+            || self.ac.transfer.editor.is_some()
+        {
+            return None;
+        }
+        if mods.alt && !mods.shift && self.archicad_selection() {
+            Some(if mods.command || mods.ctrl { Transfer::Inject } else { Transfer::PickUp })
+        } else {
+            self.ac.transfer.armed.filter(|_| !mods.any())
+        }
+    }
+
+    pub(crate) fn start_transfer(&mut self, mode: Transfer) {
+        let tfer = &mut self.ac.transfer;
+        if tfer.armed.take() == Some(mode) {
+            self.status = Status::default();
+            return;
+        }
+        if !self.selection.is_empty() {
+            match mode {
+                Transfer::PickUp => self.pick_up_parameters(self.selection.first().copied(), false),
+                Transfer::Inject => self.inject_parameters(&self.selection.clone()),
+            }
+            return;
+        }
+        if mode == Transfer::Inject && (self.ac.transfer.reply.is_none() || self.ac.transfer.project != Some(self.session.model.uid)) {
+            self.inject_parameters(&[]);
+            return;
+        }
+        if self.sketch.as_ref().is_some_and(|s| !s.waits_for_its_first_line()) || self.outline_pending || self.passive {
+            return;
+        }
+        if !crate::archicad::waits_for_its_first_point(&self.tool) && self.tool != Tool::Modify {
+            self.set_tool(Tool::Modify);
+        }
+        self.ac.selection_corner = None;
+        self.ac.transfer.armed = Some(mode);
+        self.status = Status {
+            text: t(match mode {
+                Transfer::PickUp => msg!("Click an element to pick up its settings. Esc cancels."),
+                Transfer::Inject => msg!("Click a matching element to inject settings. Esc cancels."),
+            })
+            .into(),
+            error: false,
+        };
     }
 
     /// The eyedropper's or the syringe's click on `found`; false where the keys held are neither's.
@@ -56,6 +150,9 @@ impl BimApp {
             Some(Transfer::PickUp) => self.pick_up_parameters(found.first().copied(), true),
             Some(Transfer::Inject) => self.inject_parameters(found),
             None => return false,
+        }
+        if !self.status.error {
+            self.ac.transfer.armed = None;
         }
         true
     }
@@ -73,7 +170,24 @@ impl BimApp {
             self.pick_up_tool(e);
         }
         self.take_defaults(id, &reply["settings"]);
-        self.ac.transfer = Held { reply: Some(reply), given: 0 };
+        if let Some(layer) = reply["settings"]["layer"].as_u64()
+            && arm
+            && self.tool != Tool::Modify
+        {
+            self.set_tool_layer(Some(layer as u32));
+        }
+        if let Some(p) = &mut self.find_select {
+            p.copy(&m, id);
+        }
+        let held = &mut self.ac.transfer;
+        if held.project.is_some_and(|uid| uid != m.uid) {
+            *held = Held::default();
+        }
+        held.project = Some(m.uid);
+        held.defaults.insert(category.to_owned(), reply["settings"].clone());
+        held.reply = Some(reply);
+        held.face_finish = None;
+        held.armed = None;
         // Why the tool could not begin here, as a floor's on an upright work plane, stays said.
         let why = std::mem::take(&mut self.status);
         let mut text = tf("Parameters picked up: {}. Ctrl+Alt+click (⌘+Option+click on a Mac) gives them to another.", &[&kind(category)]);
@@ -106,7 +220,7 @@ impl BimApp {
     /// Gives `ids` what the eyedropper holds.
     pub(crate) fn inject_parameters(&mut self, ids: &[Id]) {
         let error = |text: &str| Status { text: t(text).into(), error: true };
-        let Some(held) = &self.ac.transfer.reply else {
+        let Some(held) = self.ac.transfer.reply.as_ref().filter(|_| self.ac.transfer.project == Some(self.session.model.uid)) else {
             self.status = error(msg!("Inject Parameters: pick up an element's parameters first, with Alt+click."));
             return;
         };
@@ -122,11 +236,30 @@ impl BimApp {
             return;
         }
         let mut params = held.clone();
-        params["ids"] = json!(ids);
+        params["set"] = json!(self.ac.transfer.active_set(model));
+        let active = self.layer_id().and_then(|view| model.layer_state(view));
+        let eligible: Vec<_> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                model.elements.get(*id).is_some_and(|e| e.category() == category)
+                    && !model.is_pinned(*id)
+                    && active.is_none_or(|state| !state.locked.contains(&model.project_layer(*id)))
+            })
+            .collect();
+        if eligible.is_empty() {
+            self.status = error(msg!("The target is pinned or on a locked layer."));
+            return;
+        }
+        params["ids"] = json!(eligible);
         if let Some(reply) = self.run("inject_settings", params) {
             let n = reply["modified"].as_array().map_or(0, Vec::len);
             self.ac.transfer.given += usize::from(n > 0 && self.sketch.is_some());
-            self.status = Status { text: tf("Parameters given to {} element(s)", &[&n.to_string()]), error: false };
+            let mut text = tf("Parameters given to {} element(s)", &[&n.to_string()]);
+            if ids.len() > eligible.len() {
+                text.push_str(&tf(" · Skipped: {}", &[&(ids.len() - eligible.len()).to_string()]));
+            }
+            self.status = Status { text, error: false };
         }
     }
 
@@ -191,14 +324,38 @@ fn kind(category: &str) -> String {
     crate::lang::category(category, false)
 }
 
-/// The eyedropper or the syringe by the pointer at `at`, while its keys are held.
-pub(crate) fn cursor(ui: &Ui, at: Pos2, transfer: Transfer) {
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("transfer-cursor")));
-    let r = Rect::from_center_size(at + vec2(19., 18.), vec2(20., 20.));
-    painter.rect_filled(r, 4., pal().surface);
-    let icon = match transfer {
-        Transfer::PickUp => Icon::Eyedropper,
-        Transfer::Inject => Icon::Syringe,
-    };
-    icons::paint(&painter, icon, r.shrink(1.), pal().accent_ink);
+impl BimApp {
+    /// A face transfers its visible finish. An edge or node uses the whole morph.
+    pub(crate) fn transfer_face(&mut self, id: Id, face: usize, mode: Transfer) {
+        let model = &self.session.model;
+        let Some(morph) = model.morph(id) else { return };
+        let Some(f) = morph.body.faces.get(face) else { return };
+        if mode == Transfer::PickUp {
+            let finish = morph.finish(model, f.finish.as_deref()).to_owned();
+            self.pick_up_parameters(Some(id), true);
+            if !self.status.error {
+                self.ac.transfer.face_finish = Some(finish.clone());
+                self.status.text = tf("Face surface: {}", &[&finish]);
+            }
+        } else {
+            let held = &self.ac.transfer;
+            let Some(reply) = held.reply.as_ref().filter(|r| held.project == Some(model.uid) && r["category"] == "morph") else {
+                self.status = Status { text: t(msg!("Pick up a morph or a morph face first.")).into(), error: true };
+                return;
+            };
+            let set = openarchistudio_core::transfer::Set::named(&model.types.transfer_sets, held.active_set(model)).unwrap_or_default();
+            if !set.includes("morph", "surface") || model.is_pinned(id) {
+                self.status = Status { text: t(msg!("The target or transfer set does not allow surface changes.")).into(), error: true };
+                return;
+            }
+            let settings = &reply["settings"];
+            let finish = held.face_finish.as_deref().or_else(|| settings["surface"].as_str()).or_else(|| settings["material"].as_str());
+            if let Some(finish) = finish {
+                let p = json!({"id":id,"action":"finish","faces":[face],"material":finish});
+                if self.run("edit_morph", p).is_some() {
+                    self.ac.transfer.armed = None;
+                }
+            }
+        }
+    }
 }

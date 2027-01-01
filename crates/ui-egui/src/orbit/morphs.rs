@@ -214,6 +214,12 @@ impl BimApp {
     }
 
     /// The part of morph `id` at `pos`, that nothing hides.
+    pub(super) fn transfer_morph_face(&self, model: &Model, rect: Rect, pos: Pos2, id: Id) -> Option<usize> {
+        match self.morph_spot(model, rect, pos, id)?.part {
+            Part::Face(i) => Some(i),
+            _ => None,
+        }
+    }
     fn morph_spot(&self, m: &Model, rect: Rect, pos: Pos2, id: Id) -> Option<Spot> {
         let (cam, ppp) = (self.orbit.camera?, self.orbit.ppp);
         let s = m.morph(id)?;

@@ -857,7 +857,14 @@ impl BimApp {
         let fresh = self.cut.shown.as_ref().is_some_and(|(m, v, ..)| *v == id && Arc::ptr_eq(m, &model));
         let transfer = self.transfer_keys(ui.input(|i| i.modifiers));
         if let (Some(transfer), Some(q)) = (transfer, local) {
-            crate::transfer::cursor(ui, rect.min + egui::vec2(q.0, q.1), transfer);
+            self.ac.transfer.cursor(
+                ui,
+                rect.min + egui::vec2(q.0, q.1),
+                transfer,
+                &model,
+                hovered.filter(|_| fresh),
+                crate::transfer::Hit::Area,
+            );
         }
         if !over_tool && self.vertical_tools(ui, &p, rect, view, id, local, clicked.filter(|_| fresh), hovered) {
             self.context_menu(&response);
@@ -875,6 +882,11 @@ impl BimApp {
                     openarchistudio_core::curtain::on_plane(&model, w, cam.point_at(at, 0.0), cam.point_at(at, 1000.0))
                 });
                 self.curtain_face_click(on);
+            }
+            (Some(q), _) if self.transfer_keys(mods).is_some() => {
+                let id = if local == Some(q) && self.project_tab.advancing_owners() { hovered } else { pick(&self.cut, &d, q) };
+                self.pick_up(id.into_iter().collect(), mods);
+                self.canvas.chain_clear();
             }
             (Some(q), tool) if *tool == Tool::Modify || over_tool => {
                 // A member of a group is picked as its group, as in a plan; a chain Tab lit is taken whole.

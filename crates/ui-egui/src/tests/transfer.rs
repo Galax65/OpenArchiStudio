@@ -199,6 +199,47 @@ fn the_keys_are_free_where_they_had_another_use() {
     assert!(h.state().transfer_keys(PICK).is_none() && h.state().transfer_keys(inject()).is_none());
 }
 
+#[test]
+fn toolbar_arms_one_click_and_escape_returns_to_the_previous_tool() {
+    let mut h = app(WALLS);
+    let [a, b] = walls(&h)[..] else { panic!() };
+    press(&mut h, "Pick Up Parameters");
+    assert_eq!(h.state().transfer_keys(Modifiers::NONE), Some(crate::transfer::Transfer::PickUp));
+    key(&mut h, Key::Escape);
+    assert!(h.state().transfer_keys(Modifiers::NONE).is_none());
+    press(&mut h, "Pick Up Parameters");
+    click(&mut h, A);
+    assert_eq!(h.state().tool, Tool::Wall(vec![]));
+    assert!(h.state().transfer_keys(Modifiers::NONE).is_none());
+    press(&mut h, "Inject Parameters");
+    click(&mut h, B);
+    assert!(like(&h, a, b), "{}", h.state().status.text);
+    assert!(h.state().transfer_keys(Modifiers::NONE).is_none());
+}
+
+#[test]
+fn transfer_sets_round_trip_as_xml_and_change_only_the_syringe() {
+    use crate::transfer::sets::{decode, encode};
+    let mut h = app(WALLS);
+    let [a, b] = walls(&h)[..] else { panic!() };
+    let before = wall(&h, b);
+    let sets = serde_json::json!({"Walls & beams":{"omit":["height"],"tools":{"wall":["height","reference"]}}});
+    h.state_mut().run("transfer_sets", serde_json::json!({"sets":sets})).unwrap();
+    let saved = &h.state().session.model.types.transfer_sets;
+    let xml = encode(saved).unwrap();
+    assert_eq!(&decode(&xml).unwrap(), saved);
+    assert!(decode(&xml.replace("version=\"1\"", "version=\"2\"")).is_err());
+    h.state_mut().ac.transfer.set = "Walls & beams".into();
+    click_with(&mut h, A, PICK);
+    click_with(&mut h, B, inject());
+    let partial = wall(&h, b);
+    assert_eq!(partial.type_name, wall(&h, a).type_name);
+    assert_eq!((partial.height, partial.location), (before.height, before.location));
+    h.state_mut().ac.transfer.set = "all".into();
+    click_with(&mut h, B, inject());
+    assert!(like(&h, a, b), "{}", h.state().status.text);
+}
+
 /// The toolbar and the two cursors, before and after, light and dark: `OPENARCHISTUDIO_TRANSFER_DUMP` names the folder.
 #[test]
 fn pictures_of_the_eyedropper_and_the_syringe() {

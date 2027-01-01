@@ -359,6 +359,10 @@ impl BimApp {
                             self.execute_shortcut_action(label);
                         }
                     }
+                    let sets = dropdown(ui, msg!("Element Transfer Settings"));
+                    egui::Popup::menu(&sets).show(|ui| {
+                        self.ac.transfer.set_menu(ui, &self.session.model.types.transfer_sets);
+                    });
                     ui.separator();
                     if button(ui, Icon::Plan, "Floor Plan") {
                         self.ac_recall(0);
@@ -602,6 +606,18 @@ impl BimApp {
             ui.separator();
         }
         if tab == Tab::Modify {
+            egui::containers::menu::SubMenuButton::new(t(msg!("Element Settings"))).ui(ui, |ui| {
+                for (action, keys) in
+                    [("Pick Up Parameters", "Alt"), ("Inject Parameters", if cfg!(target_os = "macos") { "⌘ + ⌥" } else { "Ctrl + Alt" })]
+                {
+                    if ui.add(egui::Button::new(t(action)).shortcut_text(keys)).clicked() {
+                        self.execute_shortcut_action(action);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                self.ac.transfer.set_menu(ui, &self.session.model.types.transfer_sets);
+            });
             if ui.button(t(msg!("Find and Select"))).clicked() {
                 self.open_find_select();
                 ui.close();

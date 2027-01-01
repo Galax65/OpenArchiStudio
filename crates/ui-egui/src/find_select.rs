@@ -84,7 +84,7 @@ impl Palette {
         self.task = None;
     }
 
-    fn copy(&mut self, m: &Model, id: Id) {
+    pub(super) fn copy(&mut self, m: &Model, id: Id) {
         self.changed();
         self.picking = false;
         if !m.elements.contains_key(id) {
@@ -179,6 +179,8 @@ impl BimApp {
         if let Some(p) = self.find_select.as_mut()
             && p.picking
             && mods.alt
+            && !mods.command
+            && !mods.ctrl
             && let Some(&id) = found.last()
         {
             p.copy(&self.session.model, id);

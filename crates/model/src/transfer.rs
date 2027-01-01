@@ -2,10 +2,125 @@
 //! what it is attached to or what tells it apart. The eyedropper reads them ([`settings`]) and the syringe gives another
 //! element those it doesn't have yet ([`changes`]).
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::{Guid, Id};
 use crate::model::{Element, Model, Wall};
+
+/// Fields which must move together, e.g. a variant and its object, or a top link and its height.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    Type,
+    Height,
+    Elevation,
+    Reference,
+    Appearance,
+    Properties,
+    Layer,
+    Surround,
+    Construction,
+}
+
+impl Group {
+    pub const ALL: [Self; 9] = [
+        Self::Type,
+        Self::Height,
+        Self::Elevation,
+        Self::Reference,
+        Self::Appearance,
+        Self::Properties,
+        Self::Layer,
+        Self::Surround,
+        Self::Construction,
+    ];
+
+    pub fn of(field: &str) -> Self {
+        match field {
+            "type" | "object" | "variant" => Self::Type,
+            "height" | TOP_STOREYS | "top_offset" => Self::Height,
+            "base_offset" | "sill" | "offset" => Self::Elevation,
+            "location" | "reference_offset" | "slant" | "frame_offset" | "slanted" | "justify" => Self::Reference,
+            "params" | "values" => Self::Properties,
+            "layer" => Self::Layer,
+            "surround" => Self::Surround,
+            "structural" | "room_bounding" | "system" | "interval" | "material" => Self::Construction,
+            _ => Self::Appearance,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Set {
+    pub omit: BTreeSet<Group>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, BTreeSet<Group>>,
+}
+
+pub type Sets = BTreeMap<String, Set>;
+
+impl Set {
+    pub const PRESETS: [&'static str; 4] = ["all", "keep_dimensions", "appearance", "properties"];
+
+    pub fn named(sets: &Sets, name: &str) -> Result<Self, String> {
+        let omit = match name {
+            "all" => return Ok(Self::default()),
+            "keep_dimensions" => [Group::Height, Group::Elevation, Group::Reference].into_iter().collect(),
+            "appearance" | "properties" => {
+                let keep = if name == "appearance" { Group::Appearance } else { Group::Properties };
+                Group::ALL.into_iter().filter(|g| *g != keep).collect()
+            }
+            _ => return sets.get(name).cloned().ok_or_else(|| format!("unknown transfer set `{name}`")),
+        };
+        Ok(Self { omit, tools: BTreeMap::new() })
+    }
+
+    pub fn includes(&self, category: &str, field: &str) -> bool {
+        !self.tools.get(category).unwrap_or(&self.omit).contains(&Group::of(field))
+    }
+}
+
+pub fn validate_sets(sets: &Sets) -> Result<(), String> {
+    if sets.len() > 256 {
+        return Err("at most 256 transfer sets".into());
+    }
+    for (name, set) in sets {
+        if name.trim().is_empty()
+            || name.trim() != name
+            || name.len() > 256
+            || name.chars().any(char::is_control)
+            || Set::PRESETS.contains(&name.as_str())
+        {
+            return Err(format!("invalid or reserved transfer set name `{name}`"));
+        }
+        if set.tools.len() > 256
+            || set
+                .tools
+                .keys()
+                .any(|k| k.is_empty() || k.len() > 64 || !k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+        {
+            return Err(format!("invalid tool in transfer set `{name}`"));
+        }
+    }
+    Ok(())
+}
+
+/// Only direct placement commands accept the defaults of a tool.
+pub fn placement(command: &str) -> Option<&str> {
+    Some(match command {
+        "wall" | "column" | "door" | "window" | "component" | "annotation" | "floor" | "roof" | "ceiling" | "beam" | "footing" | "pipe"
+        | "duct" | "conduit" | "morph" | "text" | "shell" | "stair" | "railing" | "ramp" | "toposolid" => command,
+        "structural_column" => "structuralcolumn",
+        "detail_line" => "line",
+        "filled_region" => "region",
+        "strip_footing" => "stripfooting",
+        "cable_tray" => "cabletray",
+        _ => return None,
+    })
+}
 
 /// Values of parameters that name one element: they stay its own.
 const IDENTITY: [&str; 2] = ["Element ID", "Mark"];
@@ -89,6 +204,9 @@ pub fn settings(m: &Model, id: Id) -> Option<Map<String, Value>> {
         }
         _ => {}
     }
+    if !out.is_empty() && crate::project_layers::assignable(e) && m.layer_owner(id) == id {
+        out.insert("layer".into(), json!(m.project_layer(id)));
+    }
     (!out.is_empty()).then_some(out)
 }
 
@@ -134,6 +252,8 @@ pub fn changes(m: &Model, id: Id, given: &Map<String, Value>) -> Result<Map<Stri
     let mut out = Map::new();
     for (key, value) in given {
         match key.as_str() {
+            // Project-layer membership is handled by the command, outside modify.
+            "layer" if own.contains_key(key) => continue,
             // A base measured from project zero stays where it is.
             "base_offset" if matches!(e, Element::Wall(w) if w.base_unlinked) => continue,
             k if own.contains_key(k) => {}

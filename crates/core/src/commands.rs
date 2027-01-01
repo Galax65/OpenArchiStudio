@@ -250,7 +250,7 @@ mod styles;
 
 mod surrounds;
 
-mod transfer;
+pub(crate) mod transfer;
 
 mod types;
 
@@ -2968,9 +2968,15 @@ pub static ALL: &[Command] = &[
         pick_up_settings,
     ),
     edit(
+        "transfer_sets",
+        ui_msg!("Element Transfer Settings"),
+        "{sets: {name: {omit?: [type|height|elevation|reference|appearance|properties|layer|surround|construction], tools?: {category: [omitted groups]}}}} replaces the project's custom transfer sets. A tool list overrides the common list. Built-ins are all, keep_dimensions, appearance and properties",
+        transfer_sets,
+    ),
+    edit(
         "inject_settings",
         ui_msg!("Inject Parameters"),
-        "{ids: [id,…], from: id or GUID | category, settings: {…}} gives elements the settings of another, as Archicad's syringe does: \
+        "{ids: [id,…], from: id or GUID | category, settings: {…}, set?: name} gives elements the settings of another, as Archicad's syringe does: \
          those `from` has now, or `category` and `settings` as `pick_up_settings` returned them (leave out the settings to keep). Only \
          elements of the same category take them, the rest come back in `skipped`. A top linked to a level goes as many storeys up from \
          the element's own, or stands at the same height where there are none. A wall given another `location` keeps its line and moves \
