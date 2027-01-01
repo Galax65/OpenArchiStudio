@@ -7,6 +7,8 @@ use crate::pen::Pen;
 use crate::texture::{FinishTile, Kind, Texture};
 use openarchistudio_i18n::msg;
 
+mod more;
+
 pub(super) fn install(m: &mut Model, lang: Language) {
     for (name, code, priority) in [("Concrete", "BM-01", 800), ("Brick", "BM-02", 600), ("Insulation", "BM-03", 200)] {
         let finish = lang.word(name);
@@ -19,6 +21,7 @@ pub(super) fn install(m: &mut Model, lang: Language) {
     fills(m, lang);
     surfaces(m, lang);
     constructions(m, lang);
+    more::install(m, lang);
 }
 
 fn lines(m: &mut Model, lang: Language) {

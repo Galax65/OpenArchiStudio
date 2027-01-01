@@ -1728,3 +1728,143 @@ msgstr "Дерево · доска из тёмного ореха"
 
 msgid "Wood · whitewashed ash boards"
 msgstr "Дерево · доска из белёного ясеня"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · brushed steel"
+msgstr "Металл · шлифованная сталь"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · pale aluminium"
+msgstr "Металл · светлый алюминий"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Stone · honed sand"
+msgstr "Камень · песочный шлифованный"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Panel · raw fibre"
+msgstr "Плита · древесное волокно"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Panel · grey cement"
+msgstr "Плита · серый цемент"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Foam · pale rose"
+msgstr "Пенопласт · бледно-розовый"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Roofing · bitumen"
+msgstr "Кровля · битум"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · stainless steel"
+msgstr "Металл · нержавеющая сталь"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · aluminium"
+msgstr "Металл · алюминий"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Metal · copper sheet"
+msgstr "Металл · медный лист"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Concrete · medium density"
+msgstr "Бетон · средней плотности"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Concrete · aerated slab"
+msgstr "Бетон · ячеистая плита"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · sandstone"
+msgstr "Кладка · песчаник"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · limestone"
+msgstr "Кладка · известняк"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · lightweight block"
+msgstr "Кладка · легкобетонный блок"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · aerated block"
+msgstr "Кладка · газобетонный блок"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Masonry · mortar"
+msgstr "Кладка · раствор"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Glazing · insulating unit"
+msgstr "Остекление · стеклопакет"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Timber · hardwood"
+msgstr "Дерево · твёрдая порода"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · chipboard"
+msgstr "Обшивка · древесно-стружечная плита"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · fibre cement"
+msgstr "Обшивка · фиброцемент"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · fibreboard"
+msgstr "Обшивка · древесноволокнистая плита"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Lining · wood wool slab"
+msgstr "Обшивка · фибролит"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · extruded polystyrene"
+msgstr "Изоляция · экструдированный пенополистирол"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · expanded polystyrene"
+msgstr "Изоляция · пенополистирол"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · polyurethane board"
+msgstr "Изоляция · полиуретановая плита"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Insulation · phenolic board"
+msgstr "Изоляция · фенольная плита"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · dense plaster"
+msgstr "Отделка · плотная штукатурка"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · lightweight plaster"
+msgstr "Отделка · лёгкая штукатурка"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · external render"
+msgstr "Отделка · наружная штукатурка"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · concrete roof tile"
+msgstr "Отделка · цементно-песчаная черепица"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · asphalt"
+msgstr "Отделка · асфальт"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Finish · stone chippings"
+msgstr "Отделка · каменная крошка"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Membrane · bituminous"
+msgstr "Мембрана · битумная"
+
+#: crates/model/src/model/catalog/more.rs
+msgid "Membrane · breather"
+msgstr "Мембрана · паропроницаемая"

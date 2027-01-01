@@ -37,6 +37,7 @@ mod imported_shape_tests;
 mod library_tests;
 mod lifecycle_tests;
 mod loads_tests;
+mod material_catalogue_tests;
 mod material_tests;
 mod mep_tests;
 mod morph_tests;
