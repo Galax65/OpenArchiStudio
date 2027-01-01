@@ -37,6 +37,7 @@ fn the_renovation_filter_sets_the_phase_and_the_phase_filter_a_view_shows_in_bot
         assert_eq!(phasing(&h), (Some("Existing".into()), None), "rev {rev}");
         choose(&mut h, "Renovation", "All");
         assert_eq!(phasing(&h), (None, None), "rev {rev}: the view's own again");
+        assert!(h.state().selection.is_empty(), "rev {rev}: changing phases must not pick a wall underneath the menu");
         // Set elsewhere (Properties), a phase and a filter the bar has words for are read back in them.
         h.state_mut().run("graphics", json!({"view": 100000, "phase": "New Construction", "phase_filter": "Show Previous + New"}));
         h.run();

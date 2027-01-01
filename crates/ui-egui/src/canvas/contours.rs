@@ -484,7 +484,7 @@ impl BimApp {
         at: Option<Pos2>,
     ) {
         let wait = |seconds: f64| ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(seconds.clamp(0.01, 1.0)));
-        let on_view = response.hover_pos();
+        let on_view = response.hover_pos().filter(|p| !egui::Popup::is_any_open(ui.ctx()) && self.palette_bounds(ui.ctx()).contains(*p));
         // What isn't selected has its contour looked at once the pointer has stayed over it a little.
         let beside = hovered.filter(|id| on_view.is_some() && !self.selection.contains(id));
         let contours = &mut self.canvas.contours;
@@ -871,7 +871,7 @@ impl BimApp {
                 (None, None) => None,
             }
         };
-        let bounds = self.view_rect;
+        let bounds = self.palette_bounds(ui.ctx());
         let Some((spot, on, at)) = shown.filter(|_| bounds.width() >= 191. && bounds.height() >= 85.) else {
             self.canvas.contours.bounds = None;
             return;

@@ -4240,7 +4240,7 @@ impl BimApp {
                 _ => self.status = Status { text: crate::lang::t("click on the floor's top").into(), error: true },
             }
         }
-        self.orbit.paint_placement(ui, &p, rect);
+        self.orbit.paint_placement(ui, &p, rect, self.palette_bounds(ui.ctx()));
         self.paint_shaping(&p, &cam, rect);
         if let Some(board) = &board {
             self.paint_contour(&p, &Board { shows: Shows::Space { cam, ppp }, ..board.clone() });
@@ -4330,7 +4330,7 @@ impl BimApp {
     fn wait3d(&mut self, ui: &mut Ui, rect: Rect, words: &str, now: bool) {
         let p = ui.painter_at(rect);
         self.orbit.wait(ui.ctx(), &p, &self.card, rect, words, now);
-        self.orbit.paint_placement(ui, &p, rect);
+        self.orbit.paint_placement(ui, &p, rect, self.palette_bounds(ui.ctx()));
         self.nav_bar3d(ui, &p, rect);
     }
 

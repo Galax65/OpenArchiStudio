@@ -771,7 +771,7 @@ impl BimApp {
             (None, Some(panel)) => Some((panel.spot, None, panel.at)),
             (None, None) => None,
         };
-        let bounds = self.view_rect;
+        let bounds = self.palette_bounds(ui.ctx());
         let shown = shown.filter(|_| self.sheet == crate::Sheet::View3D && bounds.width() >= 191. && bounds.height() >= 85.);
         let Some((spot, on, at)) = shown else {
             self.morph3d.bounds = None;

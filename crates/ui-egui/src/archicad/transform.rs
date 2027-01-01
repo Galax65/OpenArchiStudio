@@ -134,7 +134,7 @@ impl BimApp {
             self.ac.gesture.area = None;
             return;
         }
-        let bounds = self.view_rect;
+        let bounds = self.palette_bounds(ui.ctx());
         if bounds.width() < 191. || bounds.height() < 55. {
             return;
         }

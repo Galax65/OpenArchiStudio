@@ -220,13 +220,13 @@ impl SizeControls {
 }
 
 impl Orbit {
-    pub(super) fn paint_placement(&mut self, ui: &Ui, p: &egui::Painter, rect: Rect) {
+    pub(super) fn paint_placement(&mut self, ui: &Ui, p: &egui::Painter, rect: Rect, palette: Rect) {
         let (Some(drag), Some(cam)) = (&mut self.placement_drag, self.camera) else { return };
         let screen = |q| on_screen(&cam, rect, self.ppp, q);
         if let Some((_, _, anchors)) = &self.move_points
             && let Some(sizes) = &anchors.sizes
         {
-            sizes.panel(ui, rect, drag, screen);
+            sizes.panel(ui, rect.intersect(palette), drag, screen);
         }
         drag.outline(p, screen);
     }

@@ -707,6 +707,12 @@ impl BimApp {
         tall.unwrap_or(crate::FLOATING_CARD) + f32::from(crate::style::gap())
     }
 
+    /// Editing palettes sit on a layer above the view. Keep the floating tabs and view controls clickable.
+    pub(crate) fn palette_bounds(&self, ctx: &egui::Context) -> Rect {
+        let view = self.view_rect;
+        view.with_min_y(view.top().max(self.tabs_foot)).with_max_y(view.bottom() - self.bar_cover(ctx))
+    }
+
     /// The cyan frame round a view that hides, isolates or reveals for now, as Revit draws.
     pub(crate) fn temp_frame(&self, ui: &Ui) {
         if self.temporary().is_some_and(|t| t.hides() || t.reveal) {
