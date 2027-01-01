@@ -8617,7 +8617,10 @@ impl BimApp {
                         (self.tool == Tool::Modify && matches!(self.sheet, Sheet::View3D | Sheet::Section(_)) && !self.canvas.chain_active)
                             .then(|| self.project_tab.label(&self.session.model))
                             .flatten();
-                    let text = candidate.as_deref().unwrap_or_else(|| t(self.prompt()));
+                    let text = match self.transfer_keys(ui.input(|i| i.modifiers)) {
+                        Some(mode) => t(mode.prompt()),
+                        None => candidate.as_deref().unwrap_or_else(|| t(self.prompt())),
+                    };
                     ui.add(egui::Label::new(RichText::new(text).color(pal().muted)).truncate());
                 });
             });

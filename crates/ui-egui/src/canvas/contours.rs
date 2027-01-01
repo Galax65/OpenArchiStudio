@@ -370,6 +370,10 @@ impl BimApp {
         if let Some(edit) = self.canvas.contours.edit.take() {
             return self.go_on_with_contour(ui, response, board, hovered, &model, edit);
         }
+        if self.transfer_keys(click_modifiers(ui)).is_some() {
+            self.canvas.contours.put_away();
+            return false;
+        }
         let (now, down, at) = ui.input(|i| (i.time, i.pointer.any_down(), i.pointer.latest_pos()));
         // A press on a node held and moved is the same edit, ended where it is let go. A wall's ends in space are its handles'.
         if response.drag_started_by(PointerButton::Primary)

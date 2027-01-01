@@ -23,6 +23,15 @@ pub(crate) enum Transfer {
     Inject,
 }
 
+impl Transfer {
+    pub(crate) fn prompt(self) -> &'static str {
+        match self {
+            Self::PickUp => msg!("Click an element to pick up its settings. Esc cancels."),
+            Self::Inject => msg!("Click a matching element to inject settings. Esc cancels."),
+        }
+    }
+}
+
 /// What the eyedropper holds: the reply of `pick_up_settings`.
 #[derive(Default)]
 pub(crate) struct Held {
@@ -182,14 +191,7 @@ impl BimApp {
         }
         self.ac.selection_corner = None;
         self.ac.transfer.armed = Some(mode);
-        self.status = Status {
-            text: t(match mode {
-                Transfer::PickUp => msg!("Click an element to pick up its settings. Esc cancels."),
-                Transfer::Inject => msg!("Click a matching element to inject settings. Esc cancels."),
-            })
-            .into(),
-            error: false,
-        };
+        self.status = Status { text: t(mode.prompt()).into(), error: false };
     }
 
     /// The eyedropper's or the syringe's click on `found`; false where the keys held are neither's.
