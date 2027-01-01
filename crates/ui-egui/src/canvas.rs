@@ -7060,6 +7060,7 @@ impl BimApp {
     /// A temporary dimension's number at `at`, which a click turns into a field to type a new one: what was typed once
     /// the field is left (None inside it for Esc). `key` is the element and which of its dimensions.
     fn dimension_number(&mut self, ui: &mut Ui, at: Rect, key: (Id, usize), text: &str) -> Option<Option<String>> {
+        self.canvas.contours.numbers.push(at.expand2(vec2(18., 2.)));
         let look = NumberInk { size: 12.0, color: pal().accent };
         self.number_field(ui, at, key, text, openarchistudio_i18n::msg!("Temporary dimension {}"), look, None)
     }
@@ -7606,6 +7607,7 @@ impl BimApp {
     /// to the ends of its wall. A click on a number types a new length: a wall's end moves (the walls joined there
     /// follow), an opening slides along its wall.
     fn temporary_dimension(&mut self, ui: &mut Ui, m: &Model, v: &View, rect: Rect) {
+        self.canvas.contours.numbers.clear();
         self.over_dimension_control = false;
         let &[id] = self.selection.as_slice() else {
             self.dim_edit = None;
@@ -7658,6 +7660,7 @@ impl BimApp {
         // the wall's ends, where the temporary line is. A curved wall's length along its arc is no aligned dimension's.
         if w.arc == 0.0 {
             let icon = Rect::from_center_size(middle + vec2(0.0, size.y / 2.0 + 10.0), vec2(22.0, 16.0));
+            self.canvas.contours.numbers.push(icon);
             let r = ui.interact(icon, ui.id().with(("permanent dimension", id)), Sense::click());
             if r.hovered() {
                 self.over_dimension_control = true;

@@ -194,6 +194,10 @@ pub(crate) struct Contours {
     parked: Option<Pos2>,
     /// Where the panel was drawn.
     bounds: Option<Rect>,
+    /// Temporary dimensions, including the space to type a replacement value.
+    pub(super) numbers: Vec<Rect>,
+    /// A modifier click changes the selection. Don't put a panel over the next pick.
+    selected_at: Option<Pos2>,
     /// What was last done at a node and at an edge, which the next click does first.
     node: Option<Action>,
     edge: Option<Action>,
@@ -422,8 +426,17 @@ impl BimApp {
             self.canvas.contours.put_away();
             return false;
         }
-        if let Some(p) = self.contour_click(response, board)
-            && !click_modifiers(ui).any()
+        let click = self.contour_click(response, board);
+        if click.is_some() && click_modifiers(ui).any() {
+            self.canvas.contours.put_away();
+            self.canvas.contours.selected_at = click;
+            return false;
+        }
+        if click.is_none() && self.canvas.contours.selected_at.zip(at).is_some_and(|(p, q)| p.distance(q) < 4.) {
+            return false;
+        }
+        self.canvas.contours.selected_at = None;
+        if let Some(p) = click
             && !self.over_dimension_control
             && let Some(spot) = self.contour_spot(&model, board, p, nodes, None, false)
         {
@@ -895,10 +908,20 @@ impl BimApp {
         // usually inside the contour, on the other side of the picked edge.
         let size = self.canvas.contours.bounds.map_or(vec2(325., 76.), |b| b.size());
         let below = spot.tier.is_none() && at.y > bounds.center().y && at.y + 22. + size.y < bounds.bottom();
-        let corner = pos2(
-            if at.x + 18. + size.x > bounds.right() { at.x - 18. - size.x } else { at.x + 18. },
-            if below || at.y - 22. - size.y < bounds.top() { at.y + 22. } else { at.y - 22. - size.y },
-        );
+        let (left, right) = (at.x - 18. - size.x, at.x + 18.);
+        let (above, under) = (at.y - 22. - size.y, at.y + 22.);
+        let (x, other_x) = if right + size.x > bounds.right() { (left, right) } else { (right, left) };
+        let (y, other_y) = if below || above < bounds.top() { (under, above) } else { (above, under) };
+        let mut corner = pos2(x, y);
+        // A two-row palette can cover a temporary dimension on either side of the picked wall.
+        // Try the other corners first, leaving the number and its edit field clickable.
+        if matches!(self.sheet, Sheet::Plan(_) | Sheet::Ceiling(_)) && !self.canvas.contours.numbers.is_empty() {
+            let clear = |p: &Pos2| {
+                let area = Rect::from_min_size(*p, size);
+                bounds.contains_rect(area) && !self.canvas.contours.numbers.iter().any(|r| r.intersects(area))
+            };
+            corner = [corner, pos2(other_x, y), pos2(x, other_y), pos2(other_x, other_y)].into_iter().find(clear).unwrap_or(corner);
+        }
         // Once an edit is on, it stays where it is, and comes along when the pointer goes far: behind it, never in its way.
         let corner = match (self.canvas.contours.bounds.filter(|_| on.is_some() || active.is_some()), ui.input(|i| i.pointer.latest_pos()))
         {
