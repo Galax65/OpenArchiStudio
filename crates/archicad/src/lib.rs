@@ -1337,7 +1337,7 @@ impl<'a> Project<'a> {
             }
             ("beam", Some(layout)) if layout.short_indices() => {
                 let section = layout.beam(v, &mut p)?;
-                self.report.partial(id, "straight beam without end cuts or surface overrides");
+                self.report.partial(id, "straight beam without lateral reference, end cuts or surface overrides");
                 section
             }
             ("column" | "beam", _) => {

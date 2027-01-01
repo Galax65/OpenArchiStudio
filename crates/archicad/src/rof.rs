@@ -1403,9 +1403,9 @@ fn earlier_parts_read_short_tables_without_claiming_a_library_revision() {
     let inputs = Id::from_be_bytes([12; 16]);
     let mut part = EARLIER_PART.to_be_bytes().to_vec();
     part.extend([9; 80]);
-    part.extend(inputs.to_be_bytes());
     assert_eq!(role(EARLIER_PART), Some("part"));
     db.objects.insert(1, ("part", part));
+    db.objects.insert(2, ("door", inputs.to_be_bytes().to_vec()));
     db.groups.entry("current-inputs").or_default().push(inputs);
     let mut table = vec![0; 54 + 16 + 72];
     table[41] = 2;
@@ -1417,9 +1417,10 @@ fn earlier_parts_read_short_tables_without_claiming_a_library_revision() {
     table[86..94].copy_from_slice(&0.85_f64.to_le_bytes());
     db.objects.insert(inputs, ("current-inputs", table));
     assert_eq!(super::library::main_guid(db.get(1)), None);
-    assert_eq!(super::Params::load(&db, 1, "door").unwrap().get("a"), 850.);
+    assert_eq!(super::Params::placed(&db, 2, 1, "door").unwrap().get("a"), 850.);
+    assert!(!super::Params::load(&db, 1, "door").unwrap().has("a"));
     db.objects.get_mut(&inputs).unwrap().1[50] = 2;
-    assert!(super::Params::table(&db, 1).is_none());
+    assert!(super::Params::table(&db, 2).is_none());
 }
 
 #[test]

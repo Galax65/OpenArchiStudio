@@ -252,7 +252,7 @@ impl Project<'_> {
         // Earlier files can lack a single resolved library part. Keep
         // their measured host opening even without a parameter table.
         let part = self.db.link(v, "part");
-        let params = part.clone().and_then(|id| Params::load(self.db, id, kind));
+        let params = part.clone().and_then(|part| Params::placed(self.db, id, part, kind));
         let p = match params {
             Ok(p) => p,
             Err(why) if earlier.is_some() => {

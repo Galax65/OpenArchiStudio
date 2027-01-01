@@ -19,10 +19,17 @@ fn polygon(v: Data<'_>, at: usize, flags: usize) -> Result<(Data<'_>, usize)> {
 
 fn calculated(v: Data<'_>, at: usize) -> Result<Region> {
     let (_, end) = polygon(v, at, 0x1f)?;
-    require(v.byte(end)? == 0 && v.short(end + 1)? == 3, "zone additions")?;
-    let count = v.int(end + 3)?;
+    // A second source polygon can precede the additions. Neither
+    // source polygon replaces the final calculated boundary.
+    let additions = match v.byte(end)? {
+        0 => end + 1,
+        1 => polygon(v, end + 1, 0x1f)?.1,
+        _ => return Err("unsupported zone polygon flag".into()),
+    };
+    require(v.short(additions)? == 3, "zone additions")?;
+    let count = v.int(additions + 2)?;
     require(count <= 4096, "zone addition count")?;
-    let mut at = end + 7;
+    let mut at = additions + 6;
     for _ in 0..count {
         let (_, end) = polygon(v, at, 0x1f)?;
         v.number(end)?;
@@ -452,6 +459,19 @@ mod tests {
         v.extend([1, 0, 1, 0, 0, 0]);
         ring_table(&mut v, 15, true);
         v
+    }
+
+    #[test]
+    fn optional_zone_outline_precedes_the_contributions() {
+        let mut v = Vec::new();
+        ring_table(&mut v, 31, false);
+        v.push(1);
+        ring_table(&mut v, 31, false);
+        v.extend([3, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0]);
+        ring_table(&mut v, 15, true);
+        assert_eq!(calculated(Data(&v), 0).unwrap().holes.len(), 1);
+        v.pop();
+        assert!(calculated(Data(&v), 0).is_err());
     }
 
     #[test]

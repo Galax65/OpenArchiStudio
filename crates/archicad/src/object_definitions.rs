@@ -24,6 +24,13 @@ impl Params {
     pub fn first(&self, keys: &[&str], default: f64) -> f64 {
         keys.iter().map(|k| self.get(k)).find(|x| *x > 0.).unwrap_or(default)
     }
+    // The earlier descriptor and the current inputs are sibling links
+    // on the instance. Later descriptors own the input link themselves.
+    pub fn placed(db: &Records, instance: Id, part: Id, kind: &str) -> Result<Self> {
+        let owner = if db.get(part).id(0) == Ok(rof::EARLIER_PART) { instance } else { part };
+        Self::load(db, owner, kind)
+    }
+
     /// The record of a part's parameters, as the placement has them.
     fn record(db: &Records, part: Id) -> Option<Data<'_>> {
         let mut refs = db.many(db.get(part), "current-inputs");

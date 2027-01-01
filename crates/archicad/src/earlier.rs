@@ -134,8 +134,10 @@ impl Layout {
         require(self == Self::Indexed, "unsupported beam revision")?;
         self.header(v, 49)?;
         let at = after_name(v, 122)?;
-        let [depth, width, lateral, offset, x, y, u, w] = v.point(at + 26)?;
-        require(depth > 0. && width > 0. && (lateral.abs() - width / 2.).abs() < 0.001, "beam section or reference")?;
+        // The reference offset can be outside the section. The stored
+        // endpoints are already on the member axis in either case.
+        let [depth, width, _, offset, x, y, u, w] = v.point(at + 26)?;
+        require(depth > 0. && width > 0. && (x - u).hypot(y - w) > 0.001, "beam section or axis")?;
         require(v.number(at + 90)? == 0. && v.int(at + 121)? == 11 && v.short(at + 125)? == 1, "unsupported beam profile")?;
         p["points"] = json!([[x, y], [u, w]]);
         p["offset"] = json!(offset);
@@ -437,7 +439,7 @@ fn indexed_beam_follows_the_variable_name_and_checks_its_section() {
     b[51] = 3;
     b[122] = 2;
     let at = 130;
-    for (j, value) in [0.4_f64, 0.2, -0.1, 2.8, 1., 2., 4., 2.].into_iter().enumerate() {
+    for (j, value) in [0.4_f64, 0.2, -0.3, 2.8, 1., 2., 4., 2.].into_iter().enumerate() {
         b[at + 26 + 8 * j..at + 34 + 8 * j].copy_from_slice(&value.to_le_bytes());
     }
     b[at + 121] = 11;

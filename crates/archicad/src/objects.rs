@@ -295,7 +295,7 @@ impl Project<'_> {
     fn place_object(&mut self, id: Id, part: Id, known: &std::cell::OnceCell<Anchors>, grids: &mut HashSet<String>) {
         let db = self.db;
         let v = db.get(id);
-        let p = match Params::load(db, part, "object") {
+        let p = match Params::placed(db, id, part, "object") {
             Ok(p) => p,
             Err(e) => {
                 self.report.skip("object", id, &e);
@@ -303,7 +303,9 @@ impl Project<'_> {
             }
         };
         if grid::is_grid(&p) {
-            if let Err(why) = self.place_grid(id, part, grids) {
+            if db.get(part).id(0) == Ok(rof::EARLIER_PART) {
+                self.report.skip("grid", id, "unsupported earlier grid style");
+            } else if let Err(why) = self.place_grid(id, part, grids) {
                 self.report.skip("grid", id, &why);
             }
             return;
