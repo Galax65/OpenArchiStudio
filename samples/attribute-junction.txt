@@ -1,6 +1,6 @@
-wall {"points":[[0,0],[6000,0]],"type":"Wall · brick facing on concrete","height":3200,"location":"centre"}
+wall {"points":[[6000,0],[0,0]],"type":"Wall · brick facing on concrete","height":3200,"location":"centre"}
 wall {"points":[[3000,3500],[3000,0]],"type":"Wall · solid brick partition","height":3200,"location":"centre"}
-floor {"boundary":[[0,218],[6000,218],[6000,3500],[0,3500]],"type":"Slab · floating parquet"}
+floor {"boundary":[[0,22.5],[6000,22.5],[6000,3500],[0,3500]],"type":"Slab · floating parquet"}
 detail {"view":100000,"detail":"fine"}
 section {"name":"Facade and slab","start":[1500,3600],"end":[1500,-1200],"depth":500}
 takeoff {"name":"Assembly quantities","categories":["walls","floors"],"by":"layer"}
