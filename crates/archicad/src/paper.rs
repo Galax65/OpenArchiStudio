@@ -187,6 +187,26 @@ impl Project<'_> {
         let db = self.db;
         let layout = earlier::Layout::read(db);
         let label = if layout == Some(earlier::Layout::Short) { 56 } else { 59 };
+        // Short layout records list the drawing rather than its reference.
+        // Resolve only unambiguous owner/drawing pairs, in the owner's order.
+        let mut references = HashMap::new();
+        if layout == Some(earlier::Layout::Short) {
+            for &key in db.ids("drawref") {
+                self.progress.check()?;
+                let row = db.get(key);
+                let owner = db.link(row, "layout").or_else(|_| db.link(row, "master"));
+                if let (Ok(owner), Ok(drawing)) = (owner, db.link(row, "drawing")) {
+                    references.entry((owner, drawing)).and_modify(|v| *v = None).or_insert(Some(key));
+                }
+            }
+        }
+        let drawings = |id| {
+            if layout == Some(earlier::Layout::Short) {
+                db.many(db.get(id), "drawing").into_iter().filter_map(|drawing| *references.get(&(id, drawing))?).collect()
+            } else {
+                db.many(db.get(id), "drawref")
+            }
+        };
         let mut skipped = 0;
         let mut masters = HashMap::new();
         let mut stored = stored::Stored::new()?;
@@ -252,7 +272,7 @@ impl Project<'_> {
                 "master_layout",
                 &json!({"name":master,"definition":{"size":format!("{w}x{h}"),"orientation":"landscape","title_block":format!("{name}: Standard"),"settings":{"margins":margins,"rounded_print_origin":true}}}),
             )?;
-            for key in db.many(v, "drawref") {
+            for key in drawings(id) {
                 match self.stored_drawing(&mut stored, id, Some(&master), key) {
                     Ok(true) => {}
                     Ok(false) => {
@@ -291,13 +311,14 @@ impl Project<'_> {
         for (id, folder) in &order.sheets {
             let v = db.get(*id);
             let number = v.text(label + 6 + 2 * v.int(label)?)?;
-            if !number.is_empty()
+            if !number.trim().is_empty()
                 && let Some(previous) = assigned.insert(number, folder)
                 && previous != folder
             {
                 independent.extend(previous.iter().chain(folder.iter()).cloned());
             }
         }
+        let reserved: HashSet<_> = assigned.into_keys().collect();
         for (name, parent, source, code) in order.folders {
             let result = construct(&mut self.session, "browser_folder", &json!({"name":name,"tree":"sheets","in":parent}))?;
             let path = result["folder"].as_str().ok_or("missing subset path")?;
@@ -323,12 +344,16 @@ impl Project<'_> {
         for (id, folder) in order.sheets {
             let v = db.get(id);
             let source = v.text(label + 6 + 2 * v.int(label)?)?;
-            let mut number = if source.is_empty() { (sheets.len() + 1).to_string() } else { source.clone() };
+            // Unnumbered covers may use a single space. Keep the numbers
+            // of later sheets available when assigning a fallback.
+            let missing = source.trim().is_empty();
+            let base = if missing { (sheets.len() + 1).to_string() } else { source.clone() };
+            let mut number = base.clone();
             let mut n = 1;
             let scope = folder.as_ref().filter(|name| independent.contains(*name)).cloned();
-            while !numbers.insert((scope.clone(), number.clone())) {
+            while ((missing || n > 1) && reserved.contains(&number)) || !numbers.insert((scope.clone(), number.clone())) {
                 n += 1;
-                number = format!("{source} ({n})");
+                number = format!("{base} ({n})");
             }
             if number != source {
                 self.report.partial(id, "missing or repeated sheet number in the same subset");
@@ -356,7 +381,7 @@ impl Project<'_> {
             }
             self.content(&mut resources, id)?;
             self.paper_fills(id, &mut ink, None)?;
-            for key in db.many(v, "drawref") {
+            for key in drawings(id) {
                 match self.stored_drawing(&mut stored, id, None, key) {
                     Ok(true) => continue,
                     Ok(false) => {}
@@ -382,8 +407,21 @@ impl Project<'_> {
                     let view = db.one(item, "drawing")?;
                     let position = views::DrawingPosition::read(view)?;
                     require(position.angle()? == 0., "rotated drawing")?;
-                    let name = if layout == Some(earlier::Layout::Short) { 112 } else { 101 };
-                    Ok((item.text(name)?.trim().to_owned(), point(view, views::drawing_origin(view))?, position.scale()?.round() as u32))
+                    let plan = || -> Result<_> {
+                        let linked = db.one(view, "linked-drawing")?;
+                        let source = db.one(linked, "drawing-source")?;
+                        let saved = db.one(source, "saved-view")?;
+                        let story = db.link(db.one(saved, "view-source")?, "story")?;
+                        self.levels.values().find(|level| level.source == story).ok_or_else(|| "drawing storey".into())
+                    };
+                    let name = if layout == Some(earlier::Layout::Wide)
+                        && let Ok(level) = plan()
+                    {
+                        level.name.clone()
+                    } else {
+                        item.text(if layout == Some(earlier::Layout::Short) { 112 } else { 101 })?.trim().to_owned()
+                    };
+                    Ok((name, point(view, views::drawing_origin(view))?, position.scale()?.round() as u32))
                 };
                 let (name, at, scale) = match drawing() {
                     Ok(drawing) => drawing,
@@ -462,7 +500,8 @@ impl Project<'_> {
         let view = m.view_named(name).ok_or("missing named view")?;
         let guid = m.guid(view);
         let mut place = json!({"sheet":native_guid(sheet),"view":name,"at":at,"scale":scale});
-        if m.elements.values().any(|e| matches!(e, Element::Viewport(v) if v.view == guid && v.crop.is_none())) {
+        let earlier_plan = earlier::Layout::read(self.db).is_some() && matches!(m.elements.get(view), Some(Element::Level(_)));
+        if earlier_plan || m.elements.values().any(|e| matches!(e, Element::Viewport(v) if v.view == guid && v.crop.is_none())) {
             require(
                 matches!(m.elements.get(view), Some(Element::Level(_) | Element::PlanView(_))),
                 "the view is on another sheet and only a plan can be repeated",

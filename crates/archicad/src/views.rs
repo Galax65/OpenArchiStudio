@@ -501,6 +501,7 @@ pub(super) fn drawing_origin(v: Data<'_>) -> usize {
     match (v.short(39), v.short(49)) {
         (Ok(11), Ok(3)) => 91,
         (Ok(13), Ok(129)) if v.id(55) == v.id(0) => 124,
+        (Ok(16), Ok(130)) if v.id(55) == v.id(0) => 134,
         (Ok(271), Ok(7)) if v.short(53) == Ok(130) && v.id(59) == v.id(0) => 138,
         _ => 120,
     }
@@ -550,7 +551,7 @@ impl<'a> DrawingPosition<'a> {
             91 | 124 => self.at + 63,
             _ => after_text(self.v, self.at + 34)? + 32,
         };
-        let ratio = self.v.number(after_font(self.v, font)? + if origin == 120 { 60 } else { 46 })?;
+        let ratio = self.v.number(after_font(self.v, font)? + if matches!(origin, 120 | 134) { 60 } else { 46 })?;
         let scale = 1. / (ratio * self.magnification()?);
         require((1.0..=100000.).contains(&scale), "source scale")?;
         Ok(scale)
@@ -698,7 +699,7 @@ fn drawing_position_follows_polygon_title_and_font_tables() {
         assert_eq!(position.angle().unwrap(), 90.);
         assert!(position.cropped().unwrap());
         assert_eq!(position.scale().unwrap(), 100.);
-        for (start, version, fields) in [(91, 11_u16, 3_u16), (124, 13, 129), (138, 271, 7)] {
+        for (start, version, fields) in [(91, 11_u16, 3_u16), (124, 13, 129), (134, 16, 130), (138, 271, 7)] {
             let mut older = vec![0; start];
             older[39..41].copy_from_slice(&version.to_le_bytes());
             older[49..51].copy_from_slice(&fields.to_le_bytes());
@@ -706,11 +707,14 @@ fn drawing_position_follows_polygon_title_and_font_tables() {
                 older[53] = 130;
             }
             older.extend_from_slice(&bytes[120..at + 31]);
-            if start == 138 {
+            if matches!(start, 134 | 138) {
                 older.extend_from_slice(&bytes[at + 31..at + 44]);
             }
             older.extend_from_slice(&bytes[at + 44..bytes.len() - 68]);
             older.extend([0; 46]);
+            if start == 134 {
+                older.extend([0; 14]);
+            }
             older.extend(0.005f64.to_le_bytes());
             let position = DrawingPosition::read(Data(&older)).unwrap();
             assert_eq!(position.angle().unwrap(), 90.);

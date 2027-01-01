@@ -102,13 +102,18 @@ impl Layout {
         require(matches!(direction, 1 | 3) && thickness == other && thickness > 0. && height > 0., "wall section")?;
         let section = at + if self == Self::Short { 195 } else { 187 };
         require(matches!(v.short(section)?, 1..=3), "wall construction")?;
-        let links = at + if self == Self::Short { 246 } else { 206 };
+        // The section is sized per wall. The same revision can carry a
+        // compact or extended construction before the reference links.
+        let length = v.int(section - 4)?;
+        require(length >= 4, "wall construction length")?;
+        v.bytes(section, length)?;
+        let links = section + length + 6;
         require(v.short(links - 2)? == 1, "wall reference header")?;
         // The simplified section has no separate skins. Keep the corresponding
         // side for references to the core of a compound wall.
         let location = match v.byte(wall_data::after_links(v, links)? + 1)? {
             0 | 3 => "exterior-finish",
-            1 => "centre",
+            1 | 4 => "centre",
             2 | 5 => "interior-finish",
             _ => return Err("wall reference".into()),
         };
@@ -329,6 +334,7 @@ fn short_wall_keeps_the_axis_and_uses_the_next_storey() {
     bytes[93] = b'A';
     let at = 95;
     bytes[at + 40] = 1;
+    bytes[at + 191] = 45;
     bytes[at + 195] = 1;
     bytes[at + 244] = 1;
     bytes[at + 246] = 1;
@@ -353,4 +359,10 @@ fn short_wall_keeps_the_axis_and_uses_the_next_storey() {
     assert_eq!(p["points"], json!([[5500., 0.], [0., 0.]]));
     assert!(Layout::Indexed.wall(Data(&bytes), &levels, -1).is_err());
     assert!(Layout::Short.wall(Data(&bytes[..at + 198]), &levels, -1).is_err());
+    bytes.drain(at + 208..at + 240);
+    bytes[at + 191] = 13;
+    bytes[at + 241] = 4;
+    assert_eq!(Layout::Short.wall(Data(&bytes), &levels, -1).unwrap().location, "centre");
+    bytes[at + 191] = 255;
+    assert!(Layout::Short.wall(Data(&bytes), &levels, -1).is_err());
 }

@@ -838,11 +838,11 @@ pub fn values(m: &Model, id: impl Key, scale: &str) -> BTreeMap<String, String> 
 
 /// Sheet numbers in the order people read them: `A2` before `A10`.
 fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    let split = |s: &str| {
+    fn split(s: &str) -> (&str, u64, &str) {
         let digits = s.trim_end_matches(|c: char| !c.is_ascii_digit());
-        let start = digits.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
-        (s[..start].to_string(), digits[start..].parse::<u64>().unwrap_or(0), s.to_string())
-    };
+        let prefix = digits.trim_end_matches(|c: char| c.is_ascii_digit());
+        (prefix, digits[prefix.len()..].parse().unwrap_or(0), s)
+    }
     split(a).cmp(&split(b))
 }
 
@@ -1122,9 +1122,9 @@ mod tests {
 
     #[test]
     fn sheet_numbers_sort_as_read() {
-        let mut n = vec!["A10", "A2", "A1", "B1"];
+        let mut n = vec!["A10", "A2", "A1", "B1", "Л10", "Л2б", "Л2", "図3"];
         n.sort_by(|a, b| natural(a, b));
-        assert_eq!(n, ["A1", "A2", "A10", "B1"]);
+        assert_eq!(n, ["A1", "A2", "A10", "B1", "Л2", "Л2б", "Л10", "図3"]);
     }
 
     #[test]
