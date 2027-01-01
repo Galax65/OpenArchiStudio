@@ -35,16 +35,28 @@ impl Params {
     }
     /// The same table as the part's own file has it.
     pub fn table(db: &Records, part: Id) -> Option<&[u8]> {
-        Self::record(db, part)?.0.get(57..)
+        let record = Self::record(db, part)?;
+        let at = if record.short(43) == Ok(3) && record.short(41) == Ok(2) {
+            // Short records have two identical counts preceding the
+            // table version. Array offsets are relative to the second.
+            if record.int(50).ok()? != record.int(54).ok()? {
+                return None;
+            }
+            54
+        } else {
+            57
+        };
+        record.0.get(at..)
     }
     pub fn load(db: &Records, part: Id, kind: &str) -> Result<Self> {
         let mut p = Self::default();
-        let Some(v) = Self::record(db, part) else { return Ok(p) };
-        let count = v.int(57)?;
-        require(count <= 8192 && 73 + 72 * count <= v.0.len(), "parameter table")?;
-        let end = 73 + 72 * count;
+        let Some(table) = Self::table(db, part) else { return Ok(p) };
+        let v = Data(table);
+        let count = v.int(0)?;
+        require(count <= 8192 && 16 + 72 * count <= v.0.len(), "parameter table")?;
+        let end = 16 + 72 * count;
         for i in 0..count {
-            let at = 97 + i * 72;
+            let at = 40 + i * 72;
             let name = v.bytes(at, 32)?.split(|&b| b == 0).next().unwrap_or_default();
             if !name.is_ascii() {
                 continue;
@@ -57,7 +69,7 @@ impl Params {
                     continue;
                 }
                 let rows = v.int(at - 20)?;
-                let start = 57 + v.int(at + 32)?;
+                let start = v.int(at + 32)?;
                 let size = v.int(at + 36)?;
                 if !(1..=32).contains(&rows)
                     || v.int(at - 16)? != 4
@@ -85,7 +97,7 @@ impl Params {
                 // Plain openings store explicit empty text attributes, unlike
                 // a missing frame attribute or a non-empty frame name.
                 15 if matches!(key.as_str(), "gs_window_frame" | "gs_window_sash" | "gs_door_frame" | "gs_door_panel") => {
-                    let start = 57 + v.int(at + 32)?;
+                    let start = v.int(at + 32)?;
                     let size = v.int(at + 36)?;
                     if start < end || size < 2 || start + size > v.0.len() {
                         continue;

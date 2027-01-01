@@ -180,6 +180,9 @@ fn guid(data: Data<'_>, at: usize) -> Option<String> {
 }
 
 pub(super) fn main_guid(data: Data<'_>) -> Option<String> {
+    if data.id(0) == Ok(rof::EARLIER_PART) {
+        return None;
+    }
     guid(data, 51)
 }
 
@@ -264,6 +267,7 @@ fn opening_dimensions(
     composites: &wall_data::Composites,
 ) -> Result<HostDimensions> {
     let story = storeys.and_then(|s| Some((&s.levels, *s.databases.get(&db.link(wall, "database").ok()?)?)));
+    let wall = host_fields(db, wall)?;
     let section = wall_data::Section::read(wall, story, composites)?;
     let (height, material) = (section.height, section.material);
     if section.polygon
@@ -273,6 +277,10 @@ fn opening_dimensions(
         return Ok(HostDimensions { depth, height, material, axis: Some(Box::new(axis)) });
     }
     Ok(HostDimensions { depth: section.thickness, height, material, axis: None })
+}
+
+fn host_fields<'a>(db: &Records, wall: Data<'a>) -> Result<Data<'a>> {
+    if earlier::Layout::read(db) == Some(earlier::Layout::Wide) { earlier::Layout::wide_wall(wall) } else { Ok(wall) }
 }
 
 impl HostIndex {
@@ -294,8 +302,8 @@ impl HostIndex {
     }
 
     fn opening(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
-        let owner = db.get(insert);
         let mut data = json!({"kind":kind});
+        let Ok(owner) = openings::fields(db, db.get(insert)) else { return data };
         // The built-in reveal is distinct from the frame inset
         // and from the library part's own scripted cut. Preserve dormant
         // dimensions too: only the explicit switch selects this feature.
@@ -346,7 +354,8 @@ impl HostIndex {
         if kind == "window"
             && let Some(storeys) = &self.storeys
             && let (Ok(floor), Ok(base)) = (storeys.elevation(db, owner), storeys.elevation(db, wall))
-            && let Ok(offset) = wall_start(wall).and_then(|at| wall.mm(at + 161))
+            && let Ok(fields) = host_fields(db, wall)
+            && let Ok(offset) = wall_start(fields).and_then(|at| fields.mm(at + 161))
             && let Ok((sill, _)) = openings::sill(owner, floor, base + offset)
         {
             data["sill_mm"] = json!(sill);
@@ -357,7 +366,7 @@ impl HostIndex {
     /// What the scripts of `part` read of its wall where `owner` stands, and how deep it sits there.
     pub(super) fn placed(&mut self, db: &Records, insert: Id, part: Id, kind: &str) -> Value {
         let mut data = self.opening(db, insert, part, kind);
-        let owner = db.get(insert);
+        let Ok(owner) = openings::fields(db, db.get(insert)) else { return data };
         if let Ok(reveal) = openings::station_at(owner).and_then(|at| owner.mm(at + 48)) {
             data["reveal_mm"] = json!(reveal);
         }

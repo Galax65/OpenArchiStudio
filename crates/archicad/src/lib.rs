@@ -411,7 +411,7 @@ fn hosting_axis(db: &Records, v: Data<'_>, at: usize) -> Result<HostingAxis> {
     let mut basis: Option<(P2, P2)> = None;
     let mut positions = Vec::new();
     for id in db.many(v, "door").into_iter().chain(db.many(v, "window")) {
-        let d = db.get(id);
+        let d = openings::fields(db, db.get(id))?;
         let at = openings::station_at(d)?;
         let [x, y] = d.point(at + 8)?;
         let p = P2(x, y);
@@ -463,7 +463,9 @@ fn slab(v: Data<'_>, p: &mut Value) -> Result<(usize, f64, usize)> {
 
 fn slab_contour(v: Data<'_>, at: usize) -> Result<(Value, usize)> {
     let (n, arcs, k) = (v.int(at)?, v.int(at + 4)?, v.int(at + 8)?);
-    require((4..=65536).contains(&n) && (1..=n / 4).contains(&k), "slab contours")?;
+    // Two arcs (or an arc and its chord) close a ring with just three
+    // stored points, counting the repeated start. Check each ring below.
+    require((3..=65536).contains(&n) && (1..=n / 3).contains(&k), "slab contours")?;
     require(arcs <= n, "slab arc count")?;
     let points = at + 28;
     let data = points + 16 * n;
@@ -481,7 +483,10 @@ fn slab_contour(v: Data<'_>, at: usize) -> Result<(Value, usize)> {
     let mut sketch = Vec::<openarchistudio_core::sketch::SketchLine>::new();
     for j in 1..=k {
         let end = v.int(ends + 4 * j)?;
-        require(end >= start + 4 && end <= n, "slab contour")?;
+        require(end >= start + 3 && end <= n, "slab contour")?;
+        if end == start + 3 {
+            require((start + 1..end).any(|i| sweeps.get(&i).is_some_and(|&a| a != 0.)), "straight two-edge contour")?;
+        }
         let mut ring = (start..end).map(|i| v.point::<2>(points + 16 * i)).collect::<Result<Vec<_>>>()?;
         if arcs > 0 {
             for (i, pair) in ring.windows(2).enumerate() {
@@ -508,6 +513,66 @@ fn slab_contour(v: Data<'_>, at: usize) -> Result<(Value, usize)> {
     // 27-byte trim record for each edge (closing vertices excluded).
     let side = ends + 81 + 8 * k + 8 * n + 27 * (n - k);
     Ok((fields, side))
+}
+
+// Some fillets meet a straight edge less than a millimetre long. A
+// drawing snap can weld that edge away or even create a crossing.
+// Only retry a rejected sketch, preserving all the checked vertices
+// and holes, without asking the interactive editor to own short lines.
+fn slab_vertices(sketch: &Value) -> Option<openarchistudio_core::geom::Region> {
+    let lines: Vec<openarchistudio_core::sketch::SketchLine> = serde_json::from_value(sketch.clone()).ok()?;
+    let mut profile = openarchistudio_core::sketch::solve_contours(&lines).ok()?;
+    if profile.regions.len() != 1 {
+        return None;
+    }
+    profile.regions.pop()
+}
+
+#[test]
+fn curved_slabs_accept_two_edge_rings_and_preserve_the_hole() {
+    let data = 28 + 16 * 6;
+    let ends = data + 16 * 5;
+    let mut b = vec![0; ends + 12];
+    b[0] = 6;
+    b[4] = 4;
+    b[8] = 2;
+    for (i, x) in [-3.0_f64, 3., -3., -1., 1., -1.].into_iter().enumerate() {
+        b[28 + 16 * i..36 + 16 * i].copy_from_slice(&x.to_le_bytes());
+    }
+    for (i, j) in [1, 2, 4, 5].into_iter().enumerate() {
+        let at = data + 16 * (i + 1);
+        b[at] = j;
+        b[at + 4] = j + 1;
+        b[at + 8..at + 16].copy_from_slice(&std::f64::consts::PI.to_le_bytes());
+    }
+    b[ends + 4] = 3;
+    b[ends + 8] = 6;
+    let (p, _) = slab_contour(Data(&b), 0).unwrap();
+    let lines = serde_json::from_value::<Vec<openarchistudio_core::sketch::SketchLine>>(p["sketch"].clone()).unwrap();
+    let region = openarchistudio_core::sketch::solve_one(&lines).unwrap();
+    assert_eq!(region.holes.len(), 1);
+    assert!((region.area() - 8e6 * std::f64::consts::PI).abs() < 1e5);
+    b[ends + 4] = 2;
+    assert!(slab_contour(Data(&b), 0).is_err());
+    b[0] = 3;
+    b[4] = 0;
+    b[8] = 1;
+    b[28 + 16 * 3..28 + 16 * 3 + 8].fill(0);
+    b[28 + 16 * 3 + 4] = 3;
+    assert!(slab_contour(Data(&b), 0).is_err());
+}
+
+#[test]
+fn slab_vertices_keep_submillimetre_edges_but_refuse_a_crossing() {
+    use openarchistudio_core::{geom::P2, sketch};
+    let mut ring = [P2(0., 0.), P2(0.25, 0.), P2(800., 20.), P2(800., 500.), P2(0., 500.)];
+    let lines = sketch::lines_of(&ring, &[]);
+    assert!(sketch::solve_one(&lines).is_err());
+    let region = slab_vertices(&json!(lines)).unwrap();
+    assert_eq!(region.outer.len(), ring.len());
+    assert!(region.outer.contains(&ring[1]));
+    ring.swap(2, 3);
+    assert!(slab_vertices(&json!(sketch::lines_of(&ring, &[]))).is_none());
 }
 
 /// A storey lower than the default cut height would show the walls of the storey over it as cut, and its own as uncut. Only a
@@ -1248,12 +1313,13 @@ impl<'a> Project<'a> {
                 (self.base(v, shift + 187)?, vec![thickness])
             }
             ("multi-roof", _) => {
-                let roof = roofs::read_multi(v, &mut p, &mut finishes, |reason| self.report.partial(id, reason))?;
+                let roof = roofs::read_multi(v, layout, &mut p, &mut finishes, |reason| self.report.partial(id, reason))?;
                 (self.base(v, roof.material_at)?, vec![roof.thickness])
             }
             ("roof", _) => {
-                let plane = roofs::read(v, &mut p, &mut finishes)?;
-                let base = self.base(v, plane.material_at)?;
+                let plane = roofs::read(v, layout, &mut p, &mut finishes)?;
+                let base =
+                    if layout == Some(earlier::Layout::Indexed) { v.short(plane.material_at)? } else { self.base(v, plane.material_at)? };
                 roof_shape = plane.shape;
                 let detail = if roof_shape.is_some() {
                     "roof pitch represented by editable vertex heights, plumb thickness and vertical end cuts"
@@ -1419,7 +1485,18 @@ impl<'a> Project<'a> {
             self.types.insert(what, name.clone());
         }
         p["type"] = json!(name);
-        let reply = construct(&mut self.session, kind, &p)?;
+        let reply = match construct(&mut self.session, kind, &p) {
+            Err(error) if kind == "floor" && p.get("sketch").is_some() => {
+                let Some(region) = slab_vertices(&p["sketch"]) else { return Err(error) };
+                p.as_object_mut().ok_or("floor profile")?.remove("sketch");
+                p["boundary"] = json!(region.outer);
+                p["openings"] = json!(region.holes);
+                let reply = construct(&mut self.session, kind, &p)?;
+                self.report.partial(id, "slab arcs represented by chords at the original contour precision");
+                reply
+            }
+            other => other?,
+        };
         if let Some(shape) = roof_shape {
             roofs::identify_shaped(&mut self.session, &reply, id, shape)?;
         } else {

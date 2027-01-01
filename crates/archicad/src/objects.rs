@@ -28,6 +28,7 @@ pub(super) fn bounds_record(v: Data<'_>, x: f64, y: f64) -> Result<[f64; 4]> {
     Ok([l, r, b, t])
 }
 fn anchor_id(part: Data<'_>, w: f64) -> Result<(Id, Id, bool)> {
+    require(part.id(0)? != rof::EARLIER_PART, "unknown earlier part revision")?;
     Ok((part.id(51)?, part.id(67)?, w.abs() < 1e-8))
 }
 fn anchors(db: &Records) -> Anchors {
@@ -327,7 +328,7 @@ impl Project<'_> {
             let [x, y, a, z, w, mut d] =
                 [v.number(at)?, v.number(at + 8)?, v.number(at + 16)?, v.number(at + 24)?, v.number(at + 32)?, v.number(at + 40)?];
             let [l, r, b, t] = if db.many(v, "bounds").is_empty() {
-                let previous = known.get_or_init(|| anchors(db)).get(&anchor_id(db.get(part), w)?);
+                let previous = anchor_id(db.get(part), w).ok().and_then(|key| known.get_or_init(|| anchors(db)).get(&key));
                 let [u, j] = match previous {
                     Some(anchor) => *anchor,
                     None => input_anchor(&p, w, d),

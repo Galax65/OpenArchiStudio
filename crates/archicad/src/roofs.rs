@@ -1,6 +1,7 @@
 //! A single-plane roof is clipped to its polygon. Its pivot line fixes
 //! the plane even when the polygon has no edge along that line.
 //! A multi-plane roof has a bearing line and pitch for each edge.
+use super::earlier::Layout;
 use super::{Data, Id, Result, Session, identify_checked, require, round};
 use openarchistudio_core::{
     geom::{self, P2},
@@ -61,19 +62,37 @@ fn eave(boundary: &[P2], rise: P2) -> Option<usize> {
     edge
 }
 
-fn start(v: Data<'_>) -> Result<usize> {
-    let len = v.int(122)?;
+fn start(v: Data<'_>, layout: Option<Layout>) -> Result<usize> {
+    let name = match layout {
+        None => 122,
+        Some(Layout::Wide) => {
+            Layout::Wide.header(v, 61)?;
+            136
+        }
+        Some(Layout::Indexed) => {
+            Layout::Indexed.header(v, 65)?;
+            130
+        }
+        Some(Layout::Short) => return Err("unsupported roof revision".into()),
+    };
+    let len = v.int(name)?;
     require(len <= 65536, "roof id length")?;
-    Ok(126 + 2 * len)
+    Ok(name + 4 + 2 * len)
 }
 
 // A disabled override retains its last surface index. Leave that face
 // unpainted so subsequent edits to the construction still reach it.
-fn surfaces(v: Data<'_>, at: usize) -> Result<Vec<(&'static str, usize)>> {
+fn surfaces(v: Data<'_>, at: usize, layout: Option<Layout>) -> Result<Vec<(&'static str, usize)>> {
     let mut finishes = Vec::new();
-    for (face, field) in [("top", at + 14), ("bottom", at + 23)] {
-        if v.byte(field - 3)? == 1 {
-            finishes.push((face, v.int(field)?));
+    let (stride, index) = match layout {
+        Some(Layout::Indexed) => (5, 1),
+        Some(Layout::Wide) => (7, 1),
+        _ => (9, 3),
+    };
+    for (face, flag) in [("top", at + 11), ("bottom", at + 11 + stride)] {
+        if v.byte(flag)? == 1 {
+            let field = flag + index;
+            finishes.push((face, if layout == Some(Layout::Indexed) { v.short(field)? } else { v.int(field)? }));
         }
     }
     Ok(finishes)
@@ -81,40 +100,49 @@ fn surfaces(v: Data<'_>, at: usize) -> Result<Vec<(&'static str, usize)>> {
 
 pub(super) fn read_multi(
     v: Data<'_>,
+    layout: Option<Layout>,
     p: &mut Value,
     finishes: &mut Vec<(&'static str, usize)>,
     mut partial: impl FnMut(&str),
 ) -> Result<Plane> {
-    let at = start(v)?;
-    require(v.int(at + 250)? == 5 && v.int(at + 258)? == 1, "multi-roof contour")?;
-    let pts = (0..5).map(|i| v.point::<2>(at + 278 + i * 16)).collect::<Result<Vec<_>>>()?;
+    let at = start(v, layout)?;
+    // Wide records have shorter surface fields, including every repeated
+    // override on a slope. The polygon and pivot themselves are unchanged.
+    let (trim, stride, depth) = match layout {
+        Some(Layout::Wide) => (4, 648, 29),
+        None => (0, 712, 33),
+        _ => return Err("unsupported multi-roof revision".into()),
+    };
+    let body = at - trim;
+    require(v.int(body + 250)? == 5 && v.int(body + 254)? == 0 && v.int(body + 258)? == 1, "multi-roof contour")?;
+    let pts = (0..5).map(|i| v.point::<2>(body + 278 + i * 16)).collect::<Result<Vec<_>>>()?;
     require(pts[0] == pts[4], "open roof contour")?;
-    let common = surfaces(v, at)?;
+    let common = surfaces(v, at, layout)?;
     let mut distinct = false;
     let mut gables = Vec::new();
     let mut slopes = [0.; 4];
     let mut offsets = [0.; 4];
     let mut pitch = None;
     for (i, slope) in slopes.iter_mut().enumerate() {
-        let edge = at + 486 + 712 * i;
+        let edge = body + 486 + stride * i;
         require(v.short(edge - 2)? == 5, "multi-roof edge block")?;
         let angle = v.number(edge)?;
-        offsets[i] = v.mm(edge + 33)?;
+        offsets[i] = v.mm(edge + depth)?;
         if (angle - 90.).abs() < 1e-6 {
             gables.push(i);
         } else {
             require(angle > 0. && angle < 90., "unsupported roof pitch")?;
             *slope = angle;
             pitch = Some(angle);
-            distinct |= surfaces(v, edge)? != common;
+            distinct |= surfaces(v, edge, layout)? != common;
         }
     }
     p["boundary"] = json!(pts[..4]);
-    p["offset"] = json!(v.mm(at + 200)?);
+    p["offset"] = json!(v.mm(body + 200)?);
     p["slope"] = json!(pitch.ok_or("missing pitched roof edge")?);
     p["slopes"] = json!(slopes);
     p["gables"] = json!(gables);
-    match super::eave_loop(v, at + 511 + 712 * slopes.len(), &pts[..4], &offsets) {
+    match super::eave_loop(v, body + 511 + stride * slopes.len(), &pts[..4], &offsets) {
         Ok(rim) => {
             p["boundary"] = json!(rim);
             p["pivot_offsets"] = json!(offsets);
@@ -125,32 +153,38 @@ pub(super) fn read_multi(
         partial("individual slope surfaces differ from the roof's top or bottom finish");
     }
     finishes.extend(common);
-    Ok(Plane { material_at: at + 49, thickness: v.mm(at + 1)?, shape: None })
+    Ok(Plane { material_at: body + 49, thickness: v.mm(at + 1)?, shape: None })
 }
 
-pub(super) fn read(v: Data<'_>, p: &mut Value, finishes: &mut Vec<(&'static str, usize)>) -> Result<Plane> {
-    let at = start(v)?;
+pub(super) fn read(v: Data<'_>, layout: Option<Layout>, p: &mut Value, finishes: &mut Vec<(&'static str, usize)>) -> Result<Plane> {
+    let at = start(v, layout)?;
+    let (material_at, body) = match layout {
+        Some(Layout::Indexed) => (at + 33, at - 32),
+        Some(Layout::Wide) => (at + 45, at - 4),
+        _ => (at + 49, at),
+    };
     let thickness = v.mm(at + 1)?;
-    let offset = v.mm(at + 200)?;
-    let pitch = v.number(at + 209)?;
-    require(thickness > 0. && (0.0..=MAX_SLOPE).contains(&pitch), "roof thickness or pitch")?;
-    let origin = point(v, at + 217)?;
-    let axis = point(v, at + 233)? - origin;
+    let offset = v.mm(body + 200)?;
+    let signed = v.number(body + 209)?;
+    let pitch = signed.abs();
+    require(thickness > 0. && pitch <= MAX_SLOPE, "roof thickness or pitch")?;
+    let origin = point(v, body + 217)?;
+    let axis = point(v, body + 233)? - origin;
     require(axis.length() > 0.001, "roof axis length")?;
-    let side = match v.short(at + 249)? {
+    let side = match v.short(body + 249)? {
         1 => 1.,
         0xffff => -1.,
         _ => return Err("PLN: roof axis side".into()),
     };
-    let rise = axis.unit().perp() * side;
+    let rise = axis.unit().perp() * (side * signed.signum());
     let run = |q: P2| (q - origin).dot(rise);
-    let rings = contours(Data(v.bytes(at + 259, v.int(at + 255)?)?))?;
+    let rings = contours(Data(v.bytes(body + 259, v.int(body + 255)?)?))?;
     let boundary = &rings[0];
     p["boundary"] = json!(boundary);
     p["offset"] = json!(offset);
     p["slope"] = json!(pitch);
-    finishes.extend(surfaces(v, at)?);
-    let mut plane = Plane { material_at: at + 49, thickness, shape: None };
+    finishes.extend(surfaces(v, at, layout)?);
+    let mut plane = Plane { material_at, thickness, shape: None };
     if pitch == 0. {
         p["courtyards"] = json!(rings[1..]);
     } else if let Some(i) = eave(boundary, rise) {
@@ -267,7 +301,7 @@ mod tests {
             }
             let mut finishes = Vec::new();
             let mut p = json!({});
-            let roof = read_multi(Data(&b), &mut p, &mut finishes, |reason| panic!("{reason}")).unwrap();
+            let roof = read_multi(Data(&b), None, &mut p, &mut finishes, |reason| panic!("{reason}")).unwrap();
             assert_eq!(finishes, expected);
             assert_eq!(roof.thickness, 180.);
             assert_eq!(Data(&b).int(roof.material_at).unwrap(), 89);
@@ -277,7 +311,7 @@ mod tests {
         b[START + 486 + 11] = 1;
         let mut partial = Vec::new();
         let mut finishes = Vec::new();
-        read_multi(Data(&b), &mut json!({}), &mut finishes, |reason| partial.push(reason.to_owned())).unwrap();
+        read_multi(Data(&b), None, &mut json!({}), &mut finishes, |reason| partial.push(reason.to_owned())).unwrap();
         assert!(finishes.is_empty());
         assert_eq!(partial.len(), 1);
     }
@@ -290,7 +324,7 @@ mod tests {
         for (bytes, sign) in [(record(&[&rectangle], 1), 1.), (record(&[&triangle, &hole], -1), -1.)] {
             let mut session = Session::new();
             let mut p = json!({});
-            let plane = read(Data(&bytes), &mut p, &mut Vec::new()).unwrap();
+            let plane = read(Data(&bytes), None, &mut p, &mut Vec::new()).unwrap();
             let reply = construct(&mut session, "roof", &p).unwrap();
             let source = 0xb0511d2e05ea4967a58fe83d1a31b0ed;
             if let Some(shape) = plane.shape {
@@ -323,9 +357,35 @@ mod tests {
     }
 
     #[test]
+    fn signed_pitch_uses_the_same_plane_in_indexed_and_wide_records() {
+        let ring = [[0., -1.], [0., 2.], [4., 2.], [4., -1.]];
+        let mut reference = json!({});
+        read(Data(&record(&[&ring], -1)), None, &mut reference, &mut Vec::new()).unwrap();
+        for (layout, name, revision, trim, material) in [(Layout::Indexed, 130, 65, 32, 33), (Layout::Wide, 136, 61, 4, 45)] {
+            let source = record(&[&ring], 1);
+            let at = name + 4;
+            let mut b = vec![0; at + 200 - trim];
+            b[revision] = if layout == Layout::Indexed { 129 } else { 130 };
+            b[revision + 2] = 3;
+            real(&mut b, at + 1, 0.2);
+            b[at + material] = 7;
+            b[at + 11] = 1;
+            b[at + 12] = 21;
+            b.extend_from_slice(&source[START + 200..]);
+            real(&mut b, at + 209 - trim, -45.);
+            let mut p = json!({});
+            let mut finishes = Vec::new();
+            let plane = read(Data(&b), Some(layout), &mut p, &mut finishes).unwrap();
+            assert_eq!(plane.material_at, at + material);
+            assert_eq!(finishes, [("top", 21)]);
+            assert_eq!(p, reference);
+        }
+    }
+
+    #[test]
     fn single_plane_roof_refuses_ambiguous_axes_and_broken_contours() {
         let valid = record(&[&[[0., 0.], [1., 0.], [0., 1.]]], 1);
-        let bad = |b: &[u8]| read(Data(b), &mut json!({}), &mut Vec::new()).is_err();
+        let bad = |b: &[u8]| read(Data(b), None, &mut json!({}), &mut Vec::new()).is_err();
         assert!(bad(&valid[..valid.len() - 1]));
         for field in [START + 249, POLYGON + 35, POLYGON + 63 + 4 * 16 + 4] {
             let mut b = valid.clone();

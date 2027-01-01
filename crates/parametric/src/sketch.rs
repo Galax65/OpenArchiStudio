@@ -410,7 +410,7 @@ pub fn solve(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
 /// An ordered, already closed profile needs no interactive snap. In particular
 /// short chords of a circular fillet are distinct even below a millimetre.
 /// Keep all range, crossing, nesting, area and work limits of the sketch solver.
-pub(crate) fn solve_contours(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
+pub fn solve_contours(lines: &[SketchLine]) -> Result<Profile, Vec<Problem>> {
     closed_profile(lines, false)
 }
 

@@ -87,6 +87,19 @@ impl SteppedReveal {
     }
 }
 
+// The width, frame flags, identifier and station move as a unit in the
+// wide layout. The library and polygonal wall must use the same fields.
+pub(super) fn fields<'a>(db: &Records, v: Data<'a>) -> Result<Data<'a>> {
+    match earlier::Layout::read(db) {
+        None => Ok(v),
+        Some(earlier::Layout::Wide) => {
+            earlier::Layout::Wide.header(v, 57)?;
+            Ok(Data(&v.0[14..]))
+        }
+        _ => Err("unsupported library opening layout".into()),
+    }
+}
+
 /// The station along the host follows the opening's variable-length
 /// UTF-16 element ID and 24 bytes of attributes. All placement fields,
 /// including the reveal and the height datum, move with that ID.
@@ -101,7 +114,10 @@ pub(super) fn station_at(v: Data<'_>) -> Result<usize> {
 /// A zero storey-relative height is meaningful. The XY insertion and
 /// normal for a polygonal host precede the sill in the same record.
 pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<(f64, Option<f64>)> {
-    let at = station_at(v)?;
+    sill_at(v, station_at(v)?, floor, host_floor)
+}
+
+fn sill_at(v: Data<'_>, at: usize, floor: f64, host_floor: f64) -> Result<(f64, Option<f64>)> {
     let z = v.mm(at + 40)?;
     match v.byte(at + 89)? {
         0 => Ok((z, None)),
@@ -111,8 +127,8 @@ pub(super) fn sill(v: Data<'_>, floor: f64, host_floor: f64) -> Result<(f64, Opt
 }
 
 /// The database link identifies the reference storey. A wall may begin on a different one.
-fn place_sill(item: &mut Value, v: Data<'_>, datum: &Level, base: f64) -> Result<f64> {
-    let (relative, anchor) = sill(v, datum.elevation, base)?;
+fn place_sill(item: &mut Value, v: Data<'_>, at: usize, datum: &Level, base: f64) -> Result<f64> {
+    let (relative, anchor) = sill_at(v, at, datum.elevation, base)?;
     item["sill"] = json!(relative);
     if let Some(offset) = anchor {
         item["sill_anchor"] = json!({"level":native_guid(datum.source),"offset":offset});
@@ -127,17 +143,17 @@ fn sill_anchor_uses_the_linked_storey_even_at_zero_offset() {
     let mut item = json!({});
     bytes[207] = 6;
     bytes[336] = 2;
-    assert_eq!(place_sill(&mut item, Data(&bytes), &datum, 5100.).unwrap(), -500.);
+    assert_eq!(place_sill(&mut item, Data(&bytes), 247, &datum, 5100.).unwrap(), -500.);
     assert_eq!(item["sill_anchor"], json!({"level":native_guid(43),"offset":0.0}));
     bytes[287..295].copy_from_slice(&0.375f64.to_le_bytes());
-    assert_eq!(place_sill(&mut item, Data(&bytes), &datum, 5100.).unwrap(), -125.);
+    assert_eq!(place_sill(&mut item, Data(&bytes), 247, &datum, 5100.).unwrap(), -125.);
     assert_eq!(item["sill_anchor"]["offset"], 375.);
     let mut relative = json!({});
     bytes[336] = 0;
-    assert_eq!(place_sill(&mut relative, Data(&bytes), &datum, 5100.).unwrap(), 375.);
+    assert_eq!(place_sill(&mut relative, Data(&bytes), 247, &datum, 5100.).unwrap(), 375.);
     assert!(relative.get("sill_anchor").is_none());
     bytes[336] = 1;
-    assert!(place_sill(&mut relative, Data(&bytes), &datum, 5100.).is_err());
+    assert!(place_sill(&mut relative, Data(&bytes), 247, &datum, 5100.).is_err());
 }
 
 #[test]
@@ -156,7 +172,7 @@ fn opening_station_and_sill_follow_the_utf16_element_id() {
         let v = Data(&bytes);
         let mut item = json!({});
         assert_eq!(v.mm(station_at(v).unwrap()).unwrap(), 2375.);
-        assert_eq!(place_sill(&mut item, v, &datum, 3760.).unwrap(), -85.);
+        assert_eq!(place_sill(&mut item, v, station_at(v).unwrap(), &datum, 3760.).unwrap(), -85.);
         assert_eq!(item["sill_anchor"], json!({"level":native_guid(53),"offset":-125.}));
         bytes.pop();
         assert!(sill(Data(&bytes), datum.elevation, 3760.).is_err());
@@ -228,11 +244,26 @@ fn opening_symbol_pens_take_precedence_over_a_frame_hint() {
 
 impl Project<'_> {
     pub(super) fn opening(&mut self, id: Id, v: Data<'_>, kind: &str, floor: i32) -> Result<()> {
-        let p = Params::load(self.db, self.db.link(v, "part")?, kind)?;
+        let earlier = earlier::Layout::read(self.db);
+        let (size, at) = match earlier {
+            Some(layout) => layout.opening(v)?,
+            None => (123, station_at(v)?),
+        };
+        // Earlier files can lack a single resolved library part. Keep
+        // their measured host opening even without a parameter table.
+        let part = self.db.link(v, "part");
+        let params = part.clone().and_then(|id| Params::load(self.db, id, kind));
+        let p = match params {
+            Ok(p) => p,
+            Err(why) if earlier.is_some() => {
+                self.report.partial(id, &why);
+                Params::default()
+            }
+            Err(why) => return Err(why),
+        };
         let wall_id = self.db.link(v, "wall")?;
         let host = self.walls.get(&wall_id).ok_or("missing host wall")?;
-        let [width, height] = v.point(123)?;
-        let at = station_at(v)?;
+        let [width, height] = v.point(size)?;
         let offset = if let Some(&station) = host.offsets.get(&id) {
             station
         } else if host.reversed {
@@ -245,10 +276,11 @@ impl Project<'_> {
         let level = &self.levels[&host.level];
         let mut item = json!({"wall":host.id,"offset":offset,"level":native_guid(level.source)});
         let mut dims = json!({"Width":width,"Height":height});
-        let z = place_sill(&mut item, v, &self.levels[&floor], level.elevation + host.base_offset)?;
+        let z = place_sill(&mut item, v, at, &self.levels[&floor], level.elevation + host.base_offset)?;
         if window {
             dims["Sill Height"] = json!(z);
-        } else if v.byte(118)? != 0 {
+        }
+        if (!window || earlier.is_some()) && v.byte(size - 5)? != 0 {
             item["flip_hand"] = json!(true);
         }
         // A library's opening lines may have a separate, very fine pen.
@@ -258,10 +290,12 @@ impl Project<'_> {
         let model = &self.session.model;
         let thickness = model.opening_depth_at(model.wall(native_guid(wall_id)).ok_or("missing host wall")?, offset);
         let attributes = super::library_objects::Attributes { surfaces: &self.surfaces, lines: &self.line_types, fills: &self.fill_names };
-        if let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &attributes) {
-            item["flip_hand"] = json!(v.byte(118)? != 0);
+        if let Ok(fields) = fields(self.db, v)
+            && let Some(taken) = self.library.take_opening(id, [width, height, z], thickness, measured(&p), &attributes)
+        {
+            item["flip_hand"] = json!(fields.byte(118)? != 0);
             let definition = self.library.definition(taken.definition);
-            item["flip_facing"] = json!(library_facing(v, host.reversed, definition)?);
+            item["flip_facing"] = json!(library_facing(fields, host.reversed, definition)?);
             self.session.model_mut().project_layers.symbols.insert(native_guid(id), library_symbol(definition, pen));
             let part = library::main_guid(self.db.one(v, "part")?);
             let command = if window { "window" } else { "door" };
@@ -271,7 +305,7 @@ impl Project<'_> {
         }
         let mut s = Shape { dims: dims.clone(), ..Shape::default() };
         if is_niche(&p) {
-            item["flip_facing"] = json!((v.byte(119)? == 0) ^ host.reversed);
+            item["flip_facing"] = json!((v.byte(size - 4)? == 0) ^ host.reversed);
         }
         // The cut-only door symbol uses its whole nominal opening. The window
         // or a niche may instead have a partial cut on this storey.
@@ -284,7 +318,7 @@ impl Project<'_> {
         let result = if let Some(label) = opening_cut(&mut s, &p, height, width) {
             Ok(label)
         } else {
-            let from_back = v.byte(119)? == v.byte(120)?;
+            let from_back = v.byte(size - 4)? == v.byte(size - 3)?;
             s.dims[if from_back { "BackReveal" } else { "Reveal" }] = json!(v.mm(at + 48)?);
             self.panels(&mut s, p, window, width, height)
         };
@@ -300,10 +334,10 @@ impl Project<'_> {
         // Only the frame follows the seating depth. A shaped opening
         // cuts across the host even when the frame stands outside it.
         if s.dims.get("Depth").is_some() && s.dims.get(PANEL).is_some() {
-            item["flip_facing"] = json!((v.byte(119)? != 0) ^ host.reversed);
+            item["flip_facing"] = json!((v.byte(size - 4)? != 0) ^ host.reversed);
         }
         s.finish_panes(if window { PANEL } else { "Glazing" });
-        s.source = library::main_guid(self.db.one(v, "part")?);
+        s.source = part.ok().and_then(|part| library::main_guid(self.db.get(part)));
         self.report.partial(id, "reconstructed opening");
         self.objects.register(kind, &name, s, Some((id, item)));
         Ok(())

@@ -276,6 +276,10 @@ fn payload(
     Ok(Some(out))
 }
 
+// The earlier placement descriptor links to parameter sets, but does
+// not establish the later library identity at offsets 51 and 67.
+pub(super) const EARLIER_PART: Id = 0x517528e9625eb742a364e6cbbd577440;
+
 pub(super) fn role(id: Id) -> Option<&'static str> {
     Some(match id {
         0x0f4a4e6b52bc234ab0a211ab07918e26 => "fill-definition",
@@ -423,7 +427,7 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0x2c9a6ee2c3664a43974d2f92f7ff5cd5 => "stair-slab",
         0xf1312736815df449b6a196fb6801128b => "stair-plate",
         0xbe1d4f9e62936f459b2f6abb72028bbc => "marker",
-        0x3da3fc2b38bde349bf6d52ac8b850b9f => "part",
+        EARLIER_PART | 0x3da3fc2b38bde349bf6d52ac8b850b9f => "part",
         0xdd231e04ca9f534a96338865f82a3a40 => "master",
         0x3cafac32b8269345926cf81a205550ba => "layout",
         0x4d243b8ca4a5d645b917ce005c1c6161 => "drawref",
@@ -1391,6 +1395,57 @@ fn composite_wall_links_its_top_and_passes_the_same_section_to_the_door() {
     let edited = project.session.model.wall(guid).unwrap();
     assert_eq!(openarchistudio_core::walls::profile::top_at(edited, 3000.), Some(2700.));
     assert_eq!((edited.height, edited.top_level), (3050., Some(super::native_guid(key(4)))));
+}
+
+#[test]
+fn earlier_parts_read_short_tables_without_claiming_a_library_revision() {
+    let mut db = Records::default();
+    let inputs = Id::from_be_bytes([12; 16]);
+    let mut part = EARLIER_PART.to_be_bytes().to_vec();
+    part.extend([9; 80]);
+    part.extend(inputs.to_be_bytes());
+    assert_eq!(role(EARLIER_PART), Some("part"));
+    db.objects.insert(1, ("part", part));
+    db.groups.entry("current-inputs").or_default().push(inputs);
+    let mut table = vec![0; 54 + 16 + 72];
+    table[41] = 2;
+    table[43] = 3;
+    table[50] = 1;
+    table[54] = 1;
+    table[70] = 2;
+    table[94] = b'A';
+    table[86..94].copy_from_slice(&0.85_f64.to_le_bytes());
+    db.objects.insert(inputs, ("current-inputs", table));
+    assert_eq!(super::library::main_guid(db.get(1)), None);
+    assert_eq!(super::Params::load(&db, 1, "door").unwrap().get("a"), 850.);
+    db.objects.get_mut(&inputs).unwrap().1[50] = 2;
+    assert!(super::Params::table(&db, 1).is_none());
+}
+
+#[test]
+fn wide_openings_share_the_library_dimensions_and_reveal() {
+    let mut db = Records::default();
+    let mut storeys = vec![0; 52];
+    storeys[50..52].copy_from_slice(&257u16.to_le_bytes());
+    let mut story = vec![0; 55];
+    story[49] = 7;
+    story[53] = 130;
+    let mut door = vec![0; 360];
+    door[57] = 130;
+    door[59] = 3;
+    door[137..145].copy_from_slice(&1.25_f64.to_le_bytes());
+    door[145..153].copy_from_slice(&2.25_f64.to_le_bytes());
+    door[221] = 3;
+    door[303..311].copy_from_slice(&0.125_f64.to_le_bytes());
+    for (id, kind, bytes) in [(1, "storeys", storeys), (2, "story", story), (3, "door", door), (4, "part", Vec::new())] {
+        db.groups.entry(kind).or_default().push(id);
+        db.objects.insert(id, (kind, bytes));
+    }
+    let mut hosts = super::library::HostIndex::read(&db, &|| false).unwrap();
+    let data = hosts.placed(&db, 3, 4, "door");
+    assert_eq!(data["width_mm"], 1250.);
+    assert_eq!(data["height_mm"], 2250.);
+    assert_eq!(data["reveal_mm"], 125.);
 }
 
 #[test]

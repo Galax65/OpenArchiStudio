@@ -1,7 +1,6 @@
 //! Earlier ROF records with individually sized storey rows. The revision
 //! belongs to the record, not the file extension or the installed application.
 use super::*;
-use object_definitions::Shape;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layout {
@@ -70,7 +69,7 @@ impl Layout {
         self != Self::Wide
     }
 
-    fn header(self, v: Data<'_>, at: usize) -> Result<()> {
+    pub(super) fn header(self, v: Data<'_>, at: usize) -> Result<()> {
         let revision = match self {
             Self::Short => 3,
             Self::Indexed => 129,
@@ -159,7 +158,7 @@ impl Layout {
         Some(Data(v.0.get(at - 129..)?))
     }
 
-    fn opening(self, v: Data<'_>) -> Result<(usize, usize)> {
+    pub fn opening(self, v: Data<'_>) -> Result<(usize, usize)> {
         if self == Self::Wide {
             self.header(v, 57)?;
             return Ok((137, after_name(v, 221)? + 24));
@@ -239,31 +238,6 @@ impl Project<'_> {
         Ok(())
     }
 
-    fn earlier_opening(&mut self, layout: Layout, kind: &str, id: Id, floor: i32) -> Result<()> {
-        let v = self.db.get(id);
-        let host = self.walls.get(&self.db.link(v, "wall")?).ok_or("missing host wall")?;
-        let (size, station) = layout.opening(v)?;
-        let [width, height] = v.point(size)?;
-        let offset = v.mm(station)?;
-        let offset = if host.reversed { host.length - offset } else { offset };
-        let level = &self.levels[&host.level];
-        let mut sill = v.mm(station + 40)?;
-        if v.byte(station + 89)? == 2 {
-            sill = round(sill + self.levels[&floor].elevation - level.elevation - host.base_offset);
-        }
-        require(width > 0. && height > 0. && (0.0..=host.length).contains(&offset), "opening placement")?;
-        let item = json!({"wall":host.id,"level":native_guid(level.source),"offset":offset,"sill":sill,"flip_hand":v.byte(size-5)?!=0});
-        let mut shape = Shape { dims: json!({"Width":width,"Height":height}), ..Shape::default() };
-        if kind == "window" {
-            shape.dims["Sill Height"] = json!(sill);
-        }
-        shape.block(["-Width / 2", "Width / 2"], ["0", "Height"], ["-Wall Thickness / 2", "Wall Thickness / 2"], "");
-        self.objects.register(kind, if kind == "window" { "Окно · Габарит" } else { "Дверь · Габарит" }, shape, Some((id, item)));
-        self.objects.proxies += 1;
-        self.report.partial(id, "opening dimensions without panels");
-        Ok(())
-    }
-
     pub(super) fn earlier_project(&mut self, layout: Layout) -> Result<()> {
         let db = self.db;
         // Wide records already went through the shared library, surface
@@ -275,7 +249,7 @@ impl Project<'_> {
             self.progress.phase(ui_msg!("Building object geometry"), parts.len() as u64, 15, 32);
             self.objects(parts)?;
         }
-        let kinds = ["wall", "floor", "window", "door"];
+        let kinds = ["wall", "floor", "roof", "multi-roof", "window", "door"];
         let total: usize = kinds.iter().map(|kind| db.ids(kind).len()).sum();
         self.progress.phase(ui_msg!("Building walls and slabs"), total as u64, if layout.short_indices() { 32 } else { 78 }, 87);
         let start = self.session.model.elements.len();
@@ -286,7 +260,7 @@ impl Project<'_> {
                 let mut place = || -> Result<()> {
                     let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
                     match kind {
-                        "door" | "window" => self.earlier_opening(layout, kind, id, floor),
+                        "door" | "window" => self.opening(id, v, kind, floor),
                         "wall" if layout == Layout::Wide => self.element(kind, id, Layout::wide_wall(v)?, floor),
                         _ => self.construct_element(kind, id, v, floor, Some(layout)),
                     }
@@ -299,9 +273,7 @@ impl Project<'_> {
         }
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         require(self.session.model.elements.len() > start, "no supported model elements in this revision")?;
-        for kind in
-            ["roof", "multi-roof", "column", "beam", "morph", "shell", "stair", "railing", "opening", "skylight", "dimension", "zone"]
-        {
+        for kind in ["column", "beam", "morph", "shell", "stair", "railing", "opening", "skylight", "dimension", "zone"] {
             if kind == "zone" && layout == Layout::Wide {
                 continue;
             }
