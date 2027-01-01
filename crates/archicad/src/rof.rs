@@ -338,6 +338,10 @@ pub(super) fn role(id: Id) -> Option<&'static str> {
         0xf2ee769dcfa7b243b09b6d83d9607baa => "master-node",
         0x77c780f02e1ddf4091b4c6169b14e516 => "navigator-data",
         0xb6524e7ff2b9c541866844dc0c515ad9 => "shell",
+        0x17c853c655a84644aef424efb46271aa => "curtain-wall",
+        0x42a7e656f989084aa470434d1d202db9 => "curtain-segment",
+        0xbd19ff350a0a374289b8536f4b5d0d75 => "curtain-frame",
+        0x3d2db16730c3d1408c43887d5c5e2b01 => "curtain-panel",
         0x79aa46679874ea4bbad8191cdad31d05 => "opening",
         0x6ef0a954293e304888803cf85eb0ad27 => "skylight",
         0xbae7ba61e451214c83c91d52c0d9c3b9 => "wall-frame",
@@ -510,6 +514,34 @@ impl Records {
     pub fn is(&self, id: Id, kind: &str) -> bool {
         self.objects.get(&id).is_some_and(|r| r.0 == kind)
     }
+    #[cfg(test)]
+    pub(super) fn add(&mut self, id: Id, kind: &'static str, bytes: Vec<u8>) {
+        self.groups.entry(kind).or_default().push(id);
+        self.objects.insert(id, (kind, bytes));
+    }
+    /// One storey, and the id of its database, which its elements name.
+    #[cfg(test)]
+    pub(super) fn ground(&mut self) -> Id {
+        let text = |at: usize, rest: &[u8]| {
+            let mut b = vec![0; at];
+            b.extend(6_u32.to_le_bytes());
+            b.extend("Ground".encode_utf16().flat_map(u16::to_le_bytes));
+            b.extend(rest);
+            b
+        };
+        let [database, story, storeys] = [200, 201, 202].map(|n| Id::from_be_bytes([n; 16]));
+        self.add(database, "database", text(49, &[]));
+        self.add(story, "story", text(64, &database.to_be_bytes()));
+        self.add(storeys, "storeys", text(62, &[0; 5]));
+        database
+    }
+    #[cfg(test)]
+    pub(super) fn replace(&mut self, id: Id, bytes: Vec<u8>) {
+        if let Some(record) = self.objects.get_mut(&id) {
+            record.1 = bytes;
+        }
+    }
+
     fn links<'a>(&'a self, v: Data<'a>, kind: &'a str) -> impl Iterator<Item = Id> + 'a {
         self.groups.get(kind).into_iter().flat_map(move |group| {
             v.0.windows(16).filter_map(move |s| {
@@ -1612,7 +1644,7 @@ fn element_fields(kind: &str, data: &mut Vec<u8>) -> Result<()> {
         "witness" => (51, 6, 6, false),
         "line" => (53, 7, 7, false),
         "beamseg" | "colseg" => (45, 7, 5, true),
-        "wall" | "morph" | "railing" => (47, 6, 6, true),
+        "wall" | "morph" | "railing" | "curtain-wall" => (47, 6, 6, true),
         "column" => (49, 7, 5, true),
         "floor" | "stair" | "opening" => (51, 6, 6, true),
         "beam" => (53, 7, 5, true),

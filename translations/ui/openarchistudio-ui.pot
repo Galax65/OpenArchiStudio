@@ -16980,6 +16980,7 @@ msgstr ""
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/objects/quick.rs
 #: crates/ui-egui/src/orbit/morphs.rs
+#: crates/ui-egui/src/orbit/placement.rs
 #: crates/ui-egui/src/underlay.rs
 msgid "Move"
 msgstr ""

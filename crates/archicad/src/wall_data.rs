@@ -278,7 +278,13 @@ pub(super) struct Composite {
     pub name: String,
     pub skins: Vec<Skin>,
     thickness: f64,
+    hosts: usize,
 }
+
+/// The elements a composite is offered to, a bit each (16 is a shell).
+const WALL: usize = 4;
+pub(super) const SLAB: usize = 8;
+pub(super) const ROOF: usize = 32;
 
 impl Composite {
     fn read(v: Data<'_>, at: usize, index: usize) -> Result<Self> {
@@ -288,29 +294,33 @@ impl Composite {
         require(
             !name.trim().is_empty()
                 && v.short(at)? == 1
-                && v.short(at + 6)? & 4 != 0
                 && thickness > 0.
                 && (1..=openarchistudio_core::model::MAX_LAYERS).contains(&count),
-            "wall composite header",
+            "composite header",
         )?;
         let mut skins = Vec::with_capacity(count);
         for i in 0..count {
             let pos = at + 45 + i * 23;
-            require(v.short(pos)? == 0x105 && v.int(pos + 2)? == 17 && v.short(pos + 6)? == 1, "wall skin header")?;
+            require(v.short(pos)? == 0x105 && v.int(pos + 2)? == 17 && v.short(pos + 6)? == 1, "composite skin header")?;
             let material = v.int(pos + 8)?;
             let thickness = v.mm(pos + 15)?;
-            require(material > 0 && thickness > 0., "wall skin")?;
+            require(material > 0 && thickness > 0., "composite skin")?;
             let function = match v.byte(pos + 14)? {
                 1 => "structure",
                 5 => "finish",
                 6 => "substrate",
-                _ => return Err("unsupported wall skin function".into()),
+                _ => return Err("unsupported composite skin function".into()),
             };
             skins.push(Skin { material, thickness, function });
         }
         let total: f64 = skins.iter().map(|s| s.thickness).sum();
-        require((total - thickness).abs() <= 0.001, "wall skin thicknesses")?;
-        Ok(Self { index, name, skins, thickness })
+        require((total - thickness).abs() <= 0.001, "composite skin thicknesses")?;
+        Ok(Self { index, name, skins, thickness, hosts: v.short(at + 6)? })
+    }
+
+    /// The material of the first load-bearing skin, or of the first one.
+    pub fn core(&self) -> usize {
+        self.skins.iter().find(|s| s.function == "structure").or(self.skins.first()).map_or(0, |s| s.material)
     }
 }
 
@@ -328,6 +338,22 @@ impl Composites {
             result.0.entry(index).and_modify(|slot| *slot = None).or_insert_with(|| Composite::read(v, at, index).ok());
         }
         result
+    }
+
+    fn find(&self, index: usize, host: usize, thickness: f64) -> Option<&Composite> {
+        let c = self.0.get(&index)?.as_ref()?;
+        (c.hosts & host != 0 && (c.thickness - thickness).abs() <= 0.001).then_some(c)
+    }
+
+    /// What a slab or a roof is built of. The building material at `at` is
+    /// followed by the kind of structure and the index of its composite; a
+    /// composite leaves there the last single material the element had.
+    pub fn of(&self, v: Data<'_>, at: usize, host: usize, thickness: f64) -> Result<Option<&Composite>> {
+        if v.short(at + 10)? != 2 {
+            return Ok(None);
+        }
+        let found = self.find(v.int(at + 14)?, host, thickness);
+        found.map(Some).ok_or_else(|| "composite missing, ambiguous or of another thickness: one material in its place".into())
     }
 }
 
@@ -373,11 +399,10 @@ impl<'a> Section<'a> {
         let (material, composite) = match structure {
             1 | 3 => (v.int(fields + 215)?, None),
             2 => {
-                let index = v.int(fields + 229)?;
-                let c = composites.0.get(&index).and_then(Option::as_ref).ok_or("missing or ambiguous wall composite")?;
-                require((c.thickness - thickness).abs() <= 0.001, "wall composite thickness")?;
-                let core = c.skins.iter().find(|s| s.function == "structure").unwrap_or(&c.skins[0]);
-                (core.material, Some(c))
+                let c = composites
+                    .find(v.int(fields + 229)?, WALL, thickness)
+                    .ok_or("wall composite missing, ambiguous or of another thickness")?;
+                (c.core(), Some(c))
             }
             _ => return Err("unsupported wall structure".into()),
         };
