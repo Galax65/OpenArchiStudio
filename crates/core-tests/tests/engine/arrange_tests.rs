@@ -94,6 +94,20 @@ fn distributing_keeps_the_ends_and_spaces_the_centres() {
 }
 
 #[test]
+fn distributing_on_a_rising_diagonal_keeps_both_pinned_ends() {
+    let mut s = Session::new();
+    let [middle, last, first] = [1200.0, 6000.0, 0.0].map(|x| column(&mut s, x, x));
+    run(&mut s, "pin", json!({"ids": [first, last]}));
+    for ids in [[middle, first, last], [last, first, middle]] {
+        let r = run(&mut s, "arrange", json!({"ids": ids, "distribute": "xy"}));
+        assert_eq!(r["moved"], json!([middle]));
+        assert!(near(at(&s, middle), P2(3000.0, 3000.0)));
+        run(&mut s, "undo", json!({}));
+        assert!(near(at(&s, middle), P2(1200.0, 1200.0)));
+    }
+}
+
+#[test]
 fn a_selection_group_goes_as_one() {
     let (mut s, [a, b, c, d]) = scattered();
     run(&mut s, "selection_groups", json!({"ids": [b, c], "action": "group"}));

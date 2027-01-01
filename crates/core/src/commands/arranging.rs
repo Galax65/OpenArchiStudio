@@ -172,13 +172,17 @@ fn units(m: &Model, screen: &Screen, ids: &[Id], ungrouped: bool) -> (Vec<Unit>,
     let every: Vec<Id> = of.values().flat_map(|ids| seen(ids)).collect();
     let found = boxes(m, screen, &every);
     let (mut made, mut skipped) = (Vec::new(), Vec::new());
-    for ids in of.into_values() {
+    for mut ids in of.into_values() {
+        ids.sort_unstable();
         let seen = seen(&ids);
         match Extent::of(seen.iter().filter_map(|id| found.get(id)).flat_map(|b| [b.0, b.1])) {
             Some(extent) => made.push(Unit { ids, seen, extent }),
             None => skipped.extend(ids),
         }
     }
+    // Keep the order of connected moves independent of randomly assigned group and element GUIDs.
+    made.sort_unstable_by_key(|unit| unit.ids[0]);
+    skipped.sort_unstable();
     (made, skipped)
 }
 
@@ -191,14 +195,18 @@ fn targets(how: Arrangement, units: &[Unit]) -> Vec<P2> {
         Arrangement::AlongY => |p| p.1,
         // From the top left to the bottom right.
         Arrangement::AlongXY => |p| p.0 - p.1,
-        Arrangement::Left => return vec![lo; units.len()],
-        Arrangement::Bottom => return vec![lo; units.len()],
+        Arrangement::Left | Arrangement::Bottom => return vec![lo; units.len()],
         Arrangement::Right | Arrangement::Top => return vec![hi; units.len()],
         Arrangement::CenterHorizontally | Arrangement::CenterVertically => return vec![mid; units.len()],
     };
     let centres: Vec<P2> = units.iter().map(|u| u.extent.middle()).collect();
     let mut order: Vec<usize> = (0..units.len()).collect();
-    order.sort_by(|a, b| along(centres[*a]).total_cmp(&along(centres[*b])));
+    // On a rising 45° line every centre has the same x - y. Break ties left to right,
+    // then top to bottom, leaving coincident centres in element order.
+    order.sort_by(|&a, &b| {
+        let (a, b) = (centres[a], centres[b]);
+        along(a).total_cmp(&along(b)).then_with(|| a.0.total_cmp(&b.0)).then_with(|| b.1.total_cmp(&a.1))
+    });
     let (Some(&first), Some(&last)) = (order.first(), order.last()) else { return Vec::new() };
     let mut out = centres.clone();
     let inner = order.len().saturating_sub(1);
