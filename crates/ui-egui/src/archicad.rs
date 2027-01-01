@@ -631,6 +631,7 @@ impl BimApp {
                 ui.close();
             }
             ui.separator();
+            self.arrange_menus(ui);
             egui::containers::menu::SubMenuButton::new(t(msg!("Grouping"))).ui(ui, |ui| self.grouping_menu(ui));
             let mut action = None;
             ui.add_enabled_ui(self.order_available(), |ui| {

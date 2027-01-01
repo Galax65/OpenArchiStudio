@@ -564,6 +564,15 @@ const UI_ACTIONS: &[(&str, &str, Category, ActionKind, &str)] = &[
     ("ui.view.projection", msg!("3D projection settings"), Category::View, ActionKind::Immediate, "3D projection settings"),
     ("ui.edit.elevate", msg!("Elevate selection"), Category::Edit, ActionKind::Immediate, "Elevate selection"),
     ("ui.edit.multiply", msg!("Multiply selection"), Category::Edit, ActionKind::Immediate, "Multiply selection"),
+    ("ui.edit.align_left", msg!("Align Left"), Category::Edit, ActionKind::Immediate, "Align Left"),
+    ("ui.edit.align_right", msg!("Align Right"), Category::Edit, ActionKind::Immediate, "Align Right"),
+    ("ui.edit.align_top", msg!("Align Top"), Category::Edit, ActionKind::Immediate, "Align Top"),
+    ("ui.edit.align_bottom", msg!("Align Bottom"), Category::Edit, ActionKind::Immediate, "Align Bottom"),
+    ("ui.edit.align_center_horizontally", msg!("Center Horizontally"), Category::Edit, ActionKind::Immediate, "Center Horizontally"),
+    ("ui.edit.align_center_vertically", msg!("Center Vertically"), Category::Edit, ActionKind::Immediate, "Center Vertically"),
+    ("ui.edit.distribute_x", msg!("Distribute Along X"), Category::Edit, ActionKind::Immediate, "Distribute Along X"),
+    ("ui.edit.distribute_y", msg!("Distribute Along Y"), Category::Edit, ActionKind::Immediate, "Distribute Along Y"),
+    ("ui.edit.distribute_xy", msg!("Distribute Along XY"), Category::Edit, ActionKind::Immediate, "Distribute Along XY"),
     ("ui.view.stories", msg!("Story settings"), Category::View, ActionKind::Immediate, "Story settings"),
     ("ui.view.fit_selection", msg!("Zoom to selection"), Category::View, ActionKind::Immediate, "Zoom to selection"),
     ("ui.view.underlay", msg!("Toggle trace reference"), Category::View, ActionKind::Immediate, "Toggle trace reference"),
@@ -2720,6 +2729,7 @@ impl BimApp {
                 };
                 true
             }
+            id if self.arrange_action(id) => true,
             "ui.edit.elevate" => {
                 self.ac_distribute(false);
                 true

@@ -163,6 +163,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod arranging;
+
 mod bars;
 
 mod carrier;
@@ -255,6 +257,7 @@ pub(crate) mod transfer;
 mod types;
 
 use adaptive::*;
+use arranging::*;
 pub use building::*;
 pub(crate) use definitions::*;
 pub use drawings::*;
@@ -3010,6 +3013,20 @@ pub static ALL: &[Command] = &[
          command, as a locked dimension keeps its length; refused when that can't hold with the other locks. Returns {aligned, \
          angle, by, line} (the picked line where it went), and the lock's id",
         align_element,
+    ),
+    edit(
+        "arrange",
+        ui_msg!("Align and Distribute"),
+        "{ids: [id,…], align: left|right|top|bottom|center_horizontally|center_vertically | distribute: x|y|xy, view?: a plan, a section or \
+         an elevation, ungrouped?: true} lines up a selection, as Archicad's Align and Distribute do. Each element is taken by the box \
+         round it, in the axes of `view` (the model's plan unless given; x along a section or an elevation, y up it; a turned plan's as \
+         it is turned). `align` left, right, top or bottom brings each to the edge of the one farthest that way; \
+         `center_horizontally` centres them on a horizontal line halfway up the selection, `center_vertically` on a vertical one \
+         halfway across. `distribute` keeps the two at the ends and spaces the centres of the others evenly between them: along x, along \
+         y, or `xy`, on the line from the top left one to the bottom right one. A selection group goes as one thing (`ungrouped` takes \
+         its members each by itself), a wall takes its doors and windows, and a door or a window only slides along its wall. They move \
+         as `move` moves them. Returns {moved: [ids], skipped: [ids]}: `skipped` has no place or size to line up by (a level, a dimension)",
+        arrange,
     ),
     edit(
         "dimension_value",

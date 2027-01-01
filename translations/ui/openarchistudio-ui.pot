@@ -1537,11 +1537,36 @@ msgid "Air Terminals"
 msgstr ""
 
 #: crates/core/src/commands.rs
+#: crates/ui-egui/src/arrange.rs
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-egui/src/editor/sketch.rs
 #: crates/ui-egui/src/editor.rs
 #: crates/ui-egui/src/sketch.rs
 msgid "Align"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Bottom"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Left"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Right"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Top"
+msgstr ""
+
+#: crates/core/src/commands.rs
+msgid "Align and Distribute"
 msgstr ""
 
 #: crates/ui-egui/src/editor/dimensions.rs
@@ -4237,6 +4262,11 @@ msgstr ""
 msgid "Center (Left/Right)"
 msgstr ""
 
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Center Horizontally"
+msgstr ""
+
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-rune/src/props/table.rs
 msgid "Center Mark Visible"
@@ -4244,6 +4274,11 @@ msgstr ""
 
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Center Marks"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Center Vertically"
 msgstr ""
 
 #: crates/model/src/draw.rs
@@ -8708,7 +8743,23 @@ msgid "Distance or radius"
 msgstr ""
 
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/arrange.rs
 msgid "Distribute"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along X"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along XY"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along Y"
 msgstr ""
 
 #: crates/parametric/src/fixtures.rs
@@ -9995,6 +10046,10 @@ msgstr ""
 
 #: crates/core/src/commands.rs
 msgid "Elements"
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+msgid "Elements left where they were: {}"
 msgstr ""
 
 #: crates/ui-egui/src/opening.rs
@@ -25292,6 +25347,10 @@ msgstr ""
 
 #: crates/ui-egui/src/browser.rs
 msgid "Select an item in the Project Browser to rename."
+msgstr ""
+
+#: crates/ui-egui/src/arrange.rs
+msgid "Select at least two elements in a plan, a section or an elevation"
 msgstr ""
 
 #: crates/ui-egui/src/selection_groups.rs

@@ -7870,6 +7870,7 @@ mod adaptive_modelling;
 mod align;
 mod annotation_views;
 mod archicad_selection;
+mod arrange;
 mod asset_manager;
 mod assistant;
 mod autosave;

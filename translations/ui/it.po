@@ -7,6 +7,30 @@ msgstr "Project-Id-Version: OpenArchiStudio\nLanguage: it\nMIME-Version: 1.0\nCo
 msgid " · Skipped: {}"
 msgstr " · Ignorati: {}"
 
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Bottom"
+msgstr "Allinea in basso"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Left"
+msgstr "Allinea a sinistra"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Right"
+msgstr "Allinea a destra"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Align Top"
+msgstr "Allinea in alto"
+
+#: crates/core/src/commands.rs
+msgid "Align and Distribute"
+msgstr "Allinea e distribuisci"
+
 #: crates/ui-egui/src/transfer/sets.rs
 msgid "All settings"
 msgstr "Tutte le impostazioni"
@@ -27,6 +51,16 @@ msgstr "Come nella parete"
 msgid "Bearing Each Side"
 msgstr "Appoggio per lato"
 
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Center Horizontally"
+msgstr "Centra orizzontalmente"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Center Vertically"
+msgstr "Centra verticalmente"
+
 #: crates/ui-egui/src/transfer/sets.rs
 msgid "Checked settings are injected. Geometry, host, mark and element ID stay with the target."
 msgstr "Vengono trasferite le impostazioni selezionate. Geometria, supporto, marca e ID restano invariati."
@@ -43,6 +77,21 @@ msgstr "Fai clic su un elemento per prelevarne le impostazioni. Esc per annullar
 msgid "Construction and systems"
 msgstr "Struttura e impianti"
 
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along X"
+msgstr "Distribuisci lungo X"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along XY"
+msgstr "Distribuisci lungo XY"
+
+#: crates/ui-egui/src/arrange.rs
+#: crates/ui-egui/src/shortcuts.rs
+msgid "Distribute Along Y"
+msgstr "Distribuisci lungo Y"
+
 #: crates/ui-egui/src/transfer/sets.rs
 msgid "Duplicate transfer set name."
 msgstr "Nome del set di trasferimento duplicato."
@@ -57,6 +106,10 @@ msgstr "Modifica contorno del foro"
 #: crates/ui-egui/src/transfer/sets.rs
 msgid "Element Transfer Settings"
 msgstr "Impostazioni di trasferimento parametri"
+
+#: crates/ui-egui/src/arrange.rs
+msgid "Elements left where they were: {}"
+msgstr "Elementi rimasti al loro posto: {}"
 
 #: crates/ui-egui/src/transfer/sets.rs
 msgid "Elevation and sill height"
@@ -81,6 +134,10 @@ msgstr "Davanzale interno"
 #: crates/ui-egui/src/surround_ui.rs
 msgid "Into Each Jamb"
 msgstr "Incasso per spalletta"
+
+#: crates/ui-egui/src/arrange.rs
+msgid "Select at least two elements in a plan, a section or an elevation"
+msgstr "Seleziona almeno due elementi in una pianta, una sezione o un prospetto"
 
 #: crates/ui-egui/src/surround_ui.rs
 msgid "Splayed"
@@ -8725,8 +8782,9 @@ msgid "Distance or radius"
 msgstr ""
 
 #: crates/ui-egui/src/archicad/multiply/dialog.rs
+#: crates/ui-egui/src/arrange.rs
 msgid "Distribute"
-msgstr ""
+msgstr "Distribuisci"
 
 #: crates/parametric/src/fixtures.rs
 msgid "Distribution Board"

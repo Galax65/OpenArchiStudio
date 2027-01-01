@@ -62,6 +62,10 @@ impl ObjectFrame {
         frame.extent = crate::view3d::bounds(points.iter().map(|&p| frame.local(p)))?;
         Some(frame)
     }
+    /// The corners of the box round it in its own axes.
+    pub fn corners(&self) -> [P3; 8] {
+        std::array::from_fn(|k| self.world(std::array::from_fn(|i| self.extent[(k >> i) & 1][i])))
+    }
     fn local(&self, p: P3) -> P3 {
         self.axes.map(|v| dot(v, sub(p, self.origin)))
     }

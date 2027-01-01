@@ -13,6 +13,7 @@ mod adaptive_editor;
 mod adaptive_place;
 mod adaptive_view;
 mod archicad;
+mod arrange;
 mod assistant;
 mod attributes;
 mod background;
