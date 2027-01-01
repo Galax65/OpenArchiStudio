@@ -238,6 +238,7 @@ impl BimApp {
                 let note = t("The project has no phase filter that shows this: make one in Manage > Phasing");
                 if item.on_hover_text(t(tip)).on_disabled_hover_text(note).clicked() {
                     picked = Some(i);
+                    ui.close();
                 }
             }
             ui.separator();

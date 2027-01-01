@@ -72,13 +72,21 @@ pub(crate) fn menu_button(ui: &mut Ui, label: &str, shown: &str, tip: &str, set_
         "Visibility/Graphics" => Icon::Rotate,
         _ => Icon::Settings,
     };
-    let numeric = matches!(label, "Zoom" | "Scale");
+    // The compact bar has its own row. Keep its main view settings legible
+    // even when the remaining menus have to collapse to icons.
+    let minimum = match label {
+        "Scale" => 80.,
+        "Zoom" => 76.,
+        "Detail Level" if crate::style::compact() => 92.,
+        "Visual Style" if crate::style::compact() => 112.,
+        _ => 0.,
+    };
     let (label, tip, shown) = (t(label), t(tip), t(shown));
     let font = FontId::proportional(12.);
     let natural = ui.painter().layout_no_wrap(shown.to_string(), font.clone(), pal().text).size().x + 41.;
     let budget = ui.spacing().combo_width;
-    let width = if numeric && budget >= 40. {
-        natural.min(budget.max(76.))
+    let width = if minimum > 0. && (budget >= 40. || crate::style::compact()) {
+        natural.min(budget.max(minimum))
     } else if budget < 58. {
         34.
     } else {
