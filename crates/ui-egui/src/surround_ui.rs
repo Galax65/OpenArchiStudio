@@ -16,7 +16,8 @@ use crate::properties::{TypeDialog, combo};
 use crate::typeprops::Table;
 
 /// The groups of a surround's Type Properties.
-pub(crate) const GROUPS: [&str; 3] = [msg!("Jambs From Outside"), msg!("Jambs From Inside"), msg!("Lintel")];
+pub(crate) const GROUPS: [&str; 6] =
+    [msg!("Jambs From Outside"), msg!("Jambs From Inside"), msg!("Hole"), msg!("Lintel"), msg!("Outer Sill"), msg!("Inner Sill")];
 
 /// What a row of Properties asks for.
 pub(crate) enum Ask {
@@ -168,13 +169,79 @@ pub(crate) struct SurroundRows {
     material: String,
     /// Its height, its bearing and its depth.
     sizes: [Length; 3],
+    head: bool,
+    fixed_hole: bool,
+    /// The outer and the inner.
+    sills: [SillRows; 2],
+}
+
+/// A sill, as typed: whether there is one, its material, and its thickness, overhang, sides and slope.
+struct SillRows {
+    on: bool,
+    material: String,
+    sizes: [Length; 3],
+    slope: String,
+}
+
+impl SillRows {
+    fn new(units: Units, s: Option<&surround::Sill>) -> SillRows {
+        SillRows {
+            on: s.is_some(),
+            material: s.map(|s| s.material.clone()).unwrap_or_default(),
+            sizes: [s.map(|s| s.thickness), s.map(|s| s.overhang), s.map(|s| s.sides)].map(|v| Length::new(units, v)),
+            slope: s.map_or_else(String::new, |s| s.slope.to_string()),
+        }
+    }
+
+    fn rows(&mut self, tb: &mut Table, label: &str, materials: &[String]) {
+        tb.check(label, &mut self.on);
+        if !self.on {
+            return;
+        }
+        material_row(tb, &mut self.material, materials);
+        let [thickness, overhang, sides] = &mut self.sizes;
+        tb.text(t("Thickness"), &mut thickness.typed, "");
+        tb.text(t(msg!("Past the Wall Face")), &mut overhang.typed, "0");
+        tb.text(t(msg!("Into Each Jamb")), &mut sides.typed, "0");
+        tb.text(t(msg!("Slope, %")), &mut self.slope, "0");
+    }
+
+    fn params(&self, units: Units) -> Result<Value, String> {
+        if !self.on {
+            return Ok(Value::Null);
+        }
+        let [thickness, overhang, sides] = &self.sizes;
+        let slope = match self.slope.trim() {
+            "" => 0.0,
+            s => s.replace(',', ".").parse::<f64>().map_err(|_| tf("{}: `{}` is not a number", &[t(msg!("Slope, %")), s]))?,
+        };
+        Ok(json!({
+            "material": self.material,
+            "thickness": needed(thickness, units, t("Thickness"))?,
+            "overhang": overhang.read(units, t(msg!("Past the Wall Face")))?.unwrap_or_default(),
+            "sides": sides.read(units, t(msg!("Into Each Jamb")))?.unwrap_or_default(),
+            "slope": slope,
+        }))
+    }
+}
+
+fn needed(x: &Length, units: Units, label: &str) -> Result<f64, String> {
+    x.read(units, label)?.ok_or_else(|| tf("{}: `{}` is not a length", &[label, x.typed.trim()]))
+}
+
+fn material_row(tb: &mut Table, material: &mut String, materials: &[String]) {
+    let none = t("None").to_owned();
+    let options: Vec<String> = std::iter::once(none.clone()).chain(materials.iter().cloned()).collect();
+    let mut shown = if material.is_empty() { none.clone() } else { material.clone() };
+    tb.pick(t("Material"), &mut shown, &options);
+    *material = if shown == none { String::new() } else { shown };
 }
 
 impl SurroundRows {
     pub(crate) fn new(m: &Model, name: &str) -> SurroundRows {
-        // A new one turns the layer at each face.
+        // A new one turns the layer at each face, round the jambs and the head.
         let one = surround::Turned { layers: 1, ..Default::default() };
-        let new = || surround::Surround { outside: one.clone(), inside: one.clone(), lintel: None };
+        let new = || surround::Surround { outside: one.clone(), inside: one.clone(), head: true, ..Default::default() };
         let s = m.types.opening_surround.get(name).cloned().unwrap_or_else(new);
         let side = |x: &surround::Turned| {
             let thick = x.thicknesses.iter().map(|v| Length::new(m.units, *v)).collect();
@@ -185,6 +252,9 @@ impl SurroundRows {
             sides: [side(&s.outside), side(&s.inside)],
             lintel: l.is_some(),
             material: l.map(|l| l.material.clone()).unwrap_or_default(),
+            head: s.head,
+            fixed_hole: s.fixed_hole,
+            sills: [&s.outer_sill, &s.inner_sill].map(|s| SillRows::new(m.units, s.as_ref())),
             sizes: [l.map(|l| l.height), l.map(|l| l.bearing), l.and_then(|l| l.depth)].map(|v| Length::new(m.units, v)),
         }
     }
@@ -206,15 +276,23 @@ impl SurroundRows {
             }
         }
         if GROUPS.get(2) == Some(&group) {
+            tb.check(t(msg!("Turn Under the Head")), &mut self.head);
+            let given = [t(msg!("The opening: the hole grows")).to_owned(), t(msg!("The masonry hole: the opening shrinks")).to_owned()];
+            let mut shown = given.get(usize::from(self.fixed_hole)).cloned().unwrap_or_default();
+            tb.pick(t(msg!("Size Given Is Of")), &mut shown, &given);
+            self.fixed_hole = given.get(1) == Some(&shown);
+        }
+        for (i, (sill, label)) in self.sills.iter_mut().zip([t(msg!("Outer Sill")), t(msg!("Inner Sill"))]).enumerate() {
+            if GROUPS.get(4 + i) == Some(&group) {
+                sill.rows(tb, label, materials);
+            }
+        }
+        if GROUPS.get(3) == Some(&group) {
             tb.check(t(msg!("Lintel")), &mut self.lintel);
             if !self.lintel {
                 return;
             }
-            let none = t("None").to_owned();
-            let options: Vec<String> = std::iter::once(none.clone()).chain(materials.iter().cloned()).collect();
-            let mut shown = if self.material.is_empty() { none.clone() } else { self.material.clone() };
-            tb.pick(t("Material"), &mut shown, &options);
-            self.material = if shown == none { String::new() } else { shown };
+            material_row(tb, &mut self.material, materials);
             let [height, bearing, depth] = &mut self.sizes;
             tb.text(t("Height"), &mut height.typed, "");
             tb.text(t(msg!("Bearing Each Side")), &mut bearing.typed, "");
@@ -236,14 +314,16 @@ impl SurroundRows {
             }
             p[key] = json!({"layers": layers, "thicknesses": each, "depth": depth.read(units, t(msg!("Depth")))?});
         }
+        (p["head"], p["fixed_hole"]) = (json!(self.head), json!(self.fixed_hole));
+        for (key, sill) in ["outer_sill", "inner_sill"].into_iter().zip(&self.sills) {
+            p[key] = sill.params(units)?;
+        }
         p["lintel"] = if self.lintel {
             let [height, bearing, depth] = &self.sizes;
-            let needed =
-                |x: &Length, label: &str| x.read(units, label)?.ok_or_else(|| tf("{}: `{}` is not a length", &[label, x.typed.trim()]));
             json!({
                 "material": self.material,
-                "height": needed(height, t("Height"))?,
-                "bearing": needed(bearing, t(msg!("Bearing Each Side")))?,
+                "height": needed(height, units, t("Height"))?,
+                "bearing": needed(bearing, units, t(msg!("Bearing Each Side")))?,
                 "depth": depth.read(units, t(msg!("Depth")))?,
             })
         } else {

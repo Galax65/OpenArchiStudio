@@ -2391,6 +2391,11 @@ fn make_solids(
             }
             // Of an object: each form in its material's colour, cut where a section's line passes through it. Else a door's leaf or a window's glass: a 50 mm panel in the middle of the wall, square to it.
             Element::Door(o) | Element::Window(o) => {
+                for piece in crate::surround::sills(m, e) {
+                    let (color, tex) = object_finish(m, id, &piece, WALL);
+                    let crate::object::Piece { tris, caps, .. } = piece;
+                    out.push(Solid::Mesh { owner: id, color, tex, tris, caps, round: false, shared: false, cut: true, vis: 0, part: 0 });
+                }
                 let pieces = m.opening_pieces(e);
                 if o.object.is_some() || !pieces.is_empty() {
                     let fallback = if matches!(e, Element::Door(_)) { DOOR } else { GLASS };

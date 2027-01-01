@@ -5671,6 +5671,8 @@ pub struct OpeningType {
 struct EvaluatedOpening<'a> {
     object: &'a ObjectDefinition,
     wall: f64,
+    /// What it is made to, where not its own ([`Model::fitted`]).
+    size: Option<[f64; 2]>,
     values: Arc<BTreeMap<String, crate::object::Val>>,
 }
 
@@ -9036,7 +9038,16 @@ impl Model {
         let is_door = matches!(e, Element::Door(_));
         let Some(name) = &o.object else {
             let types = if is_door { &self.types.door } else { &self.types.window };
-            return types.get(&o.type_name).copied().map(|dims| (dims, None)).ok_or_else(|| {
+            let fitted = |mut dims: OpeningType| {
+                if let Some([across, up]) = crate::surround::shrink(self, e.category(), o, || true)
+                    && dims.width - across >= 1.0
+                    && dims.height - up >= 1.0
+                {
+                    (dims.width, dims.height) = (dims.width - across, dims.height - up);
+                }
+                (dims, None)
+            };
+            return types.get(&o.type_name).copied().map(fitted).ok_or_else(|| {
                 let names: Vec<&str> = types.keys().map(String::as_str).collect();
                 format!("type `{}` doesn't exist (there are: {})", o.type_name, names.join(", "))
             });
@@ -9050,7 +9061,8 @@ impl Model {
             return Err(format!("object `{name}` isn't a {} object", e.category()));
         }
         let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
-        let values = self.derived.opening_values(&self.objects, &self.model_options, o, wall)?;
+        let size = self.fitted(o);
+        let values = self.derived.opening_values(&self.objects, &self.model_options, o, (wall, size))?;
         let number = |key: &str| match values.get(key) {
             Some(crate::object::Val::Number(x)) => Some(*x),
             _ => None,
@@ -9062,7 +9074,34 @@ impl Model {
             sill: number(crate::object::SILL).unwrap_or(if is_door { 0.0 } else { 900.0 }),
             operation: f.operation,
         };
-        Ok((dims, Some(EvaluatedOpening { object: f, wall, values })))
+        Ok((dims, Some(EvaluatedOpening { object: f, wall, size, values })))
+    }
+
+    /// The width and height the geometry of door or window `o` of an object has in place of its own: the smaller by what turns into
+    /// its hole, where its surround fixes that ([`crate::surround::Surround::fixed_hole`]).
+    pub(crate) fn fitted(&self, o: &Opening) -> Option<[f64; 2]> {
+        use crate::object::{Category, HEIGHT, Val, WIDTH};
+        let (f, w) = (self.objects.get(o.object.as_ref()?)?, self.wall(o.host)?);
+        let category = if f.category == Category::Door { "door" } else { "window" };
+        let depth = self.opening_depth_at(w, o.offset);
+        let values = || self.derived.opening_values(&self.objects, &self.model_options, o, (depth, None));
+        let square = || {
+            let voids = self.insert_voids(o, (depth, None), || values().and_then(|v| f.host_voids(&v)));
+            voids.is_ok_and(|v| v.is_empty() || crate::surround::square(v.iter().flatten().flatten().map(|p| [p[0], p[2]])).is_some())
+        };
+        let [across, up] = crate::surround::shrink(self, category, o, square)?;
+        let values = values().ok()?;
+        match (values.get(WIDTH), values.get(HEIGHT)) {
+            (Some(Val::Number(x)), Some(Val::Number(z))) if x - across >= 1.0 && z - up >= 1.0 => Some([x - across, z - up]),
+            _ => None,
+        }
+    }
+
+    /// The size door or window `e` is given, as it is typed: that of its hole, where its surround fixes that.
+    pub fn opening_nominal(&self, e: &Element) -> Option<OpeningType> {
+        let (Element::Door(o) | Element::Window(o)) = e else { return None };
+        let bare = Opening { surround: Some(String::new()), ..o.clone() };
+        self.opening_type(&if matches!(e, Element::Door(_)) { Element::Door(bare) } else { Element::Window(bare) })
     }
 
     /// How a door of this object or project type opens, when the model knows it.
@@ -9158,7 +9197,7 @@ impl Model {
             return self.types.door.get(&o.type_name).or_else(|| self.types.window.get(&o.type_name)).map_or(0.0, |t| t.height);
         }
         let wall = self.wall(o.host).map_or(crate::object::DEFAULT_WALL, |w| self.opening_depth_at(w, o.offset));
-        match self.derived.opening_values(&self.objects, &self.model_options, o, wall).ok() {
+        match self.derived.opening_values(&self.objects, &self.model_options, o, (wall, self.fitted(o))).ok() {
             Some(v) => match v.get(crate::object::HEIGHT) {
                 Some(crate::object::Val::Number(h)) => *h,
                 _ => 0.0,
@@ -9286,13 +9325,14 @@ impl Model {
         let (Element::Door(o) | Element::Window(o)) = e else { return None };
         let (pieces, marks) = if let Some(name) = &o.object {
             let f = self.objects.get(name)?;
+            let size = self.fitted(o);
             let depth = self.opening_depth_at(self.wall(o.host)?, o.offset);
-            let values = self.derived.opening_values(&self.objects, &self.model_options, o, depth).ok()?;
+            let values = self.derived.opening_values(&self.objects, &self.model_options, o, (depth, size)).ok()?;
             let marks = match view {
-                OpeningView::All => self.insert_symbols(o, depth, || f.marks_tagged(&values)).map(Arc::unwrap_or_clone),
+                OpeningView::All => self.insert_symbols(o, (depth, size), || f.marks_tagged(&values)).map(Arc::unwrap_or_clone),
                 OpeningView::Marks(d) | OpeningView::Plan { detail: d, .. } => f.marks_in(&values, d),
             };
-            let pieces = self.opening_body(o, depth, || f.pieces(&values)).ok()?;
+            let pieces = self.opening_body(o, (depth, size), || f.pieces(&values)).ok()?;
             if let OpeningView::Plan { detail, symbolic } = view {
                 // opening_pieces requires valid marks at every detail, but a broken hidden
                 // symbol must not suppress valid marks at this detail (e.g. in a preview).
@@ -9348,9 +9388,10 @@ impl Model {
             return Vec::new();
         }
         let Some(w) = self.wall(o.host) else { return Vec::new() };
+        let size = self.fitted(o);
         let depth = self.opening_depth_at(w, o.offset);
-        let Ok(voids) = self.insert_voids(o, depth, || {
-            self.derived.opening_values(&self.objects, &self.model_options, o, depth).and_then(|v| f.host_voids(&v))
+        let Ok(voids) = self.insert_voids(o, (depth, size), || {
+            self.derived.opening_values(&self.objects, &self.model_options, o, (depth, size)).and_then(|v| f.host_voids(&v))
         }) else {
             return Vec::new();
         };
@@ -14772,18 +14813,18 @@ impl Model {
             Element::Door(o) | Element::Window(o) => {
                 let w = self.wall(o.host).ok_or(format!("{who}: host wall {} doesn't exist", self.shown(o.host)))?;
                 let (t, evaluated) = self.evaluate_opening(e).map_err(|e| format!("{who}: {e}"))?;
-                if let Some(EvaluatedOpening { object: f, wall, values }) = evaluated {
+                if let Some(EvaluatedOpening { object: f, wall, size: fitted, values }) = evaluated {
                     let name = o.object.as_deref().unwrap_or_default();
                     self.object_values_ok(&who, name, f, &o.params)?;
                     // Every input of the object has a resolved value here. Project
                     // parameters outside this set never affect its geometry. A
                     // placement overriding any input always builds separately.
-                    let defaults = o.params.keys().all(|k| !values.contains_key(k));
+                    let defaults = o.params.keys().all(|k| !values.contains_key(k)) && fitted.is_none();
                     let key = (name, o.type_name.as_str(), wall.to_bits());
                     opening_shapes
                         .opening(key, defaults, || {
-                            self.opening_body(o, wall, || f.pieces(&values))?;
-                            self.insert_symbols(o, wall, || f.marks_tagged(&values))?;
+                            self.opening_body(o, (wall, fitted), || f.pieces(&values))?;
+                            self.insert_symbols(o, (wall, fitted), || f.marks_tagged(&values))?;
                             Ok(())
                         })
                         .map_err(|e| format!("{who}: {e}"))?;

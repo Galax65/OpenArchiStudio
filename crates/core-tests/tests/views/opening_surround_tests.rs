@@ -83,6 +83,11 @@ fn at(skins: &Skins, x: f64, y: f64) -> Vec<usize> {
 
 /// The materials of the wall's solids at a point of the 3D view.
 fn solid_at(s: &Session, x: f64, y: f64, z: f64) -> Vec<&'static str> {
+    points(s, |x| s.model.wall(x.owner()).is_some(), [x, y, z])
+}
+
+/// The materials of `of`'s solids at a point of the 3D view.
+fn points(s: &Session, of: impl Fn(&Solid) -> bool, [x, y, z]: [f64; 3]) -> Vec<&'static str> {
     let holds = |solid: &Solid| {
         let over = solid.triangles().into_iter().filter(|[a, b, c]| {
             let (pa, pb, pc) = (P2(a[0], a[1]), P2(b[0], b[1]), P2(c[0], c[1]));
@@ -92,7 +97,7 @@ fn solid_at(s: &Session, x: f64, y: f64, z: f64) -> Vec<&'static str> {
         });
         over.count() % 2 == 1
     };
-    let solids = view3d::shaded(&s.model).into_iter().filter(|x| s.model.wall(x.owner()).is_some());
+    let solids = view3d::shaded(&s.model).into_iter().filter(of);
     solids
         .filter(holds)
         .filter_map(|x| {
@@ -287,6 +292,12 @@ fn what_no_surround_can_be_is_refused() {
         json!({"lintel": {"material": "Test concrete", "height": 200, "bearing": -1}}),
         json!({"lintel": {"material": "Test concrete", "height": 200, "bearing": 200, "depth": 0}}),
         json!({"colour": 3}),
+        json!({"head": 3}),
+        json!({"outer_sill": {"thickness": 0}}),
+        json!({"outer_sill": {"thickness": 30, "slope": 101}}),
+        json!({"inner_sill": {"thickness": 30, "overhang": -1}}),
+        json!({"inner_sill": {"thickness": 30, "sides": 1e300}}),
+        json!({"inner_sill": {"thickness": 30, "material": "Nope"}}),
     ] {
         let mut q = json!({"category": "opening surround", "name": "S"});
         q.as_object_mut().unwrap().extend(p.as_object().unwrap().clone());
@@ -336,6 +347,146 @@ fn a_window_whose_own_void_is_a_rectangle_has_its_returns() {
     assert!(solid_at(&s, 3000.3, 0.7, 1500.0).is_empty());
 }
 
+/// Changes the surround `S`: the fields given, over its own.
+fn change(s: &mut Session, p: Value) {
+    let mut q = json!({"category": "opening surround", "name": "S"});
+    q.as_object_mut().unwrap().extend(p.as_object().unwrap().clone());
+    run(s, "type", q);
+}
+
+#[test]
+fn the_layers_turn_under_the_head_and_the_lintel_stands_on_them() {
+    let (mut s, w, _) = turned();
+    change(&mut s, json!({"head": true}));
+    for (x, y, z, what) in [
+        // From outside render 20 and wool 30, then the lintel; from inside plaster 20 and the lintel.
+        (3000.3, 30.7, 2410.0, "Test render"),
+        (3000.3, 30.7, 2435.0, "Test wool"),
+        (3000.3, 30.7, 2460.0, "Test concrete"),
+        (3000.3, -50.7, 2410.0, "Test plaster"),
+        (3000.3, -50.7, 2430.0, "Test concrete"),
+        (3000.3, -50.7, 2615.0, "Test concrete"),
+        (3000.3, -50.7, 2625.0, "Test block"),
+        // The corner is whole: each layer goes round it.
+        (2390.3, 30.7, 2410.0, "Test render"),
+        (2365.3, 30.7, 2410.0, "Test wool"),
+        (2390.3, 30.7, 2435.0, "Test wool"),
+        (3000.3, 100.7, 2410.0, "Test render"),
+        (3000.3, 100.7, 2500.0, "Test wool"),
+    ] {
+        assert_eq!(solid_at(&s, x, y, z), [what], "{x} {y} {z}");
+    }
+    for z in [2405.0, 2430.0, 2460.0] {
+        let k = cut(&s, w, z).unwrap();
+        for x in (2000..4000).step_by(23) {
+            for y in (-200..200).step_by(17) {
+                assert_eq!(at(&k, f64::from(x) + 0.3, f64::from(y) + 0.7).len(), 1, "{z}: {x} {y}");
+            }
+        }
+    }
+}
+
+/// The materials of window `o`'s solids at a point of the 3D view.
+fn window_at(s: &Session, o: Id, x: f64, y: f64, z: f64) -> Vec<&'static str> {
+    points(s, |x| x.owner() == o, [x, y, z])
+}
+
+#[test]
+fn the_sills_stand_in_a_recess_of_the_wall() {
+    for object in [false, true] {
+        let (mut s, _, o) = turned();
+        if object {
+            framed_object(&mut s);
+            run(&mut s, "modify", json!({"id": o, "object": "Framed", "variant": "A", "surround": "S"}));
+        }
+        let sill = |m: &str, over: f64, sides: f64, slope: f64| json!({"material": m, "thickness": 30, "overhang": over, "sides": sides, "slope": slope});
+        change(&mut s, json!({"outer_sill": sill("Test concrete", 40.0, 50.0, 10.0), "inner_sill": sill("Test block", 25.0, 0.0, 0.0)}));
+        let [lo, _] = surround::frame(&s.model, s.model.elements.get(o).unwrap()).unwrap();
+        let drop = (200.0 - lo) * 0.1;
+        for (x, y, z, wall, window) in [
+            // Outside: in the wall, past its face, past a jamb; over its slope and under it.
+            (3000.3, 200.3, 885.0 - drop, None, Some("Test concrete")),
+            (3000.3, 240.3, 885.0 - drop - 4.0, None, Some("Test concrete")),
+            (3000.3, 250.3, 880.0 - drop, None, None),
+            (2360.3, 200.3, 885.0 - drop, None, Some("Test concrete")),
+            (2340.3, 200.3, 885.0 - drop, Some("Test render"), None),
+            (3000.3, 200.3, 895.0, None, None),
+            (3000.3, 200.3, 850.0 - drop, Some("Test render"), None),
+            // Inside, as deep as the frame.
+            (3000.3, lo - 5.3, 885.0, None, Some("Test block")),
+            (3000.3, -220.3, 885.0, None, Some("Test block")),
+            (3000.3, -235.3, 885.0, None, None),
+            (2390.3, -150.3, 885.0, Some("Test block"), None),
+            (3000.3, -150.3, 865.0, Some("Test block"), None),
+        ] {
+            assert_eq!(solid_at(&s, x, y, z), Vec::from_iter(wall), "{object}, the wall: {x} {y} {z}");
+            assert_eq!(window_at(&s, o, x, y, z), Vec::from_iter(window), "{object}, the window: {x} {y} {z}");
+        }
+        assert!(solid_at(&s, 3000.3, 0.7, 1500.0).is_empty(), "the opening is still one");
+    }
+}
+
+#[test]
+fn a_fixed_hole_leaves_the_window_the_smaller() {
+    for object in [false, true] {
+        let (mut s, w, o) = turned();
+        if object {
+            framed_object(&mut s);
+            run(&mut s, "modify", json!({"id": o, "object": "Framed", "variant": "A", "surround": "S"}));
+        }
+        change(&mut s, json!({"head": true, "fixed_hole": true}));
+        let size = |s: &Session| {
+            let e = s.model.elements.get(o).unwrap();
+            let (t, n) = (s.model.opening_type(e).unwrap(), s.model.opening_nominal(e).unwrap());
+            [t.width, t.height, n.width, n.height]
+        };
+        assert_eq!(size(&s), [1100.0, 1450.0, 1200.0, 1500.0], "{object}");
+        let k = cut(&s, w, 1500.0).unwrap();
+        let [_, hi] = surround::frame(&s.model, s.model.elements.get(o).unwrap()).unwrap();
+        // The render and the wool now stand inside the hole of 1200, which is 2400 to 3600: outside the frame.
+        let y = hi + 5.3;
+        assert_eq!((at(&k, 2445.3, y), at(&k, 2415.3, y)), (vec![0], vec![1]), "{object}");
+        assert_eq!(solid_at(&s, 3000.3, y, 2360.0), ["Test render"], "{object}");
+        change(&mut s, json!({"fixed_hole": false}));
+        assert_eq!(size(&s), [1200.0, 1500.0, 1200.0, 1500.0]);
+        change(&mut s, json!({"fixed_hole": true}));
+        // What would leave nothing of it leaves it as it is.
+        change(&mut s, json!({"outside": {"layers": 1, "thicknesses": [700]}}));
+        assert_eq!(size(&s), [1200.0, 1500.0, 1200.0, 1500.0]);
+    }
+}
+
+#[test]
+fn a_window_drawn_to_its_width_shrinks_with_its_void() {
+    let (mut s, w, o) = turned();
+    let ring = json!([["-Width/2", 0], ["Width/2", 0], ["Width/2", "Height"], ["-Width/2", "Height"]]);
+    run(
+        &mut s,
+        "object",
+        json!({"name": "Flexed", "category": "window", "types": {"A": {}},
+            "parameters": [{"name": "Width", "value": 1200}, {"name": "Height", "value": 1500}, {"name": "Sill Height", "value": 900}],
+            "forms": [{"void": true, "cuts": "host", "plane": "xz", "profile": ring, "from": -300, "to": 300},
+                {"plane": "xz", "profile": ring, "from": -30, "to": 30, "material": ""}]}),
+    );
+    run(&mut s, "modify", json!({"id": o, "object": "Flexed", "variant": "A", "surround": "S"}));
+    let span = |s: &Session| {
+        let pieces = s.model.opening_pieces(s.model.elements.get(o).unwrap());
+        let xs = || pieces.iter().flat_map(|p| &p.outline).map(|q| q.0);
+        let tops = pieces.iter().map(|p| p.top).fold(f64::NEG_INFINITY, f64::max);
+        [xs().fold(f64::INFINITY, f64::min), xs().fold(f64::NEG_INFINITY, f64::max), tops].map(f64::round)
+    };
+    assert_eq!(span(&s), [2400.0, 3600.0, 2400.0]);
+    change(&mut s, json!({"head": true, "fixed_hole": true}));
+    assert_eq!(span(&s), [2450.0, 3550.0, 2350.0]);
+    let k = cut(&s, w, 1500.0).unwrap();
+    assert_eq!(at(&k, 2445.3, 100.7), [0]);
+    let wall = |x: f64, z: f64| solid_at(&s, x, 100.7, z);
+    assert_eq!((wall(2445.3, 1500.0), wall(3000.3, 2355.0)), (vec!["Test render"], vec!["Test render"]));
+    assert!(wall(2455.3, 1500.0).is_empty() && wall(3000.3, 2345.0).is_empty(), "the wall is open as far as the window");
+    // The masonry's hole is the size given.
+    assert_eq!((at(&k, 2405.3, -50.7), at(&k, 2395.3, -50.7)).1, [2]);
+}
+
 #[test]
 fn near_a_corner_and_beside_another_window_no_two_layers_overlap() {
     let mut s = project(true);
@@ -376,6 +527,9 @@ fn a_plan_a_section_and_the_3d_view_are_brought_up_to_date() {
         ("modify", json!({"id": o, "surround": ""})),
         ("undo", json!({})),
         ("opening_surround", json!({"category": "window", "type": "W", "surround": "S"})),
+        ("type", json!({"category": "opening surround", "name": "S", "head": true, "fixed_hole": true})),
+        ("type", json!({"category": "opening surround", "name": "S", "outer_sill": {"thickness": 30, "overhang": 40, "slope": 5}})),
+        ("modify", json!({"id": o, "frame_offset": 20})),
         ("modify", json!({"id": o, "surround": null})),
     ] {
         let before = s.model.clone();

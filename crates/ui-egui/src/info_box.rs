@@ -446,7 +446,7 @@ impl BimApp {
             }
             Element::Door(o) | Element::Window(o) => {
                 let door = matches!(e, Element::Door(_));
-                if let Some(size) = model.opening_type(e) {
+                if let Some(size) = model.opening_nominal(e) {
                     anchors(ui, &mut self.ac.opening_anchor, door);
                     let factor = self.ac.opening_anchor.factor();
                     let mut editable = |name| {

@@ -49,6 +49,13 @@ pub(crate) fn sweep_payloads(base: &mut Session) -> Vec<(&'static str, Value)> {
         lintel(json!({"height": 1, "bearing": 0, "depth": 1})),
         lintel(json!({"height": 1e300, "bearing": -1, "depth": 0})),
         lintel(json!({"material": "Nope", "height": 200, "bearing": 200})),
+        ty(json!({"head": true, "fixed_hole": true})),
+        ty(json!({"head": true, "fixed_hole": true, "outside": {"layers": 2, "thicknesses": [599.9999, 0.00005]}})),
+        ty(
+            json!({"outer_sill": {"thickness": 30, "overhang": 40, "sides": 50, "slope": 5}, "inner_sill": {"thickness": 1e9, "sides": 1e9}}),
+        ),
+        ty(json!({"outer_sill": {"thickness": 1, "overhang": 1e9, "slope": 100}, "inner_sill": {"thickness": 1e300}})),
+        ty(json!({"outer_sill": {"thickness": 30, "slope": -1, "material": "Nope"}, "inner_sill": 5})),
         ("modify", json!({"id": window, "surround": "Nope"})),
         ("modify", json!({"id": window, "surround": 5})),
         ("modify", json!({"id": window, "surround": "", "frame_offset": 1e300})),

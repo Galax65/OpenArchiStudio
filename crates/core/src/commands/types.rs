@@ -535,7 +535,7 @@ pub(super) fn edit_type(s: &mut Session, p: &Value) -> R {
         "openingsurround" => {
             let mut v = json!(m.types.opening_surround.get(&name).cloned().unwrap_or_default());
             for (k, val) in p.as_object().into_iter().flatten().filter(|(k, _)| !matches!(k.as_str(), "category" | "name")) {
-                v[k] = if val.is_null() && k != "lintel" { json!({}) } else { val.clone() };
+                v[k] = if val.is_null() && matches!(k.as_str(), "outside" | "inside") { json!({}) } else { val.clone() };
             }
             let t: crate::surround::Surround = serde_json::from_value(v).map_err(|e| bad(c, format!("an opening surround: {e}")))?;
             m.types.opening_surround.insert(name.clone(), t.clone());

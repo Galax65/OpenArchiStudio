@@ -12816,6 +12816,10 @@ msgstr ""
 msgid "Hold Space to select by surface. Shift adds or removes. Ctrl+Shift+Space turns or flips the selection."
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Hole"
+msgstr ""
+
 #: crates/ui-egui/src/dimtypes.rs
 msgid "Hollow arrow"
 msgstr ""
@@ -13627,6 +13631,10 @@ msgstr ""
 msgid "Inner Side Width"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Inner Sill"
+msgstr ""
+
 #: crates/ui-egui/src/editor/selection.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-rune/src/messages.rs
@@ -13884,6 +13892,10 @@ msgstr ""
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-rune/src/snapping.rs
 msgid "Intersection: {}, {}"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Into Each Jamb"
 msgstr ""
 
 #: crates/ui-egui/src/clipboard.rs
@@ -19360,6 +19372,10 @@ msgstr ""
 msgid "Outer Side Width"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Outer Sill"
+msgstr ""
+
 #: crates/ui-egui/src/site/shell.rs
 msgid "Outer walls"
 msgstr ""
@@ -19828,6 +19844,10 @@ msgstr ""
 #: crates/ui-egui/src/assistant.rs
 #: crates/ui-rune/src/ui/assistant/page.rs
 msgid "Passphrase:"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Past the Wall Face"
 msgstr ""
 
 #: crates/core/src/commands.rs
@@ -25932,6 +25952,10 @@ msgstr ""
 msgid "Size Cold Water Pipes"
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Size Given Is Of"
+msgstr ""
+
 #: crates/core/src/commands.rs
 msgid "Size Hydrants"
 msgstr ""
@@ -26139,6 +26163,10 @@ msgstr ""
 
 #: crates/ui-egui/src/lib.rs
 msgid "Slope Arrow: click its tail, then its head; the floor rises toward the head at the Options Bar's slope"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Slope, %"
 msgstr ""
 
 #: crates/ui-egui/src/lib.rs
@@ -28640,6 +28668,10 @@ msgstr ""
 msgid "The loop is open: {} line ends don't meet another line."
 msgstr ""
 
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The masonry hole: the opening shrinks"
+msgstr ""
+
 #: crates/model/src/codes.rs
 msgid "The maximum air and water speeds, and friction losses."
 msgstr ""
@@ -28716,6 +28748,10 @@ msgstr ""
 
 #: crates/ui-egui/src/editor/find_replace.rs
 msgid "The object's text does not contain “{}”."
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "The opening: the hole grows"
 msgstr ""
 
 #: crates/ui-egui/src/site/shell.rs
@@ -30413,6 +30449,10 @@ msgstr ""
 
 #: crates/ui-rune/src/keys.rs
 msgid "Turn Snap Override Off"
+msgstr ""
+
+#: crates/ui-egui/src/surround_ui.rs
+msgid "Turn Under the Head"
 msgstr ""
 
 #: crates/ui-egui/src/underlay.rs
@@ -34926,6 +34966,7 @@ msgstr ""
 #: crates/ui-egui/src/properties.rs
 #: crates/ui-egui/src/site/mod.rs
 #: crates/ui-egui/src/stairtype.rs
+#: crates/ui-egui/src/surround_ui.rs
 #: crates/ui-rune/src/discipline/stairtype.rs
 msgid "{}: `{}` is not a number"
 msgstr ""

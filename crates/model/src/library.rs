@@ -1716,6 +1716,11 @@ impl Model {
         for lintel in t.opening_surround.values_mut().filter_map(|x| x.lintel.as_mut()).filter(|l| !l.material.is_empty()) {
             f(&Kind::Material, &mut lintel.material);
         }
+        for s in t.opening_surround.values_mut().flat_map(|x| [&mut x.outer_sill, &mut x.inner_sill]).flatten() {
+            if !s.material.is_empty() {
+                f(&Kind::Material, &mut s.material);
+            }
+        }
         for of in &mut t.surround_of {
             match &mut of.object {
                 Some(object) => object_and_type(object, &mut of.variant, f),

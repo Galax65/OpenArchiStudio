@@ -8634,6 +8634,13 @@ fn opening(
     if !shown {
         return;
     }
+    if d.detail != Detail::Coarse && !symbolic {
+        d.part(Part::Projection);
+        for line in crate::surround::sill_edges(m, e) {
+            d.line(&line, BY_CATEGORY, INK, false);
+        }
+        d.part(Part::Cut);
+    }
     // Of an object: the forms the cut plane passes through, outlined, and the lines of its symbols (a door's swing). A form
     // with Visibility Settings is drawn where they say (F8); one without, as before, at Medium and Fine.
     if o.object.is_some() {
