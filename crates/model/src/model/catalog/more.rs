@@ -1,5 +1,5 @@
 //! More of the starter catalogue's building materials, and what the table in `data/material-properties.json` says of them all.
-use super::{CAST, CELL, CLAY, FOAM, GLASS, PALE, RENDER, SHEET, SLATE, STEEL, WOOD, WOOL};
+use super::{BEDS, CAST, CELL, CLAY, FOAM, GLASS, PALE, RENDER, SHEET, SLATE, STEEL, WOOD, WOOL};
 use crate::model::{BuildingMaterial, Language, Material, Model, Pattern};
 use crate::texture::{Kind, Texture};
 use openarchistudio_i18n::msg;
@@ -14,7 +14,6 @@ const FIBRE: &str = msg!("Panel · raw fibre");
 const CEMENT: &str = msg!("Panel · grey cement");
 const ROSE: &str = msg!("Foam · pale rose");
 const BITUMEN: &str = msg!("Roofing · bitumen");
-const BEDS: &str = "Stone · bedding";
 
 const SURFACES: [(&str, [u8; 3], Option<Kind>); 7] = [
     (BRUSHED, [124, 130, 138], Some(Kind::Metal)),

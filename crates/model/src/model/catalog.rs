@@ -47,6 +47,7 @@ fn lines(m: &mut Model, lang: Language) {
 const CAST: &str = msg!("Concrete · aggregate");
 const CLAY: &str = msg!("Masonry · ceramic");
 const CELL: &str = msg!("Masonry · cellular");
+const BEDS: &str = msg!("Stone · bedding");
 const STEEL: &str = msg!("Metal · fine section");
 const SHEET: &str = msg!("Board · laminated");
 const WOOD: &str = msg!("Timber · cross section");
@@ -79,7 +80,7 @@ fn fills(m: &mut Model, lang: Language) {
         (GLASS, drafting(vec![line(60., 5.), offset(60., 5., 1.2), offset(60., 5., 2.4)])),
         (RENDER, drafting(vec![dash(0., 0.7, 0.4, 0., 0.8)])),
         (msg!("Soil · bands"), drafting(vec![dash(0., 1., 1.5, 2.5, 1.5), dash(90., 4., 1., 0.8, 3.2)])),
-        (msg!("Stone · bedding"), drafting(vec![line(0., 3.), dash(0., 1.5, 1.8, 1., 1.5)])),
+        (BEDS, drafting(vec![line(0., 3.), dash(0., 1.5, 1.8, 1., 1.5)])),
         (msg!("Tone 10%"), tone(0.1)),
         (msg!("Tone 25%"), tone(0.25)),
         (msg!("Tone 50%"), tone(0.5)),

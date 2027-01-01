@@ -15,7 +15,8 @@ fn every_building_material_has_a_code_a_priority_and_a_surface_of_its_own() {
     let s = Session::new();
     let all = built(&s.model);
     assert_eq!(all.len(), s.model.materials.values().filter(|x| x.building.is_some()).count(), "a code names one material");
-    assert!(all.len() >= 52, "{}", all.len());
+    // Three original BM presets, 24 starter constructions and 28 additions.
+    assert!(all.len() >= 55, "{}", all.len());
     let mut ranks = BTreeSet::new();
     for (code, (name, x, b)) in &all {
         assert!(ranks.insert(b.priority), "{name} ({code}) shares priority {}", b.priority);
@@ -47,9 +48,20 @@ fn physical_values_are_the_cited_tables_or_unset() {
 
 #[test]
 fn the_catalogue_is_whole_in_every_language() {
-    let count = built(&Session::new().model).len();
+    let standard = built(&Session::new().model);
     for language in [Language::Russian, Language::Italian, Language::German] {
-        assert_eq!(built(&Model::new_in("P", language)).len(), count, "{language:?}");
+        let m = Model::new_in("P", language);
+        let local = built(&m);
+        assert!(local.keys().eq(standard.keys()), "{language:?}");
+        for (code, (name, mat, b)) in local {
+            let (_, base, original) = &standard[&code];
+            assert_eq!(b.conductivity, original.conductivity, "{name}");
+            assert_eq!(mat.density, base.density, "{name}");
+            assert!(m.materials[&b.finish].building.is_none(), "{name}");
+            if let Some(fill) = &mat.cut_pattern {
+                assert!(m.fill_patterns.contains_key(fill), "{name} is cut with {fill}");
+            }
+        }
     }
     assert!(Model::new_in("P", Language::Italian).materials.contains_key("Muratura · arenaria · MS-40"));
 }
