@@ -4078,7 +4078,7 @@ fn section_base_cancellable(
             let layers = crate::surround::layers(m, wall);
             for (k, ring) in rings {
                 let (Some(layer), [x0, _, x1, _]) = (layers.get(*k), geom::ring_box(ring, 0.0)) else { continue };
-                let room = (x1 - x0) * d.view.scale;
+                let room = (x1 - x0).max(layer.thickness) * d.view.scale;
                 cut_layer(&mut d, m, layer, ring, P2(1.0, 0.0), room);
             }
             if !look.no_dividers.contains(&wall) {
@@ -4190,6 +4190,18 @@ fn section_base_cancellable(
         if let Some(Element::Shell(s)) = m.elements.get(*owner) {
             d.owner = Some(*owner);
             shells::layers(&mut d, m, s, rings);
+        }
+    }
+    // A sill in its material, as a wall's core is.
+    for s in near.iter().filter(|s| cut_at_line && !coarse && s.pane() >= crate::surround::SILL && look.shows(s.owner())) {
+        let Some(layer) = m.elements.get(s.owner()).and_then(|e| crate::surround::sill_layer(m, e, s.pane())) else { continue };
+        d.owner = Some(s.owner());
+        for ring in s.cuts(v.start + u * first, u, last - first) {
+            let ring: Vec<P2> = ring.into_iter().map(|q| P2(q.0 + first, q.1)).collect();
+            let room = layer.thickness * d.view.scale;
+            cut_layer(&mut d, m, &layer, &ring, P2(1.0, 0.0), room);
+            // Its pattern's paper covers half its outline.
+            ink_cut(&mut d, &ring.iter().chain(ring.first()).copied().collect::<Vec<_>>());
         }
     }
     for (owner, rings) in cuts.iter().filter(|_| !coarse) {
@@ -7894,6 +7906,7 @@ pub(crate) fn cap_fill(
         // How wide the layer is: a strip's area over half its length round.
         let round: f64 = geom::ring_edges(ring).map(|(a, b)| a.dist(b)).sum();
         let room = if round > 0.0 { 2.0 * geom::area(ring).abs() / round * scale } else { 0.0 };
+        let room = room.max(layer.thickness * scale);
         cut_layer(&mut d, m, layer, ring, u, room);
     }
     let (mut base, mut strokes) = (None, Vec::new());
@@ -8527,7 +8540,7 @@ fn outline_gaps(
                 if h.bottom >= m.top_z(w) || h.top <= m.base_z(w) || (!look.no_fill(host, true) && !reaches_floor(m, w, &h, floor)) {
                     continue;
                 }
-                let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
+                let voids = if symbolic { Vec::new() } else { crate::surround::voids(m, e) };
                 if voids.is_empty() {
                     let gap = opening_gap(&w.axis(), (h.s0, h.s1), walls::faces_at(m, w, Some(cut)), past);
                     if gap.len() >= 3 {
@@ -8581,10 +8594,12 @@ fn round_openings(
             None if of_building => direction,
             None => P2(1., 0.),
         };
+        // The layer is the one of the wall, and shows its pattern wherever that does, however thin it is here.
+        let room = layer.thickness * d.view.scale;
         let layer = Layer { thickness: turned.unwrap_or(layer.thickness), ..layer.clone() };
         let offset = ring.iter().map(|q| (*q - origin).dot(along.perp())).reduce(f64::min).unwrap_or_default();
         for piece in outside_columns(vec![ring.clone()], masks) {
-            cut_layer_at(d, m, &layer, &piece, along, layer.thickness * d.view.scale, origin + along.perp() * offset);
+            cut_layer_at(d, m, &layer, &piece, along, room, origin + along.perp() * offset);
         }
     }
 }
@@ -8618,7 +8633,7 @@ fn opening(
     }
     // Of an object whose voids cut the wall: where the cut plane passes through them, inside the wall's faces (a void deeper
     // than the wall clears no more than the wall), its edges across the wall the jambs.
-    let voids = if !symbolic && o.object.is_some() { m.opening_voids(e) } else { Vec::new() };
+    let voids = if symbolic { Vec::new() } else { crate::surround::voids(m, e) };
     let cuts = m.spans(w, cut) && h.bottom < m.top_z(w) && h.top > m.base_z(w);
     if cuts && voids.is_empty() {
         if paint_gap && s0 < axis.length() && s1 > 0. {
@@ -8634,10 +8649,19 @@ fn opening(
     if !shown {
         return;
     }
-    if d.detail != Detail::Coarse && !symbolic {
+    let sills = if d.detail != Detail::Coarse && !symbolic { crate::surround::sill_edges(m, e) } else { [None, None] };
+    if sills.iter().any(Option::is_some) {
         d.part(Part::Projection);
-        for line in crate::surround::sill_edges(m, e) {
-            d.line(&line, BY_CATEGORY, INK, false);
+        let wider = crate::surround::widened(m, e);
+        for (line, (face, by)) in sills.iter().zip([(ext, 0.0), (int, wider)]).filter_map(|(l, f)| Some((l.as_ref()?, f))) {
+            // Between the jambs it covers the wall's face, and what is under it past that.
+            if let Some(edge) = line.get(1).map(|q| axis.project(*q).1).filter(|_| paint_gap) {
+                // A pixel in from the face, or its line shows through as a hair.
+                let face = face - (edge - face).signum() / d.view.scale;
+                let [a, b] = [s0 - by, s1 + by];
+                d.fill(&[vec![axis.at(a, face), axis.at(b, face), axis.at(b, edge), axis.at(a, edge)]], PAPER);
+            }
+            d.line(line, BY_CATEGORY, INK, false);
         }
         d.part(Part::Cut);
     }
@@ -8759,8 +8783,12 @@ fn opening(
             d.sub(None);
         }
     } else {
-        for across in [int, (ext + int) / 2.0, ext] {
-            d.line(&axis.points(s0, s1, across + o.frame_offset), Pen::PROJECTION, INK, false);
+        // A sill past the wall's face covers it.
+        let [outer, inner] = sills.map(|s| s.is_some());
+        for across in [(int, inner), ((ext + int) / 2.0, false), (ext, outer)].into_iter().filter(|x| !x.1).map(|x| x.0) {
+            // The opening is as wide there as its reveal makes it.
+            let wider = if across == int && int != ext { crate::surround::widened(m, e) } else { 0.0 };
+            d.line(&axis.points(s0 - wider, s1 + wider, across + o.frame_offset), Pen::PROJECTION, INK, false);
         }
     }
 }

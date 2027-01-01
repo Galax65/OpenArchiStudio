@@ -338,7 +338,8 @@ impl CapSource {
                     let framing = member.filter(|m| *m).and(layer).zip(crate::framing::material_of(m, owner));
                     let own = framing.map(|(l, material)| Layer { material: material.to_string(), ..l.clone() });
                     let shaped = m.morph(owner).map(crate::render::morphs::layer);
-                    let layer = shaped.as_ref().or(own.as_ref()).or(layer);
+                    let sill = m.elements.get(owner).and_then(|e| crate::surround::sill_layer(m, e, p.solid.pane()));
+                    let layer = shaped.as_ref().or(own.as_ref()).or(sill.as_ref()).or(layer);
                     let u = if axis == 2 { p.along } else { P2(1.0, 0.0) };
                     let (base, strokes) = crate::render::cap_fill(m, look, (owner, layer), &ring, u, (n, detail));
                     let color = base.unwrap_or_else(|| if plain { p.solid_color() } else { look.cut_fill(owner, p.solid_color()) });

@@ -23,6 +23,8 @@ pub const MOST_TURNED: usize = 64;
 
 /// How near a jamb the frame is looked for, mm.
 const JAMB: f64 = 40.0;
+/// Half the thickness of the leaf an opening with no object is drawn with, mm.
+const LEAF: f64 = 25.0;
 /// How far past a wall's faces what cuts through it goes, mm.
 const PAST: f64 = 10.0;
 /// What is too thin to draw, mm.
@@ -55,12 +57,35 @@ pub struct Surround {
     /// smaller; else the opening keeps its size and the hole is the larger.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed_hole: bool,
+    /// How the opening widens inside, from the frame to the room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner_reveal: Option<Reveal>,
     /// The sill outside, from the frame out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outer_sill: Option<Sill>,
     /// The sill board inside, from the frame in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner_sill: Option<Sill>,
+}
+
+/// How an opening widens from its frame to the wall's interior face, at both jambs alike.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reveal {
+    /// How far past the opening's side it goes at the face, mm.
+    pub widen: f64,
+    #[serde(default)]
+    pub shape: RevealShape,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevealShape {
+    /// Little by little, from the frame to the face.
+    #[default]
+    Splayed,
+    /// At once, behind the frame, and square to the wall from there.
+    Straight,
 }
 
 /// The layers turned into the jambs from one of a wall's faces.
@@ -116,6 +141,17 @@ pub struct Sill {
     pub slope: f64,
 }
 
+/// The number a sill is told from its window's leaves by ([`crate::view3d::Solid::pane`]): the outer one, or the first there is.
+pub const SILL: u32 = 0xff00;
+
+/// What the sill numbered `pane` of door or window `e` is of, as a layer: its pattern is drawn as a wall's core is.
+pub fn sill_layer(m: &Model, e: &Element, pane: u32) -> Option<Layer> {
+    let i = pane.checked_sub(SILL)? as usize;
+    let (_, _, all) = placed(m, e)?;
+    let sill = all.get(i)?.sill;
+    Some(Layer { function: Function::Structure, material: sill.material.clone(), thickness: sill.thickness, ..Layer::default() })
+}
+
 /// The surround every door or window of a type has, unless its own says otherwise ([`Opening::surround`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -128,16 +164,25 @@ pub struct SurroundOf {
     pub surround: String,
 }
 
-/// What of a wall belongs to one layer round an opening: a box, `s` along the wall's axis, `off` to its left and `z` up.
+/// What of a wall belongs to one layer round an opening: upright, `off` to the left of the wall's axis and `z` up.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
     /// The layer's place in the wall's type, or past them a lintel's ([`layers`]).
     pub layer: usize,
-    pub s: [f64; 2],
+    /// From where to where along the wall at each end of `off`: a box's the same, a splayed jamb's not.
+    pub s: [[f64; 2]; 2],
     pub off: [f64; 2],
     pub z: [f64; 2],
     /// How thick the layer is where it is turned across the wall; none for a lintel, which runs along it.
     pub turned: Option<f64>,
+}
+
+impl Patch {
+    /// Its corners in plan, along the wall and across it.
+    pub(crate) fn ring(&self) -> [(f64, f64); 4] {
+        let ([[a, b], [c, d]], [lo, hi]) = (self.s, self.off);
+        [(a, lo), (b, lo), (d, hi), (c, hi)]
+    }
 }
 
 /// Whether surround `t` can be: its numbers usable, its lintel's material one of the library's.
@@ -163,6 +208,9 @@ pub fn check_type(m: &Model, name: &str, t: &Surround) -> Result<(), String> {
         }
         Err(format!("{who}: material `{material}` isn't in the library; add it with `material`"))
     };
+    if let Some(r) = &t.inner_reveal {
+        size("inner reveal widening", r.widen, 0.0)?;
+    }
     for (side, s) in [("outer", &t.outer_sill), ("inner", &t.inner_sill)] {
         let Some(s) = s else { continue };
         size(&format!("{side} sill thickness"), s.thickness, 1.0)?;
@@ -346,6 +394,11 @@ pub fn frame(m: &Model, e: &Element) -> Option<[f64; 2]> {
     Some(if hi - lo > LEAST { [lo, hi] } else { [middle, middle] })
 }
 
+/// What stands at `frame`: with no object, a panel in the middle.
+fn leaf([lo, hi]: [f64; 2], (ext, int): (f64, f64)) -> [f64; 2] {
+    if hi - lo <= LEAST { [(lo - LEAF).max(int), (hi + LEAF).min(ext)] } else { [lo, hi] }
+}
+
 /// The layers of one side that turn: each its place, and how thick it is in the return.
 fn returns(layers: &[Layer], order: impl Iterator<Item = usize>, turned: &Turned) -> Vec<(usize, f64)> {
     order
@@ -387,27 +440,45 @@ fn found(m: &Model, id: Id) -> (Vec<Patch>, Vec<&str>) {
         let (Element::Door(o) | Element::Window(o)) = e else { continue };
         let Some(s) = name_of(m, e).filter(|_| o.host == guid).and_then(|n| m.types.opening_surround.get(n)) else { continue };
         let Some(hole) = rectangle(m, w, e, o) else { continue };
-        let (turned, [wide, thin]) = jambs(m, (w, e), (layers, &bounds), s, &hole).unwrap_or_default();
+        let Turning { patches: turned, wide, widened, .. } = turning(m, (w, e), (layers, &bounds), s, &hole).unwrap_or_default();
+        let between = between_sills(m, (w, e), layers, s);
         let Some((l, [lo, hi])) = s.lintel.as_ref().zip(core(layers, &bounds)) else {
-            out.extend(turned);
+            out.extend(turned.into_iter().chain(between));
             continue;
         };
         let of = lintels.iter().position(|x| *x == l.material.as_str()).unwrap_or_else(|| {
             lintels.push(l.material.as_str());
             lintels.len() - 1
         });
-        // It lies on the thinner of the returns under it, and the thicker is cut into it, as into the core at the jambs.
-        let (past, foot) = (if s.omit_jambs { 0.0 } else { wide } + l.bearing, hole.top + if s.head { thin } else { 0.0 });
+        // Whole, and level on the thicker of the returns under it; on the other side the opening goes up to it.
+        let (past, foot) = (if s.omit_jambs { 0.0 } else { wide } + widened + l.bearing, hole.top + if s.head { wide } else { 0.0 });
         out.push(Patch {
             layer: layers.len() + of,
-            s: [hole.s0 - past, hole.s1 + past],
+            s: [[hole.s0 - past, hole.s1 + past]; 2],
             off: [lo, l.depth.map_or(hi, |d| (lo + d).min(bounds.first().copied().unwrap_or(hi)))],
             z: [foot, foot + l.height],
             turned: None,
         });
-        out.extend(turned);
+        out.extend(turned.into_iter().chain(between));
     }
     (out, lintels)
+}
+
+/// What parts the outer sill from the inner one, under the frame: the innermost of the layers that turn from outside, the
+/// insulation as a rule, so that no cold bridge is left. Where none turns, the wall's core.
+fn between_sills(m: &Model, (w, e): (&Wall, &Element), layers: &[Layer], s: &Surround) -> Option<Patch> {
+    let (outer, inner) = s.outer_sill.as_ref().zip(s.inner_sill.as_ref())?;
+    let (k, _) = *sides(layers, s)[0].last()?;
+    let hole = placed(m, e)?.1;
+    let [lo, hi] = leaf(frame(m, e)?, walls::faces(m, w));
+    let middle = (lo + hi) / 2.0;
+    Some(Patch {
+        layer: k,
+        s: [[hole.s0, hole.s1]; 2],
+        off: [lo, middle],
+        z: [hole.bottom - outer.thickness.max(inner.thickness), hole.bottom],
+        turned: Some(middle - lo),
+    })
 }
 
 /// The parts of wall `id` its openings' surrounds give to one layer or another; none where no opening has one.
@@ -428,22 +499,36 @@ pub fn layers(m: &Model, id: Id) -> Cow<'_, [Layer]> {
     Cow::Owned(own.iter().cloned().chain(lintels.into_iter().map(lintel)).collect())
 }
 
-/// The layers turned into both jambs of `hole`, and under its head; and how far the core steps back from it, at the thicker of its
-/// returns and at the thinner.
-fn jambs(
+/// What turns into an opening, and the shape of it where that isn't its hole's.
+#[derive(Default)]
+struct Turning {
+    patches: Vec<Patch>,
+    /// How far the core steps back from it, at the thicker of its returns.
+    wide: f64,
+    /// How much wider it is at the interior face, each side.
+    widened: f64,
+    /// What is open of the wall, where the opening widens or is the higher on one side: outlines in plan, along the wall and
+    /// across it, each from where to where up. None where it is the hole alone.
+    open: Vec<(Vec<P2>, [f64; 2])>,
+}
+
+/// The layers turned into both jambs of `hole`, under its head and under its sill.
+fn turning(
     m: &Model,
     (w, e): (&Wall, &Element),
     (layers, bounds): (&[Layer], &[f64]),
     s: &Surround,
     hole: &walls::Hole,
-) -> Option<(Vec<Patch>, [f64; 2])> {
+) -> Option<Turning> {
     let [outer, inner] = sides(layers, s);
-    if outer.is_empty() && inner.is_empty() {
+    let reveal = s.inner_reveal.as_ref().filter(|r| r.widen > LEAST);
+    if outer.is_empty() && inner.is_empty() && reveal.is_none() {
         return None;
     }
     let (ext, int) = walls::faces(m, w);
     let [lo, hi] = frame(m, e)?;
     let (wide_out, wide_in) = (total(&outer), total(&inner));
+    let wide = wide_out.max(wide_in);
     // How far in each goes, as where it stops. Behind the frame the thinner of the two goes on to the other, so that neither a
     // rib of the core nor a gap is left there.
     let mut stop_out = s.outside.depth.map_or(hi, |d| (ext - d).max(int));
@@ -456,38 +541,130 @@ fn jambs(
         }
         stop_in = stop_in.min(stop_out);
     }
-    let mut out = Vec::new();
-    for (side, stop) in [(&outer, stop_out), (&inner, stop_in)] {
-        let outside = std::ptr::eq(side, &outer);
-        let mut past = 0.0;
+    let [near, far] = leaf([lo, hi], (ext, int));
+    // Under a lintel, which lies level, the thicker goes over the whole frame, and the other side goes up to it from there on. Its
+    // returns come down behind the frame too, as thick as they are.
+    let inside_up = wide_in <= wide_out;
+    let (rise, thin) = ((wide_out - wide_in).abs(), wide_out.min(wide_in));
+    let (back, edge, room) = if inside_up { (near, near - thin, near - thin - int) } else { (far, far + thin, ext - far - thin) };
+    let up = s.head && s.lintel.is_some() && rise > LEAST && room > LEAST;
+    // How the room's side widens, from behind the frame: none past the wall's ends.
+    let step = near - wide_in;
+    let fits = |by: f64| step - int > LEAST && hole.s0 - by > 0.0 && hole.s1 + by < w.axis().length();
+    let (widened, straight) = reveal.filter(|r| fits(r.widen)).map_or((0.0, false), |r| (r.widen, r.shape == RevealShape::Straight));
+    let wider = |off: f64| match () {
+        () if widened <= 0.0 || off >= near => 0.0,
+        () if straight => widened,
+        () => widened * (near - off) / (near - int),
+    };
+    // Along the wall a splayed layer is as much the thicker as its side is the longer.
+    let skew = if straight || widened <= 0.0 { 1.0 } else { 1.0_f64.hypot(widened / (near - int)) };
+    let out = std::cell::RefCell::new(Vec::new());
+    for (side, stop, outside) in [(&outer, stop_out, true), (&inner, stop_in, false)] {
+        let higher = up && outside != inside_up;
+        let over_stop = if up { back } else { stop };
+        let (head, mut past) = (hole.top + if higher { rise } else { 0.0 }, 0.0);
         for &(k, thick) in side {
             // From the layer's outer side, its own band, to where it stops: an L with the band.
             let (Some(&a), Some(&b)) = (bounds.get(k), bounds.get(k + 1)) else { continue };
-            let off = if outside { [stop, a] } else { [b, stop] };
             let along = [past, past + thick];
             past += thick;
-            if thick <= LEAST || off[1] - off[0] <= LEAST {
+            if thick <= LEAST {
                 continue;
             }
-            // Round the head each goes up as far as the one within it, and over both jambs.
-            let top = hole.top + if s.head { along[0] } else { 0.0 };
-            let bottom = hole.bottom - if s.sill_return { along[0] } else { 0.0 };
-            if !s.omit_jambs {
-                for s in [[hole.s0 - along[1], hole.s0 - along[0]], [hole.s1 + along[0], hole.s1 + along[1]]] {
-                    out.push(Patch { layer: k, s, off, z: [bottom, top], turned: Some(thick) });
+            let patch = |s: [[f64; 2]; 2], off: [f64; 2], z: [f64; 2]| {
+                if off[1] - off[0] > LEAST && z[1] - z[0] > LEAST {
+                    out.borrow_mut().push(Patch { layer: k, s, off, z, turned: Some(thick) });
                 }
-            }
+            };
+            // Each stretch across the wall: from where to where, how much wider the opening is at each end, and how thick the
+            // layer is along the wall.
+            let runs = |stop: f64| -> Vec<([f64; 2], [f64; 2], f64)> {
+                if outside {
+                    return vec![([stop, a], [0.0; 2], 1.0)];
+                }
+                if widened <= 0.0 {
+                    return vec![([b, stop], [0.0; 2], 1.0)];
+                }
+                let to = stop.min(if straight { step + along[1] } else { near });
+                let wide = if straight { [widened; 2] } else { [wider(b), wider(to)] };
+                vec![([b, to], wide, skew), ([near, stop], [0.0; 2], 1.0)]
+            };
+            let jambs = |stop: f64, z: [f64; 2]| {
+                if s.omit_jambs {
+                    return;
+                }
+                for (off, wide, skew) in runs(stop) {
+                    let [n, f] = along.map(|x| x * skew);
+                    patch(wide.map(|x| [hole.s0 - x - f, hole.s0 - x - n]), off, z);
+                    patch(wide.map(|x| [hole.s1 + x + n, hole.s1 + x + f]), off, z);
+                }
+                // Square behind the frame, where it widens at once.
+                if straight && !outside {
+                    let off = [step + along[0], step + along[1]];
+                    patch([[hole.s0 - widened - along[0], hole.s0]; 2], off, z);
+                    patch([[hole.s1, hole.s1 + widened + along[0]]; 2], off, z);
+                }
+            };
+            let bottom = hole.bottom - if s.sill_return { along[0] } else { 0.0 };
+            jambs(stop, [bottom, hole.top]);
+            // Over the head, or under the sill, across both jambs.
             let extra = if s.omit_jambs { 0.0 } else { along[1] };
-            let over = [hole.s0 - extra, hole.s1 + extra];
+            let across = |stop: f64, z: [f64; 2]| {
+                for (off, wide, skew) in runs(stop) {
+                    let f = extra * skew;
+                    patch(wide.map(|x| [hole.s0 - x - f, hole.s1 + x + f]), off, z);
+                }
+                if straight && !outside {
+                    let f = widened + extra;
+                    patch([[hole.s0 - f, hole.s1 + f]; 2], [step, near], z);
+                }
+            };
             if s.sill_return {
-                out.push(Patch { layer: k, s: over, off, z: [bottom - thick, bottom], turned: Some(thick) });
+                across(stop, [bottom - thick, bottom]);
             }
-            if s.head {
-                out.push(Patch { layer: k, s: over, off, z: [top, top + thick], turned: Some(thick) });
+            if !s.head {
+                continue;
+            }
+            // Round the head each goes up as far as the one within it.
+            let top = head + along[0];
+            across(over_stop, [top, top + thick]);
+            jambs(over_stop, [hole.top, top]);
+            if higher {
+                let off = if inside_up { [edge + along[0], edge + along[1]] } else { [edge - along[1], edge - along[0]] };
+                patch(off.map(|o| if straight { 0.0 } else { wider(o) }).map(|x| [hole.s0 - x, hole.s1 + x]), off, [hole.top, top]);
             }
         }
     }
-    Some((out, [wide_out.max(wide_in), wide_out.min(wide_in)]))
+    let mut open = Vec::new();
+    if up || widened > 0.0 {
+        // Round from the jamb at its start outside to the one at its end.
+        let mut start = vec![P2(hole.s0, ext + PAST)];
+        if widened > 0.0 {
+            start.push(P2(hole.s0, if straight { step } else { near }));
+            start.push(P2(hole.s0 - widened, if straight { step } else { int }));
+        }
+        start.push(P2(hole.s0 - widened, int - PAST));
+        open.push((mirrored(start, hole), [hole.bottom, hole.top]));
+    }
+    if up {
+        let start = if inside_up {
+            let x = if straight { widened } else { wider(edge) };
+            vec![P2(hole.s0 - x, edge), P2(hole.s0 - widened, int), P2(hole.s0 - widened, int - PAST)]
+        } else {
+            vec![P2(hole.s0, ext + PAST), P2(hole.s0, edge)]
+        };
+        // From a little under the head, so that no skin is left between the two.
+        open.push((mirrored(start, hole), [hole.top - 1.0, hole.top + rise]));
+    }
+    Some(Turning { patches: out.into_inner(), wide, widened, open })
+}
+
+/// The outline whose one side is `start`, along the wall and across it, and whose other is the same at the hole's other jamb.
+fn mirrored(mut start: Vec<P2>, hole: &walls::Hole) -> Vec<P2> {
+    start.dedup_by(|a, b| a.dist(*b) < LEAST);
+    let end: Vec<P2> = start.iter().rev().map(|q| P2(hole.s0 + hole.s1 - q.0, q.1)).collect();
+    start.into_iter().chain(end).collect()
 }
 
 /// A sill where it stands: along the wall, and across it from the frame to its edge, mm to the left of the wall's axis.
@@ -496,24 +673,61 @@ struct Placed<'a> {
     s: [f64; 2],
     frame: f64,
     edge: f64,
+    /// How far from `frame` it lies level under the frame, before it slopes, mm.
+    level: f64,
     /// The opening's bottom, its top by the frame.
     z: f64,
 }
 
 impl Placed<'_> {
+    /// How far its top has dropped `t` mm from where it starts.
+    fn drop(&self, t: f64) -> f64 {
+        (t - self.level).max(0.0) * self.sill.slope / 100.0
+    }
+
     /// Its solid, or with `edge` and `s` of their own a part of it, `flat` up to the opening's bottom.
     fn solid(&self, w: &Wall, s: [f64; 2], edge: f64, flat: bool) -> Vec<[P3; 3]> {
-        let axis = w.axis();
-        let ring = |under: f64, sloped: bool| {
-            [(s[0], self.frame), (s[1], self.frame), (s[1], edge), (s[0], edge)]
-                .map(|(s, off)| {
-                    let (q, drop) = (axis.at(s, off), if sloped { (off - self.frame).abs() * self.sill.slope / 100.0 } else { 0.0 });
-                    [q.0, q.1, self.z - drop - under]
-                })
-                .to_vec()
+        let (axis, out, far) = (w.axis(), (edge - self.frame).signum(), (edge - self.frame).abs());
+        // Across the wall and up: along its top and back along its underside.
+        let mut at = vec![0.0, far];
+        if self.sill.slope > 0.0 && self.level > LEAST && self.level < far - LEAST {
+            at.insert(1, self.level);
+        }
+        let top = at.iter().map(|t| P2(*t, if flat { 0.0 } else { -self.drop(*t) }));
+        let ring: Vec<P2> = top.chain(at.iter().rev().map(|t| P2(*t, -self.drop(*t) - self.sill.thickness))).collect();
+        let place = |s: f64, q: P2| {
+            let p = axis.at(s, self.frame + out * q.0);
+            [p.0, p.1, self.z + q.1]
         };
-        walls::slant::closed(ring(self.sill.thickness, true), ring(0.0, !flat))
+        let mut tris = Vec::new();
+        for t in geom::triangulate(&ring) {
+            let [a, b, c] = t.map(|i| ring.get(i).copied().unwrap_or_default());
+            tris.push([a, b, c].map(|q| place(s[0], q)));
+            tris.push([a, c, b].map(|q| place(s[1], q)));
+        }
+        // The ring runs clockwise, its triangles the other way or not as they are cut: each side faces as its ends do.
+        let ends = geom::triangulate(&ring).first().map_or(0.0, |t| {
+            let [a, b, c] = t.map(|i| ring.get(i).copied().unwrap_or_default());
+            geom::area(&[a, b, c])
+        });
+        let same = ends * geom::area(&ring) > 0.0;
+        for (p, q) in geom::ring_edges(&ring) {
+            let (p, q) = if same { (p, q) } else { (q, p) };
+            let (a, b, c, d) = (place(s[0], q), place(s[0], p), place(s[1], p), place(s[1], q));
+            tris.extend([[a, b, c], [a, c, d]]);
+        }
+        let volume: f64 = tris.iter().map(|t| signed(t, tris.first().map_or([0.0; 3], |f| f[0]))).sum();
+        if volume < 0.0 {
+            tris.iter_mut().for_each(|t| t.swap(1, 2));
+        }
+        tris
     }
+}
+
+/// Six times the volume of the tetrahedron from `o` to triangle `t`, above 0 where it faces away.
+fn signed(t: &[P3; 3], o: P3) -> f64 {
+    let [a, b, c] = t.map(|p| [p[0] - o[0], p[1] - o[1], p[2] - o[2]]);
+    a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
 }
 
 /// The sills of door or window `e`, and its hole, in a wall that takes its surround.
@@ -526,24 +740,37 @@ fn placed<'a>(m: &'a Model, e: &'a Element) -> Option<(&'a Wall, walls::Hole, Ve
     let w = m.wall(o.host).filter(|w| takes(m, w))?;
     let hole = rectangle(m, w, e, o)?;
     let (ext, int) = walls::faces(m, w);
-    let [frame, _] = frame(m, e)?;
+    let [lo, hi] = leaf(frame(m, e)?, (ext, int));
+    // The outer one goes in under the frame as far as its middle, and no further: the two never meet through the wall.
+    let middle = (lo + hi) / 2.0;
+    let wider = widened(m, e);
     let one = |sill: &'a Option<Sill>, face: f64, out: f64| {
         let sill = sill.as_ref()?;
-        let edge = face + out * sill.overhang;
-        let s = [hole.s0 - sill.sides, hole.s1 + sill.sides];
-        ((edge - frame).abs() > LEAST).then_some(Placed { sill, s, frame, edge, z: hole.bottom })
+        let (edge, frame) = (face + out * sill.overhang, if out > 0.0 { middle } else { lo });
+        // The inner one as wide as the opening is at the face.
+        let sides = sill.sides + if out < 0.0 { wider } else { 0.0 };
+        let s = [hole.s0 - sides, hole.s1 + sides];
+        ((edge - frame).abs() > LEAST).then_some(Placed {
+            sill,
+            s,
+            frame,
+            edge,
+            level: if out > 0.0 { hi - middle } else { 0.0 },
+            z: hole.bottom,
+        })
     };
     let all: Vec<_> = [one(&s.outer_sill, ext, 1.0), one(&s.inner_sill, int, -1.0)].into_iter().flatten().collect();
     (!all.is_empty()).then_some((w, hole, all))
 }
 
-/// The sills of door or window `e` where they stand: the outer one from the frame's inner side out, the inner one from there in.
+/// The sills of door or window `e` where they stand: the outer one from the middle of the frame out, the inner one from
+/// its inner side in.
 pub fn sills(m: &Model, e: &Element) -> Vec<Piece> {
     let Some((w, _, all)) = placed(m, e) else { return Vec::new() };
     let axis = w.axis();
     let made = all.iter().map(|p| {
         let outline = [(p.s[0], p.frame), (p.s[1], p.frame), (p.s[1], p.edge), (p.s[0], p.edge)].map(|(s, off)| axis.at(s, off));
-        let drop = (p.edge - p.frame).abs() * p.sill.slope / 100.0;
+        let drop = p.drop((p.edge - p.frame).abs());
         let mut outline = outline.to_vec();
         if geom::area(&outline) < 0.0 {
             outline.reverse();
@@ -569,22 +796,56 @@ pub fn sills(m: &Model, e: &Element) -> Vec<Piece> {
     made.collect()
 }
 
-/// What a plan shows of `e`'s sills: the edge of each past the wall's face.
-pub fn sill_edges(m: &Model, e: &Element) -> Vec<Vec<P2>> {
-    let Some((w, _, all)) = placed(m, e) else { return Vec::new() };
+/// What a plan shows of `e`'s outer and inner sill: the edge of each that goes past the wall's face, which it covers.
+pub fn sill_edges(m: &Model, e: &Element) -> [Option<Vec<P2>>; 2] {
+    let Some((w, _, all)) = placed(m, e) else { return [None, None] };
     let (axis, (ext, int)) = (w.axis(), walls::faces(m, w));
-    let past = all.iter().filter(|p| p.sill.overhang > LEAST);
-    past.map(|p| {
-        let face = if p.edge > p.frame { ext } else { int };
-        [(p.s[0], face), (p.s[0], p.edge), (p.s[1], p.edge), (p.s[1], face)].map(|(s, off)| axis.at(s, off)).to_vec()
+    [true, false].map(|outer| {
+        let p = all.iter().find(|p| (p.edge > p.frame) == outer && p.sill.overhang > LEAST)?;
+        let face = if outer { ext } else { int };
+        Some([(p.s[0], face), (p.s[0], p.edge), (p.s[1], p.edge), (p.s[1], face)].map(|(s, off)| axis.at(s, off)).to_vec())
     })
-    .collect()
 }
 
-/// What door or window `e` cuts its wall with in place of the rectangle of its size, in the model's axes: its object's voids, and
-/// the recesses its sills stand in.
+/// What is open of its wall at door or window `e`, where it widens or is the higher on one side of its frame.
+fn shaped(m: &Model, e: &Element) -> Option<Turning> {
+    let shapes = |s: &Surround| s.inner_reveal.is_some() || s.head && s.lintel.is_some();
+    if !m.types.opening_surround.values().any(shapes) {
+        return None;
+    }
+    let (Element::Door(o) | Element::Window(o)) = e else { return None };
+    let s = name_of(m, e).and_then(|n| m.types.opening_surround.get(n)).filter(|s| shapes(s))?;
+    let w = m.wall(o.host).filter(|w| takes(m, w))?;
+    let hole = rectangle(m, w, e, o)?;
+    let found = turning(m, (w, e), (m.type_layers("wall", &w.type_name), &walls::boundaries(m, w)), s, &hole)?;
+    Some(found).filter(|t| !t.open.is_empty())
+}
+
+/// How much wider than its hole door or window `e` is at the wall's interior face, each side, mm.
+pub fn widened(m: &Model, e: &Element) -> f64 {
+    shaped(m, e).map_or(0.0, |t| t.widened)
+}
+
+/// The voids door or window `e` cuts its wall with, in the model's axes, less its sills': its object's, or the shape its surround
+/// gives it. None, the rectangle of its size.
+pub fn voids(m: &Model, e: &Element) -> Vec<Vec<[P3; 3]>> {
+    let Some((t, axis)) = shaped(m, e).zip(host(m, e).map(Wall::axis)) else { return m.opening_voids(e) };
+    let solid = |(ring, z): &(Vec<P2>, [f64; 2])| {
+        let at = |z: f64| ring.iter().map(|q| axis.at(q.0, q.1)).map(|q| [q.0, q.1, z]).collect();
+        walls::slant::closed(at(z[0]), at(z[1]))
+    };
+    t.open.iter().map(solid).collect()
+}
+
+fn host<'a>(m: &'a Model, e: &Element) -> Option<&'a Wall> {
+    let (Element::Door(o) | Element::Window(o)) = e else { return None };
+    m.wall(o.host)
+}
+
+/// What door or window `e` cuts its wall with in place of the rectangle of its size, in the model's axes: its voids
+/// ([`voids`]), and the recesses its sills stand in.
 pub(crate) fn cuts(m: &Model, e: &Element) -> Vec<Vec<[P3; 3]>> {
-    let mut out = m.opening_voids(e);
+    let mut out = voids(m, e);
     let Some((w, hole, all)) = placed(m, e) else { return out };
     let ((ext, int), axis) = (walls::faces(m, w), w.axis());
     let (ext, int) = (ext + PAST, int - PAST);

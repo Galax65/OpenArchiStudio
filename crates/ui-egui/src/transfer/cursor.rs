@@ -36,7 +36,7 @@ impl Held {
         let line = |a, b, w, c| {
             painter.line_segment([a, b], Stroke::new(w, c));
         };
-        let bar = |a, b, r, color, outline| {
+        let bar = |a, b, r: f32, color, outline| {
             let pts = vec![point(a, -r), point(b, -r), point(b, r), point(a, r)];
             painter.add(Shape::convex_polygon(pts, color, outline));
         };

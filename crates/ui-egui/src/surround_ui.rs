@@ -173,6 +173,9 @@ pub(crate) struct SurroundRows {
     jambs: bool,
     sill_return: bool,
     fixed_hole: bool,
+    /// How much the opening widens inside each side, and whether at once.
+    widen: Length,
+    straight: bool,
     /// The outer and the inner.
     sills: [SillRows; 2],
 }
@@ -258,6 +261,8 @@ impl SurroundRows {
             jambs: !s.omit_jambs,
             sill_return: s.sill_return,
             fixed_hole: s.fixed_hole,
+            widen: Length::new(m.units, s.inner_reveal.as_ref().map(|r| r.widen)),
+            straight: s.inner_reveal.as_ref().is_some_and(|r| r.shape == surround::RevealShape::Straight),
             sills: [&s.outer_sill, &s.inner_sill].map(|s| SillRows::new(m.units, s.as_ref())),
             sizes: [l.map(|l| l.height), l.map(|l| l.bearing), l.and_then(|l| l.depth)].map(|v| Length::new(m.units, v)),
         }
@@ -278,6 +283,13 @@ impl SurroundRows {
             if n > 0 {
                 tb.text(t(msg!("Depth")), &mut depth.typed, t(msg!("Up to the frame")));
             }
+        }
+        if GROUPS.get(1) == Some(&group) {
+            tb.text(t(msg!("Widen Each Side")), &mut self.widen.typed, "0");
+            let shapes = [t(msg!("Splayed")).to_owned(), t(msg!("Straight, behind the frame")).to_owned()];
+            let mut shown = shapes.get(usize::from(self.straight)).cloned().unwrap_or_default();
+            tb.pick(t(msg!("Widening")), &mut shown, &shapes);
+            self.straight = shapes.get(1) == Some(&shown);
         }
         if GROUPS.get(2) == Some(&group) {
             tb.check(t(msg!("Turn at the Jambs")), &mut self.jambs);
@@ -322,6 +334,10 @@ impl SurroundRows {
         }
         p["omit_jambs"] = json!(!self.jambs);
         p["sill_return"] = json!(self.sill_return);
+        p["inner_reveal"] = match self.widen.read(units, t(msg!("Widen Each Side")))?.filter(|x| *x != 0.0) {
+            Some(x) => json!({"widen": x, "shape": if self.straight { "straight" } else { "splayed" }}),
+            None => Value::Null,
+        };
         (p["head"], p["fixed_hole"]) = (json!(self.head), json!(self.fixed_hole));
         for (key, sill) in ["outer_sill", "inner_sill"].into_iter().zip(&self.sills) {
             p[key] = sill.params(units)?;

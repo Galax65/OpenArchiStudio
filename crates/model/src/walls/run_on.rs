@@ -197,7 +197,7 @@ fn skins_round(m: &Model, id: Id, index: Option<&Index>, z: f64, shown: &dyn Fn(
     // Each piece turned: its place in `rings`, which a later patch may cut in several.
     let mut thick: Vec<Option<f64>> = vec![None; rings.len()];
     for p in here {
-        let patch = vec![axis.at(p.s[0], p.off[0]), axis.at(p.s[1], p.off[0]), axis.at(p.s[1], p.off[1]), axis.at(p.s[0], p.off[1])];
+        let patch = p.ring().map(|(s, off)| axis.at(s, off)).to_vec();
         let round = geom::ring_box(&patch, 0.0);
         let (mut left, mut left_thick) = (Vec::new(), Vec::new());
         for ((k, ring), t) in rings.into_iter().zip(thick) {
@@ -354,7 +354,11 @@ pub fn stitched(rings: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
     if rings.len() > MOST_STITCHED {
         return rings;
     }
-    let turned = |r: Vec<P2>| if geom::area(&r) < 0.0 { r.into_iter().rev().collect() } else { r };
+    // With only the corners where it bends: an edge with a point on it would match no whole one.
+    let turned = |r: Vec<P2>| {
+        let r = Some(corners(&r)).filter(|c| c.len() >= 3).unwrap_or(r);
+        if geom::area(&r) < 0.0 { r.into_iter().rev().collect() } else { r }
+    };
     let mut out: Vec<Vec<P2>> = Vec::new();
     for ring in rings {
         let mut ring: Vec<P2> = turned(ring);
@@ -367,6 +371,16 @@ pub fn stitched(rings: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
     out
 }
 
+/// The points of `ring` where it bends.
+fn corners(ring: &[P2]) -> Vec<P2> {
+    let n = ring.len();
+    let bends = |k: usize| {
+        let (Some(p), Some(q), Some(r)) = (ring.get((k + n - 1) % n), ring.get(k), ring.get((k + 1) % n)) else { return false };
+        geom::dist_to_segment(*q, *p, *r) > 1e-3
+    };
+    (0..n).filter(|k| bends(*k)).filter_map(|k| ring.get(k)).copied().collect()
+}
+
 /// Two rings that turn one way as one, where they share a whole edge.
 fn stitch(a: &[P2], b: &[P2]) -> Option<Vec<P2>> {
     let same = |p: P2, q: P2| p.dist(q) < ON;
@@ -377,12 +391,7 @@ fn stitch(a: &[P2], b: &[P2]) -> Option<Vec<P2>> {
     // Round `a` from the edge's end to its start, then round `b` between them.
     let round = a.iter().cycle().skip(i + 1).take(a.len());
     let all: Vec<P2> = round.chain(b.iter().cycle().skip(j + 2).take(b.len().checked_sub(2)?)).copied().collect();
-    let n = all.len();
-    let bends = |k: usize| {
-        let (Some(p), Some(q), Some(r)) = (all.get((k + n - 1) % n), all.get(k), all.get((k + 1) % n)) else { return false };
-        geom::dist_to_segment(*q, *p, *r) > 1e-3
-    };
-    let ring: Vec<P2> = (0..n).filter(|k| bends(*k)).filter_map(|k| all.get(k)).copied().collect();
+    let ring = corners(&all);
     ((geom::area(&ring) - geom::area(a) - geom::area(b)).abs() < 1.0).then_some(ring)
 }
 
