@@ -906,7 +906,14 @@ impl Elevation {
             for at in [first, first + 38, first + 76] {
                 require(b.short(at - 6)? == 1 && b.int(at - 4)? == 2, "elevation plane endpoints")?;
             }
-            return Self::from_planes(b.point(first)?, b.point(first + 76)?, b.point(first - 22)?);
+            // The final pair describes the full height. A limited elevation
+            // stores its own bottom and top immediately before the range flag.
+            let heights = match b.byte(first - 77)? {
+                0 => b.point(first - 22)?,
+                1 => b.point(first - 93)?,
+                _ => return Err("unsupported elevation height range".into()),
+            };
+            return Self::from_planes(b.point(first)?, b.point(first + 76)?, heights);
         }
         let extra = if b.short(43)? == 131 { 4 } else { 0 };
         let [x, y, a, z] = b.point(390 + extra)?;
@@ -979,6 +986,14 @@ fn interior_plane_follows_variable_style_names_and_pen_lists() {
         let plane = Elevation::read(Data(&b)).unwrap();
         assert_eq!(plane.right, [1., 0., 0.]);
         assert_eq!(plane.clip.max[2], 2750.);
+        b[first - 77] = 1;
+        b[first - 93..first - 85].copy_from_slice(&0.25_f64.to_le_bytes());
+        b[first - 85..first - 77].copy_from_slice(&2.5_f64.to_le_bytes());
+        let limited = Elevation::read(Data(&b)).unwrap();
+        assert_eq!([limited.clip.min[2], limited.clip.max[2]], [250., 2500.]);
+        b[first - 77] = 2;
+        assert!(Elevation::read(Data(&b)).is_err());
+        b[first - 77] = 0;
         b[first + 34] = 3;
         assert!(Elevation::read(Data(&b)).is_err());
     }
