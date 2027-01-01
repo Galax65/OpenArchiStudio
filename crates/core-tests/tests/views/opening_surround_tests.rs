@@ -757,3 +757,55 @@ fn a_window_s_own_sill_board_stands_in_for_the_surround_s() {
     assert_eq!(surround::sills(&s.model, s.model.elements.get(o).unwrap()).len(), 2);
     assert_eq!(window_at(&s, o, 3000.3, -245.3, 888.0), ["Test block"]);
 }
+
+#[test]
+fn an_object_board_cuts_the_ifc_wall_and_takeoff_without_any_surround_types() {
+    use openarchistudio_core::{ifc, takeoff};
+    let (mut s, w, o) = with_window(true);
+    run(&mut s, "delete_type", json!({"category":"opening surround","type":"S"}));
+    run(&mut s, "modify", json!({"id":o,"object":"Casement Window","variant":"1200 x 1500"}));
+    run(&mut s, "modify", json!({"id":o,"sill":900,"values":{"Sill Board":true}}));
+    for flipped in [false, true] {
+        run(&mut s, "modify", json!({"id":o,"flip_facing":flipped,"frame_offset":40}));
+        let m = &s.model;
+        // The frame is 90 deep. The recess ends at the nearer frame face and excludes the 30 mm overhang.
+        let depth = if flipped { 120. } else { 200. };
+        let net = (6000. * 3000. - 1200. * 1500.) * 410. - 1260. * depth * 25.;
+        let body = surround::body(m, w).unwrap();
+        assert!(body.boards.is_empty());
+        assert!((body.volume() - net).abs() < 1.);
+        let quantities = ifc::wall_quantities(m, w, m.wall(w).unwrap());
+        let (_, _, volume) = quantities.iter().find(|q| q.0 == "NetVolume").unwrap();
+        assert!((volume * 1e9 - net).abs() < 1.);
+        let result = takeoff::eval(m, &takeoff::Takeoff { by: takeoff::By::Layer, ..Default::default() }).unwrap();
+        let finish = if flipped { "Test render" } else { "Test plaster" };
+        let skin = result.rows.iter().find(|row| row.material == finish).unwrap();
+        let remaining = (6000. * 3000. - 1200. * 1500. - 1260. * 25.) * 20.;
+        assert!((skin.volume_m3.unwrap() * 1e9 - remaining).abs() < 1.);
+    }
+    run(&mut s, "modify", json!({"id":o,"values":{"Sill Board":false}}));
+    assert!(surround::body(&s.model, w).is_none());
+}
+
+#[test]
+fn a_raised_door_keeps_its_own_threshold_in_the_recess() {
+    let mut s = project(true);
+    let w = wall(&mut s, [0., 0.], [6000., 0.]);
+    run(
+        &mut s,
+        "object",
+        json!({
+            "name":"Balcony door", "category":"door", "types":{"A":{}},
+            "parameters":[{"name":"Width","value":900},{"name":"Height","value":2100}],
+            "forms":[
+                {"profile":[[-450,-40],[450,-40],[450,40],[-450,40]],"from":0,"to":"Height"},
+                {"profile":[[-450,40],[450,40],[450,250],[-450,250]],"from":-25,"to":0,"material":"Test concrete"}
+            ]
+        }),
+    );
+    run(&mut s, "door", json!({"wall":w,"offset":3000,"object":"Balcony door","sill":100}));
+    assert!(solid_at(&s, 3000.3, 195.3, 88.).is_empty());
+    assert_eq!(solid_at(&s, 3000.3, 195.3, 70.), ["Test render"]);
+    let expected = (6000. * 3000. - 900. * 2100.) * 410. - 900. * 165. * 25.;
+    assert!((surround::body(&s.model, w).unwrap().volume() - expected).abs() < 1.);
+}

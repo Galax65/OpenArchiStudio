@@ -36,8 +36,9 @@ under its head, the lintel over it and the sills under it. Archicad turns a comp
   window's object that lies under the opening and goes past one face of the wall is one (`surround::own_boards`). The wall is cut
   where it stands, so it is seen as far as the frame. With a `frame_offset` the end by the frame moves and the edge keeps its
   distance from the wall's face (`surround::board_edge`). On a side where the object has a board, the surround's sill is left
-  out: there is one sill a side. Curved and slanted walls and curtain walls aren't cut. IFC has the recess where the wall's
-  body is exported by its layers.
+  out: there is one sill a side. Curved and slanted walls and curtain walls aren't cut. For a straight, upright layered wall
+  with rectangular openings and no attachments or solid operations, IFC and material takeoff include the recess even when
+  the project has no surrounds. The board itself belongs to the opening.
 - **The size.** As it starts, the size of the door or the window is the opening's, and the masonry's hole is the larger. With
   `fixed_hole` it is the hole's, and the opening is the smaller by the returns: `Model::opening_type`, its object's forms, schedules
   and IFC all have it smaller (`Model::fitted`, which seeds the object's Width and Height), and `Model::opening_nominal` is the size

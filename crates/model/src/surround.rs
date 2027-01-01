@@ -331,8 +331,12 @@ pub(crate) fn stands(m: &Model, of: &SurroundOf) -> bool {
 
 /// Whether wall `w` can have surrounds: straight and upright, of layers, nothing else shaping it.
 fn takes(m: &Model, w: &Wall) -> bool {
-    !m.types.opening_surround.is_empty()
-        && w.arc == 0.0
+    !m.types.opening_surround.is_empty() && layered_host(m, w)
+}
+
+/// An object's own sill can cut the same layers even in a project with no surrounds.
+fn layered_host(m: &Model, w: &Wall) -> bool {
+    w.arc == 0.0
         && w.slant == 0.0
         && w.profile.is_empty()
         && w.plan_profile.is_empty()
@@ -793,21 +797,20 @@ fn own_boards(m: &Model, w: &Wall, e: &Element, bottom: f64) -> Vec<Board> {
         return Vec::new();
     }
     let (axis, faces) = (w.axis(), walls::faces(m, w));
-    let board = |piece: &Piece| {
+    let board = |mut piece: Piece| {
         if piece.top > bottom + LEAST {
             return None;
         }
         // In the wall's own axes, which needn't be the model's.
-        let mut local = piece.clone();
-        for p in local.tris.iter_mut().flatten() {
+        for p in piece.tris.iter_mut().flatten() {
             let (s, off) = axis.project(P2(p[0], p[1]));
             (p[0], p[1]) = (s, off);
         }
-        let [lo, hi] = boxed(&local)?;
+        let [lo, hi] = boxed(&piece)?;
         let off = [lo[1], hi[1]];
         Some(Board { s: [lo[0], hi[0]], off, z: [lo[2], hi[2]], outer: past(off, faces)? })
     };
-    m.opening_pieces(e).iter().filter_map(board).collect()
+    m.opening_pieces(e).into_iter().filter_map(board).collect()
 }
 
 /// The sills of door or window `e`, and its hole, in a wall that takes its surround. On a side where its own object has a sill

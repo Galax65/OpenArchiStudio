@@ -28,7 +28,7 @@ fn cutouts(m: &Model, id: Id, w: &Wall, boards: &mut Vec<(Layer, f64)>) -> Optio
         vec![axis.at(span[0], lo), axis.at(span[1], lo), axis.at(span[1], hi), axis.at(span[0], hi)]
     };
     let mut cuts = Vec::new();
-    let mut shaped_opening = false;
+    let mut needs_recess = false;
     let host = m.guid(id);
     for e in m.lookup().referrers(&host).filter_map(|k| m.elements.get(k)) {
         let (Element::Door(o) | Element::Window(o)) = e else { continue };
@@ -40,7 +40,7 @@ fn cutouts(m: &Model, id: Id, w: &Wall, boards: &mut Vec<(Layer, f64)>) -> Optio
         // What is open of the wall, as drawings have it: the hole, or the shape its reveal and its lintel give it.
         match shaped(m, e) {
             Some(t) => {
-                shaped_opening = true;
+                needs_recess = true;
                 cuts.extend(t.open.into_iter().map(|(outline, z)| Cut {
                     ring: outline.into_iter().map(|q| axis.at(q.0, q.1)).collect(),
                     bottom: Plane::flat(z[0]),
@@ -51,6 +51,7 @@ fn cutouts(m: &Model, id: Id, w: &Wall, boards: &mut Vec<(Layer, f64)>) -> Optio
         }
         // A board of the window's own is the window's, and counts with it: here it only takes its place from the wall.
         for b in own_boards(m, w, e, h.bottom) {
+            needs_recess = true;
             cuts.push(Cut { ring: ring(b.s, b.off[0], b.off[1]), bottom: Plane::flat(b.z[0]), top: Plane::flat(b.z[1]) });
         }
         let Some((_, _, all)) = placed(m, e) else { continue };
@@ -75,22 +76,23 @@ fn cutouts(m: &Model, id: Id, w: &Wall, boards: &mut Vec<(Layer, f64)>) -> Optio
             }
         }
     }
-    Some((cuts, shaped_opening))
+    Some((cuts, needs_recess))
 }
 
 /// None keeps the ordinary authoring and export path, including non-rectangular voids.
 pub fn body(m: &Model, id: Id) -> Option<Body> {
-    let w = m.wall(id).filter(|w| takes(m, w) && w.attach_base.is_none() && w.attach_top.is_none() && !m.solid_target(id))?;
-    let host = m.guid(id);
-    if !m.lookup().referrers(&host).filter_map(|k| m.elements.get(k)).any(|e| name_of(m, e).is_some()) {
+    let w = m.wall(id).filter(|w| w.attach_base.is_none() && w.attach_top.is_none() && !m.solid_target(id) && layered_host(m, w))?;
+    if !walls::openings_of(m, id, None)
+        .any(|e| name_of(m, e).is_some() || matches!(e, Element::Door(o) | Element::Window(o) if m.opening_board(o)))
+    {
         return None;
     }
     let mut boards = Vec::new();
-    let (cuts, shaped_opening) = cutouts(m, id, w, &mut boards)?;
+    let (cuts, needs_recess) = cutouts(m, id, w, &mut boards)?;
     let mut strata = run_on::strata(m, id, None, &|_| true).unwrap_or_default();
     if strata.is_empty() {
-        // A reveal can widen the opening without turning any layers or fitting a sill.
-        if (!shaped_opening && boards.is_empty()) || !around(m, id).is_empty() {
+        // A reveal or an object's sill can cut a wall without turning any layers.
+        if (!needs_recess && boards.is_empty()) || !around(m, id).is_empty() {
             return None;
         }
         strata.push(run_on::Stratum { z: (m.base_z(w), m.top_z(w)), skins: None, beyond: Vec::new() });
