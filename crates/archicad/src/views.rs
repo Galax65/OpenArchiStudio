@@ -1258,6 +1258,10 @@ pub(super) fn missing_vertex(
     DimensionWitnessSource::MissingVertex { element, vertex, reference: projection() }
 }
 
+fn witness_fields(v: Data<'_>) -> Result<Data<'_>> {
+    if v.short(51)? == 4 && v.short(53)? == 130 { earlier::Layout::graphic(v, 53) } else { Ok(v) }
+}
+
 fn snap(db: &Records, w: Id) -> Snap {
     let Ok(reference) = db.link(db.get(w), "document-element") else {
         for kind in
@@ -1267,7 +1271,7 @@ fn snap(db: &Records, w: Id) -> Snap {
                 return Snap::Model(native_guid(id));
             }
         }
-        return if independent_point(db.get(w)) { Snap::Fixed } else { Snap::Unknown };
+        return if witness_fields(db.get(w)).is_ok_and(independent_point) { Snap::Fixed } else { Snap::Unknown };
     };
     let r = db.get(reference);
     if let Some(g) = linked_model(db, r) {
@@ -1296,16 +1300,93 @@ struct Number {
     label: Option<[f64; 2]>,
 }
 
-fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Result<Number> {
-    let t = db.one(db.get(last), "witness-text")?;
-    let size = round(t.number(100)?);
-    let font = t.text(118)?;
-    // Three counted font names precede the optional literal replacement.
+// The frame and marker precede a revision-dependent block. Keep offsets
+// relative to the normal for all the fit and extension flags after it.
+fn dimension_fields(v: Data<'_>, wide: bool) -> Result<(Data<'_>, Data<'_>)> {
+    let (main, normal) = if wide {
+        let fields = earlier::Layout::graphic(v, 51)?;
+        let at = match v.short(39)? {
+            9 => 310,
+            10 => 324,
+            _ => return Err("unsupported dimension revision".into()),
+        };
+        (fields, at)
+    } else {
+        (v, 325)
+    };
+    // Spot levels use only the common header. Defer checking the normal
+    // until a segment actually needs it.
+    Ok((main, Data(main.0.get(normal..).unwrap_or_default())))
+}
+
+fn lettering(t: Data<'_>, wide: bool) -> Result<(usize, usize)> {
+    // Three counted font names and a list of style indices precede the
+    // optional literal replacement. Some labels have a third relation.
     let mut at = 118;
     for _ in 0..3 {
         at += 6 + 2 * t.int(at)?;
     }
-    let at = at + 15;
+    if !wide {
+        return Ok((at + 15, t.0.len().checked_sub(162).ok_or("short dimension lettering")?));
+    }
+    let count = t.int(at + 4)?;
+    require(count <= 4096, "dimension text styles")?;
+    let tail = [69, 102]
+        .into_iter()
+        .find_map(|links| {
+            let start = t.0.len().checked_sub(links + 4)?;
+            if t.int(start) != Ok(links) || t.short(start + 4) != Ok(1) {
+                return None;
+            }
+            start.checked_sub(89)
+        })
+        .ok_or("dimension text links")?;
+    Ok((at + 11 + 4 * count, tail))
+}
+
+#[test]
+fn wide_dimension_keeps_marker_and_plane_in_their_own_blocks() {
+    for (revision, normal) in [(9, 324), (10, 338)] {
+        let mut bytes = vec![0; normal + 32];
+        bytes[39] = revision;
+        bytes[49] = 4;
+        bytes[51] = 130;
+        bytes[53] = 3;
+        bytes[73] = 8;
+        bytes[234] = 22;
+        bytes[normal..normal + 8].copy_from_slice(&(-1_f64).to_le_bytes());
+        bytes[normal + 24] = 2;
+        let (fields, settings) = dimension_fields(Data(&bytes), true).unwrap();
+        assert_eq!(fields.short(220).unwrap(), 22);
+        assert_eq!(settings.number(0).unwrap(), -1.);
+        assert_eq!(settings.int(24).unwrap(), 2);
+        bytes[57] = 1;
+        assert!(dimension_fields(Data(&bytes), true).is_err());
+    }
+}
+
+#[test]
+fn dimension_lettering_follows_variable_style_and_relation_counts() {
+    for (styles, links) in [(2, 69), (6, 102)] {
+        let literal = 118 + 3 * 6 + 11 + 4 * styles;
+        let tail = literal + 4 + 55;
+        let mut bytes = vec![0; tail + 89 + 4 + links];
+        bytes[140] = styles as u8;
+        bytes[tail + 89] = links as u8;
+        bytes[tail + 93] = 1;
+        assert_eq!(lettering(Data(&bytes), true).unwrap(), (literal, tail));
+        bytes.pop();
+        assert!(lettering(Data(&bytes), true).is_err());
+    }
+}
+
+fn read_number(db: &Records, record: Data<'_>, settings: Data<'_>, last: Id, m: &mut Model) -> Result<Number> {
+    let t = db.one(db.get(last), "witness-text")?;
+    let wide = t.short(47)? == 4;
+    let t = if wide { earlier::Layout::graphic(t, 49)? } else { t };
+    let size = round(t.number(100)?);
+    let font = t.text(118)?;
+    let (at, tail) = lettering(t, wide)?;
     let literal = t.text(at)?;
     require(literal.chars().count() <= openarchistudio_core::dims::MAX_DIM_TEXT, "dimension text length")?;
     let i = at + 4 + 2 * t.int(at)?;
@@ -1316,7 +1397,7 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
     let label = if t.byte(i + 3)? == 1 { Some(t.point(i + 30)?) } else { None };
     // The local placement block is optional and can include a leader.
     // Font metrics, frame and background are in the fixed tail after it.
-    let tail = t.0.len().checked_sub(162).filter(|&start| start >= i).ok_or("short dimension lettering")?;
+    require(tail >= i, "short dimension lettering")?;
     let face = t.byte(108)?;
     let framed = t.byte(tail + 7)? == 1;
     let opaque = t.byte(tail + 8)? == 1;
@@ -1350,7 +1431,7 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
         17 => (Tick::RightAngle, height),
         code => return Err(format!("unknown dimension marker {code}")),
     };
-    let w = db.get(last);
+    let w = witness_fields(db.get(last))?;
     let mode = w.byte(156)?;
     let distance = w.mm(148)?;
     use openarchistudio_core::dims::Witness;
@@ -1371,17 +1452,17 @@ fn read_number(db: &Records, record: Data<'_>, last: Id, m: &mut Model) -> Resul
         _ => openarchistudio_core::dims::TextPosition::Above,
     };
     use openarchistudio_core::dims::TextFit;
-    let text_fit = match record.int(349)? {
+    let text_fit = match settings.int(24)? {
         0 => TextFit::Classic,
         1 => TextFit::Flexible,
         2 => TextFit::Centred,
         10 => TextFit::None,
         _ => TextFit::Flexible,
     };
-    let shift_neighbours = record.byte(353)? == 1;
-    let allow_below = record.byte(354)? == 1;
-    let overlap_markers = record.byte(355)? == 1;
-    let extend = record.byte(356)? == 0;
+    let shift_neighbours = settings.byte(28)? == 1;
+    let allow_below = settings.byte(29)? == 1;
+    let overlap_markers = settings.byte(30)? == 1;
+    let extend = settings.byte(31)? == 0;
     let title = format!("{font} {size}");
     let style = openarchistudio_core::dims::DimensionType {
         font,
@@ -1651,6 +1732,7 @@ impl Project<'_> {
         }
         let mut slabs = HashMap::new();
         let slab_ids: HashMap<_, _> = db.ids("floor").iter().map(|&id| (native_guid(id), id)).collect();
+        let wide = earlier::Layout::read(db) == Some(earlier::Layout::Wide);
         for &id in db.ids("dimension") {
             self.progress.check()?;
             let record = db.get(id);
@@ -1664,6 +1746,13 @@ impl Project<'_> {
                 continue;
             };
             let witnesses = db.many(record, "witness");
+            let (record, settings) = match dimension_fields(record, wide) {
+                Ok(fields) => fields,
+                Err(e) => {
+                    self.report.skip("dimension", id, &e);
+                    continue;
+                }
+            };
             if !witnesses.is_empty() && plane.is_some() && record.byte(157) == Ok(3) && record.byte(214) == Ok(7) {
                 for w in witnesses {
                     let snap = base_snaps[&w];
@@ -1715,7 +1804,7 @@ impl Project<'_> {
                 if !matches!(snaps.get(&first), Some(Snap::Lost(_))) {
                     start = i;
                 }
-                let number = read_number(db, record, last, self.session.model_mut()).unwrap_or_else(|e| {
+                let number = read_number(db, record, settings, last, self.session.model_mut()).unwrap_or_else(|e| {
                     self.report.partial(last, &e);
                     Number { name: type_name.clone(), ..Number::default() }
                 });
@@ -1742,7 +1831,7 @@ impl Project<'_> {
                         if !db.is(key, "document-db") || !matches!(snaps.get(&w), Some(Snap::Fixed)) {
                             return None;
                         }
-                        let point = data.point(124).ok()?;
+                        let point = witness_fields(data).ok()?.point(124).ok()?;
                         let pos = pt(db.one(data, "witness-position").ok()?, false).ok()?;
                         let axis = unit(sub(pt(b, false).ok()?, pt(a, false).ok()?));
                         (dot(sub(point, pos), axis).abs() < 0.001).then_some(point)
@@ -1826,13 +1915,13 @@ impl Project<'_> {
                         let along = axis.unwrap_or_else(|| unit(delta));
                         for (i, w) in [first, last].into_iter().enumerate() {
                             if matches!(snaps.get(&w), Some(Snap::Fixed)) {
-                                origins[i] = fixed_drawing_origin(db.get(w), ends[i], along, origins[i], plane);
+                                origins[i] = fixed_drawing_origin(witness_fields(db.get(w))?, ends[i], along, origins[i], plane);
                             }
                         }
                     }
                     // A planar drawing has a zero normal. Spatial dimensions
                     // keep the sign, including those on an inverted plane.
-                    let normal = [record.number(325)?, record.number(333)?, record.number(341)?];
+                    let normal = [settings.number(0)?, settings.number(8)?, settings.number(16)?];
                     let plane_normal = ((dot(normal, normal) - 1.).abs() < 1e-5).then(|| unit(normal));
                     let d = Dimension3D {
                         view,

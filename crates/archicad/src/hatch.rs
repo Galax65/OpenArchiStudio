@@ -1,4 +1,4 @@
-//! AC27 paper fills. Ring offsets are one-based cumulative indices.
+//! Paper fills. Ring offsets are one-based cumulative indices.
 //! Each circular edge refers to a pair of adjacent vertices.
 use super::*;
 use openarchistudio_core::fills::{FillPattern, FillUsage, HatchLine, Paint, SymbolTile, Target};
@@ -683,12 +683,19 @@ struct FillLayout {
 }
 
 fn fill_layout(v: Data<'_>) -> Result<FillLayout> {
+    // The sized revision has a longer directory but a shorter block
+    // between the ring indices and the pens. The vertices are unchanged.
+    let (shift, gap) = match (v.byte(39)?, v.short(47)?) {
+        (15, 1) if v.short(51)? == 4 => (earlier::Layout::graphic_offset(v, 53)?, 114),
+        (16, 4) => (earlier::Layout::graphic_offset(v, 49)?, 142),
+        _ => (0, 142),
+    };
     // Extra UTF-16 code units in a custom element ID shift the geometry.
-    let start = 245 + 2 * v.int(106)?;
+    let start = shift + 245 + 2 * v.int(shift + 106)?;
     let (n, curves, loops) = (v.int(start - 28)?, v.int(start - 24)?, v.int(start - 20)?);
     require((3..=100_000).contains(&n) && curves <= n && loops > 0 && loops <= n / 3, "paper fill counts")?;
     let ends = start + 16 * n + if curves == 0 { 0 } else { 16 * (curves + 1) };
-    let style = ends + 142 + 8 * n + 16 * loops;
+    let style = ends + gap + 8 * n + 16 * loops;
     Ok(FillLayout { start, n, curves, loops, ends, style })
 }
 
@@ -762,6 +769,27 @@ fn area(v: Data<'_>, ink: &Ink) -> Result<Area> {
     }
     require(first == n && sweeps.is_empty(), "unused paper fill vertices")?;
     Ok(area)
+}
+
+#[test]
+fn wide_fill_keeps_ring_coordinates_separate_from_the_shorter_style_block() {
+    for (revision, at, start, gap) in [(15, 53, 265, 114), (16, 49, 261, 142)] {
+        let mut bytes = vec![0; 680];
+        bytes[39] = revision;
+        bytes[47] = 1;
+        bytes[at - 2] = 4;
+        bytes[at] = 130;
+        bytes[at + 2] = 3;
+        bytes[at + 22] = 7;
+        bytes[start - 141] = 1;
+        bytes[start - 28] = 5;
+        bytes[start - 20] = 1;
+        let fill = fill_layout(Data(&bytes)).unwrap();
+        assert_eq!(fill.start, start);
+        assert_eq!(fill.style, start + 5 * 24 + gap + 16);
+        bytes[at + 22] = 0;
+        assert!(fill_layout(Data(&bytes)).is_err());
+    }
 }
 
 #[test]

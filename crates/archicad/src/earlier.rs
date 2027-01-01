@@ -51,6 +51,19 @@ impl Layout {
         Ok(Data(&v.0[14..]))
     }
 
+    // The graphics directory moves the payload, but the original record
+    // still owns the links. A sized hatch has one extra length word.
+    pub fn graphic_offset(v: Data<'_>, at: usize) -> Result<usize> {
+        Self::Wide.header(v, at)?;
+        let versions = if at == 51 { 8 } else { 7 };
+        require(v.short(at - 2)? == 4 && v.short(at + 22)? == versions, "graphic directory")?;
+        Ok(if at == 53 && v.byte(39)? == 15 { 18 } else { 14 })
+    }
+
+    pub fn graphic(v: Data<'_>, at: usize) -> Result<Data<'_>> {
+        Ok(Data(&v.0[Self::graphic_offset(v, at)?..]))
+    }
+
     pub fn read(db: &Records) -> Option<Self> {
         let [table] = db.ids("storeys") else { return None };
         if db.get(*table).short(50) != Ok(0x101) {
@@ -351,6 +364,9 @@ impl Project<'_> {
         self.objects.install(&mut self.session, self.progress, &mut self.report)?;
         require(self.session.model.elements.len() > start, "no supported model elements in this revision")?;
         for kind in ["morph", "shell", "stair", "railing", "opening", "skylight", "dimension"] {
+            if kind == "dimension" && layout == Layout::Wide {
+                continue;
+            }
             for &id in db.ids(kind) {
                 self.report.skip(kind, id, "unsupported record revision");
             }
@@ -359,9 +375,11 @@ impl Project<'_> {
         let mut ink = hatch::Ink::default();
         if layout == Layout::Wide {
             self.saved_views()?;
+            let owners = self.dimension_sources()?;
             self.palettes()?;
             ink = hatch::Ink::read(db, &self.session.model.pen_sets);
             self.plan_annotations(&mut ink)?;
+            self.document_dimensions(owners)?;
         } else {
             self.earlier_zones()?;
             let plans: BTreeMap<_, _> = self.databases.iter().map(|(&database, &n)| (n, database)).collect();

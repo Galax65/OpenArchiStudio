@@ -699,9 +699,10 @@ impl Project<'_> {
 
     fn add_picture(&mut self, resources: &mut Resources, id: Id, sheet: Id) -> Result<()> {
         let v = self.db.get(id);
-        let [x, y, r, t] = v.point(112)?;
+        let fields = if earlier::Layout::read(self.db) == Some(earlier::Layout::Wide) { earlier::Layout::graphic(v, 49)? } else { v };
+        let [x, y, r, t] = fields.point(112)?;
         let width = round(r - x);
-        require(width > 0. && t > y && v.real(144)? == 0., "unsupported picture transform")?;
+        require(width > 0. && t > y && fields.real(144)? == 0., "unsupported picture transform")?;
         let key = self.db.link(v, "photo")?;
         let picture = if let Some(name) = resources.pictures.get(&key) {
             name.clone()
