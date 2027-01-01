@@ -547,6 +547,7 @@ fn pens(v: Data<'_>) -> Result<(u32, openarchistudio_core::pen_sets::Set)> {
 impl Project<'_> {
     pub(super) fn palettes(&mut self) -> Result<()> {
         let db = self.db;
+        let wide = earlier::Layout::read(db) == Some(earlier::Layout::Wide);
         let m = self.session.model_mut();
         let book = &mut m.pen_sets;
         let mut names = HashMap::new();
@@ -588,7 +589,7 @@ impl Project<'_> {
                 // The column pair follows the profile axes in reverse order.
                 let (cut, projection) = match role {
                     "wall" => {
-                        let at = wall_start(v)?;
+                        let at = if wide { wall_start(earlier::Layout::wide_wall(v)?)? + 14 } else { wall_start(v)? };
                         (at + 107, Some(at + 115))
                     }
                     "column" if v.short(785) == Ok(1) && v.short(795) == Ok(1) => (793, Some(783)),
@@ -597,7 +598,7 @@ impl Project<'_> {
                         // The slab's projected edge precedes the cut pen.
                         // The cover-fill contour follows the polygon and
                         // is only used for the plan representation.
-                        let at = 177 + 2 * v.int(110)?;
+                        let at = if wide { 187 + 2 * v.int(124)? } else { 177 + 2 * v.int(110)? };
                         (at, Some(at - 8))
                     }
                 };

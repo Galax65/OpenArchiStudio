@@ -149,10 +149,11 @@ impl Project<'_> {
         let v = self.db.get(id);
         let position = views::DrawingPosition::read(v)?;
         require(position.angle()? == 0., "rotated drawing")?;
-        require(v.int(177)? == 5 && v.int(181)? == 0, "unsupported image frame")?;
+        let origin = views::drawing_origin(v);
+        require(v.int(origin + 57)? == 5 && v.int(origin + 61)? == 0, "unsupported image frame")?;
         let scale = position.magnification()? * 1000.;
-        let [x, y] = v.point(120)?;
-        let [l, b, r, t] = v.point(145)?;
+        let [x, y] = v.point(origin)?;
+        let [l, b, r, t] = v.point(origin + 25)?;
         require(r > l && t > b && scale > 0., "drawing frame")?;
         let key = self.db.link(self.db.one(v, "stored-drawing")?, "drawing-data")?;
         if !stored.assets.contains_key(&key) {

@@ -76,9 +76,17 @@ impl BookOrder {
                 let code = node.text(at)?;
                 let name = node.text(at + 7 + 2 * node.int(at)?)?;
                 let label = if name.is_empty() { code.clone() } else { name };
-                let label = label.replace('/', "∕");
-                if label.trim().is_empty() {
+                let base = label.trim().replace('/', "∕");
+                if base.is_empty() {
                     continue;
+                }
+                // The native browser addresses a folder by its path, even
+                // when the source has distinct nodes with identical names.
+                let mut label = base.clone();
+                let mut suffix = 1;
+                while self.folders.iter().any(|(name, parent, ..)| parent.as_deref() == folder && name == &label) {
+                    suffix += 1;
+                    label = format!("{base} ({suffix})");
                 }
                 let path = folder.map_or_else(|| label.clone(), |p| format!("{p}/{label}"));
                 self.folders.push((label, folder.map(str::to_owned), child, code));
@@ -191,7 +199,7 @@ impl Project<'_> {
         for &id in db.ids("master") {
             self.progress.check()?;
             let v = db.get(id);
-            let mut name = v.text(label)?;
+            let mut name = v.text(label)?.trim().to_owned();
             let base = name.clone();
             let mut suffix = 1;
             while self.session.model.browser.masters.contains_key(&name) {
@@ -374,7 +382,8 @@ impl Project<'_> {
                     let view = db.one(item, "drawing")?;
                     let position = views::DrawingPosition::read(view)?;
                     require(position.angle()? == 0., "rotated drawing")?;
-                    Ok((item.text(101)?.trim().to_owned(), point(view, 120)?, position.scale()?.round() as u32))
+                    let name = if layout == Some(earlier::Layout::Short) { 112 } else { 101 };
+                    Ok((item.text(name)?.trim().to_owned(), point(view, views::drawing_origin(view))?, position.scale()?.round() as u32))
                 };
                 let (name, at, scale) = match drawing() {
                     Ok(drawing) => drawing,

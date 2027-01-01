@@ -45,6 +45,13 @@ fn after_name(v: Data<'_>, at: usize) -> Result<usize> {
 }
 
 impl Layout {
+    // The shared field run from the wall ID through the section follows
+    // fourteen additional bytes of class and layer data in wide records.
+    pub fn wide_wall(v: Data<'_>) -> Result<Data<'_>> {
+        Self::Wide.header(v, 53)?;
+        Ok(Data(&v.0[14..]))
+    }
+
     pub fn read(db: &Records) -> Option<Self> {
         let [table] = db.ids("storeys") else { return None };
         if db.get(*table).short(50) != Ok(0x101) {
@@ -143,7 +150,16 @@ impl Layout {
             return Ok((137, after_name(v, 221)? + 24));
         }
         self.header(v, 59)?;
-        let size = after_name(v, if self == Self::Short { 87 } else { 126 })? + 12;
+        // The class directory can contain two different version counts
+        // even for openings saved in the same project.
+        let name = if self == Self::Short {
+            87
+        } else {
+            let count = v.short(81)?;
+            require(matches!(count, 8 | 9), "opening versions")?;
+            108 + 2 * count
+        };
+        let size = after_name(v, name)? + 12;
         Ok((size, size + 77))
     }
 
@@ -197,9 +213,11 @@ impl Project<'_> {
                 } else {
                     let finish = v.short(after_name(v, fields + 2)? + 10)?;
                     require(self.materials.insert(key, finish).is_none(), "ambiguous building material")?;
-                    if let Some(surface) = self.surfaces.get(&finish) {
+                    if finish == 0 || self.surfaces.contains_key(&finish) {
                         let m = self.session.model_mut();
-                        let mut mat = m.materials[surface].clone();
+                        // A building material can deliberately have no surface.
+                        // Its walls still have a valid section and identity.
+                        let mut mat = self.surfaces.get(&finish).map(|surface| m.materials[surface].clone()).unwrap_or_default();
                         mat.surface_index = None;
                         let name = if m.materials.contains_key(&name) { format!("{name} · {key}") } else { name };
                         if let std::collections::btree_map::Entry::Vacant(slot) = m.materials.entry(name.clone()) {
@@ -258,12 +276,7 @@ impl Project<'_> {
                     let floor = *self.databases.get(&db.link(v, "database")?).ok_or("unknown storey")?;
                     match kind {
                         "door" | "window" => self.earlier_opening(layout, kind, id, floor),
-                        "wall" if layout == Layout::Wide => {
-                            // The shared field run from the wall ID through the section
-                            // follows an additional fourteen bytes of class and layer data.
-                            layout.header(v, 53)?;
-                            self.element(kind, id, Data(&v.0[14..]), floor)
-                        }
+                        "wall" if layout == Layout::Wide => self.element(kind, id, Layout::wide_wall(v)?, floor),
                         _ => self.construct_element(kind, id, v, floor, Some(layout)),
                     }
                 };

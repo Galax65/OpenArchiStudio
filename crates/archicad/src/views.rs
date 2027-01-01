@@ -495,6 +495,17 @@ fn after_font(v: Data<'_>, first: usize) -> Result<usize> {
     Ok(end + 10 + 4 * count)
 }
 
+// The placement and clipping geometry move together. Check the drawing's
+// own header, as the project can also contain records saved by older builds.
+pub(super) fn drawing_origin(v: Data<'_>) -> usize {
+    match (v.short(39), v.short(49)) {
+        (Ok(11), Ok(3)) => 91,
+        (Ok(13), Ok(129)) if v.id(55) == v.id(0) => 124,
+        (Ok(271), Ok(7)) if v.short(53) == Ok(130) && v.id(59) == v.id(0) => 138,
+        _ => 120,
+    }
+}
+
 /// The placement follows the clipping polygon, two point-ID tables and
 /// the drawing title. The source scale is beyond a separate font record.
 pub(super) struct DrawingPosition<'a> {
@@ -505,10 +516,14 @@ pub(super) struct DrawingPosition<'a> {
 
 impl<'a> DrawingPosition<'a> {
     pub(super) fn read(v: Data<'a>) -> Result<Self> {
-        let corners = v.int(177)?;
-        let arcs = v.int(181)?;
-        require((4..=65536).contains(&corners) && arcs < corners && v.int(185)? == 1 && v.int(189)? == 0, "drawing polygon")?;
-        let end = 205 + 16 * corners + 20 * arcs;
+        let polygon = drawing_origin(v) + 57;
+        let corners = v.int(polygon)?;
+        let arcs = v.int(polygon + 4)?;
+        require(
+            (4..=65536).contains(&corners) && arcs < corners && v.int(polygon + 8)? == 1 && v.int(polygon + 12)? == 0,
+            "drawing polygon",
+        )?;
+        let end = polygon + 28 + 16 * corners + 20 * arcs;
         require(v.int(end + 4)? == corners && v.int(end + 10)? == corners + 1, "drawing polygon directory")?;
         let title = end + 93 + 8 * corners;
         let at = after_text(v, title)? + 10;
@@ -530,8 +545,12 @@ impl<'a> DrawingPosition<'a> {
     }
 
     pub(super) fn scale(&self) -> Result<f64> {
-        let font = after_text(self.v, self.at + 34)? + 32;
-        let ratio = self.v.number(after_font(self.v, font)? + 60)?;
+        let origin = drawing_origin(self.v);
+        let font = match origin {
+            91 | 124 => self.at + 63,
+            _ => after_text(self.v, self.at + 34)? + 32,
+        };
+        let ratio = self.v.number(after_font(self.v, font)? + if origin == 120 { 60 } else { 46 })?;
         let scale = 1. / (ratio * self.magnification()?);
         require((1.0..=100000.).contains(&scale), "source scale")?;
         Ok(scale)
@@ -541,11 +560,12 @@ impl<'a> DrawingPosition<'a> {
 /// A four-sided drawing can also be skewed. Only the entire axis-aligned
 /// rectangle is already represented by the source crop.
 fn drawing_polygon(v: Data<'_>, frame: [P2; 2], n: usize) -> Result<Vec<P2>> {
-    require((4..=129).contains(&n) && v.point::<2>(205)? == v.point::<2>(205 + 16 * (n - 1))?, "unsupported drawing polygon")?;
+    let first = drawing_origin(v) + 85;
+    require((4..=129).contains(&n) && v.point::<2>(first)? == v.point::<2>(first + 16 * (n - 1))?, "unsupported drawing polygon")?;
     let P2(w, h) = frame[1] - frame[0];
     let mut polygon = Vec::with_capacity(n - 1);
     for i in 0..n - 1 {
-        let [x, y] = v.point(205 + 16 * i)?;
+        let [x, y] = v.point(first + 16 * i)?;
         polygon.push(P2((x - frame[0].0) / w, (y - frame[0].1) / h));
     }
     if polygon.len() == 4
@@ -559,15 +579,16 @@ fn drawing_polygon(v: Data<'_>, frame: [P2; 2], n: usize) -> Result<Vec<P2>> {
 
 /// Linked views and drawings resolved by name use the same clipping geometry.
 fn drawing_outline(v: Data<'_>, frame: [P2; 2], plan: bool) -> Result<Vec<P2>> {
-    let n = v.int(177)?;
-    Ok(if v.int(181)? != 0 {
-        require(n == 5 && v.int(181)? == 4, "unsupported drawing arcs")?;
-        require(v.0.len() >= 301 + 4 * 16, "truncated drawing arcs")?;
+    let polygon = drawing_origin(v) + 57;
+    let n = v.int(polygon)?;
+    Ok(if v.int(polygon + 4)? != 0 {
+        require(n == 5 && v.int(polygon + 4)? == 4, "unsupported drawing arcs")?;
+        require(v.0.len() >= polygon + 124 + 4 * 16, "truncated drawing arcs")?;
         let P2(w, h) = frame[1] - frame[0];
         for i in 0..4 {
-            let [x, y] = v.point(205 + 16 * i)?;
+            let [x, y] = v.point(polygon + 28 + 16 * i)?;
             let (x, y) = ((x - frame[0].0) / w - 0.5, (y - frame[0].1) / h - 0.5);
-            let at = 301 + 16 * i;
+            let at = polygon + 124 + 16 * i;
             let start = v.int(at)?;
             require(
                 (1..=4).contains(&start)
@@ -590,8 +611,9 @@ fn drawing_outline(v: Data<'_>, frame: [P2; 2], plan: bool) -> Result<Vec<P2>> {
 /// two inches square round the source origin at any scale, and nobody has cropped it.
 pub(super) fn never_updated(v: Data<'_>) -> Result<bool> {
     const HALF: f64 = 25.4;
-    let [lo, hi] = pair(v, 145)?;
-    let [x, y] = v.point(120)?;
+    let at = drawing_origin(v);
+    let [lo, hi] = pair(v, at + 25)?;
+    let [x, y] = v.point(at)?;
     let origin = P2(x, y);
     let placeholder = (origin - lo - P2(HALF, HALF)).length() < 0.001 && (hi - origin - P2(HALF, HALF)).length() < 0.001;
     Ok(placeholder && !DrawingPosition::read(v)?.cropped()?)
@@ -599,8 +621,9 @@ pub(super) fn never_updated(v: Data<'_>) -> Result<bool> {
 
 /// Where a plan's drawing stands on its sheet: the middle of its frame, the part of the model in it and its outline.
 pub(super) fn plan_frame(v: Data<'_>, scale: f64) -> Result<(P2, [P2; 2], Vec<P2>)> {
-    let frame = pair(v, 145)?;
-    let [x, y] = v.point(120)?;
+    let at = drawing_origin(v);
+    let frame = pair(v, at + 25)?;
+    let [x, y] = v.point(at)?;
     let polygon = drawing_outline(v, frame, true)?;
     Ok(((frame[0] + frame[1]) * 0.5, frame.map(|p| (p - P2(x, y)) * scale), polygon))
 }
@@ -675,6 +698,24 @@ fn drawing_position_follows_polygon_title_and_font_tables() {
         assert_eq!(position.angle().unwrap(), 90.);
         assert!(position.cropped().unwrap());
         assert_eq!(position.scale().unwrap(), 100.);
+        for (start, version, fields) in [(91, 11_u16, 3_u16), (124, 13, 129), (138, 271, 7)] {
+            let mut older = vec![0; start];
+            older[39..41].copy_from_slice(&version.to_le_bytes());
+            older[49..51].copy_from_slice(&fields.to_le_bytes());
+            if start == 138 {
+                older[53] = 130;
+            }
+            older.extend_from_slice(&bytes[120..at + 31]);
+            if start == 138 {
+                older.extend_from_slice(&bytes[at + 31..at + 44]);
+            }
+            older.extend_from_slice(&bytes[at + 44..bytes.len() - 68]);
+            older.extend([0; 46]);
+            older.extend(0.005f64.to_le_bytes());
+            let position = DrawingPosition::read(Data(&older)).unwrap();
+            assert_eq!(position.angle().unwrap(), 90.);
+            assert_eq!(position.scale().unwrap(), 100.);
+        }
         bytes.pop();
         assert!(DrawingPosition::read(Data(&bytes)).unwrap().scale().is_err());
         bytes[177..181].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -2170,8 +2211,9 @@ impl Project<'_> {
         let source = native_guid(reference.id(if reference.byte(44)? == 4 { 46 } else { 50 })?);
         let m = self.session.model_mut();
         let Some(info) = m.browser.sources.iter_mut().find(|r| r.id == source) else { return Ok(false) };
-        let frame = pair(v, 145)?;
-        let [x, y] = v.point(120)?;
+        let at = drawing_origin(v);
+        let frame = pair(v, at + 25)?;
+        let [x, y] = v.point(at)?;
         let origin = P2(x, y);
         let position = DrawingPosition::read(v)?;
         let angle = position.angle()?;
