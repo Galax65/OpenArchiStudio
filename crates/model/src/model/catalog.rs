@@ -326,3 +326,15 @@ fn constructions(m: &mut Model, lang: Language) {
         .ceiling
         .insert(lang.word(msg!("Suspended ceiling · birch")).into(), CeilingType { thickness: total(&layers), layers, grid: 0. });
 }
+
+/// Says what each of the catalogue's building materials is for, as its name begins (`Concrete · reinforced · RC-10`): the
+/// windows list them by it.
+pub(super) fn classify(m: &mut Model) {
+    for (name, mat) in m.materials.iter_mut() {
+        let Some(b) = mat.building.as_mut().filter(|b| b.classification.is_empty()) else { continue };
+        let plain = name.strip_suffix(b.code.as_str()).and_then(|n| n.strip_suffix(" · "));
+        if let Some((what, _)) = plain.and_then(|n| n.split_once(" · ")) {
+            b.classification = what.into();
+        }
+    }
+}

@@ -767,3 +767,16 @@ fn a_surface_others_show_can_become_a_building_material() {
     }
     assert!(s.execute("material", &json!({"name":"Enamel (Surface)", "building":{"finish":"Enamel (Surface)"}})).is_err());
 }
+
+#[test]
+fn the_starter_building_materials_say_what_they_are_for() {
+    use openarchistudio_core::{language::Language, model::Model};
+    for (language, concrete) in [(Language::English, "Concrete"), (Language::Italian, "Calcestruzzo")] {
+        let m = Model::new_in("P", language);
+        let of =
+            |code: &str| m.materials.values().filter_map(|x| x.building.as_ref()).find(|b| b.code == code).unwrap().classification.clone();
+        assert_eq!(of("RC-10"), concrete);
+        assert_eq!(of("RC-30"), concrete);
+        assert_eq!(of("BM-01"), "", "a name of one part says nothing more");
+    }
+}

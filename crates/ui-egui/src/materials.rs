@@ -437,8 +437,10 @@ fn library(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, asked: &mut Aske
         .materials
         .iter()
         .filter(|(_, x)| !d.surfaces_only || x.building.is_none())
+        .filter(|(n, x)| {
+            n.to_lowercase().contains(&query) || x.building.as_ref().is_some_and(|b| crate::constructions::found(n, b, &query))
+        })
         .map(|(n, _)| n)
-        .filter(|n| query.is_empty() || n.to_lowercase().contains(&query))
         .filter(|n| !d.starred_only || d.starred.contains(*n))
         .collect();
     ScrollArea::vertical().id_salt("material-list").auto_shrink([false, false]).show_rows(ui, ROW, names.len(), |ui, range| {

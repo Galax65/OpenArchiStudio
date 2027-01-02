@@ -3191,7 +3191,7 @@ msgstr "Sfondo della vista 3D"
 #: crates/ui-egui/src/fillpatterns.rs
 #: crates/ui-egui/src/notes/format.rs
 msgid "Background pen"
-msgstr ""
+msgstr "Penna di sfondo"
 
 #: crates/ui-egui/src/properties.rs
 msgid "Backing Studs"
@@ -3773,7 +3773,7 @@ msgstr "Fabbisogno dell'edificio"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/lang.rs
 msgid "Building Materials"
-msgstr ""
+msgstr "Materiali da costruzione"
 
 #: crates/ui-egui/src/lib.rs
 msgid "Building Materials: what the layers of walls, floors and roofs are built of, and the priority that says which goes through where they meet"
@@ -4827,7 +4827,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Choose a surface"
-msgstr ""
+msgstr "Scegli una superficie"
 
 #: crates/ui-egui/src/lib.rs
 msgid "Choose a theme, including a dark interface with a light canvas"
@@ -4863,7 +4863,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Choose from Materials…"
-msgstr ""
+msgstr "Scegli da Materiali…"
 
 #: crates/ui-egui/src/browser_org.rs
 msgid "Choose how to group each tree independently."
@@ -5028,7 +5028,7 @@ msgstr "Sistemi di classificazione"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/objects.rs
 msgid "Classification and properties"
-msgstr ""
+msgstr "Classificazione e proprietà"
 
 #: crates/ui-egui/src/classification.rs
 msgid "Classification system"
@@ -7389,7 +7389,7 @@ msgstr "Crea scala"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Create a building material to start."
-msgstr ""
+msgstr "Crea un materiale da costruzione per iniziare."
 
 #: crates/ui-egui/src/archicad/actions.rs
 msgid "Create a layout first"
@@ -8324,7 +8324,7 @@ msgstr "Demolizioni"
 #: crates/ui-rune/src/discipline/framing_system.rs
 #: crates/ui-rune/src/ui/types.rs
 msgid "Density"
-msgstr ""
+msgstr "Densità"
 
 #: crates/ui-rune/src/props/table.rs
 msgid "Density (kg/m³)"
@@ -10025,7 +10025,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Element origin"
-msgstr ""
+msgstr "Origine dell’elemento"
 
 #: crates/ui-egui/src/browser.rs
 msgid "Element schedules"
@@ -10155,11 +10155,11 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Embodied carbon"
-msgstr ""
+msgstr "Carbonio incorporato"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Embodied energy"
-msgstr ""
+msgstr "Energia incorporata"
 
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Empty"
@@ -10936,7 +10936,7 @@ msgstr "Campitura della parte visibile"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Fill orientation"
-msgstr ""
+msgstr "Orientamento del retino"
 
 #: crates/ui-egui/src/graphic_overrides.rs
 msgid "Fill pattern override"
@@ -11359,7 +11359,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Fit to layer"
-msgstr ""
+msgstr "Adatta allo strato"
 
 #: crates/ui-egui/src/export/mod.rs
 msgid "Fit to page"
@@ -11755,7 +11755,7 @@ msgstr "Motivo in primo piano"
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/fillpatterns.rs
 msgid "Foreground pen"
-msgstr ""
+msgstr "Penna in primo piano"
 
 #: crates/ui-egui/src/assistant.rs
 #: crates/ui-rune/src/ui/assistant/page.rs
@@ -12194,7 +12194,7 @@ msgstr "Indica una chiave API nelle impostazioni dell'assistente, o imposta {} n
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Give each material a unique name."
-msgstr ""
+msgstr "Dai a ogni materiale un nome univoco."
 
 #: crates/ui-egui/src/materials.rs
 msgid "Give it a priority where elements meet. It keeps its look, as a surface of its own"
@@ -13639,7 +13639,7 @@ msgstr "Includi la quota"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Include in collision detection"
-msgstr ""
+msgstr "Includi nel rilevamento delle collisioni"
 
 #: crates/ui-egui/src/coordination.rs
 msgid "Include linked models"
@@ -13989,7 +13989,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Intersection priority"
-msgstr ""
+msgstr "Priorità di intersezione"
 
 #: crates/ui-egui/src/canvas.rs
 #: crates/ui-rune/src/snapping.rs
@@ -15473,7 +15473,7 @@ msgstr "Carica delle normative da un file XML e usale in questo progetto"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Load from catalogue…"
-msgstr ""
+msgstr "Carica dal catalogo…"
 
 #: crates/ui-egui/src/editor/document.rs
 #: crates/ui-rune/src/ui/object/window.rs
@@ -15796,7 +15796,7 @@ msgstr "Rendi adattivo: i punti selezionati diventano punti di inserimento, nume
 
 #: crates/ui-egui/src/materials.rs
 msgid "Make Building Material"
-msgstr ""
+msgstr "Crea materiale da costruzione"
 
 #: crates/ui-egui/src/pyaddins.rs
 msgid "Make Button"
@@ -15939,7 +15939,7 @@ msgstr "Cornice manuale"
 #: crates/model/src/materials.rs
 #: crates/ui-egui/src/constructions.rs
 msgid "Manufacturer"
-msgstr ""
+msgstr "Produttore"
 
 #: crates/ui-egui/src/site/map.rs
 msgid "Map"
@@ -17497,7 +17497,7 @@ msgstr "Nuova integrazione:"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "New building material"
-msgstr ""
+msgstr "Nuovo materiale da costruzione"
 
 #: crates/ui-egui/src/pyaddins.rs
 msgid "New button"
@@ -17846,7 +17846,7 @@ msgstr "Nessuna stampante: {}"
 
 #: crates/ui-egui/src/properties.rs
 msgid "No priority"
-msgstr ""
+msgstr "Nessuna priorità"
 
 #: crates/ui-egui/src/start.rs
 msgid "No recent projects yet"
@@ -19218,7 +19218,7 @@ msgstr "Oppure un titolo proprio:"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Or make one of a material the project has: pick it in Materials, then Make Building Material."
-msgstr ""
+msgstr "Oppure ricavane uno da un materiale del progetto: sceglilo in Materiali, poi Crea materiale da costruzione."
 
 #: crates/ui-egui/src/classification.rs
 msgid "Or paste an answer:"
@@ -20167,7 +20167,7 @@ msgstr "Fasi: le fasi del progetto in ordine, i filtri delle fasi che le mostran
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Physical properties"
-msgstr ""
+msgstr "Proprietà fisiche"
 
 #: crates/ui-egui/src/fillpatterns.rs
 msgid "Pick Again"
@@ -21620,7 +21620,7 @@ msgstr "Set di stampa {} salvato."
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Priority"
-msgstr ""
+msgstr "Priorità"
 
 #: crates/ui-egui/src/properties.rs
 msgid "Priority {}"
@@ -21806,7 +21806,7 @@ msgstr "Progetto n."
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Project origin"
-msgstr ""
+msgstr "Origine del progetto"
 
 #: crates/ui-egui/src/presets.rs
 msgid "Project scale"
@@ -24521,7 +24521,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Search building materials"
-msgstr ""
+msgstr "Cerca materiali da costruzione"
 
 #: crates/ui-egui/src/materials.rs
 msgid "Search by code or name"
@@ -24530,7 +24530,7 @@ msgstr ""
 #: crates/ui-egui/src/constructions.rs
 #: crates/ui-egui/src/fillpatterns.rs
 msgid "Search fills"
-msgstr ""
+msgstr "Cerca retini"
 
 #: crates/ui-egui/src/dimtypes.rs
 #: crates/ui-egui/src/gridtypes.rs
@@ -24567,7 +24567,7 @@ msgstr "Cerca linee"
 #: crates/ui-egui/src/attributes.rs
 #: crates/ui-egui/src/materials.rs
 msgid "Search materials"
-msgstr ""
+msgstr "Cerca materiali"
 
 #: crates/ui-egui/src/editor/types_dialog.rs
 #: crates/ui-egui/src/objects.rs
@@ -24582,7 +24582,7 @@ msgstr "Cerca script…"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Search surfaces"
-msgstr ""
+msgstr "Cerca superfici"
 
 #: crates/ui-egui/src/browser.rs
 msgid "Search the Project Browser"
@@ -26432,7 +26432,7 @@ msgstr "Riserva"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Specific heat capacity"
-msgstr ""
+msgstr "Calore specifico"
 
 #: crates/core/src/commands.rs
 #: crates/ui-egui/src/coordinates.rs
@@ -27098,7 +27098,7 @@ msgstr "Materiale della struttura"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Structure and appearance"
-msgstr ""
+msgstr "Struttura e aspetto"
 
 #: crates/ui-egui/src/framing_diagram.rs
 #: crates/ui-egui/src/framing_members.rs
@@ -27359,7 +27359,7 @@ msgstr "Superficie, {}°"
 #: crates/ui-egui/src/materials.rs
 #: crates/ui-egui/src/properties.rs
 msgid "Surfaces"
-msgstr ""
+msgstr "Superfici"
 
 #: crates/ui-egui/src/find_select/palette.rs
 msgid "Surfaces and materials"
@@ -28282,7 +28282,7 @@ msgstr ""
 
 #: crates/ui-egui/src/constructions.rs
 msgid "The catalogue has changed. Reopen it to continue."
-msgstr ""
+msgstr "Il catalogo è cambiato. Riaprilo per continuare."
 
 #: crates/ui-egui/src/properties.rs
 msgid "The centre of a curved wall, a column or a component"
@@ -29374,7 +29374,7 @@ msgstr "Termico"
 
 #: crates/ui-egui/src/constructions.rs
 msgid "Thermal conductivity"
-msgstr ""
+msgstr "Conducibilità termica"
 
 #: crates/model/src/codes.rs
 msgid "Thermal transmittance of walls, roofs, floors and windows by climate zone."
@@ -37662,3 +37662,7 @@ msgstr "Sopra"
 #: crates/ui-egui/src/notes.rs
 #~ msgid "Use type font"
 #~ msgstr ""
+
+#: crates/ui-egui/src/constructions.rs
+msgid "All classifications"
+msgstr "Tutte le classificazioni"

@@ -37,12 +37,26 @@ pub(crate) struct Dialog {
     sort: i8,
     reveal: bool,
     search: String,
+    /// The classification listed alone, empty for all of them.
+    class: String,
     filter: String,
     surfaces: String,
     catalog: bool,
     error: Option<String>,
     /// Leave for the Materials window, where a material the project has is made a building material.
     materials: bool,
+}
+
+/// Whether a search for `query`, in lower case, finds a building material: by its name, its code or its classification.
+pub(crate) fn found(name: &str, b: &BuildingMaterial, query: &str) -> bool {
+    query.is_empty() || [name, &b.code, &b.classification].iter().any(|s| s.to_lowercase().contains(query))
+}
+
+/// A material's name in the list: without the code the catalogue ends it with, which the ID column beside it shows.
+fn short_name(r: &Item) -> &str {
+    let code = r.info.code.trim();
+    let short = r.name.trim_end().strip_suffix(code).filter(|_| !code.is_empty()).and_then(|n| n.trim_end().strip_suffix('·'));
+    short.map(str::trim_end).filter(|n| !n.is_empty()).unwrap_or(&r.name)
 }
 
 fn color(m: &Model, n: i16) -> Color32 {
@@ -100,6 +114,7 @@ impl Dialog {
             reveal: false,
             held: m.materials.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             search: String::new(),
+            class: String::new(),
             filter: String::new(),
             surfaces: String::new(),
             catalog: false,
@@ -140,6 +155,7 @@ impl Dialog {
         }
         row.was = None;
         self.search.clear();
+        self.class.clear();
         self.picked = self.rows.len();
         self.reveal = true;
         self.filter.clear();
@@ -173,8 +189,27 @@ impl Dialog {
     }
 
     fn list(&mut self, ui: &mut Ui, m: &Model, height: f32) {
-        ui.add(TextEdit::singleline(&mut self.search).hint_text(t(msg!("Search building materials"))).desired_width(f32::INFINITY));
+        let hint = t(msg!("Search building materials"));
+        let field = ui.add(TextEdit::singleline(&mut self.search).hint_text(hint).desired_width(f32::INFINITY));
+        field.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, hint));
         let q = self.search.trim().to_lowercase();
+        let classes: BTreeSet<String> =
+            self.rows.iter().filter(|r| !r.gone).map(|r| r.info.classification.trim().to_string()).filter(|c| !c.is_empty()).collect();
+        if !classes.contains(&self.class) {
+            self.class.clear();
+        }
+        if !classes.is_empty() {
+            let all = t(msg!("All classifications"));
+            let shown = if self.class.is_empty() { all } else { self.class.as_str() }.to_string();
+            let width = ui.available_width();
+            let list = crate::dropdown::sized(ui, "construction-class", width).selected_text(&shown).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.class, String::new(), all);
+                for c in &classes {
+                    ui.selectable_value(&mut self.class, c.clone(), c);
+                }
+            });
+            list.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, t(msg!("Classification"))));
+        }
         let width = ui.available_width();
         let name_w = (width - 207.).max(60.);
         ui.horizontal(|ui| {
@@ -198,7 +233,9 @@ impl Dialog {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| !r.gone && (q.is_empty() || r.name.to_lowercase().contains(&q) || r.info.code.to_lowercase().contains(&q)))
+            .filter(|(_, r)| {
+                !r.gone && (self.class.is_empty() || r.info.classification.trim() == self.class) && found(&r.name, &r.info, &q)
+            })
             .collect();
         order.sort_by(|(_, a), (_, b)| {
             let cmp = match self.sort.abs() {
@@ -208,7 +245,7 @@ impl Dialog {
             };
             if self.sort < 0 { cmp.reverse() } else { cmp }
         });
-        ScrollArea::vertical().id_salt("construction-list").max_height((height - 92.).max(110.)).auto_shrink([false, false]).show(
+        ScrollArea::vertical().id_salt("construction-list").max_height((height - 118.).max(110.)).auto_shrink([false, false]).show(
             ui,
             |ui| {
                 for (i, r) in order {
@@ -218,7 +255,8 @@ impl Dialog {
                             ui.spacing_mut().item_spacing.x = 3.;
                             sample(ui, m, &r.pattern, 20., i16::from(r.info.foreground), r.info.background);
                             chip(ui, m, &r.info.finish);
-                            let select = ui.add_sized([name_w, 20.], Button::selectable(on, &r.name).truncate()).on_hover_text(&r.name);
+                            let select =
+                                ui.add_sized([name_w, 20.], Button::selectable(on, short_name(r)).truncate()).on_hover_text(&r.name);
                             ui.add_sized([56., 19.], egui::Label::new(&r.info.code).truncate());
                             ui.add_sized([28., 19.], egui::Label::new(r.info.priority.to_string()));
                             ui.add(egui::ProgressBar::new(f32::from(r.info.priority) / 999.).desired_width(51.).desired_height(11.));
@@ -400,7 +438,7 @@ impl BimApp {
                 let w = ui.available_width();
                 ui.horizontal_top(|ui| {
                     ui.set_max_height(h);
-                    let left = (w * 0.42).max(270.);
+                    let left = (w * 0.5).max(270.);
                     ui.allocate_ui_with_layout(vec2(left, h), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(left);
                         d.list(ui, &m, h);

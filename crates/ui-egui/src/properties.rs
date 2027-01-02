@@ -6040,20 +6040,38 @@ fn layer_editor(
                 if ui.selectable_label(mat.is_empty(), none).clicked() {
                     mat.clear();
                 }
-                // What layers are built of first, then the surfaces, which have no priority where layers meet.
-                for (built, heading) in [(true, msg!("Building Materials")), (false, msg!("Surfaces"))] {
-                    let mut names = model.materials.iter().filter(|(_, m)| m.building.is_some() == built).peekable();
-                    if names.peek().is_some() {
-                        ui.label(RichText::new(t(heading)).small().color(pal().muted));
-                    }
-                    for (n, m) in names {
+                let searched = ui.id().with("layer-material-search");
+                let mut search: String = ui.data_mut(|d| d.get_temp(searched)).unwrap_or_default();
+                let hint = t("Search materials");
+                let field = ui.add(TextEdit::singleline(&mut search).hint_text(hint));
+                field.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, hint));
+                let query = search.trim().to_lowercase();
+                // What layers are built of first, by classification, then the surfaces, which have no priority where layers meet.
+                let mut groups: std::collections::BTreeMap<(bool, &str), Vec<(&String, String)>> = std::collections::BTreeMap::new();
+                for (n, m) in model.materials.iter() {
+                    match &m.building {
                         // Lay out the priority with the name so long names cannot paint over it.
-                        let label = m.building.as_ref().map_or_else(|| n.clone(), |b| format!("{n}  ·  {}", b.priority));
+                        Some(b) if crate::constructions::found(n, b, &query) => {
+                            groups.entry((false, b.classification.trim())).or_default().push((n, format!("{n}  ·  {}", b.priority)));
+                        }
+                        None if n.to_lowercase().contains(&query) => groups.entry((true, "")).or_default().push((n, n.clone())),
+                        _ => {}
+                    }
+                }
+                let mut picked = false;
+                for ((surface, class), names) in groups {
+                    let heading = if surface { t(msg!("Surfaces")) } else { t(msg!("Building Materials")) };
+                    let heading = if class.is_empty() { heading.to_string() } else { format!("{heading}: {class}") };
+                    ui.label(RichText::new(heading).small().color(pal().muted));
+                    for (n, label) in names {
                         if ui.selectable_label(mat == n, label).clicked() {
                             mat.clone_from(n);
+                            picked = true;
                         }
                     }
                 }
+                // The next list opened shows everything again.
+                ui.data_mut(|d| d.insert_temp(searched, if picked { String::new() } else { search }));
             });
             c.response.labelled_by(material.id);
             let (text, says) = match building(mat) {

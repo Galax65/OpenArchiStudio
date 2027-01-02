@@ -7342,6 +7342,7 @@ impl Model {
         crate::curtain::starter_types(&mut m);
         if native_attributes {
             catalog::install(&mut m, language);
+            catalog::classify(&mut m);
         }
         for i in 0..stories.count {
             m.insert(Element::Level(Level::new(language.story_name(i + 1), i as f64 * f64::from(stories.height))));
