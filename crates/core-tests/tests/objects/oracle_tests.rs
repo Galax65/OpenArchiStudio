@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use openarchistudio_core::engine::Session;
-use openarchistudio_core::model::{Element, Id};
+use openarchistudio_core::model::{Element, Id, Model};
 use openarchistudio_core::sample::tower::{Plate, small_tower};
 use openarchistudio_core::testing::random::{Dice, edit, edit_more, frame_some, pick};
 
@@ -287,19 +287,29 @@ fn every_kind_of_element_is_edited_at_random_or_named_as_not() {
     assert!(stale.is_empty(), "these are edited at random now, or are no kind: take them out of NOT_EDITED_AT_RANDOM: {stale:?}");
 }
 
+// Give each model its own process deadline. Each still runs both seeds and all four views.
+#[test]
+fn random_edits_draw_a_plan_again_as_the_whole_plan_draws_one_storey() {
+    check_plan_redraw("edit", small_tower(1).unwrap(), edit);
+}
+
+#[test]
+fn random_edits_draw_a_plan_again_as_the_whole_plan_draws_annotated() {
+    let model = openarchistudio_core::sample::tower::annotated(Plate::SMALL, 1).unwrap_or_else(|e| panic!("{e}"));
+    check_plan_redraw("edit_2d", model, edit_2d);
+}
+
+#[test]
+fn random_edits_draw_a_plan_again_as_the_whole_plan_draws_two_storeys() {
+    check_plan_redraw("edit_more", small_tower(2).unwrap(), edit_more);
+}
+
 /// Random edits of each kind the oracles above make, on a small tower and its annotated plan, each plan drawn again after them from
 /// the draw before ([`openarchistudio_core::render::draw_near_kept`]), fitted and zoomed in, floor and ceiling: what is drawn again is held to the
 /// whole plan drawn again, primitive for primitive, in the draw itself.
-#[test]
-fn random_edits_draw_a_plan_again_as_the_whole_plan_draws() {
+fn check_plan_redraw(name: &str, model: Model, edit: fn(&mut Session, &mut Dice) -> (String, Value)) {
     use openarchistudio_core::render::{View, draw_near_kept, plan_fit};
-    type Edit = fn(&mut Session, &mut Dice) -> (String, Value);
-    let towers = [
-        ("edit", small_tower(1).unwrap(), edit as Edit),
-        ("edit_2d", openarchistudio_core::sample::tower::annotated(Plate::SMALL, 1).unwrap_or_else(|e| panic!("{e}")), edit_2d as Edit),
-        ("edit_more", small_tower(2).unwrap(), edit_more as Edit),
-    ];
-    openarchistudio_test_support::at_once(towers.iter().flat_map(|t| [1u64, 2].map(|seed| (t, seed))), |((name, model, edit), seed)| {
+    openarchistudio_test_support::at_once([1u64, 2], |seed| {
         let mut s = Session::new();
         s.reset(model.clone(), None);
         s.execute("move", &json!({"ids": [], "by": [0, 0]})).ok();

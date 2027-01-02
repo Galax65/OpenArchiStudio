@@ -301,13 +301,13 @@ fn times(out: &Path) -> PathBuf {
 fn workers(name: &str, jobs: usize) -> usize {
     if name.ends_with(SWEEP) || matches!(name, "property::changes" | "property::nochange") {
         jobs.div_ceil(2)
-    } else if name.contains("every_plan_finds_from_the_lookup") || name.contains("::random_edits_draw_a_plan") {
+    } else if name.contains("every_plan_finds_from_the_lookup") {
         jobs.min(6)
     } else if name.contains("whatever_a_command_is_given_a_session") || name.contains("::random_edits_bring_a_section") {
         jobs.min(4)
     } else if name.contains("::random_edits_of_the_other_kinds_check_sync") {
         jobs.min(3)
-    } else if name.starts_with("view3d_update_tests::random_edits_") {
+    } else if name.starts_with("view3d_update_tests::random_edits_") || name.contains("::random_edits_draw_a_plan") {
         jobs.min(2)
     } else {
         1
