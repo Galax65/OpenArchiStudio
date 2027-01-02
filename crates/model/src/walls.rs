@@ -990,10 +990,17 @@ pub fn cap_heights(m: &Model, id: Id, index: Option<&Index>) -> Vec<f64> {
     zs
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SectionEnd {
+    Free,
+    Lap,
+    Stop,
+}
+
 /// Outside return of a sectional wall in an opening of a third wall.
 /// The member running along the opening must actually be cut by its host:
 /// a nearby wall or a crossing on its own does not establish a return.
-pub(crate) fn section_returns(m: &Model, id: Id, index: Option<&Index>) -> [bool; 2] {
+pub(crate) fn section_returns(m: &Model, id: Id, index: Option<&Index>) -> [SectionEnd; 2] {
     const EPS: f64 = 0.001;
     let straight = |w: &Wall| {
         w.location == Location::ExteriorFinish
@@ -1010,9 +1017,9 @@ pub(crate) fn section_returns(m: &Model, id: Id, index: Option<&Index>) -> [bool
             && w.curtain.is_none()
             && w.panel_of.is_none()
     };
-    let Some(w) = m.wall(id).filter(|w| w.takeoff_order.is_some() && w.join && straight(w)) else { return [false; 2] };
+    let Some(w) = m.wall(id).filter(|w| w.takeoff_order.is_some() && w.join && straight(w)) else { return [SectionEnd::Free; 2] };
     let width = m.thickness(w);
-    let at = |end: bool| -> Option<bool> {
+    let at = |end: bool| -> Option<SectionEnd> {
         let (arms, true) = arms(m, id, end, index, &|_| true, true, None) else { return None };
         if arms.len() != 4 {
             return None;
@@ -1066,9 +1073,9 @@ pub(crate) fn section_returns(m: &Model, id: Id, index: Option<&Index>) -> [bool
         // The departing member keeps the far edge. The arriving one can
         // reach the near edge only along the opening. Across the opening
         // its existing stop against the host remains in force.
-        Some(!end || !a.solid_cuts.is_empty())
+        Some(if !end || !a.solid_cuts.is_empty() { SectionEnd::Lap } else { SectionEnd::Stop })
     };
-    [false, true].map(|end| at(end).unwrap_or(false))
+    [false, true].map(|end| at(end).unwrap_or(SectionEnd::Free))
 }
 
 /// What a plan cutting at height `z` cuts of wall `id`: its outline there ([`outline_at`]), in parts where an edited profile
@@ -3649,7 +3656,7 @@ fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&
         && w.arc == 0.
         && let Some(section) = m.types.wall.get(&w.type_name).and_then(|t| t.wall_section.as_ref())
     {
-        let ends = if matches!(purpose, Purpose::Model | Purpose::Framed) { section_returns(m, id, index) } else { [false; 2] };
+        let ends = if matches!(purpose, Purpose::Model | Purpose::Framed) { section_returns(m, id, index) } else { [SectionEnd::Free; 2] };
         out = section.sweep(m, w, out, ends);
     }
     for (end, cap) in [(false, first), (true, last)] {

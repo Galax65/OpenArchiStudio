@@ -10,6 +10,7 @@ use crate::model::Wall;
 use crate::walls::Index;
 use crate::walls::Plane;
 use crate::walls::Prism;
+use crate::walls::SectionEnd;
 use crate::walls::faces;
 use serde::Deserialize;
 use serde::Serialize;
@@ -82,7 +83,7 @@ impl Section {
 
     /// Cut the transverse profile at plan height. Merge adjacent strips
     /// before clipping the plan, so separate skins share one outer contour.
-    pub(crate) fn at_height(&self, m: &Model, w: &Wall, z: f64, parts: Vec<Vec<P2>>, ends: [bool; 2]) -> Vec<Vec<P2>> {
+    pub(crate) fn at_height(&self, m: &Model, w: &Wall, z: f64, parts: Vec<Vec<P2>>, ends: [SectionEnd; 2]) -> Vec<Vec<P2>> {
         let (lo, hi) = self.bounds();
         let base = m.base_z(w);
         let rise = m.top_z(w) - base;
@@ -93,7 +94,7 @@ impl Section {
         let (outer, inner) = faces(m, w);
         let offset = |x: f64| inner + (x - lo.0) * (outer - inner) / (hi.0 - lo.0);
         let mut spans = Vec::new();
-        let mut rectangles = Vec::new();
+        let mut caps = Vec::new();
         for skin in &self.skins {
             let mut xs = Vec::new();
             for (&p, &q) in skin.outline.iter().zip(skin.outline.iter().cycle().skip(1)) {
@@ -102,21 +103,21 @@ impl Section {
                 }
             }
             xs.sort_by(f64::total_cmp);
-            if ends != [false; 2]
+            if ends != [SectionEnd::Free; 2]
                 && let [a, b] = xs.as_slice()
-                && rectangle(&skin.outline).is_some()
+                && let Some(cap) = Cap::of(skin, *a, *b)
             {
-                rectangles.push((*a, *b));
+                caps.push(cap);
             }
             spans.extend(xs.as_chunks().0.iter().map(|&[a, b]| (a, b)));
         }
-        Self::clip_spans(w, spans, parts, ends, &rectangles)
+        Self::clip_spans(w, spans, parts, ends, &caps)
     }
 
     pub fn projected(&self, m: &Model, id: Id, index: Option<&Index>, parts: Vec<Vec<P2>>) -> Vec<Vec<P2>> {
         let Some(w) = m.wall(id) else { return Vec::new() };
         let ends = crate::walls::section_returns(m, id, index);
-        let mut rectangles = Vec::new();
+        let mut caps = Vec::new();
         let (lo, hi) = self.bounds();
         let (outer, inner) = faces(m, w);
         let x = |p: &P2| inner + (p.0 - lo.0) * (outer - inner) / (hi.0 - lo.0);
@@ -126,16 +127,18 @@ impl Section {
             .map(|skin| {
                 let start = skin.outline.iter().map(x).fold(f64::INFINITY, f64::min);
                 let end = skin.outline.iter().map(x).fold(f64::NEG_INFINITY, f64::max);
-                if ends != [false; 2] && rectangle(&skin.outline).is_some() {
-                    rectangles.push((start, end));
+                if ends != [SectionEnd::Free; 2]
+                    && let Some(cap) = Cap::of(skin, start, end)
+                {
+                    caps.push(cap);
                 }
                 (start, end)
             })
             .collect();
-        Self::clip_spans(w, spans, parts, ends, &rectangles)
+        Self::clip_spans(w, spans, parts, ends, &caps)
     }
 
-    fn clip_spans(w: &Wall, mut spans: Vec<(f64, f64)>, parts: Vec<Vec<P2>>, ends: [bool; 2], rectangles: &[(f64, f64)]) -> Vec<Vec<P2>> {
+    fn clip_spans(w: &Wall, mut spans: Vec<(f64, f64)>, parts: Vec<Vec<P2>>, ends: [SectionEnd; 2], caps: &[Cap]) -> Vec<Vec<P2>> {
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for (start, end) in spans {
@@ -154,7 +157,7 @@ impl Section {
             for part in &parts {
                 let r = geom::clip(part, |p| x(p) - a);
                 let mut r = geom::clip(&r, |p| b - x(p));
-                extend_caps(w, ends, rectangles, &mut r);
+                extend_caps(w, ends, caps, &mut r);
                 if r.len() >= 3 && geom::area(&r).abs() > 1e-6 {
                     out.push(r);
                 }
@@ -241,12 +244,17 @@ impl Section {
 
     /// Divide a non-convex section into strips where both outline edges are
     /// linear. Split at every X vertex, pairing crossings by the even-odd rule.
-    pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>, ends: [bool; 2]) -> Vec<Prism> {
+    pub(crate) fn sweep(&self, m: &Model, w: &Wall, body: Vec<Prism>, ends: [SectionEnd; 2]) -> Vec<Prism> {
         let n = (w.end - w.start).unit().perp();
         let x = |p: P2| (p - w.start).dot(n);
         let mut out = Vec::new();
         for (skin_id, r) in self.contours(m, w).enumerate() {
-            let rect = if ends == [false; 2] { None } else { rectangle(&r) };
+            let cap = if ends == [SectionEnd::Free; 2] {
+                None
+            } else {
+                let [lo, _, hi, _] = geom::ring_box(&r, 0.);
+                Cap::of(&self.skins[skin_id], lo, hi)
+            };
             let mut xs: Vec<_> = r.iter().map(|p| p.0).collect();
             xs.sort_by(f64::total_cmp);
             xs.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
@@ -267,7 +275,7 @@ impl Section {
                     for prism in &body {
                         let ring = geom::clip(&prism.ring, |p| x(p) - a);
                         let mut ring = geom::clip(&ring, |p| b - x(p));
-                        extend_caps(w, ends, rect.as_slice(), &mut ring);
+                        extend_caps(w, ends, cap.as_slice(), &mut ring);
                         if ring.len() < 3 {
                             continue;
                         }
@@ -290,18 +298,41 @@ impl Section {
     }
 }
 
-/// A solid rectangle can include collinear vertices at other skin joints.
-/// Recesses and rounds need their own intersections, not a bounding box.
-fn rectangle(r: &[P2]) -> Option<(f64, f64)> {
-    let [l, b, h, t] = geom::ring_box(r, 0.);
-    (((h - l) * (t - b) - geom::area(r).abs()).abs() < 1e-6).then_some((l, h))
+struct Cap {
+    lo: f64,
+    hi: f64,
+    mitre: bool,
 }
 
-/// Work across the cap, preserving the existing sweep outside rectangular
+impl Cap {
+    /// Determine the joint before scaling the type to this wall. Boards
+    /// can have redundant collinear points. A round rail must have equal
+    /// chords on one circle, with no side designated as exterior finish.
+    fn of(skin: &Skin, lo: f64, hi: f64) -> Option<Self> {
+        let r = &skin.outline;
+        let [l, b, h, t] = geom::ring_box(r, 0.);
+        if ((h - l) * (t - b) - geom::area(r).abs()).abs() < 1e-6 {
+            return Some(Self { lo, hi, mitre: false });
+        }
+        if r.len() < 12 || !skin.exterior_edges.as_ref().is_some_and(BTreeSet::is_empty) {
+            return None;
+        }
+        let centre = P2((l + h) * 0.5, (b + t) * 0.5);
+        let radius = r[0].dist(centre);
+        let chord = r[0].dist(r[1]);
+        geom::ring_edges(r).all(|(p, q)| (p.dist(centre) - radius).abs() < 1e-6 && (p.dist(q) - chord).abs() < 1e-6).then_some(Self {
+            lo,
+            hi,
+            mitre: true,
+        })
+    }
+}
+
+/// Work across the cap, preserving the existing sweep outside recognised
 /// returns. A top view can see a narrow projecting skin over a wider one,
 /// so keep the outermost station on each interval of their combined span.
-fn extend_caps(w: &Wall, ends: [bool; 2], rectangles: &[(f64, f64)], ring: &mut Vec<P2>) {
-    if rectangles.is_empty() {
+fn extend_caps(w: &Wall, ends: [SectionEnd; 2], caps: &[Cap], ring: &mut Vec<P2>) {
+    if caps.is_empty() {
         return;
     }
     let u = (w.end - w.start).unit();
@@ -321,16 +352,16 @@ fn extend_caps(w: &Wall, ends: [bool; 2], rectangles: &[(f64, f64)], ring: &mut 
             return;
         }
         seen[k] = true;
-        if !ends[k] {
+        if ends[k] == SectionEnd::Free {
             outline.extend([p, q]);
             continue;
         }
-        if !rectangles.iter().any(|&(lo, hi)| lo < a.max(b) - 1e-7 && hi > a.min(b) + 1e-7) {
+        if !caps.iter().any(|c| c.lo < a.max(b) - 1e-7 && c.hi > a.min(b) + 1e-7) {
             return;
         }
         let mut stops = vec![a, b];
-        for &(lo, hi) in rectangles {
-            stops.extend([lo, hi].into_iter().filter(|v| *v > a.min(b) + 1e-7 && *v < a.max(b) - 1e-7));
+        for cap in caps {
+            stops.extend([cap.lo, cap.hi].into_iter().filter(|v| *v > a.min(b) + 1e-7 && *v < a.max(b) - 1e-7));
         }
         stops.sort_by(f64::total_cmp);
         stops.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
@@ -339,12 +370,22 @@ fn extend_caps(w: &Wall, ends: [bool; 2], rectangles: &[(f64, f64)], ring: &mut 
         }
         for pair in stops.windows(2) {
             let middle = (pair[0] + pair[1]) * 0.5;
-            let station = rectangles
-                .iter()
-                .filter(|&&(lo, hi)| lo <= middle && middle <= hi)
-                .map(|&(lo, hi)| if end { hi } else { lo })
-                .reduce(f64::min);
             for &v in pair {
+                // Both rails meet on the angle bisector. A board on the
+                // stopped side keeps its existing cut against the host.
+                let station = caps
+                    .iter()
+                    .filter(|c| c.lo <= middle && middle <= c.hi && (c.mitre || ends[k] == SectionEnd::Lap))
+                    .map(|c| {
+                        if c.mitre {
+                            v
+                        } else if end {
+                            c.hi
+                        } else {
+                            c.lo
+                        }
+                    })
+                    .reduce(f64::min);
                 let point = match station {
                     Some(t) => (if end { w.end - u * t } else { w.start + u * t }) + u.perp() * v,
                     None => p + (q - p) * ((v - a) / (b - a)),

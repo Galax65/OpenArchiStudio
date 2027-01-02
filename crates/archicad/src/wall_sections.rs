@@ -37,7 +37,7 @@ fn attribute(db: &Records, index: usize) -> Option<String> {
 pub(super) fn read(db: &Records, wall: Data<'_>, materials: &HashMap<usize, String>) -> Result<Section> {
     let v = db.one(wall, "wall-section")?;
     let name = attribute(db, v.int(51)?).ok_or("missing wall section attribute")?;
-    let skins = outlines(v, 527)?
+    let skins = outlines(v, 527, SectionUse::Wall)?
         .into_iter()
         .map(|(index, mut skin)| {
             skin.material = materials.get(&index).cloned();
@@ -86,7 +86,7 @@ pub(super) fn beam(db: &Records, owner: Data<'_>, segment: super::Id) -> Result<
 }
 
 fn beam_outline(v: Data<'_>, mirror: usize) -> Result<BeamSection> {
-    let mut skins = outlines(v, 525)?;
+    let mut skins = outlines(v, 525, SectionUse::Beam)?;
     require(skins.len() == 1, "multiple beam section skins")?;
     let (material, Skin { mut outline, .. }) = skins.remove(0);
     // The source's transverse axis points right looking along the beam.
@@ -128,7 +128,24 @@ fn exterior_flags(v: Data<'_>, last: usize, limit: usize, n: usize, arcs: &BTree
         .collect()
 }
 
-fn outlines(v: Data<'_>, mut pos: usize) -> Result<Vec<(usize, Skin)>> {
+#[derive(Clone, Copy, PartialEq)]
+enum SectionUse {
+    Wall,
+    Beam,
+}
+
+/// Small round wall skins made from two semicircles have six facets per
+/// half in the solid. Restrict that approximation to axis-aligned diameters
+/// (preserving the type bounds) and a chord error of at most one millimetre.
+fn round_skin(diameter: P2, arcs: &BTreeMap<usize, f64>) -> bool {
+    let Some(&first) = arcs.get(&1) else { return false };
+    (first.abs() - std::f64::consts::PI).abs() < 1e-8
+        && arcs.get(&2).is_some_and(|other| (first - other).abs() < 1e-8)
+        && diameter.0.abs().min(diameter.1.abs()) < 1e-6
+        && diameter.length() * 0.5 * (1. - 15_f64.to_radians().cos()) <= 1.
+}
+
+fn outlines(v: Data<'_>, mut pos: usize, usage: SectionUse) -> Result<Vec<(usize, Skin)>> {
     require(v.0.len() <= 16_777_216, "section size")?;
     let mut skins = Vec::new();
     let mut ids = BTreeSet::new();
@@ -169,13 +186,19 @@ fn outlines(v: Data<'_>, mut pos: usize) -> Result<Vec<(usize, Skin)>> {
         require((pt(0)? - pt(n - 2)?).length() < 0.001, "open section outline")?;
         let mut outline = Vec::new();
         let flags = exterior_flags(v, last, pos + 22 + size, n, &sweeps);
+        let faceted = usage == SectionUse::Wall && n == 4 && flags.is_some() && round_skin(pt(1)? - pt(0)?, &sweeps);
         let mut exterior_edges = BTreeSet::new();
         for i in 0..n - 2 {
             let a = pt(i)?;
             let first = outline.len() + 1;
             if let Some(&angle) = sweeps.get(&(i + 1)) {
-                let arc = Curve::arc(a, pt(i + 1)?, angle.to_degrees()).samples();
-                outline.extend(arc.iter().take(arc.len().saturating_sub(1)).map(|&(_, p)| p));
+                let arc = Curve::arc(a, pt(i + 1)?, angle.to_degrees());
+                if faceted {
+                    outline.extend((0..6).map(|k| arc.at(k as f64 / 6.)));
+                } else {
+                    let samples = arc.samples();
+                    outline.extend(samples.iter().take(samples.len().saturating_sub(1)).map(|&(_, p)| p));
+                }
             } else {
                 outline.push(a);
             }
@@ -321,6 +344,23 @@ mod tests {
         assert!(range(plan_cut(&s.model, b, None, 500.))[0] > -90.);
         s.execute("undo", &json!({})).unwrap();
         assert_eq!(range(plan_cut(&s.model, b, None, 500.))[0], -90.);
+
+        // A separate rail meets its return on the bisector, even where
+        // the rectangular board below it stops at the host wall.
+        let circle = Curve::Circle { centre: P2(15., 680.), radius: 10. };
+        let outline = (0..12).map(|i| circle.at(i as f64 * 30.)).collect();
+        let ty = s.model_mut().types.wall.get_mut("Ledge").unwrap();
+        ty.wall_section.as_mut().unwrap().skins.push(Skin { outline, material: None, exterior_edges: Some(BTreeSet::new()) });
+        s.model_mut().resolve();
+        let rail = |id| {
+            let parts = prisms(&s.model, id, false).into_iter().filter(|p| p.section_skin == Some(2)).map(|p| p.ring).collect();
+            range(parts)
+        };
+        let bounds = rail(b);
+        assert!((bounds[0] + 115.).abs() < 1e-6 && (bounds[2] - 1715.).abs() < 1e-6);
+        assert!((rail(c)[1] + 115.).abs() < 1e-6);
+        let plan = range(plan_cut(&s.model, b, None, 680.));
+        assert!((plan[0] - bounds[0]).abs() < 1e-6 && (plan[2] - bounds[2]).abs() < 1e-6);
     }
 
     fn shelf() -> Vec<u8> {
@@ -374,9 +414,18 @@ mod tests {
         bytes[last] = 1;
         put(&mut bytes, last + 2, 2);
         put(&mut bytes, last + 10, n - 1);
-        let read = |b: &[u8]| outlines(Data(b), 525).unwrap().remove(0).1;
+        let read = |b: &[u8]| outlines(Data(b), 525, SectionUse::Wall).unwrap().remove(0).1;
+        let mut small = bytes.clone();
+        for (i, x) in [-0.02_f64, 0.02, -0.02].into_iter().enumerate() {
+            small[p + 16 * i..p + 16 * i + 8].copy_from_slice(&x.to_le_bytes());
+        }
+        let rail = read(&small);
+        assert_eq!(rail.outline.len(), 12);
+        assert!((geom::area(&rail.outline).abs() - 1200.).abs() < 1e-6);
+        assert_eq!(rail.exterior_edges, Some(BTreeSet::new()));
+        assert!(outlines(Data(&small), 525, SectionUse::Beam).unwrap()[0].1.outline.len() > 12);
         let skin = read(&bytes);
-        assert!(skin.outline.len() > 4 && !skin.automatic_exterior().is_empty());
+        assert!(skin.outline.len() > 12 && !skin.automatic_exterior().is_empty());
         assert_eq!(skin.exterior_edges, Some(BTreeSet::new()));
         let mut section = Section { name: "Tubular".into(), skins: vec![skin] };
         let check = |section: &Section| {
