@@ -288,6 +288,39 @@ mod tests {
     }
 
     #[test]
+    fn wall_section_short_reference_keeps_its_axis_until_extended() {
+        use openarchistudio_core::walls::{plan_cut, prisms};
+        let mut s = Session::new();
+        s.execute(
+            "type",
+            &json!({"category":"wall","name":"Trim","thickness":60.,
+            "wall_section":{"name":"Trim","skins":[{"outline":[[0,0],[60,0],[60,80],[0,80]]}]}}),
+        )
+        .unwrap();
+        let mut p = json!({"points":[[0,0],[0.25,0]],"height":80,"room_bounding":false});
+        assert!(s.execute("wall", &p).is_err());
+        p["type"] = json!("Trim");
+        p["points"][1] = json!([0, 0]);
+        assert!(s.execute("wall", &p).is_err());
+        p["points"][1] = json!([0.25, 0]);
+        let id = s.execute("wall", &p).unwrap()["ids"][0].as_u64().unwrap();
+        let key = s.model.guid(id);
+        assert!(s.model.wall(id).unwrap().axis_only());
+        assert!(prisms(&s.model, id, true).is_empty());
+        assert!(plan_cut(&s.model, id, None, 40.).is_empty());
+        let file = openarchistudio_core::ifc::export(&s.model);
+        assert!(file.contains("=IFCWALL(") && file.contains("'Axis','Curve2D'"));
+        assert!(!file.contains("'Body','SweptSolid'"));
+        s.execute("modify", &json!({"id":id,"end":[800,0]})).unwrap();
+        assert!(!prisms(&s.model, id, true).is_empty());
+        assert!(!plan_cut(&s.model, id, None, 40.).is_empty());
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(s.model.guid(id), key);
+        assert!(s.model.wall(id).unwrap().axis_only());
+        assert!(prisms(&s.model, id, true).is_empty());
+    }
+
+    #[test]
     fn wall_section_returns_join_each_rectangle_at_the_live_opening() {
         use openarchistudio_core::walls::{outline, plan_cut, prisms};
         let mut s = Session::new();

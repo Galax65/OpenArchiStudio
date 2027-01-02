@@ -1684,6 +1684,9 @@ fn wall_quantities_with(
     body: Option<&crate::surround::Body>,
 ) -> Vec<(&'static str, &'static str, f64)> {
     let (length, width) = (wl.axis().length(), m.thickness(wl));
+    if wl.axis_only() {
+        return vec![("Length", "LENGTH", length)];
+    }
     let mut values = vec![("Length", "LENGTH", length), ("Width", "LENGTH", width)];
     if wl.attach_top.is_none() && wl.attach_base.is_none() {
         values.push(("Height", "LENGTH", m.top_z(wl) - m.base_z(wl)));
@@ -2043,6 +2046,9 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 // edited profile, or taller than what it joins, a closed shell for each of its prisms.
                 let surround = crate::surround::body(m, id);
                 let shape = w.shape_or(m, id, at, &[axis_rep], |w| {
+                    if wl.axis_only() {
+                        return w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{axis_rep}))"));
+                    }
                     if let Some(body) = &surround {
                         precut.insert(id);
                         let mut items = Vec::new();

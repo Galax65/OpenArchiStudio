@@ -10159,6 +10159,9 @@ impl Model {
     /// A wall's areas and net volume: its prisms with and without its openings, their volumes over
     /// its thickness. None where the type is unknown, as no side can be measured from no thickness.
     fn wall_quantities(&self, id: Id, w: &Wall) -> Option<Quantities> {
+        if w.axis_only() {
+            return None;
+        }
         let thickness = self.thickness(w);
         if thickness <= 0.0 {
             return None;
@@ -14616,7 +14619,15 @@ impl Model {
             Element::Wall(w) => {
                 known(&who, &w.type_name, &self.types.wall)?;
                 level_ok(w.level)?;
-                line(&who, w.start, w.end)?;
+                if w.axis_only()
+                    && self.types.wall[&w.type_name].wall_section.is_some()
+                    && w.start.dist(w.end) >= crate::wall_section::MIN_SPAN
+                {
+                    point(&who, w.start)?;
+                    point(&who, w.end)?;
+                } else {
+                    line(&who, w.start, w.end)?;
+                }
                 if w.exterior_edges
                     .as_ref()
                     .is_some_and(|edges| w.plan_profile.is_empty() || edges.iter().any(|i| !(1..=w.plan_profile.len()).contains(i)))

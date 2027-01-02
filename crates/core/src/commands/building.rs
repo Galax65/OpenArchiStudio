@@ -139,7 +139,9 @@ pub(super) fn wall(s: &mut Session, p: &Value) -> R {
                 attach_base,
                 room_bounding,
                 room_area,
-                join: plan_profile.is_empty(),
+                // A short reference axis must not pull a neighbouring
+                // corner towards it. Validation restricts it to profiles.
+                join: plan_profile.is_empty() && (room_bounding || a.dist(*b) > crate::model::TOL),
                 curtain: None,
                 panel_of: None,
                 plan_profile: plan_profile.clone(),

@@ -1253,6 +1253,10 @@ impl<'a> Project<'a> {
                 p["points"] = if reversed { json!([[u, w], [x, y]]) } else { json!([[x, y], [u, w]]) };
                 if let Some(profile) = &wall_section {
                     (location, origin) = wall_sections::placement(profile, wall.thickness, wall.height);
+                    if (x - u).hypot(y - w) <= openarchistudio_core::model::TOL {
+                        p["room_bounding"] = json!(false);
+                        self.report.partial(id, "short profiled wall retained as a reference axis without a body");
+                    }
                 }
                 if let Some(axis) = &hosting {
                     p["points"] = json!(axis.ends);

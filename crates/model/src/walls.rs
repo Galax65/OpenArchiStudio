@@ -53,6 +53,12 @@ mod top_cuts;
 pub use top_cuts::check as check_top_cuts;
 
 impl Wall {
+    /// A detached profile can retain a short location line without a
+    /// sweep. Extending the same axis restores the section automatically.
+    pub fn axis_only(&self) -> bool {
+        !self.join && !self.room_bounding && self.start.dist(self.end) <= TOL
+    }
+
     pub fn axis(&self) -> Axis {
         Axis::new(self.start, self.end, self.arc)
     }
@@ -1082,6 +1088,9 @@ pub(crate) fn section_returns(m: &Model, id: Id, index: Option<&Index>) -> [Sect
 /// leaves it only some stretches at that height.
 pub fn plan_cut(m: &Model, id: Id, index: Option<&Index>, z: f64) -> Vec<Vec<P2>> {
     let Some(w) = m.wall(id) else { return Vec::new() };
+    if w.axis_only() {
+        return Vec::new();
+    }
     let parts = profile::clip(w, z - m.own_base(w), &outline_at_in(m, id, index, z));
     match m.types.wall.get(&w.type_name).and_then(|ty| ty.wall_section.as_ref()) {
         Some(section) => section.at_height(m, w, z, parts, section_returns(m, id, index)),
@@ -1096,6 +1105,9 @@ pub fn outline_at(m: &Model, id: Id, z: f64) -> Vec<P2> {
 
 pub fn outline_at_in(m: &Model, id: Id, index: Option<&Index>, z: f64) -> Vec<P2> {
     let Some(w) = m.wall(id) else { return Vec::new() };
+    if w.axis_only() {
+        return Vec::new();
+    }
     if !w.plan_profile.is_empty() {
         return footprint(w);
     }
@@ -1451,6 +1463,9 @@ pub fn footprint(w: &Wall) -> Vec<P2> {
 /// An outline whose caps join only walls kept by the caller; physical wall geometry still uses every overlapping wall.
 pub fn outline_filtered(m: &Model, id: Id, index: Option<&Index>, keep: &impl Fn(&Wall) -> bool) -> Vec<P2> {
     let Some(w) = m.wall(id) else { return Vec::new() };
+    if w.axis_only() {
+        return Vec::new();
+    }
     if !w.plan_profile.is_empty() {
         return footprint(w);
     }
@@ -3432,6 +3447,9 @@ fn measured_end(m: &Model, id: Id, end: bool) -> Option<MeasuredEnd> {
 
 fn prisms_holed(m: &Model, id: Id, openings: bool, voided: bool, index: Option<&Index>, purpose: Purpose) -> Vec<Prism> {
     let Some(w) = m.wall(id) else { return Vec::new() };
+    if w.axis_only() {
+        return Vec::new();
+    }
     let guid = m.guid(id);
     let axis = w.axis();
     let (ext, int) = faces(m, w);
