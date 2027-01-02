@@ -93,10 +93,32 @@ fn a_single_layer_meets_a_composite_either_way_round() {
     run(&mut s, "type", json!({"category": "floor", "name": "F", "layers": one("Topping", 300.)}));
     near(volume(&s, wall), WALL - 4.0 * 0.3 * 0.2, "wall of layers");
     near(volume(&s, floor), FLOOR - 4.0 * 0.3 * 0.2, "slab of one");
-    run(&mut s, "undo", json!({}));
+    // The block now stops halfway up the slab. Its entire top is still visible.
+    run(&mut s, "modify", json!({"id": wall, "height": 2850}));
+    let take = run(&mut s, "takeoff", json!({"categories": ["floors"], "by": "material"}));
+    near(take["rows"][0]["volume_m3"].as_f64().unwrap(), FLOOR - 4.0 * 0.15 * 0.2, "single layer over a low wall");
+    let (mut s, wall, floor) = junction();
     run(&mut s, "type", json!({"category": "wall", "name": "W", "layers": one("Block", 400.)}));
     near(volume(&s, wall), WALL - 4.0 * 0.2 * 0.4, "wall of one");
     near(volume(&s, floor), FLOOR - 4.0 * 0.1 * 0.4, "slab of layers");
+}
+
+#[test]
+fn a_level_wall_takes_a_wedge_out_of_the_sloping_screed() {
+    let (mut s, wall, floor) = junction();
+    run(&mut s, "modify", json!({"id": wall, "height": 2950}));
+    run(&mut s, "modify", json!({"id": floor, "slope": 3, "arrow": [[0, 0], [4000, 0]]}));
+    // At the low end the block reaches 50 mm below the surface. The two
+    // finishes rise past it after just under a metre, leaving a triangular cut.
+    let angle = 3.0_f64.to_radians();
+    let height = 0.1 / angle.cos() - 0.05;
+    let wedge = 0.2 * height * (height / angle.tan()) / 2.0;
+    let want = FLOOR / angle.cos() - wedge;
+    near(volume(&s, floor), want, "sloping slab");
+    let rows = openarchistudio_core::crosscheck::ours(&s.model);
+    let value = |name| rows.iter().find(|r| r.id == floor && r.quantity == name).unwrap().value;
+    near(value("volume_m3"), want, "crosscheck volume");
+    near(value("area_m2"), 4.0 * 3.2 / angle.cos(), "crosscheck surface");
 }
 
 #[test]

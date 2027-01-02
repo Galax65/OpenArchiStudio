@@ -4,7 +4,6 @@
 //! [`compare`] matches `kind,id,quantity,value` rows against [`ours`] by element ID.
 //! Use the same construction commands so IDs remain stable across runs.
 
-use crate::geom;
 use crate::geom::P2;
 use crate::model::CUT_HEIGHT;
 use crate::model::Element;
@@ -182,20 +181,12 @@ pub fn ours(m: &Model) -> Vec<Row> {
                     rows.push(Row::new("wall", id, "area_m2", areas.net / 1e6));
                 }
             }
-            Element::Floor(f) => {
-                let thickness = m.types.floor.get(&f.type_name).map_or(0.0, |t| t.thickness);
-                let depth = m.floor_depth(f);
-                let (mut area, mut volume) = (0.0, 0.0);
-                for (face, rise) in m.floor_slabs(f) {
-                    let plan: f64 = m.less_shafts(&face, rise).0.iter().map(|r| geom::area(r).abs()).sum();
-                    // Of a stack a wall's layers part the slab into, the top one is its surface.
-                    if crate::walls::slab_layers::reaches_top(m, f, &face, rise) {
-                        area += plan;
-                    }
-                    volume += plan * if f.shape.is_empty() && depth > 0.0 { thickness * (rise / depth) } else { thickness };
+            Element::Floor(_) => {
+                // A sloping piece over a level wall has a different depth at each end.
+                if let Some(q) = m.quantities(id) {
+                    rows.push(Row::new("floor", id, "area_m2", q.areas.net / 1e6));
+                    rows.push(Row::new("floor", id, "volume_m3", q.volume / 1e9));
                 }
-                rows.push(Row::new("floor", id, "area_m2", area / 1e6));
-                rows.push(Row::new("floor", id, "volume_m3", volume / 1e9));
             }
             _ => {}
         }

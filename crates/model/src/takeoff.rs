@@ -531,7 +531,7 @@ pub fn eval(m: &Model, t: &Takeoff) -> Result<Eval, String> {
         {
             continue;
         }
-        let Some(area) = m.areas(*id) else {
+        let Some(q) = m.quantities(*id) else {
             warnings.insert(format!("{id}: its area can't be worked out (no type, no thickness, or a roof with no faces)"));
             let key = Key { material: String::new(), ..Key::default() };
             let sum = sums.entry(key).or_default();
@@ -554,13 +554,13 @@ pub fn eval(m: &Model, t: &Takeoff) -> Result<Eval, String> {
             sum.note = Some("no layers");
             sum.ids.insert(*id);
         }
-        let area_m2 = area.net / 1e6;
+        let area_m2 = q.areas.net / 1e6;
         // A bent layer holds more on the outside of its bend than on the inside.
         let bent = if let Element::Shell(s) = e { s.layer_volumes(m, layers.len()) } else { Vec::new() };
         let body = if cat == "wall" { crate::surround::body(m, *id) } else { None };
         // At a junction each layer of a wall and a slab gives up its own part.
-        let met = if body.is_none() && layers.len() > 1 && matches!(cat, "wall" | "floor") {
-            m.quantities(*id).and_then(|q| crate::walls::slab_layers::volumes(m, *id, layers, q.volume))
+        let met = if body.is_none() && matches!(cat, "wall" | "floor") {
+            crate::walls::slab_layers::volumes(m, *id, layers, q.volume)
         } else {
             None
         };

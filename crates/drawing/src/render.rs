@@ -5988,11 +5988,18 @@ pub(crate) fn plan_raw(
             let cover_pen = floor_cover_pen(m, id);
             let mut undersides = Vec::new();
             let no_fill = look.no_fill(id, false);
-            let shafts = slab_pieces(m, m.floor_slabs(f), &cut_by, no_fill && !hidden_lines, |piece, face, rise| {
+            // Only pieces with the floor's actual top plane carry its plan fill.
+            // A wedge under a wall can touch that plane along just one edge.
+            let surface = m.floor_top(f);
+            let slabs = m.floor_prisms(f).into_iter().map(|(ring, bottom, top)| {
+                let rise = ring.iter().map(|&q| top.at(q) - bottom.at(q)).fold(0.0, f64::max);
+                (bottom.lift(&ring), rise, !f.shape.is_empty() || top == surface)
+            });
+            let shafts = slab_pieces(m, slabs, &cut_by, no_fill && !hidden_lines, |piece, face, on_top| {
                 if hidden_lines && let Some(s) = construction::Soffit::new(&piece, face) {
                     undersides.push(s);
                 }
-                if no_fill || !walls::slab_layers::reaches_top(m, f, face, rise) {
+                if no_fill || !on_top {
                     return;
                 }
                 let replaced = override_patterns(&mut *d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
@@ -7576,18 +7583,18 @@ fn less_holes(pieces: Vec<Vec<P2>>, holes: &[Vec<P2>]) -> Vec<Vec<P2>> {
 /// actually cut it, once each, for their outlines after the host's own edges.
 fn slab_pieces(
     m: &Model,
-    slabs: Vec<(Vec<[f64; 3]>, f64)>,
+    slabs: impl Iterator<Item = (Vec<[f64; 3]>, f64, bool)>,
     cut_by: &[Vec<P2>],
     no_fill: bool,
-    mut draw: impl FnMut(Vec<P2>, &[[f64; 3]], f64),
+    mut draw: impl FnMut(Vec<P2>, &[[f64; 3]], bool),
 ) -> std::collections::BTreeSet<Id> {
     let mut cut = std::collections::BTreeSet::new();
-    for (face, rise) in slabs {
+    for (face, rise, on_surface) in slabs {
         let (pieces, shafts) = m.less_shafts(&face, rise);
         cut.extend(shafts);
         if !no_fill {
             for piece in less_holes(pieces, cut_by) {
-                draw(piece, &face, rise);
+                draw(piece, &face, on_surface);
             }
         }
     }
@@ -8297,7 +8304,7 @@ fn hatching(d: &mut Drawing, ring: &[P2], pattern: Pattern, u: P2, color: Rgb, g
 /// A ceiling in its reflected ceiling plan: its outline and its openings', the holes shafts cut in
 /// it, and with a grid, its tiles: lines through its middle, a tile apart, stopping at the holes.
 fn ceiling(d: &mut Drawing, m: &Model, id: Id, c: &Ceiling, no_fill: bool) {
-    let slabs = m.ceiling_slabs(c);
+    let slabs = m.ceiling_slabs(c).into_iter().map(|(face, rise)| (face, rise, true));
     // Its bottom layer's surface pattern, or the view's foreground and background.
     let material = m.type_layers("ceiling", &c.type_name).last().and_then(|l| m.materials.get(&l.material));
     // The holes the voids of what is on its faces cut it with, where they are just over its underside (T16b).

@@ -159,7 +159,18 @@ fn banded(ring: Vec<P2>, bottom: Plane, top: Plane, face: Plane, (from, to): Ban
             };
             lower.into_iter().map(move |(ring, bottom)| (ring, bottom, top))
         })
-        .filter(|(ring, bottom, top)| ring.iter().any(|&q| top.at(q) > bottom.at(q) + 1e-7))
+        .filter_map(|(mut ring, bottom, top)| {
+            // A level wall can end partway along a sloping band. Beyond the
+            // crossing the planes swap order and must not cut a second solid.
+            let height = |q| top.at(q) - bottom.at(q);
+            if !ring.iter().any(|&q| height(q) > 1e-7) {
+                return None;
+            }
+            if ring.iter().any(|&q| height(q) < -1e-7) {
+                ring = geom::clip(&ring, height);
+            }
+            (ring.len() >= 3 && geom::area(&ring).abs() > 1e-6).then_some((ring, bottom, top))
+        })
         .collect()
 }
 
@@ -219,7 +230,7 @@ pub(super) fn cut(
 
 /// What each layer of wall or slab `id` gives up to the other at their junctions, mm³, in the order of its type's layers; empty
 /// where it gives up nothing, or has one layer, which its whole volume tells.
-pub(crate) fn lost(m: &Model, id: Id) -> Vec<f64> {
+fn lost(m: &Model, id: Id) -> Vec<f64> {
     let Some(e) = m.elements.get(id) else { return Vec::new() };
     let sum = |parts: &[Prism]| parts.iter().map(prism_volume).sum::<f64>();
     match e {
@@ -291,6 +302,10 @@ pub(crate) fn lost(m: &Model, id: Id) -> Vec<f64> {
 /// Each layer's share of `volume`, what its wall or slab `id` holds, mm³: by its thickness, less what it gave up at the
 /// junctions of walls and slabs. None where every layer has its even share.
 pub(crate) fn volumes(m: &Model, id: Id, layers: &[crate::model::Layer], volume: f64) -> Option<Vec<f64>> {
+    // A wall ending inside a single layer removes volume without changing its top area.
+    if layers.len() == 1 && matches!(m.elements.get(id), Some(crate::model::Element::Floor(f)) if f.shape.is_empty()) {
+        return Some(vec![volume]);
+    }
     let lost = lost(m, id);
     let depth: f64 = layers.iter().map(|l| l.thickness).sum();
     if lost.len() != layers.len() || depth <= 0. {
@@ -306,13 +321,6 @@ pub fn depths(m: &Model, f: &Floor) -> Vec<(usize, Option<f64>, Option<f64>)> {
     let Some(ty) = m.types.floor.get(&f.type_name) else { return Vec::new() };
     let places = (0..ty.layers.len()).filter(|&k| ty.layers[k].thickness > 1e-9);
     places.zip(SlabLayers::new(m, f).bands).map(|(k, ((from, to), _))| (k, from, to)).collect()
-}
-
-/// Whether a floor's piece from `face` up by `rise` reaches its top: a wall's layers, a column or a beam can end inside a slab and
-/// leave others under it.
-pub fn reaches_top(m: &Model, f: &Floor, face: &[[f64; 3]], rise: f64) -> bool {
-    let top = m.floor_top(f);
-    !f.shape.is_empty() || face.iter().any(|p| p[2] + rise >= top.at(P2(p[0], p[1])) - 1e-3)
 }
 
 /// What a layer holds of a slab's piece, and the layer's place among its type's.
