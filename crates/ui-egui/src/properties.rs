@@ -6037,7 +6037,8 @@ fn layer_editor(
             let none = t("(none)");
             let shown = if mat.is_empty() { none } else { mat.as_str() };
             let c = crate::dropdown::sized(ui, ("layer-material", k), 150.0).selected_text(shown).show_ui(ui, |ui| {
-                if ui.selectable_label(mat.is_empty(), none).clicked() {
+                let mut picked = ui.selectable_label(mat.is_empty(), none).clicked();
+                if picked {
                     mat.clear();
                 }
                 let searched = ui.id().with("layer-material-search");
@@ -6058,7 +6059,6 @@ fn layer_editor(
                         _ => {}
                     }
                 }
-                let mut picked = false;
                 for ((surface, class), names) in groups {
                     let heading = if surface { t(msg!("Surfaces")) } else { t(msg!("Building Materials")) };
                     let heading = if class.is_empty() { heading.to_string() } else { format!("{heading}: {class}") };

@@ -44,8 +44,8 @@ remaps the imported links, including shared finishes. Keep the project's values 
   its surface is greyed, with a link to the surface. Options > Element Attributes > Surfaces… opens the same window as **Surfaces**, with
   Surfaces only ticked (`MaterialsDialog::surfaces`).
 - **Building Materials** (`crates/ui-egui/src/constructions.rs`) edits the building materials alone, as one undo step. Its search
-  reads names, codes and classifications, and a list under it leaves one classification; the search of **Materials**
-  reads the same. A name is listed without the code it ends with, which the ID column shows.
+  matches names, codes, classifications and linked surfaces. Choose a classification to narrow the results.
+  **Materials** and the layer picker in **Edit Type** search the same fields. The ID column shows the code separately.
 - **Edit Type** lists the building materials before the surfaces for a layer, by classification and with a search, and shows each
   layer's priority, a dash where it has none.
 

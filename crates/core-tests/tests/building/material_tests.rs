@@ -771,7 +771,7 @@ fn a_surface_others_show_can_become_a_building_material() {
 #[test]
 fn the_starter_building_materials_say_what_they_are_for() {
     use openarchistudio_core::{language::Language, model::Model};
-    for (language, concrete) in [(Language::English, "Concrete"), (Language::Italian, "Calcestruzzo")] {
+    for (language, concrete) in [(Language::English, "Concrete"), (Language::Italian, "Calcestruzzo"), (Language::Russian, "Бетон")] {
         let m = Model::new_in("P", language);
         let of =
             |code: &str| m.materials.values().filter_map(|x| x.building.as_ref()).find(|b| b.code == code).unwrap().classification.clone();

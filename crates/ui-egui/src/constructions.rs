@@ -47,9 +47,9 @@ pub(crate) struct Dialog {
     materials: bool,
 }
 
-/// Whether a search for `query`, in lower case, finds a building material: by its name, its code or its classification.
+/// Match a lower-case query against the same material fields as the Attribute Manager.
 pub(crate) fn found(name: &str, b: &BuildingMaterial, query: &str) -> bool {
-    query.is_empty() || [name, &b.code, &b.classification].iter().any(|s| s.to_lowercase().contains(query))
+    query.is_empty() || [name, &b.code, &b.classification, &b.finish].iter().any(|s| s.to_lowercase().contains(query))
 }
 
 /// A material's name in the list: without the code the catalogue ends it with, which the ID column beside it shows.

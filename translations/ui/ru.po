@@ -1955,6 +1955,10 @@ msgstr "Покрытия (все)"
 msgid "All categories"
 msgstr "Все категории"
 
+#: crates/ui-egui/src/constructions.rs
+msgid "All classifications"
+msgstr "Все классификации"
+
 #: crates/ui-egui/src/canvas/contours.rs
 msgid "All corners"
 msgstr "Все углы"
@@ -24599,6 +24603,7 @@ msgstr "Поиск линий"
 
 #: crates/ui-egui/src/attributes.rs
 #: crates/ui-egui/src/materials.rs
+#: crates/ui-egui/src/properties.rs
 msgid "Search materials"
 msgstr "Поиск материалов"
 

@@ -391,6 +391,11 @@ fn edit_type_tells_building_materials_from_surfaces() {
 
 #[test]
 fn building_materials_are_found_by_code_and_by_what_they_are_for() {
+    let russian = openarchistudio_core::model::Model::new_in("P", openarchistudio_core::language::Language::Russian);
+    let concrete = russian.materials.values().filter_map(|m| m.building.as_ref()).find(|b| b.code == "RC-30").unwrap();
+    for query in ["rc-30", "бетон", "светлый монолит"] {
+        assert!(crate::constructions::found("Основа", concrete, query), "{query}");
+    }
     let mut h = wide(BOX);
     let model = h.state().session.model.clone();
     h.state_mut().constructions = Some(crate::constructions::Dialog::new(&model));

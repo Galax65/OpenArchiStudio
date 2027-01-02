@@ -437,8 +437,9 @@ fn library(ui: &mut Ui, d: &mut MaterialsDialog, model: &Model, asked: &mut Aske
         .materials
         .iter()
         .filter(|(_, x)| !d.surfaces_only || x.building.is_none())
-        .filter(|(n, x)| {
-            n.to_lowercase().contains(&query) || x.building.as_ref().is_some_and(|b| crate::constructions::found(n, b, &query))
+        .filter(|(n, x)| match &x.building {
+            Some(b) => crate::constructions::found(n, b, &query),
+            None => query.is_empty() || n.to_lowercase().contains(&query),
         })
         .map(|(n, _)| n)
         .filter(|n| !d.starred_only || d.starred.contains(*n))
