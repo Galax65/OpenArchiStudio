@@ -1580,8 +1580,17 @@ impl Step {
     }
 }
 
+/// A free-form body has no native product class. Only an unambiguous
+/// assignment can supply one. Its mesh cannot promise the special
+/// representation or decomposition required by a more specific case.
+fn morph_class<'a>(m: &'a Model, body: &crate::model::Morph) -> Option<&'a crate::object::IfcClass> {
+    let mapping = m.classification.ifc_class(&body.params)?;
+    let name = classes::class(&mapping.class)?.0;
+    (!name.ends_with("STANDARDCASE") && !name.ends_with("ELEMENTEDCASE")).then_some(mapping)
+}
+
 /// The `Pset_*Common` an element's IFC entity carries; none for what has none OpenArchiStudio writes.
-fn common_pset(e: &Element) -> Option<&'static str> {
+fn common_pset(m: &Model, e: &Element) -> Option<&'static str> {
     Some(match e {
         Element::Wall(_) => "Pset_WallCommon",
         Element::Floor(_) | Element::Toposolid(_) => "Pset_SlabCommon",
@@ -1595,7 +1604,18 @@ fn common_pset(e: &Element) -> Option<&'static str> {
         Element::Stair(_) => "Pset_StairCommon",
         Element::Ramp(_) => "Pset_RampCommon",
         Element::Railing(_) => "Pset_RailingCommon",
-        Element::Shell(_) | Element::Morph(_) => "Pset_BuildingElementProxyCommon",
+        Element::Shell(_) => "Pset_BuildingElementProxyCommon",
+        Element::Morph(body) => match morph_class(m, body).map(|c| c.class.as_str()) {
+            None | Some("IFCBUILDINGELEMENTPROXY") => "Pset_BuildingElementProxyCommon",
+            Some("IFCSLAB") => "Pset_SlabCommon",
+            Some("IFCWALL") => "Pset_WallCommon",
+            Some("IFCBEAM") => "Pset_BeamCommon",
+            Some("IFCCOLUMN") => "Pset_ColumnCommon",
+            Some("IFCROOF") => "Pset_RoofCommon",
+            Some("IFCCOVERING") => "Pset_CoveringCommon",
+            Some("IFCFOOTING") => "Pset_FootingCommon",
+            Some(_) => "Morph",
+        },
         _ => return None,
     })
 }
@@ -2588,7 +2608,11 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                 let at = w.place(Some(storey), (shaped.at.0, shaped.at.1, shaped.offset), Some(heading(shaped.angle)));
                 let shape = w.object_shape(m, id, at, &pieces, &mut Vec::new());
                 let (guid, name) = (w.guid(ELEMENT, id), s(m.language.word("Morph")));
-                let ent = w.add(format!("IFCBUILDINGELEMENTPROXY({guid},$,{name},$,'Morph',#{at},{shape},'{id}',.NOTDEFINED.)"));
+                let (entity, kind, object) = morph_class(m, shaped)
+                    .map_or_else(|| ("IFCBUILDINGELEMENTPROXY".into(), ".NOTDEFINED.".into(), None), crate::object::IfcClass::product);
+                let object = object.as_deref().map_or_else(|| "'Morph'".to_string(), s);
+                let tail = classes::class(&entity).map_or_else(|| format!(",{kind}"), |c| classes::fill(c.1, &kind));
+                let ent = w.add(format!("{entity}({guid},$,{name},$,{object},#{at},{shape},'{id}'{tail})"));
                 contained.entry(shaped.level).or_default().push(ent);
                 products.insert(id, ent);
                 if !shaped.material.is_empty() {
@@ -2599,7 +2623,10 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                     ("NetSurfaceArea", "AREA", shaped.surface_area(m) / 1e6),
                     ("NetVolume", "VOLUME", net_of(id, e).unwrap_or_else(|| shaped.volume(m) / 1e9)),
                 ];
-                w.quantities(ent, "Qto_BuildingElementProxyQuantities", &values, id);
+                // A free-form body's total surface is not a slab's plan area.
+                let quantities =
+                    if entity == "IFCBUILDINGELEMENTPROXY" { "Qto_BuildingElementProxyQuantities" } else { "Morph Quantities" };
+                w.quantities(ent, quantities, &values, id);
             }
             // Use the object's category, variant and material for each form.
             Element::Component(cp) => {
@@ -3516,7 +3543,7 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
     // Each element's values of the project's parameters: in the set its parameter names for its category, else a property set
     // of its own, `Project Parameters`; lengths in the file's millimetres. A classification's codes go as references: a table's
     // first (`classify`), then those of a parameter's own classification that no table wrote.
-    let common_for = |id, e: &Element| if unfilled.contains(&id) { Some("Pset_OpeningElementCommon") } else { common_pset(e) };
+    let common_for = |id, e: &Element| if unfilled.contains(&id) { Some("Pset_OpeningElementCommon") } else { common_pset(m, e) };
     let by_tables = classify(&mut w, m, &products);
     let mut classified: BTreeMap<(&str, &str), Vec<u64>> = BTreeMap::new();
     for (&id, &ent) in &products {

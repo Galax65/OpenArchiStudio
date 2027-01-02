@@ -312,6 +312,10 @@ fn it_is_listed_by_what_it_is_and_what_it_measures() {
 
 #[test]
 fn it_is_written_to_ifc_and_saved_as_it_is() {
+    use openarchistudio_core::classification::{Binding, Item, Table};
+    use openarchistudio_core::model::ProjectParameter;
+    use openarchistudio_core::object::IfcClass;
+
     let mut s = Session::new();
     let id = block(&mut s, json!({"surface": null, "shadow": {"cast": "off", "receive": false}}));
     let top = face(&mut s, id, [0., 0., 1.]);
@@ -319,6 +323,14 @@ fn it_is_written_to_ifc_and_saved_as_it_is() {
     run(&mut s, "edit_morph", json!({"id": id, "action": "push", "face": top, "by": 100}));
     let ifc = openarchistudio_core::ifc::export(&s.model);
     assert!(ifc.contains("'Morph'") && ifc.contains("IFCBUILDINGELEMENTPROXY"), "{}", ifc.len());
+    let m = s.model_mut();
+    let mut table = Table { system: "Assembly".into(), ..Table::default() };
+    table.items.push(Item { code: "Deck".into(), ..Item::default() });
+    table.ifc_classes.insert("Deck".into(), IfcClass { class: "IFCSLAB".into(), predefined: Some("FLOOR".into()), object_type: None });
+    m.classification.tables.insert("Parts".into(), table);
+    m.parameters.insert("Usage".into(), ProjectParameter { categories: vec!["morph".into()], ..ProjectParameter::default() });
+    m.classification.bindings.push(Binding { table: "Parts".into(), parameter: "Usage".into(), ..Binding::default() });
+    m.elements.get_mut(id).unwrap().params_mut().unwrap().insert("Usage".into(), json!("Deck"));
     let path = std::env::temp_dir().join(format!("morph-{}.arch", std::process::id()));
     run(&mut s, "save", json!({"path": path}));
     let mut back = Session::new();
@@ -326,6 +338,13 @@ fn it_is_written_to_ifc_and_saved_as_it_is() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(morph(&back, id), morph(&s, id));
     assert!(matches!(back.model.elements.get(id), Some(Element::Morph(_))));
+    let mapped = openarchistudio_core::ifc::export(&back.model);
+    let old = ifc.lines().find(|line| line.contains("=IFCBUILDINGELEMENTPROXY(")).unwrap();
+    let new = mapped.lines().find(|line| line.contains("=IFCSLAB(")).unwrap();
+    assert_eq!(old.split('\'').nth(1), new.split('\'').nth(1));
+    assert!(new.contains(".FLOOR.") && mapped.contains("'Morph Quantities'"));
+    back.model_mut().elements.get_mut(id).unwrap().params_mut().unwrap().remove("Usage");
+    assert!(!openarchistudio_core::ifc::export(&back.model).contains("=IFCSLAB("));
 }
 
 #[test]
