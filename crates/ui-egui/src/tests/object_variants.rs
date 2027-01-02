@@ -79,7 +79,9 @@ object_place {"object":"oas.table","variant":"1200 x 800","at":[3000,0]}"#,
     h.state_mut().open_element_settings();
     h.run();
     choose(&mut h, "Variant", "1600 x 900");
-    press(&mut h, "Preview");
+    // The preview runs in the background. Drive its spinner until the result arrives
+    // instead of asking press() to wait for all repaints to stop within 32 frames.
+    highest(&h, "Preview").unwrap().click();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while h.query_by_label("Transferred parameters").is_none() && std::time::Instant::now() < deadline {
         h.step();
