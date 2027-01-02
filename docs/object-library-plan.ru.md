@@ -1,6 +1,6 @@
 # Объекты и библиотеки OpenArchiStudio
 
-[Работа в редакторе](object-library-quickstart.ru.md) · [Формат, команды и импорт](../tools/object-library/README.md) · [Публичные примеры](../samples/README.md)
+[Работа в редакторе](object-library-quickstart.ru.md) · [Формат, команды и импорт](../tools/object-library/README.md) · [Этап 5. Миграция из Archicad](archicad-migration-plan.ru.md) · [Публичные примеры](../samples/README.md)
 
 ## Что уже есть
 
