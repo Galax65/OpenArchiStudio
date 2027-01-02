@@ -312,7 +312,7 @@ impl Form {
     }
 
     /// Its corners as it holds them, as [`Form::corners`] finds them.
-    fn corner_refs(&self) -> Option<Vec<&[Expr; 2]>> {
+    pub(super) fn corner_refs(&self) -> Option<Vec<&[Expr; 2]>> {
         corners(&self.boundary().collect::<Vec<_>>())
     }
 
@@ -406,6 +406,8 @@ impl Form {
             .chain(self.polyhedron.iter().flat_map(|p| p.points.iter().flatten()))
             .chain(self.inscription.iter().flat_map(|text| text.exprs()))
             .chain(self.repeat.iter().flatten())
+            .chain(self.profile_rows.iter().flat_map(super::array::ProfileRow::exprs))
+            .chain(self.radial.iter().flat_map(|r| std::iter::once(&r.count).chain(r.step.exprs())))
             .chain(self.transforms.iter().flat_map(super::Transform::exprs))
     }
 
@@ -420,6 +422,9 @@ impl Form {
         &'a self,
         num: &mut dyn FnMut(&'a Expr) -> Result<f64, String>,
     ) -> Result<(Vec<Region>, Option<super::Capped>), String> {
+        if !self.profile_rows.is_empty() {
+            self.check_rows()?;
+        }
         let outline = self.drawn_loops(num)?;
         let Some(pattern) = &self.lattice else { return Ok((outline, None)) };
         let (region, cap) = super::lattice::build(&outline, pattern, num)?;
@@ -448,6 +453,7 @@ impl Form {
             && let Some(corners) = self.corner_refs()
         {
             let ring: Vec<P2> = corners.iter().map(|[a, b]| Ok(P2(num(a)?, num(b)?))).collect::<Result<_, String>>()?;
+            let ring = self.expand_rows(ring, num)?;
             let flat = ring.len() < 3 || crate::geom::area(&ring).abs() < 1.0;
             let mut ring: Vec<P2> = if crate::geom::area(&ring) < 0.0 { ring.into_iter().rev().collect() } else { ring };
             if !flat && super::cap(&ring).is_ok() {
@@ -460,6 +466,10 @@ impl Form {
             }
             if !flat && ring.len() < corners.len() && super::cap(&ring).is_ok() {
                 return Ok(vec![Region { outer: ring, holes: Vec::new() }]);
+            }
+            if !self.profile_rows.is_empty() {
+                // Never let the original seed replace an invalid expanded contour.
+                return Err("invalid repeated profile, check spacing and number of vertices".into());
             }
             // A loop that crosses itself is named where, as any sketch's lines are; one that only folds flat has no area.
             let crossing = match crate::sketch::solve(&lines.iter().map(|l| l.curve(num)).collect::<Result<Vec<_>, _>>()?) {

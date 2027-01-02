@@ -560,7 +560,11 @@ impl Frame {
     /// Its own UV axes and signed sweep need not match the placement axes.
     pub(super) fn place(&self, source: &Value) -> Result<Value> {
         let drawn = |key| source.get(key).is_some();
-        if !drawn("transforms")
+        if drawn("radial") && self != &Self::default() {
+            return Err("unsupported transformation of an angular array".into());
+        }
+        if !drawn("profile_rows")
+            && !drawn("transforms")
             && !drawn("axis")
             && !drawn("mesh")
             && let Ok(form) = self.redraw(source)

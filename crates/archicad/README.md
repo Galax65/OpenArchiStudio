@@ -46,6 +46,8 @@ For repeated assemblies, two integer settings can share one object if the transl
 
 A script can draw a row either as individual pieces or as a parametric repetition. For a supported row, the reader evaluates the placements, transforms, materials, plan and cuts at the original settings before accepting a shorter list of forms. The comparison covers prismatic pieces repeated along up to three axes, in the order of the source pieces. A different step or pivot prevents the substitution.
 
+An opening can also repeat vertices within one extrusion or turn a solid about a fixed axis. The reader retries these loops after selecting the original controls. A shorter description must account for each visible occurrence in order, including local or shared texture projections. Unsupported loops keep the original translation. Check the [object format guide](../../tools/object-library/README.md) for limits.
+
 ## Compatibility
 
 | Subject | Editable result | Limits |

@@ -468,16 +468,20 @@ fn read(
                 let retry = |held: BTreeSet<String>, mode: SizeReplay| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = mode != SizeReplay::Reference || previous;
+                    builder.profile_trial = mode == SizeReplay::Profiles;
                     if mode == SizeReplay::Reference {
                         builder.shared.use_limits(limits.clone());
                     }
-                    builder.deferred_projection = (mode == SizeReplay::Draft).then_some(false);
+                    builder.deferred_projection = matches!(mode, SizeReplay::Draft | SizeReplay::Profiles).then_some(false);
                     builder.require_both = true;
                     builder.lettering.compact = compact;
                     let attempt = gdl::translate(catalog, &loaded, entry, &scripts, &mut builder, &mut notes, false)?;
                     Ok(search::Found { builder, attempt, notes, held })
                 };
                 selected = search::follow_sizes(&retry, selected, part);
+                if part.is_opening() && (loaded.words.borrow().contains("put") || loaded.words.borrow().contains("rotz")) {
+                    selected = search::follow_profiles(&retry, selected, part);
+                }
             }
             // A buffer length or closing edge may only be ambiguous outside
             // the part's declared inputs. Give the selected set one more pass
@@ -623,10 +627,12 @@ fn read(
                 }
                 let compact = selected.builder.lettering.compact;
                 let size_trial = selected.builder.size_trial;
+                let profile_trial = selected.builder.profile_trial;
                 let intersections = selected.builder.defer_intersections;
                 let retry = |held: BTreeSet<String>, steps: usize, active: &BTreeSet<String>| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = size_trial;
+                    builder.profile_trial = profile_trial || nominal && part.is_opening();
                     builder.defer_intersections = intersections;
                     builder.deferred_projection = Some(false);
                     builder.require_both = true;
@@ -662,6 +668,7 @@ fn read(
                 next.shared.use_limits(selected.builder.shared.limits.clone());
                 next.lettering.compact = selected.builder.lettering.compact;
                 next.size_trial = selected.builder.size_trial;
+                next.profile_trial = selected.builder.profile_trial;
                 next.require_both = true;
                 if let Ok(view) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut notes, false)
                     && !view.stopped.contains(&true)
@@ -687,6 +694,7 @@ fn read(
                 next.shared.use_limits(selected.builder.shared.limits.clone());
                 next.lettering.compact = selected.builder.lettering.compact;
                 next.size_trial = selected.builder.size_trial;
+                next.profile_trial = selected.builder.profile_trial;
                 next.deferred_projection = selected.builder.deferred_projection.map(|_| false);
                 next.require_both = true;
                 if let Ok(view) = gdl::translate(catalog, &loaded, entry, &scripts, &mut next, &mut Vec::new(), false)
@@ -709,6 +717,7 @@ fn read(
                 let retry = |held: BTreeSet<String>| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = size_trial;
+                    builder.profile_trial = prior.profile_trial;
                     builder.deferred_projection = projection;
                     builder.shared.use_limits(limits.clone());
                     builder.defer_intersections = intersections;
@@ -727,6 +736,7 @@ fn read(
                 let retry = || -> Result<search::Found> {
                     let mut builder = draft(&selected.held)?;
                     builder.size_trial = true;
+                    builder.profile_trial = selected.builder.profile_trial;
                     builder.bind_view_settings = selected.builder.bind_view_settings;
                     builder.require_both = true;
                     builder.shared.use_limits(selected.builder.shared.limits.clone());
@@ -762,6 +772,7 @@ fn read(
                 let prior = &selected.builder;
                 next.bind_view_settings = true;
                 next.size_trial = prior.size_trial;
+                next.profile_trial = prior.profile_trial;
                 next.deferred_projection = prior.deferred_projection.map(|_| false);
                 next.shared.use_limits(prior.shared.limits.clone());
                 next.defer_intersections = prior.defer_intersections;
@@ -1837,6 +1848,9 @@ struct Builder {
     paired_minima: Option<[String; 2]>,
     /// One final attempt to derive the dimensions of a placed opening from a macro.
     size_trial: bool,
+    /// Re-evaluate the selected opening after choosing all ordinary inputs.
+    /// The unmodified placement must remain available for comparison.
+    profile_trial: bool,
     /// Independent unknown scalar reads while proving a delegated size.
     #[cfg(feature = "archicad")]
     size_unknowns: std::cell::Cell<Option<usize>>,
@@ -1908,6 +1922,7 @@ impl Builder {
             #[cfg(feature = "archicad")]
             paired_minima: None,
             size_trial: false,
+            profile_trial: false,
             #[cfg(feature = "archicad")]
             size_unknowns: Default::default(),
             #[cfg(feature = "archicad")]

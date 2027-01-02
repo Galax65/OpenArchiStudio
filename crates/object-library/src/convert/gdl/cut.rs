@@ -32,9 +32,39 @@ pub(in super::super) struct Cut {
 
 /// Whether every placement passing one test also passes the other. Keep an
 /// unknown result on the ordinary path that replays both complete views.
-fn implies(shared: &Shared, guard: &Option<String>, required: &Option<String>) -> bool {
+fn implies(b: &Builder, guard: &Option<String>, required: &Option<String>) -> bool {
     let Some(test) = required else { return true };
-    guard == required || cases::settled(shared, guard, &flow::negated(test)) == Some(0.)
+    guard == required
+        || cases::settled(&b.shared, guard, &flow::negated(test)) == Some(0.)
+        || b.profile_trial && guard.as_ref().is_some_and(|g| same_switch(b, g, test, 0))
+}
+
+/// CUTEND can test the switch itself where the cut explicitly tested
+/// equality to one. This is equivalent only for a proven binary input,
+/// including under the same enclosing guards.
+fn same_switch(b: &Builder, a: &str, c: &str, depth: u8) -> bool {
+    if a == c {
+        return true;
+    }
+    if depth >= 12 {
+        return false;
+    }
+    let (left, right) = (b.shared.formula(a), b.shared.formula(c));
+    let (x, y) = (left.as_deref().unwrap_or(a), right.as_deref().unwrap_or(c));
+    let yes = |flag: &str, test: &str| {
+        let Some((l, "=", r)) = algebra::sides(test) else { return false };
+        ((l == flag && numeric(r) == Some(1.)) || (r == flag && numeric(l) == Some(1.)))
+            && b.data["parameters"].as_array().is_some_and(|v| v.iter().any(|p| p["name"] == flag && p["kind"] == "yesno"))
+    };
+    if yes(x, y) || yes(y, x) {
+        return true;
+    }
+    fn arms(t: &str) -> Option<(&str, &str)> {
+        let parts = arguments_up_to(t.strip_prefix("and(")?.strip_suffix(')')?, 2).ok()?;
+        let &[parent, test] = parts.as_slice() else { return None };
+        Some((parent, test))
+    }
+    matches!((arms(x),arms(y)),(Some((parent,first)),Some((other,second))) if parent==other && same_switch(b,first,second,depth+1))
 }
 
 impl Cut {
@@ -52,7 +82,7 @@ impl Cut {
     /// The implicit end of a section always closes every remaining level.
     pub(super) fn end(self, b: &mut Builder) -> Result<()> {
         if let Some(test) = &self.only
-            && !(implies(&b.shared, &b.guard, &self.only) && implies(&b.shared, &self.only, &b.guard))
+            && !(implies(b, &b.guard, &self.only) && implies(b, &self.only, &b.guard))
         {
             b.choose_cut(test);
             // No level was closed. A probe that retains a partial
@@ -193,7 +223,7 @@ fn worked(b: &mut Builder, base: &[Value], tools: &[(&Value, Side)]) -> Result<V
     let visible = |form: &Value| form["visible"].as_str().map(str::to_owned);
     let mut test = None;
     for (tool, _) in tools.iter().filter(|(_, side)| *side == Side::In) {
-        if tool.get("repeat").is_some() {
+        if tool.get("repeat").is_some() || tool.get("radial").is_some() {
             return Err("intersection with a repeated group".into());
         }
         test = both(&b.shared, &test, &visible(tool))?;
@@ -248,7 +278,7 @@ fn trimmable(others: &[Value], allow_finite: bool) -> bool {
     let mut groups = BTreeSet::new();
     let mut trimmed = BTreeSet::new();
     for form in others {
-        if form.get("repeat").is_some() {
+        if form.get("repeat").is_some() || form.get("radial").is_some() {
             return false;
         }
         if form.get("void").is_none() {
@@ -443,7 +473,7 @@ pub(super) fn join_branch(b: &mut Builder, known: usize, test: &str, yes: Vec<Cu
     }
     // Discard only copies that were never active in the surviving arm.
     let closed = flow::guard(&b.shared, &b.guard, there).ok()?;
-    extra.iter().all(|cut| cut.id <= known && cut.only.is_some() && implies(&b.shared, &cut.only, &closed)).then_some(shorter)
+    extra.iter().all(|cut| cut.id <= known && cut.only.is_some() && implies(b, &cut.only, &closed)).then_some(shorter)
 }
 
 /// Two adjacent conditional CUTENDs without intervening operations can
@@ -1367,4 +1397,16 @@ impl Context<'_> {
         }
         Cut::of(b, voids).close(b)
     }
+}
+
+#[test]
+fn profile_rows_nested_cutend_matches_only_a_binary_input() {
+    let mut b = Builder::new();
+    b.input("Shown", "yesno", json!(true)).unwrap();
+    b.input("Code", "integer", json!(1)).unwrap();
+    assert!(same_switch(&b, "and(Outer,(Shown)=(1))", "and(Outer,Shown)", 0));
+    assert!(same_switch(&b, "Shown", "(1)=(Shown)", 0));
+    assert!(!same_switch(&b, "and(Outer,(Shown)=(1))", "and(Other,Shown)", 0));
+    assert!(!same_switch(&b, "(Shown)=(0)", "Shown", 0));
+    assert!(!same_switch(&b, "(Code)=(1)", "Code", 0));
 }

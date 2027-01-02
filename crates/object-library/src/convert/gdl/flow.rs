@@ -2290,6 +2290,41 @@ impl Context<'_> {
                     if first == "1"
                         && step == 1.
                         && number(&last).is_err()
+                        && scope.role == "3DSC"
+                        && !scope.in_master
+                        && !scope.counted
+                        && !scope.shared_label
+                        && !b.in_pass
+                        && depth < 39
+                        && self.deep < 200
+                        && b.profile_trial
+                        && scope.open.is_none()
+                        && counted::local(&b.vars, &var)
+                    {
+                        let after = &rest[i + 1..];
+                        if let Some((_, pop)) = after.first()
+                            && self.radial_row(b, scope, &rest[..i], pop, (&var, &last), (depth + 1, n))?
+                        {
+                            lines = &after[1..];
+                            continue;
+                        }
+                        if scope.paths.is_empty()
+                            && let Some(next) = after.first()
+                            && self.profile_row(b, scope, &rest[..i], next, (&var, &last), (depth + 1, n))?
+                        {
+                            lines = &after[1..];
+                            continue;
+                        }
+                        if scope.paths.is_empty()
+                            && let Some(skip) = self.profile_arc(b, scope, &rest[..i], after, (&var, &last), (depth + 1, n))?
+                        {
+                            lines = &after[skip..];
+                            continue;
+                        }
+                    }
+                    if first == "1"
+                        && step == 1.
+                        && number(&last).is_err()
                         && scope.paths.is_empty()
                         && !scope.counted
                         && let Some((_, reset)) = rest.get(i + 1)

@@ -1927,6 +1927,12 @@ pub struct Form {
     /// displacement to the next occurrence in x, y and z (mm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repeat: Vec<[Expr; 4]>,
+    /// Copies of the whole solid about one axis in object coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radial: Option<Box<array::Radial>>,
+    /// Runs of corners repeated within one extrusion's closed outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profile_rows: Vec<array::ProfileRow>,
     /// Turns and scales of the whole form, in the order its local axes are
     /// established: the last acts on it first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2084,6 +2090,10 @@ struct FormIn {
     #[serde(default)]
     repeat: Vec<[Expr; 4]>,
     #[serde(default)]
+    radial: Option<Box<array::Radial>>,
+    #[serde(default)]
+    profile_rows: Vec<array::ProfileRow>,
+    #[serde(default)]
     transforms: Vec<Transform>,
     #[serde(default)]
     top: Vec<sketch::FormLine>,
@@ -2167,6 +2177,8 @@ impl TryFrom<FormIn> for Form {
             polyhedron: f.polyhedron,
             inscription: f.inscription,
             repeat: f.repeat,
+            radial: f.radial,
+            profile_rows: f.profile_rows,
             transforms: f.transforms,
             top: f.top,
             sweep: f.sweep,
@@ -2911,6 +2923,11 @@ impl ObjectDefinition {
                 Arc::make_mut(polyhedron).points.iter_mut().flatten().for_each(&mut expr);
             }
             form.repeat.iter_mut().flatten().for_each(&mut expr);
+            form.profile_rows.iter_mut().flat_map(array::ProfileRow::exprs_mut).for_each(&mut expr);
+            if let Some(radial) = &mut form.radial {
+                expr(&mut radial.count);
+                radial.step.exprs_mut().for_each(&mut expr);
+            }
             form.transforms.iter_mut().flat_map(Transform::exprs_mut).for_each(&mut expr);
             if let Some(bounds) = &mut form.profile_bounds {
                 bounds.iter_mut().for_each(&mut expr);
@@ -4400,7 +4417,7 @@ impl ObjectDefinition {
             if trims.trimmers.contains(&i) {
                 continue;
             }
-            if form.void && !form.repeat.is_empty() {
+            if form.void && (!form.repeat.is_empty() || form.radial.is_some()) {
                 form.check_repeat().map_err(|why| format!("form {}: {why}", i + 1))?;
             }
             if form.void && form.reach.is_some() {
@@ -4415,6 +4432,10 @@ impl ObjectDefinition {
                 solids.push(solid);
                 for d in form.offsets(|e| number(e, values, read)).map_err(|e| format!("form {}: {e}", i + 1))? {
                     let copy = kernel.copy(&solids[seed], d, &mut arrays).map_err(|e| format!("form {}: {e}", i + 1))?;
+                    solids.push(copy);
+                }
+                for frame in form.turns(|e| number(e, values, read)).map_err(|e| format!("form {}: {e}", i + 1))? {
+                    let copy = kernel.turn(&solids[seed], frame, &mut arrays).map_err(|e| format!("form {}: {e}", i + 1))?;
                     solids.push(copy);
                 }
                 of.resize(solids.len(), form);
@@ -4491,7 +4512,8 @@ impl ObjectDefinition {
         }
         let Some(piece) = self.mesh_form(form, values, read)? else { return Ok(None) };
         let offsets = form.offsets(|e| number(e, values, read))?;
-        piece.selection(offsets).map(Some)
+        let turns = form.turns(|e| number(e, values, read))?;
+        piece.selection(offsets, turns).map(Some)
     }
 
     pub fn mesh_form<'a>(

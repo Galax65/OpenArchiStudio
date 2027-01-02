@@ -15,7 +15,7 @@ fn row_path(shared: &Shared, form: &Value, guard: &str) -> Option<bool> {
         let &[first, second] = terms.as_slice() else { return None };
         Some((first, second))
     }
-    form.get("repeat")?;
+    form.get("repeat").or_else(|| form.get("radial"))?;
     let visible = form["visible"].as_str()?;
     let local = shared.formula(visible);
     let (path, _) = pair(local.as_deref().unwrap_or(visible))?;
@@ -65,7 +65,7 @@ pub(super) fn attach(b: &mut Builder, first: usize, mapping: &Value) -> Result<(
     // A projection assigned to an already complete row belongs to the
     // compound. A COOR inside the loop instead reaches its seed before
     // repeat is attached, so each copy carries its own axes.
-    let shared = |form: &Value| form.get("repeat").is_some() && mapping.get("projection").is_some();
+    let shared = |form: &Value| (form.get("repeat").is_some() || form.get("radial").is_some()) && mapping.get("projection").is_some();
     added = added.saturating_add(forms.iter().filter(|form| shared(form)).count() * r#","shared":true"#.len());
     if let Some(test) = guard {
         let mut count = 0usize;

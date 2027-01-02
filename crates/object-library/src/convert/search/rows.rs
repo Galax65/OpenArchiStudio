@@ -42,6 +42,54 @@ impl At {
         value.as_f64().or_else(|| self.eval(value.as_str()?))
     }
 
+    /// Compare a variable outline with the script's original points at
+    /// placement. Only the repeated points change. The remainder of the
+    /// form, including its material, projection and cuts, is compared whole.
+    fn profile(&self, form: &Value) -> Option<Value> {
+        let mut expanded = form.clone();
+        let rows = expanded.as_object_mut()?.remove("profile_rows")?;
+        let seed = form["profile"].as_array()?;
+        let mut result = Vec::new();
+        let mut start = 0;
+        for row in rows.as_array()? {
+            let first = usize::try_from(row["first"].as_u64()?).ok()?;
+            let points = usize::try_from(row["points"].as_u64()?).ok()?;
+            let count = self.number(&row["count"])?;
+            if points == 0 || count.fract() != 0. || !(0. ..=256.).contains(&count) {
+                return None;
+            }
+            result.extend_from_slice(seed.get(start..first)?);
+            start = first.checked_add(points)?;
+            let chunk = seed.get(first..start)?;
+            if result.len() + chunk.len() * count as usize > 1000 {
+                return None;
+            }
+            let step = &row["step"];
+            let (origin, step_angle, shift) = if let Some([x, y]) = step.get("shift").map(items) {
+                ([0.; 2], 0., [self.number(x)?, self.number(y)?])
+            } else {
+                let turn = &step["turn"];
+                let [x, y] = items(&turn["centre"]) else { return None };
+                ([self.number(x)?, self.number(y)?], self.number(&turn["degrees"])?.to_radians(), [0.; 2])
+            };
+            for i in 0..count as usize {
+                let n = i as f64;
+                let (s, c) = (n * step_angle).sin_cos();
+                for point in chunk {
+                    let [x, y] = items(point) else { return None };
+                    let (x, y) = (self.number(x)? - origin[0], self.number(y)? - origin[1]);
+                    result.push(serde_json::json!([origin[0] + c * x - s * y + n * shift[0], origin[1] + s * x + c * y + n * shift[1]]));
+                }
+            }
+        }
+        result.extend_from_slice(seed.get(start..)?);
+        if !(3..=1000).contains(&result.len()) {
+            return None;
+        }
+        expanded["profile"] = Value::Array(result);
+        Some(expanded)
+    }
+
     /// The native array enumerates a Cartesian product in declaration
     /// order, the first axis varying fastest. Check one position at a
     /// time, never expanding past the original drawing's remaining forms.
@@ -221,6 +269,12 @@ impl<'a> Compare<'a> {
     }
 
     fn same_solid(&self, x: &Value, y: &Value) -> bool {
+        if x.get("profile_rows").is_none() && y.get("profile_rows").is_some() {
+            let Some(expanded) = self.new.profile(y) else {
+                return false;
+            };
+            return self.same_solid(x, &expanded);
+        }
         if self.allows_surface(x, y) {
             let mut old = x.clone();
             old["allow_surface"] = Value::Bool(true);
@@ -317,6 +371,103 @@ impl<'a> Compare<'a> {
         })
     }
 
+    /// Compare a rotated member with the piece the fixed loop emitted.
+    /// Deferred turns precede the seed's own transforms. A constant
+    /// in-plane rotation may already be baked into the original corners.
+    fn turned(&self, old: &Value, seed: &Value, step: &Value, index: usize) -> Option<()> {
+        let mut member = seed.clone();
+        let shape = member.as_object_mut()?;
+        shape.remove("radial")?;
+        let rotation = &step["turn"];
+        let [x, y, z] = items(&rotation["axis"]) else { return None };
+        let axis = [x.as_f64()?, y.as_f64()?, z.as_f64()?];
+        let [x, y, z] = items(&rotation["origin"]) else { return None };
+        let origin = [self.new.number(x)?, self.new.number(y)?, self.new.number(z)?];
+        let degrees = self.new.number(&rotation["degrees"])?;
+        let turns = degrees.rem_euclid(360.) * index as f64 / 360.;
+        if !turns.is_finite() || index > 0 && (turns - turns.round()).abs() < 1e-12 {
+            return None;
+        }
+        let (sin, cos) = (turns * std::f64::consts::TAU).sin_cos();
+        let turn = |q: &mut [f64; 3], [u, v, w]: [usize; 3]| {
+            let a = q[u] - origin[u];
+            let b = q[v] - origin[v];
+            q[u] = origin[u] + cos * a - sin * axis[w] * b;
+            q[v] = origin[v] + sin * axis[w] * a + cos * b;
+        };
+        let prepend = |value: &mut Value| {
+            let steps = value.as_object_mut()?.entry("transforms").or_insert_with(|| serde_json::json!([])).as_array_mut()?;
+            if steps.len() + index > 32 {
+                return None;
+            }
+            steps.splice(..0, std::iter::repeat_n(step.clone(), index));
+            Some(())
+        };
+        let plane = match seed["plane"].as_str().unwrap_or("xy") {
+            "xy" => [0, 1, 2],
+            "xz" => [2, 0, 1],
+            "yz" => [1, 2, 0],
+            _ => return None,
+        };
+        let [u, v, w] = plane;
+        let in_plane = axis[u] == 0. && axis[v] == 0. && axis[w].abs() == 1.;
+        if let Some(map) = shape.get_mut("texture_map") {
+            if map["shared"] == true {
+                if old["texture_map"].get("shared").is_none() {
+                    map.as_object_mut()?.remove("shared");
+                }
+            } else if index != 0 && map.get("projection").is_some() {
+                if in_plane && map.get("transforms").is_none() && old["texture_map"].get("transforms").is_none() {
+                    for point in map["points"].as_array_mut()? {
+                        let [x, y, z] = items(point) else { return None };
+                        let mut q = [self.new.number(x)?, self.new.number(y)?, self.new.number(z)?];
+                        turn(&mut q, plane);
+                        *point = serde_json::json!(q);
+                    }
+                } else {
+                    prepend(map)?;
+                }
+            }
+        }
+        if index != 0 {
+            if in_plane && member.get("transforms").is_none() && old.get("transforms").is_none() {
+                let [a, b] = if w == 1 { [v, u] } else { [u, v] };
+                for point in member["profile"].as_array_mut()? {
+                    let [x, y] = items(point) else { return None };
+                    let mut q = origin;
+                    q[a] = self.new.number(x)?;
+                    q[b] = self.new.number(y)?;
+                    turn(&mut q, plane);
+                    *point = serde_json::json!([q[a], q[b]]);
+                }
+            } else {
+                prepend(&mut member)?;
+            }
+        }
+        self.same_solid(old, &member).then_some(())
+    }
+
+    fn solids(&self, before: &Value, after: &Value) -> Option<()> {
+        let old = self.old.active(before.as_array()?)?;
+        let mut prior = old.iter();
+        for form in self.new.active(after.as_array()?)? {
+            if let Some(radial) = form.get("radial")
+                && prior.as_slice().first()?.get("radial").is_none()
+            {
+                let count = self.new.number(&radial["count"])?;
+                if count.fract() != 0. || !(1. ..=256.).contains(&count) || count as usize > prior.len() {
+                    return None;
+                }
+                for index in 0..count as usize {
+                    self.turned(prior.next()?, &form, &radial["step"], index)?;
+                }
+            } else {
+                self.same_solid(prior.next()?, &form).then_some(())?;
+            }
+        }
+        prior.next().is_none().then_some(())
+    }
+
     fn covers(&self, old: &[Value], new: &[Value]) -> Option<Proof> {
         let mut proof = Proof::Complete;
         let mut check = |old: &Value, new: &Value, offset| {
@@ -381,7 +532,7 @@ pub(super) fn same_cut_rows(part: &Part, before: &Found, after: &Found) -> bool 
 
 fn ordered_rows(check: &Compare<'_>, before: &Found, after: &Found) -> bool {
     let (a, b) = (&before.builder.data, &after.builder.data);
-    check.ordered(&a["forms"], &b["forms"], Compare::same_solid)
+    check.solids(&a["forms"], &b["forms"]).is_some()
         && check.ordered(&a["symbols"], &b["symbols"], Compare::same)
         && check.same(&a["plan_forms"], &b["plan_forms"])
 }
@@ -408,6 +559,67 @@ pub(super) fn coverage(part: &Part, before: &Found, after: &Found) -> Option<Pro
     check.same(&a["plan_forms"], &b["plan_forms"]).then_some(())?;
     check.ordered(&a["symbols"], &b["symbols"], Compare::same).then_some(())?;
     check.covers(old, new)
+}
+
+#[test]
+fn profile_rows_verify_each_turn_the_cut_and_both_texture_frames() {
+    use super::{SizeReplay, follow_profiles, gdl};
+    use serde_json::json;
+    let part = Part { signature: "WSYM".into(), ..Part::default() };
+    let build = |compact: bool, shared: bool| {
+        let mut b = Builder::new();
+        b.profile_trial = compact;
+        if compact {
+            b.input("Width", "length", json!(600)).unwrap();
+        }
+        let mut cut =
+            json!({"cuts":"host","void":true,"plane":"xz","profile":[[0,0],[600,0],[600,300],[300,300],[0,300]],"from":0,"to":100});
+        let mut slat = json!({"plane":"xy","profile":[[10,0],[30,0],[30,8],[10,8]],"from":0,"to":20,
+            "texture_map":{"projection":"box","points":[[10,0,0],[15,0,0],[10,5,0],[10,0,5]]}});
+        if compact {
+            cut["profile"] = json!([[0, 0], ["Width", 0], ["Width", 300], [0, 300]]);
+            cut["profile_rows"] = json!([{"first":2,"points":1,"count":"Width/300","step":{"shift":[-300,0]}}]);
+            slat["radial"] = json!({"count":"Width/300","step":{"turn":{"axis":[0,0,1],"origin":[0,0,0],"degrees":90}}});
+            if shared {
+                slat["texture_map"]["shared"] = json!(true);
+            }
+            b.data["forms"] = json!([cut, slat]);
+        } else {
+            let mut other = slat.clone();
+            other["profile"] = json!([[0, 10], [0, 30], [-8, 30], [-8, 10]]);
+            if !shared {
+                other["texture_map"]["points"] = json!([[0, 10, 0], [0, 15, 0], [-5, 10, 0], [0, 10, 5]]);
+            }
+            b.data["forms"] = json!([cut, slat, other]);
+        }
+        b.data["symbols"] = json!([{"line":[[0,0],[600,0]]}]);
+        Found {
+            builder: b,
+            attempt: gdl::Attempt { dialog: false, depth: "0".into(), stored: false, stopped: [false; 2] },
+            notes: Vec::new(),
+            held: if compact { Default::default() } else { ["Width".to_owned()].into() },
+        }
+    };
+    for shared in [true, false] {
+        let replay = |_, mode| {
+            assert!(mode == SizeReplay::Profiles);
+            Ok(build(true, shared))
+        };
+        let accepted = follow_profiles(&replay, build(false, shared), &part);
+        assert!(accepted.builder.profile_trial);
+        for path in [
+            "/0/profile_rows/0/step/shift/0",
+            "/1/radial/step/turn/degrees",
+            "/1/radial/step/turn/origin/0",
+            "/1/radial/count",
+            "/1/texture_map/points/0/0",
+        ] {
+            let mut changed = build(true, shared);
+            *changed.builder.data["forms"].pointer_mut(path).unwrap() = json!(3);
+            assert!(!same_cut_rows(&part, &build(false, shared), &changed), "{path}");
+        }
+        assert!(!same_cut_rows(&part, &build(false, !shared), &accepted));
+    }
 }
 
 #[test]

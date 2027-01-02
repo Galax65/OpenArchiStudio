@@ -515,7 +515,8 @@ pub(super) fn varying_inputs(
             || next.attempt.stored != found.attempt.stored
             || a.size_sources != b.size_sources
             || next.notes.iter().any(|note| !found.notes.contains(note))
-            || !keeps_opening(found, &next)
+            || !compatible_opening(found, &next)
+            || if has_runs(b) { !rows::same_rows(part, found, &next) } else { smaller(a, b) }
             || !keeps_plan(a, b)
             || !b.used().is_superset(&release)
             || !keeps_view_controls(a, b)
@@ -685,8 +686,48 @@ fn complete_drawings(found: &Found, next: &Found) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SizeReplay {
     Draft,
+    Profiles,
     Project,
     Reference,
+}
+
+fn has_runs(b: &Builder) -> bool {
+    b.profile_trial
+        && b.data["forms"]
+            .as_array()
+            .is_some_and(|forms| forms.iter().any(|f| f.get("radial").is_some() || f.get("profile_rows").is_some()))
+}
+
+/// One bounded attempt after the ordinary size pass. A shorter list of
+/// forms can only replace the reference after comparing each occurrence.
+pub(super) fn follow_profiles(run: &dyn Fn(BTreeSet<String>, SizeReplay) -> Result<Found>, found: Found, part: &crate::Part) -> Found {
+    let old = &found.builder;
+    if found.attempt.stopped.contains(&true) || host_cuts(old) == 0 || old.size_sources.iter().any(Option::is_some) {
+        return found;
+    }
+    let used = old.used();
+    let missing = ["Width", "Height"].into_iter().filter(|name| !used.contains(*name)).collect::<Vec<_>>();
+    if missing.is_empty() {
+        return found;
+    }
+    let held = found.held.iter().filter(|key| !missing.contains(&key.as_str())).cloned().collect();
+    let Ok(next) = run(held, SizeReplay::Profiles) else { return found };
+    let b = &next.builder;
+    if !has_runs(b)
+        || !compatible_opening(&found, &next)
+        || !complete_replay(&found, &next)
+        || next.attempt.depth != found.attempt.depth
+        || next.attempt.dialog != found.attempt.dialog
+        || next.attempt.stored != found.attempt.stored
+        || b.plan_valid_if != old.plan_valid_if
+        || b.edge_valid_if != old.edge_valid_if
+        || !host_inputs(b).iter().any(|name| missing.contains(&name.as_str()))
+        || !keeps_view_controls(old, b)
+        || !rows::same_cut_rows(part, &found, &next)
+    {
+        return found;
+    }
+    next
 }
 
 /// The parameter script can drive two previously unused nominal sizes.

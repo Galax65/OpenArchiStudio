@@ -28,6 +28,9 @@ pub trait FormKernel {
         read: &mut HashMap<&'a str, Result<Node, String>>,
     ) -> Result<Option<Self::Solid>, String>;
 
+    /// Turn another member about a local axis, including its material coordinates.
+    fn turn(&self, seed: &Self::Solid, frame: super::Frame, arrays: &mut super::array::Budget) -> Result<Self::Solid, String>;
+
     /// Place another member before applying cuts to the array.
     fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String>;
 
@@ -118,6 +121,14 @@ impl FormKernel for MeshKernel {
     ) -> Result<Option<MeshSolid>, String> {
         let shared_projection = matches!(form.texture_map.as_deref(), Some(super::texture::Definition::Axes { shared: true, .. }));
         Ok(object.mesh_form(form, values, read)?.map(|piece| MeshSolid { shared_projection, ..piece.into() }))
+    }
+
+    fn turn(&self, seed: &Self::Solid, frame: super::Frame, arrays: &mut super::array::Budget) -> Result<Self::Solid, String> {
+        let mut piece = arrays.turn(&seed.piece, frame)?;
+        if !seed.shared_projection {
+            piece.map_texture(|p| frame.map(p), false);
+        }
+        Ok(MeshSolid { shared_projection: seed.shared_projection, ..piece.into() })
     }
 
     fn copy(&self, seed: &Self::Solid, offset: P3, arrays: &mut super::array::Budget) -> Result<Self::Solid, String> {

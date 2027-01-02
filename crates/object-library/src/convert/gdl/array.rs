@@ -2,6 +2,7 @@
 //! one pass draws. The pass is read once with a name in place of its counter, so what it draws says how it moves.
 use super::*;
 
+mod profiles;
 mod rows;
 mod series;
 mod tally;

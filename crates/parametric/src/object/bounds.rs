@@ -50,6 +50,11 @@ impl ObjectDefinition {
                 }
                 continue;
             }
+            // The seed alone cannot bound the rotated members or a variable
+            // profile. Ask the same evaluated geometry as a host cut uses.
+            if form.radial.is_some() || !form.profile_rows.is_empty() {
+                return None;
+            }
             let mut deltas = Some([[0.; 3]; 2]);
             for offset in form.offsets(|e| num(e).ok_or_else(String::new)).ok()? {
                 include(&mut deltas, offset)?;

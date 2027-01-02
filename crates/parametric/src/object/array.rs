@@ -1,7 +1,10 @@
-//! Translational arrays of a single form or plan symbol in the object's local axes.
+//! Arrays of corners, solids and plan symbols in the object's local axes.
 //! Each occurrence has its own outline, cuts, faces and volume.
 
 use super::*;
+
+mod runs;
+pub use runs::{ProfileRow, ProfileStep, Radial};
 
 const MAX_COPIES: usize = 4096;
 
@@ -45,6 +48,7 @@ fn offsets<'a, const N: usize>(rows: &'a [[Expr; N]], mut num: impl FnMut(&'a Ex
 
 impl Form {
     pub(super) fn check_repeat(&self) -> Result<(), String> {
+        self.check_rows()?;
         if self.repeat.len() > 3 {
             return Err("a form can repeat on up to three axes".into());
         }
@@ -106,6 +110,12 @@ impl Default for Budget {
 }
 
 impl Budget {
+    pub(super) fn turn(&mut self, seed: &Piece, frame: Frame) -> Result<Piece, String> {
+        let mut member = self.copy(seed, [0.; 3])?;
+        frame.place(&mut member)?;
+        Ok(member)
+    }
+
     /// Copy the geometry. The kernel places the projection for a rendered
     /// solid, while selection only collects the translated triangles.
     pub(super) fn copy(&mut self, seed: &Piece, d: P3) -> Result<Piece, String> {
@@ -133,8 +143,8 @@ impl Budget {
 impl Piece {
     /// A picking or warning query identifies the editable seed by its
     /// index. Include all instances in this one query, retaining cap order.
-    pub(super) fn selection(mut self, offsets: Vec<P3>) -> Result<Self, String> {
-        if offsets.is_empty() {
+    pub(super) fn selection(mut self, offsets: Vec<P3>, turns: Vec<Frame>) -> Result<Self, String> {
+        if offsets.is_empty() && turns.is_empty() {
             return Ok(self);
         }
         let mut budget = Budget::default();
@@ -142,12 +152,17 @@ impl Piece {
         let mut sides = Vec::new();
         let mut top = self.top;
         let mut bottom = self.bottom;
-        for d in offsets {
-            let mut item = budget.copy(&self, d)?;
+        let mut append = |mut item: Piece| {
             bottom = bottom.min(item.bottom);
             top = top.max(item.top);
             sides.extend(item.tris.drain(item.caps..));
             caps.extend(item.tris);
+        };
+        for d in offsets {
+            append(budget.copy(&self, d)?);
+        }
+        for frame in turns {
+            append(budget.turn(&self, frame)?);
         }
         sides.extend(self.tris.drain(self.caps..));
         self.tris.extend(caps);
