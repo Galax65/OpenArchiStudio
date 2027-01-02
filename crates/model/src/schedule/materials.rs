@@ -78,10 +78,15 @@ fn layers(m: &Model, id: Id, e: &Element) -> Vec<Value> {
             let Some(q) = m.quantities(id) else { return out };
             let depth = layers.iter().map(|l| l.thickness).sum::<f64>();
             let bent = if let Element::Shell(s) = e { s.layer_volumes(m, layers.len()) } else { Vec::new() };
+            let met = crate::walls::slab_layers::volumes(m, id, layers, q.volume);
             for (k, layer) in layers.iter().enumerate() {
                 let even = if depth > 0. { q.volume * layer.thickness / depth } else { 0. };
                 let volume = bent.get(k).copied().unwrap_or(even);
-                push(&layer.material, layer.thickness, q.areas.net, volume);
+                // At a junction each layer of a wall and a slab gives up its own part.
+                match met.as_ref().and_then(|v| v.get(k)).filter(|_| layer.thickness > 0.) {
+                    Some(&v) => push(&layer.material, layer.thickness, v / layer.thickness, v),
+                    None => push(&layer.material, layer.thickness, q.areas.net, volume),
+                }
             }
         }
     }

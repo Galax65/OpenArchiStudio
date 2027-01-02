@@ -43,6 +43,8 @@ mod returns;
 
 pub mod run_on;
 
+pub mod slab_layers;
+
 pub mod slant;
 
 mod splay;
@@ -2344,7 +2346,7 @@ fn crosses_wall_strip(m: &Model, w: &Wall, [x, y, u, v]: [f64; 4]) -> bool {
     mid + half >= int - TOL && mid - half <= ext + TOL
 }
 
-/// Seats for intersecting beams and walls in a single-layer slab.
+/// Seats for intersecting beams in a single-layer slab, and for the stronger layers of the walls in any.
 pub(crate) fn floor_seats(
     m: &Model,
     id: Id,
@@ -2352,7 +2354,8 @@ pub(crate) fn floor_seats(
     index: Option<&Index>,
     include_walls: bool,
 ) -> Vec<(Vec<P2>, Plane, Plane)> {
-    let Some(slab) = slab_priority(m, f) else { return Vec::new() };
+    let layers = slab_layers::SlabLayers::new(m, f);
+    let Some(weakest) = layers.values().min() else { return Vec::new() };
     let Some(&first) = f.boundary.first() else { return Vec::new() };
     let (top, depth) = (m.floor_top(f), m.floor_depth(f));
     let mut b = [first.0, first.1, first.0, first.1];
@@ -2362,9 +2365,12 @@ pub(crate) fn floor_seats(
         lo = lo.min(top.at(p) - depth);
         hi = hi.max(top.at(p));
     }
-    let nearby = match index {
-        Some(i) => i.runs_near_box(b, 0., lo, hi),
-        None => RunsNear::new(m).runs_near_box(b, 0., lo, hi),
+    // A beam meets a slab of one layer.
+    let one = slab_priority(m, f);
+    let nearby = match (one, index) {
+        (None, _) => Vec::new(),
+        (_, Some(i)) => i.runs_near_box(b, 0., lo, hi),
+        _ => RunsNear::new(m).runs_near_box(b, 0., lo, hi),
     };
     let mut out = Vec::new();
     for beam in nearby {
@@ -2375,7 +2381,7 @@ pub(crate) fn floor_seats(
         let Some(t) = m.run_type(e) else { continue };
         if t.round
             || t.profile.is_some()
-            || m.materials.get(&t.material).and_then(|v| v.building.as_ref()).is_none_or(|v| v.priority < slab)
+            || m.materials.get(&t.material).and_then(|v| v.building.as_ref()).is_none_or(|v| one.is_none_or(|slab| v.priority < slab))
         {
             continue;
         }
@@ -2410,16 +2416,15 @@ pub(crate) fn floor_seats(
             {
                 continue;
             }
-            let priorities = WallPriorities::new(m, w);
-            if !priorities.values().any(|p| p > slab) {
+            let skins = slab_layers::WallLayers::new(m, w);
+            if !skins.values().any(|p| p > weakest) {
                 continue;
             }
             // Use the wall before its slab seats. Only stronger skins can
             // remove volume here. A tie belongs to the slab.
             let parts = prisms_holed(m, wall, true, false, index, Purpose::Model);
             for p in wall_seats(m, wall, w, parts, index) {
-                if priorities.of(&p).is_none_or(|v| v <= slab)
-                    || p.ring.iter().all(|q| q.0 <= b[0])
+                if p.ring.iter().all(|q| q.0 <= b[0])
                     || p.ring.iter().all(|q| q.0 >= b[2])
                     || p.ring.iter().all(|q| q.1 <= b[1])
                     || p.ring.iter().all(|q| q.1 >= b[3])
@@ -2428,7 +2433,7 @@ pub(crate) fn floor_seats(
                 {
                     continue;
                 }
-                out.push((p.ring, p.bottom, p.top));
+                out.extend(slab_layers::taken(&skins, &layers, top, p));
             }
         }
     }
@@ -3702,8 +3707,8 @@ fn gable_over(m: &Model, gable: &Wall, lower: &Wall) -> bool {
     if base <= m.own_base(lower) || base >= top - 1e-5 || top > bearing + 1e-5 || m.own_top(gable) <= bearing {
         return false;
     }
-    let gable_material = WallPriorities::new(m, gable).default;
-    let lower_material = WallPriorities::new(m, lower).default;
+    let gable_material = wall_priority(m, gable);
+    let lower_material = wall_priority(m, lower);
     matches!((gable_material, lower_material), (Some(a), Some(b)) if a >= b)
 }
 
@@ -3860,44 +3865,15 @@ fn wall_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
     parts
 }
 
-fn slab_priority(m: &Model, f: &crate::model::Floor) -> Option<u16> {
-    let [skin] = m.types.floor.get(&f.type_name)?.layers.as_slice() else { return None };
+/// The priority of a wall of one layer.
+fn wall_priority(m: &Model, w: &Wall) -> Option<u16> {
+    let [skin] = m.types.wall.get(&w.type_name)?.layers.as_slice() else { return None };
     Some(m.materials.get(&skin.material)?.building.as_ref()?.priority)
 }
 
-// A profile's type material is only the default. Its individual
-// polygons can be on opposite sides of the slab's priority.
-struct WallPriorities {
-    default: Option<u16>,
-    skins: Vec<Option<u16>>,
-}
-
-impl WallPriorities {
-    fn new(m: &Model, w: &Wall) -> Self {
-        let ty = m.types.wall.get(&w.type_name);
-        let default = ty.and_then(|t| {
-            let [layer] = t.layers.as_slice() else { return None };
-            Some(m.materials.get(&layer.material)?.building.as_ref()?.priority)
-        });
-        let profile = ty.and_then(|t| t.wall_section.as_ref());
-        let skins = profile
-            .into_iter()
-            .flat_map(|profile| &profile.skins)
-            .map(|s| match &s.material {
-                Some(name) => m.materials.get(name).and_then(|v| v.building.as_ref()).map(|b| b.priority),
-                None => default,
-            })
-            .collect();
-        Self { default, skins }
-    }
-
-    fn of(&self, piece: &Prism) -> Option<u16> {
-        piece.section_skin.map_or(self.default, |i| self.skins.get(i).copied().flatten())
-    }
-
-    fn values(&self) -> impl Iterator<Item = u16> + '_ {
-        self.skins.iter().copied().flatten().chain(self.default.filter(|_| self.skins.is_empty()))
-    }
+fn slab_priority(m: &Model, f: &crate::model::Floor) -> Option<u16> {
+    let [skin] = m.types.floor.get(&f.type_name)?.layers.as_slice() else { return None };
+    Some(m.materials.get(&skin.material)?.building.as_ref()?.priority)
 }
 
 /// Slab priority displaces only the material actually present. Work on
@@ -3907,8 +3883,8 @@ fn slab_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
     if !joins_as_solid(w) {
         return parts;
     }
-    let priorities = WallPriorities::new(m, w);
-    let Some(weakest) = priorities.values().min() else { return parts };
+    let skins = slab_layers::WallLayers::new(m, w);
+    let Some(weakest) = skins.values().min() else { return parts };
     let Some(bb) = plan_box(parts.iter().flat_map(|p| p.ring.iter().copied())) else { return parts };
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
     for p in &parts {
@@ -3924,8 +3900,8 @@ fn slab_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
         }
         let top = m.floor_top(f);
         let depth = m.floor_depth(f);
-        let Some(slab) = slab_priority(m, f) else { continue };
-        if slab < weakest
+        let layers = slab_layers::SlabLayers::new(m, f);
+        if layers.values().max().is_none_or(|strongest| strongest < weakest)
             || f.boundary.iter().all(|&q| top.at(q) <= lo + 1e-5)
             || f.boundary.iter().all(|&q| top.at(q) - depth >= hi - 1e-5)
             || !m.layers_join(index.map_or(0, |i| i.combination), id, floor)
@@ -3937,7 +3913,7 @@ fn slab_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
         if f.solid_cuts.iter().any(|&g| m.elements.get(g).is_none_or(|e| e.column().is_none())) {
             continue;
         }
-        for (ring, bottom, top) in m.floor_body(Some(floor), f, index, false) {
+        for (ring, bottom, over) in m.floor_body(Some(floor), f, index, false) {
             if ring.iter().all(|p| p.0 <= bb[0])
                 || ring.iter().all(|p| p.0 >= bb[2])
                 || ring.iter().all(|p| p.1 <= bb[1])
@@ -3945,7 +3921,7 @@ fn slab_seats(m: &Model, id: Id, w: &Wall, mut parts: Vec<Prism>, index: Option<
             {
                 continue;
             }
-            parts = subtract_where(parts, &ring, bottom, top, |p| priorities.of(p).is_some_and(|wall| wall <= slab));
+            parts = slab_layers::cut(&skins, &layers, top, parts, (&ring, bottom, over));
             if parts.is_empty() {
                 break;
             }
