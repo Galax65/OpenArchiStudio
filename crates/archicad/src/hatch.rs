@@ -458,6 +458,17 @@ impl Project<'_> {
                 let (mut artwork, converted) =
                     read(&libraries, &missing, &tables, &mut globals, &parts, &mut |id, issue| self.report.partial(id, issue), watch)?;
                 placed = converted;
+                #[cfg(feature = "archicad")]
+                for (key, rows) in &mut placed {
+                    self.progress.check()?;
+                    if let Some(instances) = tables.get(key)
+                        && let Some(joined) =
+                            openarchistudio_objects::join_reveals(rows, |id| instances.get(&id)?.1["reveal_side"].as_bool())
+                        && library_objects::accepts_definition(&joined.0["definition"], false)
+                    {
+                        *rows = vec![joined];
+                    }
+                }
                 tiles = pictures.tiles(&placed, &mut artwork, embedded_complete, complete);
                 artwork
             } else {

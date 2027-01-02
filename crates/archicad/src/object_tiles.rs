@@ -183,7 +183,7 @@ fn apply(pending: &mut Pending, model: &Model, row: &mut Value, images: &Images,
     if pending.images.len() + new_images.len() > pending.capacity {
         return Some("local surface pictures exceed remaining image budget");
     }
-    if !library_objects::accepts_tiles(&def, coated) {
+    if !library_objects::accepts_definition(&def, coated) {
         return Some("local surface choice exceeds object constraints");
     }
     pending.images.extend(new_images);

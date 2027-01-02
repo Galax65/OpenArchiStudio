@@ -6,6 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 mod counters;
+mod reveals;
+pub use reveals::join_reveals;
 
 /// A part's GUID and revision.
 type Key = (String, String);

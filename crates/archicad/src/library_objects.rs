@@ -175,8 +175,8 @@ impl Stand {
 }
 
 /// Reserve the same extra attributes and dimensions as a normal placement.
-/// An optional texture must never displace a control or prevent placement.
-pub(super) fn accepts_tiles(definition: &Value, coated: bool) -> bool {
+/// Optional textures and shared programs must still make a valid object.
+pub(super) fn accepts_definition(definition: &Value, coated: bool) -> bool {
     let spare = SIZES.len() + usize::from(coated);
     definition["parameters"].as_array().is_some_and(|p| p.len() + spare <= openarchistudio_core::object::MAX_PARAMETERS)
         && Part::new(definition.clone(), coated).is_ok()
@@ -402,6 +402,57 @@ mod tests {
         // What can't be built in this wall is no translation.
         let thin = json!([{"plane":"xz","profile":ring,"from":"Face","to":"130"}]);
         assert!(take(part("door", thin), false).is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "archicad")]
+    fn opposite_reveals_share_a_diameter_without_crossing_surfaces_or_plans() {
+        use openarchistudio_objects::join_reveals;
+        let row = |id: u128, width: f64, paint: &str, finish: usize, face: &str| {
+            let ring = json!([["-Width / 2", 0], ["Width / 2", 0], ["Width / 2", "Height"], ["-Width / 2", "Height"]]);
+            let row = json!({"whole":true,"definition":{"name":"Round sash","category":"window","library_id":"gsm.sash",
+                "library_source":{"name":"Sash.gsm","guid":"sash","revision":"current","status":"converted"},
+                "types":{"Standard":{}},"parameters":[{"name":"Width","kind":"length","value":width},
+                    {"name":"Height","kind":"length","formula":"Width"},
+                    {"name":paint,"kind":"material","value":"","input":{"id":paint,"hidden":"1"}}],
+                "locals":[{"name":"Face","formula":face},{"name":"Value_1","formula":"Face - 25"}],
+                "forms":[{"plane":"xz","profile":ring,"from":"-Wall Thickness / 2 - 1","to":"Wall Thickness / 2 + 1","void":true,"cuts":"host"},
+                    {"plane":"xz","profile":ring,"from":"Value_1","to":"Face","material":paint}],
+                "plan_forms":0,"symbols":[{"line":[[0,"Value_1"],["Width","Value_1"]]}]}});
+            let values = BTreeMap::from([("Width".to_owned(), json!(width)), (paint.to_owned(), json!(finish))]);
+            (row, BTreeMap::from([(id, values)]))
+        };
+        let mut pair = [row(1, 800., "Inner", 4, "50 - Wall Thickness / 2"), row(2, 650., "Outer", 6, "Wall Thickness / 2 - 25")];
+        let side = |id| Some(id == 1);
+        assert!(join_reveals(&pair, |_| None).is_none());
+        assert!(join_reveals(&pair, |_| Some(true)).is_none());
+        let joined = join_reveals(&pair, side).unwrap();
+        let def = &joined.0["definition"];
+        assert!(accepts_definition(def, false));
+        let found = BTreeMap::from([(("sash".into(), "current".into()), vec![joined])]);
+        let mut objects = LibraryObjects::new(found, |_| None, &Book::default());
+        let surfaces = HashMap::from([(4, "Oak".into()), (6, "Steel".into())]);
+        for (id, width, finish, y) in [(1, 800., "Oak", -75.), (2, 650., "Steel", 50.)] {
+            let taken = objects.take_opening(id, [width, width, 700.], 200., false, &finishes(&surfaces)).unwrap();
+            assert_eq!(taken.definition, 0);
+            let object = &objects.parts[0].object;
+            let mut fields = taken.values;
+            for diameter in [width, width + 60.] {
+                fields.insert("Width".into(), json!(diameter));
+                let values = object.values_seeded("Standard", &fields, 200., &BTreeMap::new()).unwrap();
+                let pieces = object.pieces(&values).unwrap();
+                assert_eq!(pieces.len(), 1);
+                assert_eq!(pieces[0].material, finish);
+                let marks = object.marks(&values).unwrap();
+                assert_eq!(marks.len(), 1);
+                assert_eq!(marks[0].points(), [P2(0., y), P2(diameter, y)]);
+            }
+        }
+        pair[0].0["definition"]["parameters"][2]["input"]["hidden"] = json!("0");
+        assert!(join_reveals(&pair, side).is_none());
+        pair[0].0["definition"]["parameters"][2]["input"]["hidden"] = json!("1");
+        pair[0].0["definition"]["library_source"]["revision"] = json!("other");
+        assert!(join_reveals(&pair, side).is_none());
     }
 
     #[test]

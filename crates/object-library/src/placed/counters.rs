@@ -178,6 +178,35 @@ fn append(dst: &mut Value, src: &Value, gate: &str, table: &str, cap: usize, nam
     Some(())
 }
 
+/// Append one mutually exclusive branch. The caller has already checked
+/// any common prefix of host formulas. Each branch owns its generated names.
+pub(super) fn append_program(dst: &mut Value, src: &Value, gate: &str, prefix: usize) -> Option<()> {
+    let mut names = BTreeMap::new();
+    let locals = dst["locals"].as_array_mut()?;
+    for mut local in src["locals"].as_array().into_iter().flatten().skip(prefix).cloned() {
+        if locals.len() >= MAX_LOCALS || local.as_object()?.len() != 2 {
+            return None;
+        }
+        let generated = format!("Value_{}", locals.len() + 1);
+        let name = local["name"].as_str()?.to_owned();
+        if !name.starts_with("Value_") || names.contains_key(&name) {
+            return None;
+        }
+        rename(&mut local["formula"], &names)?;
+        let formula = format!("if({gate},{},0)", local["formula"].as_str()?);
+        if formula.len() > MAX_FORMULA || parse(&formula).is_err() {
+            return None;
+        }
+        local["formula"] = json!(formula);
+        local["name"] = json!(generated);
+        names.insert(name, generated);
+        locals.push(local);
+    }
+    append(dst, src, gate, "forms", MAX_FORMS, &names)?;
+    append(dst, src, gate, "symbols", MAX_SYMBOLS, &names)?;
+    Some(())
+}
+
 fn code(control: &Controls, axes: &[&str]) -> Option<Vec<i64>> {
     axes.iter().map(|&axis| Some(control.axes.get(axis)?["value"].as_f64()? as i64)).collect()
 }
@@ -265,29 +294,7 @@ fn build(made: &[Placed], controls: &[Controls], axes: &[&str], rows: &[usize]) 
             [a, b] => format!("and({a}={},{b}={})", choice[0], choice[1]),
             _ => return None,
         };
-        let mut names = BTreeMap::new();
-        let locals = dst["locals"].as_array_mut()?;
-        for mut local in src["locals"].as_array().into_iter().flatten().cloned() {
-            if locals.len() >= MAX_LOCALS || local.as_object()?.len() != 2 {
-                return None;
-            }
-            let generated = format!("Value_{}", locals.len() + 1);
-            let name = local["name"].as_str()?.to_owned();
-            if !name.starts_with("Value_") || names.contains_key(&name) {
-                return None;
-            }
-            rename(&mut local["formula"], &names)?;
-            let formula = format!("if({gate},{},0)", local["formula"].as_str()?);
-            if formula.len() > MAX_FORMULA || parse(&formula).is_err() {
-                return None;
-            }
-            local["formula"] = json!(formula);
-            local["name"] = json!(generated);
-            names.insert(name, generated);
-            locals.push(local);
-        }
-        append(dst, src, &gate, "forms", MAX_FORMS, &names)?;
-        append(dst, src, &gate, "symbols", MAX_SYMBOLS, &names)?;
+        append_program(dst, src, &gate, 0)?;
 
         for (&id, fields) in placed {
             if src["parameters"]

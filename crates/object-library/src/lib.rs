@@ -14,7 +14,7 @@ pub use container::{library_assets, tile_names};
 #[cfg(feature = "archicad")]
 pub use openarchistudio_oas::LibraryWatch;
 #[cfg(feature = "archicad")]
-pub use placed::placed_parts;
+pub use placed::{join_reveals, placed_parts};
 mod convert;
 #[cfg(feature = "archicad")]
 mod drawing;
