@@ -711,13 +711,14 @@ fn read(
                 let prior = &selected.builder;
                 let compact = prior.lettering.compact;
                 let size_trial = prior.size_trial;
+                let profile_trial = prior.profile_trial;
                 let projection = prior.deferred_projection.map(|_| false);
                 let limits = prior.shared.limits.clone();
                 let intersections = prior.defer_intersections;
                 let retry = |held: BTreeSet<String>| {
                     let (mut builder, mut notes) = (draft(&held)?, Vec::new());
                     builder.size_trial = size_trial;
-                    builder.profile_trial = prior.profile_trial;
+                    builder.profile_trial = profile_trial;
                     builder.deferred_projection = projection;
                     builder.shared.use_limits(limits.clone());
                     builder.defer_intersections = intersections;
