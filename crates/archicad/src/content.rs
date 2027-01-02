@@ -415,7 +415,8 @@ fn master_fields(text: &str) -> Option<String> {
     let mut value = String::new();
     let mut tail = text;
     while let Some((prefix, field)) = tail.split_once('<') {
-        let (key, rest) = field.split_once('>')?;
+        let (key, mut rest) = field.split_once('>')?;
+        let reference;
         let parameter = match key.replace(['\n', '\r'], "").as_str() {
             "LAYOUTNAME" => "Sheet Name",
             "LAYOUTID" => "Sheet Number",
@@ -433,6 +434,21 @@ fn master_fields(text: &str) -> Option<String> {
             "MONTHNUMBER" => "Month Number",
             "SUBSETNAME" => "Sheet Subset",
             "SUBSETID" => "Sheet Subset ID",
+            "REF-SUBSETCOUNT" => {
+                // A reference contains exactly three more tokens. Only
+                // remove soft breaks inside them, never in the suffix.
+                let mut token = || {
+                    let (part, next) = rest.strip_prefix('<')?.split_once('>')?;
+                    rest = next;
+                    Some(part.replace(['\n', '\r'], ""))
+                };
+                let id = openarchistudio_core::ids::Guid::parse(&token()?)?;
+                if id.is_nil() || token()? != "DUMMY" || token()? != "DUMMY" {
+                    return None;
+                }
+                reference = openarchistudio_core::object::title_block::subset_count_field(id);
+                &reference
+            }
             _ => return None,
         };
         value.push_str(prefix);
@@ -455,6 +471,12 @@ fn master_fields_preserve_literal_separators_and_only_join_inside_tokens() {
     for fixed in ["Plain", "<UNKNOWN>-<LAYOUTID>", "<LAYOUTID", "{Notes}<LAYOUTID>"] {
         assert!(master_fields(fixed).is_none());
     }
+    let id = openarchistudio_core::ids::Guid::new();
+    let upper = id.to_string().to_uppercase();
+    let source = format!("<REF-SUB\nSETCOUNT><{}\n{}><DUMMY><DU\r\nMMY>", &upper[..7], &upper[7..]);
+    assert_eq!(master_fields(&format!("Pages {source}\n<LAYOUTID>")), Some(format!("Pages {{Sheet Count in {id}}}\n{{Sheet Number}}")));
+    assert!(master_fields(&source.replace(&upper[..7], "invalid")).is_none());
+    assert!(master_fields(&source.replace("<DUMMY>", "")).is_none());
 }
 
 // Text boxes on a master may hold whole paragraphs. A native title block
@@ -532,6 +554,15 @@ impl Project<'_> {
         let P2(x, y) = t.at + P2(dx * cos - dy * sin, dx * sin + dy * cos);
         let mut label = json!({"at":[x,y],"height":t.size,"angle":t.angle.to_degrees(),"align":(["left","center","right"][t.justify]),"valign":"middle","text_type":name,"value":t.text});
         if let Some(value) = master_fields(t.text.trim()) {
+            // Wrap the resolved name in the source text box, not the
+            // placeholder. Identifiers and counters stay on one line.
+            if ["{Project Name}", "{Sheet Name}", "{Organization Name}", "{Client Name}", "{Project Address}", "{Sheet Subset}"]
+                .into_iter()
+                .any(|field| value.contains(field))
+                && t.width >= t.size
+            {
+                label["wrap"] = json!(round(t.width));
+            }
             // Parts insert a space between adjacent parameters. Retain
             // the expression for labels with a tight separator instead.
             if let Some(parts) = openarchistudio_core::object::Label::parts_of(&value) {

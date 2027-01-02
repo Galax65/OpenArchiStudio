@@ -155,9 +155,9 @@ pub fn built_in_of_key(key: &str) -> Option<&'static str> {
     BUILT_IN.iter().find(|(_, k)| k.eq_ignore_ascii_case(key)).map(|(n, _)| *n)
 }
 
-/// Whether `name` is one of [`BUILT_IN`].
+/// A fixed field or the live sheet count of a specific subset.
 pub fn is_built_in(name: &str) -> bool {
-    BUILT_IN.iter().any(|(n, _)| *n == name)
+    BUILT_IN.iter().any(|(n, _)| *n == name) || counted_subset(name).is_some()
 }
 
 /// The name a project's title block object made for it by OpenArchiStudio takes: Revit's default template's is alike.
@@ -182,4 +182,17 @@ pub fn add_paper_type(f: &mut ObjectDefinition, paper: P2, name: &str) -> String
     values.insert(SHEET_HEIGHT.into(), json!(paper.1));
     f.types.insert(named.clone(), values);
     named
+}
+
+const COUNT_IN: &str = "Sheet Count in ";
+
+/// Keep the folder identity in the label. Two sheets sharing a title block
+/// can refer to the same subset even when they are filed in different ones.
+pub fn subset_count_field(id: crate::ids::Guid) -> String {
+    format!("{COUNT_IN}{id}")
+}
+
+pub fn counted_subset(name: &str) -> Option<crate::ids::Guid> {
+    let id = crate::ids::Guid::parse(name.strip_prefix(COUNT_IN)?)?;
+    (!id.is_nil()).then_some(id)
 }

@@ -10438,6 +10438,7 @@ pub fn annotation_marks(
             }
             crate::object::annotation::PaperMark::Line { pts, style } => {
                 let pts: Vec<P2> = pts.iter().map(|p| place.point(*p)).collect();
+                let begin = d.parts.len();
                 match style.as_deref().and_then(|n| m.line_styles.get(n)) {
                     Some(st) => {
                         let mut st = st.clone();
@@ -10445,6 +10446,14 @@ pub fn annotation_marks(
                         d.styled(m, &st, pts.iter().map(|p| d.view.px(*p)).collect(), false);
                     }
                     None => d.line(&pts, Pen::FINE, ink, false),
+                }
+                // A title block can use several paper weights under one
+                // annotation owner. Preserve each line's number through
+                // weighing, including every stroke of a patterned line.
+                if object.is_title_block()
+                    && let Some(number) = object.symbols.get(*i).and_then(|s| m.pen_sets.numbers.get(&s.guid))
+                {
+                    d.parts[begin..].fill(Part::IndexedPen(*number));
                 }
                 if let Some(n) = style
                     && !m.line_styles.contains_key(n)
@@ -11694,6 +11703,35 @@ fn paint(pm: &mut Pixmap, d: &Drawing, t: Transform, clip: Option<&tiny_skia::Ma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_block_lines_take_individual_weights_from_the_layout_set() {
+        let mut m = Model::new("Studio");
+        let line = crate::ids::Guid::new();
+        let frame = serde_json::from_value(serde_json::json!({
+            "category":"title_block","types":{"Plan":{}},
+            "symbols":[{"guid":line,"line":[[0,0],[40,0]]},{"line":[[0,8],[40,8]]}]
+        }))
+        .unwrap();
+        m.pen_sets.numbers.insert(line, 3);
+        let mut d = Drawing::new(View { angle: 0., scale: 1., cx: 20., cy: 4., width: 100, height: 90 });
+        annotation_marks(&mut d, &m, "Frame", &frame, &BTreeMap::new(), P2(0., 0.), 0., false, 1.);
+        d.weigh(|_| true);
+        assert_eq!(d.prims.len(), 2);
+        let Prim::Line { width: plain, .. } = d.prims[1] else { panic!("expected an unnumbered line") };
+        for (index, width) in [(1, 0.35), (2, 0.7)] {
+            let mut set = crate::pen_sets::Set::new(format!("Paper {index}"));
+            set.pens[2].mm = width;
+            set.pens[2].rgb = [26, 42, 87];
+            m.pen_sets.sets.insert(index, set.into());
+            m.pen_sets.layout = index;
+            d.apply_set(&m, m.pen_sets.layout, true);
+            assert!(
+                matches!(d.prims[0], Prim::Line { color: Rgb(26,42,87), width: w, .. } if (w - width as f32 * d.paper_density()).abs() < 1e-5)
+            );
+            assert!(matches!(d.prims[1], Prim::Line { width: w, .. } if (w - plain).abs() < 1e-5));
+        }
+    }
 
     #[test]
     fn wall_cut_pen_and_hatch_layers_follow_the_view_palette_separately() {

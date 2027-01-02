@@ -95,6 +95,7 @@ pub fn values_on(m: &Model, a: &crate::model::Annotation, f: &ObjectDefinition) 
     for (name, key) in BUILT_IN {
         values.insert((*name).to_string(), Val::Text(said.get(*key).cloned().unwrap_or_default()));
     }
+    subset_counts(m, f, &mut values);
     let info = m.project_info().map(|(_, i)| &i.params);
     for p in &f.parameters {
         let Some(pp) = m.parameters.get(&p.name) else { continue };
@@ -118,6 +119,35 @@ pub fn values_on(m: &Model, a: &crate::model::Annotation, f: &ObjectDefinition) 
         values.insert(p.name.clone(), v);
     }
     Ok(values)
+}
+
+/// Count nested sheets once, including when several labels read the same
+/// subset. An absent folder must not fall back to the whole book.
+fn subset_counts(m: &Model, f: &ObjectDefinition, values: &mut BTreeMap<String, Val>) {
+    use crate::browser::{Folder, Item};
+    use crate::ids::Guid;
+
+    fn count(m: &Model, folder: &Folder, totals: &mut BTreeMap<Guid, usize>) -> usize {
+        let direct = folder.items.iter().filter(|item| matches!(item, Item::View(id) if m.sheet(*id).is_some())).count();
+        let total = direct + folder.folders.iter().map(|child| count(m, child, totals)).sum::<usize>();
+        totals.insert(folder.guid, total);
+        total
+    }
+
+    let totals = std::cell::OnceCell::new();
+    for label in f.symbols.iter().filter_map(|s| s.text.as_ref()) {
+        for field in super::label_parameters(&label.value).unwrap_or_default() {
+            let Some(id) = counted_subset(field) else { continue };
+            let counts = totals.get_or_init(|| {
+                let mut counts = BTreeMap::new();
+                for folder in &m.browser.sheets.folders {
+                    count(m, folder, &mut counts);
+                }
+                counts
+            });
+            values.insert(field.to_owned(), Val::Text(counts.get(&id).map(usize::to_string).unwrap_or_default()));
+        }
+    }
 }
 
 /// What the title block on sheet `sheet` letters, label by label as drawn: nothing for a sheet with none.

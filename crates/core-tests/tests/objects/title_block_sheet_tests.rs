@@ -137,6 +137,8 @@ fn sheet_subset_fields_follow_the_identifier_without_inserting_spaces() {
     run(&mut s, "browser_folder", json!({"tree":"sheets","name":"Details"}));
     let folder = s.model.browser.sheets.folders[0].guid;
     run(&mut s, "layout_settings", json!({"folder":folder,"subset":{"custom_id":"D4"}}));
+    run(&mut s, "browser_folder", json!({"tree":"sheets","name":"Joints","in":"Details"}));
+    run(&mut s, "sheet", json!({"number":"Cover","title_block":"none"}));
     run(&mut s, "project_info", json!({"number":"Q17"}));
     run(
         &mut s,
@@ -148,7 +150,8 @@ fn sheet_subset_fields_follow_the_identifier_without_inserting_spaces() {
               {"name":"Sheet Height","kind":"length","value":297}
             ],
             "symbols":[{"text":{"at":[10,20],"height":3,"value":"{Project Number}/{Sheet Subset ID}"}},
-                       {"text":{"at":[10,30],"height":3,"value":"{Sheet Subset}"}}]
+                       {"text":{"at":[10,30],"height":3,"value":"{Sheet Subset}"}},
+                       {"text":{"at":[10,40],"height":3,"value":format!("Pages {{Sheet Count in {folder}}}")}}]
         }),
     );
     let sheet = run(&mut s, "sheet", json!({"number":"S-1","subset":"Details","title_block":"Issue: A3"}))["id"].as_u64().unwrap();
@@ -158,6 +161,11 @@ fn sheet_subset_fields_follow_the_identifier_without_inserting_spaces() {
         assert!(words.iter().any(|w| w == "Details"));
     };
     says(&s, "Q17/D4");
+    assert!(lettered(&s, sheet).iter().any(|w| w == "Pages 1"));
+    run(&mut s, "sheet", json!({"number":"S-2","subset":"Details/Joints","title_block":"none"}));
+    assert!(lettered(&s, sheet).iter().any(|w| w == "Pages 2"));
+    run(&mut s, "undo", json!({}));
+    assert!(lettered(&s, sheet).iter().any(|w| w == "Pages 1"));
     run(&mut s, "layout_settings", json!({"folder":folder,"subset":{"custom_id":"X2"}}));
     says(&s, "Q17/X2");
     run(&mut s, "undo", json!({}));
