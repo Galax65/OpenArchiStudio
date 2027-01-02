@@ -392,6 +392,18 @@ fn host_cuts(b: &Builder) -> usize {
     b.data["forms"].as_array().into_iter().flatten().filter(|f| f["cuts"] == "host").count()
 }
 
+fn host_inputs(b: &Builder) -> Vec<String> {
+    let mut formulas = Vec::new();
+    for form in b.data["forms"].as_array().into_iter().flatten().filter(|f| f["cuts"] == "host") {
+        super::texts(form, &mut formulas);
+    }
+    if formulas.is_empty() {
+        return Vec::new();
+    }
+    let read = b.shared.reads(formulas);
+    b.inputs(|name| read.contains(name))
+}
+
 /// One pass per class of changed inputs, sharing a single script allowance
 /// across the revision. A different table is evidence to retry an input, not
 /// evidence that a frozen value can be replaced in the emitted coordinates.
@@ -657,9 +669,12 @@ fn compatible_opening(found: &Found, next: &Found) -> bool {
 }
 
 fn complete_replacement(found: &Found, next: &Found) -> bool {
+    next.held.is_subset(&found.held) && complete_drawings(found, next)
+}
+
+fn complete_drawings(found: &Found, next: &Found) -> bool {
     let b = &next.builder;
     next.attempt.stopped == [false; 2]
-        && next.held.is_subset(&found.held)
         && b.unset.borrow().is_subset(&found.builder.unset.borrow())
         && b.shared.list.borrow().len() + 2 <= MAX_LOCALS
         && !exceeds_model(b)
@@ -672,6 +687,60 @@ pub(super) enum SizeReplay {
     Draft,
     Project,
     Reference,
+}
+
+/// The parameter script can drive two previously unused nominal sizes.
+/// A variable contour count may prevent translation of one axis alone.
+/// Keep just that axis at the placement value, only if no drawing, snap or
+/// automatic host cut used it. Compare the complete result before switching.
+fn independent_axis(
+    run: &dyn Fn(BTreeSet<String>, SizeReplay) -> Result<Found>,
+    found: &Found,
+    failed: &Found,
+    part: &crate::Part,
+) -> Option<Found> {
+    if !part.is_opening() || !failed.attempt.stopped.contains(&true) || !failed.builder.size_trial {
+        return None;
+    }
+    let old = &found.builder;
+    let used = old.used();
+    if used.contains("Width") || used.contains("Height") || old.size_sources.iter().any(Option::is_some) {
+        return None;
+    }
+    let read = requested(&failed.builder);
+    let (fixed, live) = match (read.contains("Width"), read.contains("Height")) {
+        (true, false) => ("Width", "Height"),
+        (false, true) => ("Height", "Width"),
+        _ => return None,
+    };
+    let unconditional_cut = |b: &Builder| {
+        b.data["forms"].as_array().is_some_and(|forms| forms.iter().any(|f| f["cuts"] == "host" && f.get("visible").is_none()))
+    };
+    if !unconditional_cut(old) || old.shared.reads(vec![&found.attempt.depth]).contains(fixed) {
+        return None;
+    }
+    let mut held = found.held.clone();
+    held.remove(live);
+    held.insert(fixed.into());
+    let next = run(held.clone(), SizeReplay::Draft).ok()?;
+    let b = &next.builder;
+    if next.held != held
+        || !complete_drawings(found, &next)
+        || next.attempt.depth != found.attempt.depth
+        || next.attempt.dialog != found.attempt.dialog
+        || next.attempt.stored != found.attempt.stored
+        || b.plan_valid_if != old.plan_valid_if
+        || b.edge_valid_if != old.edge_valid_if
+        || b.size_sources != old.size_sources
+        || !unconditional_cut(b)
+        || !host_inputs(b).iter().any(|name| name == live)
+        || !keeps_plan(old, b)
+        || !keeps_view_controls(old, b)
+        || !rows::same_cut_rows(part, found, &next)
+    {
+        return None;
+    }
+    Some(next)
 }
 
 /// Replay the final controls for a placed opening or a size-driven array.
@@ -690,7 +759,7 @@ pub(super) fn follow_sizes(run: &dyn Fn(BTreeSet<String>, SizeReplay) -> Result<
     let held = found.held.iter().filter(|name| !sizes.contains(&name.as_str())).cloned().collect();
     let Ok(next) = run(held, SizeReplay::Draft) else { return found };
     if !complete_replacement(&found, &next) {
-        return found;
+        return independent_axis(run, &found, &next, part).unwrap_or(found);
     }
     let b = &next.builder;
     let after = b.used();
@@ -792,14 +861,7 @@ pub(super) fn select(
         // Remember only the names used by those cuts, never the incomplete
         // geometry. They will be tried again in the complete script.
         if like.is_none() && candidate.attempt.stopped.contains(&true) {
-            let mut formulas = Vec::new();
-            for form in b.data["forms"].as_array().into_iter().flatten().filter(|f| f["cuts"] == "host") {
-                super::texts(form, &mut formulas);
-            }
-            if !formulas.is_empty() {
-                let read = b.shared.reads(formulas);
-                opening.borrow_mut().extend(b.inputs(|name| read.contains(name)));
-            }
+            opening.borrow_mut().extend(host_inputs(b));
         }
         if b.data["forms"].as_array().is_some_and(|forms| forms.len() > BRANCH_FORMS)
             || b.data["symbols"].as_array().is_some_and(|marks| {
@@ -3518,6 +3580,62 @@ mod tests {
             let fixed = draw(BTreeSet::from(["Width".into()])).unwrap();
             let found = follow_sizes(&|held, _| draw(held), fixed, &part);
             assert_eq!(found.builder.used().contains("Width"), fault.is_empty(), "{fault}");
+        }
+    }
+
+    #[test]
+    fn branch_search_placed_sizes_free_only_the_axis_independent_of_a_profile_count() {
+        let part = crate::Part { signature: "DSYM".into(), ..Default::default() };
+        for fault in ["", "fixed", "mixed", "two counts", "offset", "fallback", "fixed cut", "trim", "lost mark", "stopped", "duplicate"] {
+            let draw = |held: BTreeSet<String>, trial: bool| -> Result<Found> {
+                let mut b = Builder::new();
+                b.size_trial = trial;
+                b.input("Width", "length", json!(850))?;
+                let fixed = held.contains("Height");
+                if !fixed {
+                    b.input("Height", "length", json!(2000))?;
+                }
+                let span = if trial { json!("Width") } else { json!(850) };
+                let head = if fault == "fixed" && !trial { json!("Height") } else { json!(2000) };
+                let mut cut =
+                    json!({"cuts":"host","void":true,"plane":"xz","profile":[[0,0],[span,0],[span,head],[0,head]],"from":0,"to":240});
+                if fault == "fallback" {
+                    cut["visible"] = json!("1");
+                }
+                b.data["forms"] = json!([cut,{"from":0,"to":span}]);
+                b.data["symbols"] = json!([{"line":[[0,0],[span,0]]}]);
+                if trial && !fixed {
+                    b.need(if fault == "mixed" { "Height + Width" } else { "Height / 100" });
+                    if fault == "two counts" {
+                        b.need("Width / 70");
+                    }
+                } else if fixed {
+                    match fault {
+                        "fixed cut" => b.data["forms"][0]["profile"] = json!([[0, 0], [850, 0], [850, 2000], [0, 2000]]),
+                        "trim" => b.data["forms"][1]["from"] = json!(1),
+                        "lost mark" => b.data["symbols"] = json!([]),
+                        "duplicate" => b.data["forms"].as_array_mut().unwrap().push(json!({"from":0,"to":850})),
+                        _ => {}
+                    }
+                }
+                let depth = if fault == "offset" { "Height / 15" } else { "0" };
+                Ok(Found {
+                    builder: b,
+                    attempt: gdl::Attempt {
+                        dialog: false,
+                        depth: depth.into(),
+                        stored: false,
+                        stopped: [trial && !fixed, fixed && fault == "stopped"],
+                    },
+                    notes: Vec::new(),
+                    held,
+                })
+            };
+            let original = draw(BTreeSet::new(), false).unwrap();
+            let found = follow_sizes(&|held, _| draw(held, true), original, &part);
+            assert_eq!(found.builder.used().contains("Width"), fault.is_empty(), "{fault}");
+            assert_eq!(found.held.contains("Height"), fault.is_empty(), "{fault}");
+            assert_eq!(found.builder.used().contains("Height"), fault == "fixed", "{fault}");
         }
     }
 

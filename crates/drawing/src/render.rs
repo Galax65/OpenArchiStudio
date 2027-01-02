@@ -7103,9 +7103,13 @@ pub(crate) fn plan_finish(
                     match m.elements.get(id)? {
                         Element::Floor(f) if !up && f.slope == 0. && f.shape.is_empty() && floor_cover_pen(m, id).is_some() => {
                             let top = m.elevation(f.level) + f.offset;
-                            // A solid crossing the plan cut has a section contour,
-                            // like a column. A surface below it stays below masks.
-                            let rank = if top > cut + TOL && top - m.floor_depth(f) < cut - TOL {
+                            // Only a range-based slab has a section contour.
+                            // A footprint shown on explicit stories keeps its
+                            // position under higher covers as the cut moves.
+                            let rank = if top > cut + TOL
+                                && top - m.floor_depth(f) < cut - TOL
+                                && m.plan_stories(id) == crate::project_layers::Stories::Relevant
+                            {
                                 crate::display_order::sort_key(m.display_level(id)?, 7)
                             } else {
                                 k
@@ -11811,6 +11815,42 @@ mod tests {
             .rposition(|(i, part)| d.owners[i] == Some(id) && matches!(part, Part::Hatch { background: true, pen: 11, .. }))
             .unwrap();
         assert!(background < edge);
+    }
+
+    #[test]
+    fn floor_plan_cover_keeps_the_upper_footprint_above_a_lower_one_at_the_cut() {
+        let mut m = Model::new("Studio");
+        let level = m.levels()[0].0;
+        let cut = m.level(level).unwrap().view_range.cut;
+        let mut slab: Floor = serde_json::from_value(serde_json::json!({
+            "type":m.types.floor.keys().next().unwrap(), "level":m.guid(level), "home_plan_only":true,
+            "boundary":[[0,0],[1500,0],[1500,800],[0,800]]
+        }))
+        .unwrap();
+        let depth = m.floor_depth(&slab);
+        slab.offset = cut + 1.5 * depth;
+        let upper = m.insert(Element::Floor(slab.clone()));
+        slab.offset -= depth;
+        slab.boundary[1].0 -= 300.;
+        let lower = m.insert(Element::Floor(slab));
+        for id in [upper, lower] {
+            let key = m.guid(id);
+            m.pen_sets.numbers.insert(key, 17);
+            m.project_layers.display_order.insert(key, 6);
+        }
+        let owners = |m: &Model| {
+            let d = plan(m, level, 320, 240);
+            let mut ids: Vec<_> = d.owners.into_iter().flatten().filter(|id| *id == upper || *id == lower).collect();
+            ids.dedup();
+            ids
+        };
+        assert_eq!(owners(&m), [lower, upper]);
+        let Element::Level(story) = m.elements.get_mut(level).unwrap() else { unreachable!() };
+        story.view_range.cut += depth * 2.;
+        assert_eq!(owners(&m), [lower, upper]);
+        let key = m.guid(lower);
+        m.project_layers.display_order.insert(key, 8);
+        assert_eq!(owners(&m), [upper, lower]);
     }
 
     #[test]
