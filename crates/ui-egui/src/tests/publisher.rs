@@ -11,13 +11,16 @@ place {"sheet": "A101", "view": "Level 1"}
 print_set {"name": "Sheets", "views": ["A101", "A102"]}
 print_set {"name": "Plans", "views": ["Level 1"]}"#;
 
-/// Frames until `done` says so, a few seconds at most: a set is published on a thread of its own.
-fn until(h: &mut Harness<BimApp>, done: impl Fn(&BimApp) -> bool) {
+/// The button click or folder reply still awaits its first frame. An idle
+/// exporter alone is no proof that the publish worker has finished.
+fn until_published(h: &mut Harness<BimApp>, dir: &std::path::Path) {
+    let output = dir.join("PDF").join("Level 1.pdf");
     for _ in 0..2000 {
-        if done(h.state()) {
+        h.step();
+        assert!(!h.state().status.error, "{}", h.state().status.text);
+        if !h.state().exporting() && output.is_file() {
             return;
         }
-        h.step();
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("it never came: {}", h.state().status.text);
@@ -73,9 +76,9 @@ fn a_publishing_set_is_made_by_clicks_saved_and_published() {
     assert_eq!((saved.len(), saved.folder.as_str()), (2, &*dir.to_string_lossy()), "{}", h.state().status.text);
     assert!(!h.state().publisher.as_ref().unwrap().changed());
     // Publish writes it on the export's thread; the window says what it wrote.
-    press(&mut h, "Publish");
-    until(&mut h, |a| !a.exporting());
-    assert!(!h.state().status.error, "{}", h.state().status.text);
+    // The progress view repaints continuously while the worker is busy.
+    highest(&h, "Publish").unwrap().click();
+    until_published(&mut h, &dir);
     h.run();
     let time = h.state().session.model.publish_sets["Issue"].folders[0].entries[0].last_export.as_ref().unwrap();
     assert!(time.ended_ms >= time.started_ms);
@@ -134,8 +137,7 @@ fn publish_saves_what_was_changed_and_asks_where_when_the_set_has_no_destination
     let dir = folder("asked");
     let tx = crate::dialog::BEGUN.with(|b| b.borrow_mut().pop()).expect("a folder was asked for");
     tx.send(Some(vec![dir.clone()])).unwrap();
-    h.run();
-    until(&mut h, |a| !a.exporting());
+    until_published(&mut h, &dir);
     assert!(dir.join("PDF").join("Level 1.pdf").is_file(), "{}", h.state().status.text);
     assert_eq!(h.state().session.model.publish_sets["Issue"].folder, "", "the folder asked for is this time's, not the set's");
     let _ = std::fs::remove_dir_all(dir);
