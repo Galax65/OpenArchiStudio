@@ -12,6 +12,7 @@ pub(super) struct Editor {
     error: Option<String>,
     target: Target,
     readers: Option<Uses>,
+    linked_views: Option<std::collections::BTreeMap<Guid, Vec<Id>>>,
     revision: u64,
     samples: samples::Samples,
 }
@@ -95,6 +96,39 @@ fn readers(ui: &mut egui::Ui, uses: &[Usage]) {
     });
 }
 
+/// Use our own state marks on library buttons. The project carries the
+/// labels and values, not the library author's artwork. Keep the whole
+/// label in the accessible button even when the column truncates it.
+fn picture_choice(ui: &mut egui::Ui, selected: bool, toggle: bool, text: &str, tip: &str) -> bool {
+    let mark = egui::Atom::custom(egui::Id::new("choice-mark"), [24., 16.]);
+    let button = egui::Button::selectable(selected, (mark, text, egui::Atom::grow())).truncate();
+    let response = ui.add_sized([ui.available_width(), 24.], button);
+    if ui.is_rect_visible(response.rect) {
+        let centre = response.rect.left_center() + egui::vec2(16., 0.);
+        let ink = ui.style().interact(&response).fg_stroke.color;
+        let stroke = egui::Stroke::new(1.25, ink);
+        let painter = ui.painter();
+        if toggle {
+            let track = egui::Rect::from_center_size(centre, egui::vec2(22., 12.));
+            painter.rect_stroke(track, 6., stroke, egui::StrokeKind::Inside);
+            painter.circle_filled(centre + egui::vec2(if selected { 5. } else { -5. }, 0.), 3.5, ink);
+        } else {
+            painter.circle_stroke(centre, 6., stroke);
+            if selected {
+                painter.circle_filled(centre, 3.5, ink);
+            }
+        }
+    }
+    response
+        .on_hover_ui(|ui| {
+            ui.label(text);
+            if text != tip && !tip.is_empty() {
+                ui.weak(tip);
+            }
+        })
+        .clicked()
+}
+
 fn control(ui: &mut egui::Ui, f: &mut Field, uses: &[Usage]) -> bool {
     let mut changed = false;
     let n = f.columns.max(1) as usize;
@@ -121,9 +155,13 @@ fn control(ui: &mut egui::Ui, f: &mut Field, uses: &[Usage]) -> bool {
                     ui.interact(label, ui.id().with("hint"), egui::Sense::hover()).on_hover_text(tip);
                 }
                 if matches!(f.control, Some(Control::PictureRadio)) {
-                    ui.horizontal_wrapped(|ui| {
+                    ui.vertical(|ui| {
                         for option in &f.choices {
-                            changed |= ui.selectable_value(v, option.value.clone(), &option.label).on_hover_text(tip).changed();
+                            let selected = option.value == *v;
+                            if picture_choice(ui, selected, false, &option.label, tip) && !selected {
+                                v.clone_from(&option.value);
+                                changed = true;
+                            }
                         }
                     });
                     return;
@@ -131,7 +169,7 @@ fn control(ui: &mut egui::Ui, f: &mut Field, uses: &[Usage]) -> bool {
                 if let Value::Bool(on) = v
                     && f.control == Some(Control::PictureToggle)
                 {
-                    if ui.selectable_label(*on, if *on { t("On") } else { t("Off") }).on_hover_text(tip).clicked() {
+                    if picture_choice(ui, *on, true, if *on { t("On") } else { t("Off") }, tip) {
                         *on = !*on;
                         changed = true;
                     }
@@ -139,11 +177,15 @@ fn control(ui: &mut egui::Ui, f: &mut Field, uses: &[Usage]) -> bool {
                 }
                 if !f.choices.is_empty() {
                     let selected = f.choices.iter().find(|c| c.value == *v).map_or_else(|| v.to_string(), |c| c.label.clone());
-                    crate::dropdown::field(ui, "library-choice").selected_text(selected).show_ui(ui, |ui| {
-                        for choice in &f.choices {
-                            changed |= ui.selectable_value(v, choice.value.clone(), &choice.label).changed();
-                        }
-                    });
+                    crate::dropdown::field(ui, "library-choice")
+                        .selected_text(&selected)
+                        .show_ui(ui, |ui| {
+                            for choice in &f.choices {
+                                changed |= ui.selectable_value(v, choice.value.clone(), &choice.label).changed();
+                            }
+                        })
+                        .response
+                        .on_hover_text(selected);
                     return;
                 }
                 match v {
@@ -208,6 +250,7 @@ impl Editor {
             error: None,
             target,
             readers: None,
+            linked_views: None,
             revision: 0,
             samples: Default::default(),
         }
@@ -327,10 +370,37 @@ impl Editor {
                     return;
                 };
                 let Some(set) = self.book.sets.get_mut(&id) else { return };
+                // There may be many more elements than views. Collect the
+                // explicit assignments once while the modal owns the edits.
+                let linked = self.linked_views.get_or_insert_with(|| {
+                    let mut views = std::collections::BTreeMap::<Guid, Vec<Id>>::new();
+                    for (&view, element) in m.elements.iter() {
+                        if let Some(key) = openarchistudio_core::graphics::graphics_of_element(element).and_then(|g| g.model_options_id) {
+                            views.entry(key).or_default().push(view);
+                        }
+                    }
+                    views
+                });
+                let views = linked.get(&id).map_or(&[][..], Vec::as_slice);
                 ui.horizontal(|ui| {
                     ui.strong(t("Name"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak(format!("{}  1", t(msg!("Editable views"))));
+                        ui.weak(format!("{}  {}", t("Views"), views.len())).on_hover_ui(|ui| {
+                            for &view in views.iter().take(12) {
+                                if let Some(name) = m.view_name(view) {
+                                    ui.label(m.view_caption(view, name));
+                                }
+                            }
+                            if views.len() > 12 {
+                                ui.weak(format!("+{}", views.len() - 12));
+                            }
+                            if self.book.plan == Some(id) {
+                                ui.label(t("Plan"));
+                            }
+                            if self.book.model == Some(id) {
+                                ui.label(t("3D"));
+                            }
+                        });
                     });
                 });
                 ui.add(egui::TextEdit::singleline(&mut set.name).desired_width(ui.available_width() - 10.).hint_text(t("Custom")));

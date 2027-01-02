@@ -7,7 +7,14 @@ fn model_view_options_cancel_is_local_and_ok_creates_one_undo_step() {
     let mut h = harness(BOX, 0.25, true);
     let id = 100000;
     let key = openarchistudio_core::ids::Guid::new();
-    h.state_mut().run("model_options", json!({"catalogue":{"plan":key,"sets":{(key.to_string()):{"name":"Sketch"}}}}));
+    let panel = json!({"name":"Fixture symbols","guid":"fixture","revision":"r1","fields":[
+        {"name":"Marker","label":"Display of fixture markers in reflected ceiling plans","kind":"integer",
+         "control":"picture_radio","choices":[{"label":"Short tick","value":1},{"label":"Filled diamond","value":2}],
+         "hidden":false,"rows":0,"columns":0,"values":[1]},
+        {"name":"Outline","label":"Show outline","kind":"yesno","control":"picture_toggle",
+         "hidden":false,"rows":0,"columns":0,"values":[false]}
+    ]});
+    h.state_mut().run("model_options", json!({"catalogue":{"plan":key,"sets":{(key.to_string()):{"name":"Sketch","libraries":[panel]}}}}));
     h.run();
     for apply in [false, true] {
         h.state_mut().edit_model_options(json!(id));
@@ -18,17 +25,30 @@ fn model_view_options_cancel_is_local_and_ok_creates_one_undo_step() {
         h.get_by_value("Show full doors").click();
         h.run();
         press(&mut h, "Hide on floor plans");
+        press(&mut h, "Construction element options");
+        press(&mut h, "Fixture symbols");
+        press(&mut h, "Filled diamond");
+        press(&mut h, "Off");
+        if let Ok(folder) = std::env::var("OAS_LAYOUT_SCREENSHOTS") {
+            h.render().unwrap().save(std::path::Path::new(&folder).join("library-options.png")).unwrap();
+        }
+        press(&mut h, "Fixture symbols");
+        press(&mut h, "Construction element options");
         press(&mut h, if apply { "OK" } else { "Cancel" });
         assert!(h.state().select_title_block.is_none());
         let m = &h.state().session.model;
         let set = &m.model_options.sets[&key];
         assert_eq!(set.construction.doors.showing == openarchistudio_core::model_options::Showing::Hidden, apply);
+        assert_eq!(set.libraries[0].fields[0].values[0], if apply { 2 } else { 1 });
+        assert_eq!(set.libraries[0].fields[1].values[0], apply);
         assert_eq!(openarchistudio_core::graphics::graphics_of(m, id).unwrap().model_options_id, apply.then_some(key));
     }
     h.state_mut().run("undo", json!({}));
     h.run();
     let m = &h.state().session.model;
     assert_eq!(m.model_options.sets[&key].construction, Default::default());
+    assert_eq!(m.model_options.sets[&key].libraries[0].fields[0].values[0], 1);
+    assert_eq!(m.model_options.sets[&key].libraries[0].fields[1].values[0], json!(false));
     assert_eq!(openarchistudio_core::graphics::graphics_of(m, id).unwrap().model_options_id, None);
 }
 

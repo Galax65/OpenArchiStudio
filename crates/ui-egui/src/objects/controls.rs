@@ -88,7 +88,9 @@ pub(super) fn bar(ui: &mut Ui, label: &str, open: bool, body: impl FnOnce(&mut U
         _ => Icon::Parameters,
     };
     picture(ui, icon, r.left_center() + vec2(29., 0.), 16., pal().text);
-    p.text(r.left_center() + vec2(43., 0.), Align2::LEFT_CENTER, t(label).to_uppercase(), egui::FontId::proportional(12.), pal().text);
+    let title = r.with_min_x(r.left() + 43.).with_max_x(r.right() - 3.);
+    crate::archicad::clipped_label(ui, title, &t(label).to_uppercase(), egui::FontId::proportional(12.), pal().text);
+    button.on_hover_text(t(label));
     state.show_body_unindented(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 3, top: 2, bottom: 3 }).show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 22.;

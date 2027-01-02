@@ -132,9 +132,23 @@ jobs:
 
       - name: Full verification
         if: runner.os == 'Linux' && inputs.verify_all
+        env:
+          OAS_LAYOUT_SCREENSHOTS: ${{ runner.temp }}/layout-previews
         run: |
+          # The layout tests use the desktop renderer on synthetic projects.
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
+          mkdir -p "$OAS_LAYOUT_SCREENSHOTS"
           cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path crates/ui-rune/Cargo.toml
           cargo verify all
+
+      - name: Keep layout previews from full verification
+        uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux' && inputs.verify_all
+        with:
+          name: layout-previews
+          path: ${{ runner.temp }}/layout-previews/*.png
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Show failing test assertions
         if: failure() && runner.os == 'Linux' && inputs.verify_all
