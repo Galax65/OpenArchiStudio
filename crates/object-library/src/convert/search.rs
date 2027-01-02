@@ -606,7 +606,13 @@ pub(super) fn keeps_view_controls(before: &Builder, after: &Builder) -> bool {
         }
         inputs
     };
-    [&["forms"][..], &["symbols", "plan_forms"][..]].into_iter().all(|keys| controls(before, keys).is_subset(&controls(after, keys)))
+    let keeps = |keys: &[&str]| {
+        let prior = controls(before, keys);
+        prior.is_empty() || prior.is_subset(&controls(after, keys))
+    };
+    (before.is_empty("forms") || keeps(&["forms"]))
+        && keeps(&["symbols", "plan_forms"])
+        && (before.is_empty("plan_points") || keeps(&["plan_points"]))
 }
 
 /// A placed opening can need a moving row for its final dimensions but lose
@@ -722,7 +728,6 @@ pub(super) fn follow_profiles(run: &dyn Fn(BTreeSet<String>, SizeReplay) -> Resu
         || b.plan_valid_if != old.plan_valid_if
         || b.edge_valid_if != old.edge_valid_if
         || !host_inputs(b).iter().any(|name| missing.contains(&name.as_str()))
-        || !keeps_view_controls(old, b)
         || !rows::same_cut_rows(part, &found, &next)
     {
         return found;
@@ -963,7 +968,7 @@ pub(super) fn select(
     // When the two sets conflict, expand from the original controls.
     if full.lacks() == chosen.lacks() {
         let used = chosen.builder.used();
-        if used.is_superset(&broad) && keeps_views(&full.builder, &chosen.builder) {
+        if used.is_superset(&broad) && keeps_views(&full.builder, &chosen.builder) && keeps_view_controls(&full.builder, &chosen.builder) {
             return Ok(chosen);
         }
         let missing: Vec<_> = used.intersection(&full.held).cloned().collect();
@@ -1045,7 +1050,7 @@ pub(super) fn complete_replay(candidate: &Found, actual: &Found) -> bool {
     !actual.attempt.stopped.contains(&true)
         && !exceeds_model(&actual.builder)
         && keeps_views(&candidate.builder, &actual.builder)
-        && actual.builder.used().is_superset(&candidate.builder.used())
+        && keeps_view_controls(&candidate.builder, &actual.builder)
         && actual.builder.unset.borrow().is_subset(&candidate.builder.unset.borrow())
 }
 
@@ -1245,8 +1250,7 @@ fn preserves(before: &Builder, after: &Builder, released: &BTreeSet<String>) -> 
     if smaller(before, after) {
         return false;
     }
-    let gained = after.used();
-    !gained.is_disjoint(released) && gained.is_superset(&before.used()) && keeps_plan(before, after)
+    !after.used().is_disjoint(released) && keeps_plan(before, after) && keeps_view_controls(before, after)
 }
 
 fn may_release(found: &Found, next: &Found) -> bool {
@@ -1261,7 +1265,7 @@ fn retains_controls(found: &Found, next: &Found) -> bool {
     if found.attempt.stopped.contains(&true) {
         return keeps_plan(a, b);
     }
-    keeps_views(a, b) && b.used().is_superset(&a.used())
+    keeps_views(a, b) && keeps_view_controls(a, b)
 }
 
 /// With its pens let go, but for those that draw the least where the object would have too many inputs.
@@ -4256,7 +4260,17 @@ mod tests {
         assert!(preserves(&before, &after, &released));
         after.data["forms"][0]["to"] = json!(1);
         assert!(!preserves(&before, &after, &released));
+        // A label reading the old height cannot compensate for a body
+        // that stopped responding to it. Check the reverse as well.
+        after.data["symbols"][0]["text"] = json!("Rise");
+        assert_eq!(after.used(), BTreeSet::from(["Rise".into(), "Extra".into()]));
+        assert!(!preserves(&before, &after, &released));
         after.data["forms"][0]["to"] = json!("Rise");
+        let mut plan = make(false);
+        plan.data["symbols"][0]["text"] = json!("Rise");
+        assert!(preserves(&plan, &after, &released));
+        after.data["symbols"][0]["text"] = json!("unit");
+        assert!(!preserves(&plan, &after, &released));
         after.data["symbols"] = json!([{"line":[] }]);
         assert!(!preserves(&before, &after, &released));
     }

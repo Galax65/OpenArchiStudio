@@ -514,7 +514,7 @@ fn read(
                         .iter()
                         .all(|&key| next.data[key].as_array().map(Vec::len) >= selected.builder.data[key].as_array().map(Vec::len))
                     && search::keeps_plan(&selected.builder, &next)
-                    && next.used().is_superset(&selected.builder.used())
+                    && search::keeps_view_controls(&selected.builder, &next)
                 {
                     selected = search::Found { builder: next, attempt: view, notes, held: selected.held };
                 }
@@ -786,7 +786,6 @@ fn read(
                     && !attempt.dialog
                     && !next.too_many_inputs()
                     && next.data["view_bindings"].is_object()
-                    && search::keeps_view_controls(prior, &next)
                     && ["forms", "symbols"]
                         .iter()
                         .all(|&key| next.data[key].as_array().map_or(0, Vec::len) >= prior.data[key].as_array().map_or(0, Vec::len))
