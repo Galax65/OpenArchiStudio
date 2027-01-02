@@ -899,6 +899,11 @@ pub fn layered_with(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
     out
 }
 
+/// A face's outline in plan.
+fn rim(face: &[P3]) -> Vec<P2> {
+    face.iter().map(|p| P2(p[0], p[1])).collect()
+}
+
 /// The surface a layer of a wall shows.
 fn wall_surface(m: &Model, l: &Layer) -> u32 {
     let finish = m.materials.get(&l.material).and_then(|v| v.building.as_ref()).map(|b| b.finish.as_str());
@@ -949,6 +954,21 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
         return vec![(s, layer)];
     }
     match s {
+        // What a wall's layers left of a slab's depth, in part: each layer what it still has there.
+        Solid::Slab { owner, color, tex, ref face, rise }
+            if let Some(Element::Floor(f)) = m.elements.get(owner)
+                && (rise - m.floor_depth(f)).abs() > 1e-6
+                && let Some(bottom) = Plane::of(face)
+                && let Some(pieces) =
+                    walls::slab_layers::layers_of_piece(m, f, &rim(face), bottom, Plane { z: bottom.z + rise, ..bottom }) =>
+        {
+            let piece = |walls::slab_layers::LayerPiece { layer: k, ring, bottom, top }| {
+                let l = &layers[k];
+                let rise = top.z - bottom.z;
+                (Solid::Slab { owner, color: colour(l, color), tex: over(surface(l), tex), face: bottom.lift(&ring), rise }, Some(k))
+            };
+            pieces.into_iter().map(piece).collect()
+        }
         Solid::Slab { owner, color, tex, face, rise } => {
             let mut out = Vec::new();
             let mut above = 0.0;
@@ -1015,6 +1035,18 @@ fn layers_of(m: &Model, s: Solid) -> Vec<(Solid, Option<usize>)> {
                     })
                 })
                 .collect()
+        }
+        // A sloped slab's piece whose faces aren't parallel, where a level wall stops in it.
+        Solid::Prism { owner, color, tex, ref ring, bottom, top, curve: None, part, vis }
+            if let Some(Element::Floor(f)) = m.elements.get(owner)
+                && f.upward_cuts.is_empty()
+                && let Some(pieces) = walls::slab_layers::layers_of_piece(m, f, ring, bottom, top) =>
+        {
+            let piece = |walls::slab_layers::LayerPiece { layer: k, ring, bottom, top }| {
+                let (color, tex) = (colour(&layers[k], color), over(surface(&layers[k]), tex));
+                (Solid::Prism { owner, color, tex, ring, bottom, top, curve: None, part, vis }, Some(k))
+            };
+            pieces.into_iter().map(piece).collect()
         }
         // A framed roof's piece, cut at its structure layer parallel to its slope ([`framed_roof`]): each layer the part of it
         // between the planes that layer lies between, found from the slab piece of the roof it lies over.

@@ -4348,6 +4348,47 @@ fn section_base_cancellable(
         // from the bottom, the variable one between; any other's in proportion to their thicknesses.
         let variable = m.variable_under(owner);
         d.owner = Some(owner);
+        // A floor's piece a wall's layers, a column or a beam left less than the whole depth of: each layer what it still has there.
+        let parted = match m.elements.get(owner) {
+            Some(Element::Floor(f)) if f.shape.is_empty() && f.upward_cuts.is_empty() => {
+                Some((m.floor_top(f), m.floor_depth(f), walls::slab_layers::depths(m, f)))
+            }
+            _ => None,
+        };
+        if let Some((top, depth, bands)) = &parted {
+            let surface = |along: f64| top.at(v.start + u * along);
+            let whole = |[a0, b0, b1, a1]: [P2; 4]| {
+                let on = |q: P2, z: f64| (q.1 - z).abs() < 1e-3;
+                on(a1, surface(a1.0)) && on(b1, surface(b1.0)) && on(a0, surface(a0.0) - depth) && on(b0, surface(b0.0) - depth)
+            };
+            if !rings.iter().all(|r| quad(r).is_some_and(whole)) {
+                let dir = P2(1.0, top.g.dot(u)).unit();
+                for &(k, from, to) in bands {
+                    let Some(layer) = layers.get(k) else { continue };
+                    let under = |depth: f64| move |along: f64| surface(along) - depth;
+                    let room = layer.thickness * d.view.scale;
+                    for part in band_parts(rings, from.map(under), to.map(under)) {
+                        cut_layer(&mut d, m, layer, &part, dir, room);
+                    }
+                    // A line between two layers, only where a piece goes on over it.
+                    let Some(from) = from else { continue };
+                    for r in rings {
+                        let over = geom::clip(r, |q| q.1 - (surface(q.0) - from));
+                        if over.len() < 3 || geom::area(&over).abs() <= 1e-3 || !r.iter().any(|q| q.1 < surface(q.0) - from - 1e-3) {
+                            continue;
+                        }
+                        let on = over.iter().filter(|q| (q.1 - (surface(q.0) - from)).abs() < 1e-6).map(|q| q.0);
+                        let (a, b) = on.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(s), b.max(s)));
+                        if b - a > 1e-6 {
+                            d.part(Part::Pattern);
+                            d.line(&[P2(a, surface(a) - from), P2(b, surface(b) - from)], Pen::PROJECTION, INK, false);
+                            d.part(Part::Cut);
+                        }
+                    }
+                }
+                continue;
+            }
+        }
         for r in rings {
             let Some([a0, b0, b1, a1]) = quad(r) else { continue };
             // Where each layer starts down from the top at each end.
@@ -5947,11 +5988,11 @@ pub(crate) fn plan_raw(
             let cover_pen = floor_cover_pen(m, id);
             let mut undersides = Vec::new();
             let no_fill = look.no_fill(id, false);
-            let shafts = slab_pieces(m, m.floor_slabs(f), &cut_by, no_fill && !hidden_lines, |piece, face| {
+            let shafts = slab_pieces(m, m.floor_slabs(f), &cut_by, no_fill && !hidden_lines, |piece, face, rise| {
                 if hidden_lines && let Some(s) = construction::Soffit::new(&piece, face) {
                     undersides.push(s);
                 }
-                if no_fill {
+                if no_fill || !walls::slab_layers::reaches_top(m, f, face, rise) {
                     return;
                 }
                 let replaced = override_patterns(&mut *d, m, std::slice::from_ref(&piece), false, (f.pattern_origin, f.pattern_angle));
@@ -7538,7 +7579,7 @@ fn slab_pieces(
     slabs: Vec<(Vec<[f64; 3]>, f64)>,
     cut_by: &[Vec<P2>],
     no_fill: bool,
-    mut draw: impl FnMut(Vec<P2>, &[[f64; 3]]),
+    mut draw: impl FnMut(Vec<P2>, &[[f64; 3]], f64),
 ) -> std::collections::BTreeSet<Id> {
     let mut cut = std::collections::BTreeSet::new();
     for (face, rise) in slabs {
@@ -7546,7 +7587,7 @@ fn slab_pieces(
         cut.extend(shafts);
         if !no_fill {
             for piece in less_holes(pieces, cut_by) {
-                draw(piece, &face);
+                draw(piece, &face, rise);
             }
         }
     }
@@ -7573,6 +7614,42 @@ fn slope_arrow(d: &mut Drawing, tail: P2, head: P2, slope: f64) {
     // Beside it, to its left on screen.
     let clear = font::width(&text, d.px(10.0)) / 2.0 * y.abs() + d.px(6.0) * x.abs() + d.px(4.0);
     d.text(&text, ((a.0 + b.0) / 2.0 + y * clear, (a.1 + b.1) / 2.0 - x * clear), d.px(10.0), INK);
+}
+
+/// What of `rings`, cut by a section, lies under the line `from` and over the line `to`. Pieces side by side that fill the band are
+/// one, so its pattern runs on and no seam shows between them.
+fn band_parts(rings: &[Vec<P2>], from: Option<impl Fn(f64) -> f64>, to: Option<impl Fn(f64) -> f64>) -> Vec<Vec<P2>> {
+    let mut parts = Vec::new();
+    for r in rings {
+        let mut part = r.clone();
+        if let Some(from) = &from {
+            part = geom::clip(&part, |q| from(q.0) - q.1);
+        }
+        if let Some(to) = &to {
+            part = geom::clip(&part, |q| q.1 - to(q.0));
+        }
+        if part.len() >= 3 && geom::area(&part).abs() > 1e-6 {
+            parts.push(part);
+        }
+    }
+    parts.sort_by(|a, b| {
+        let left = |r: &[P2]| r.iter().fold(f64::INFINITY, |x, q| x.min(q.0));
+        left(a).total_cmp(&left(b))
+    });
+    let mut out: Vec<Vec<P2>> = Vec::new();
+    for part in parts {
+        let joined = out.last().and_then(|last| {
+            let ([a0, b0, b1, a1], [c0, d0, d1, c1]) = (quad(last)?, quad(&part)?);
+            let near = |p: P2, q: P2| p.dist(q) < 1e-3;
+            let level = |p: P2, q: P2, r: P2| ((q.1 - p.1) * (r.0 - p.0) - (r.1 - p.1) * (q.0 - p.0)).abs() < 1e-3 * (r.0 - p.0).max(1.0);
+            (near(b0, c0) && near(b1, c1) && level(a0, b0, d0) && level(a1, b1, d1)).then(|| vec![a0, d0, d1, a1])
+        });
+        match (joined, out.last_mut()) {
+            (Some(joined), Some(last)) => *last = joined,
+            _ => out.push(part),
+        }
+    }
+    out
 }
 
 /// A shaft cut in plan: its outline, and the diagonals of its box across it.
@@ -8233,7 +8310,7 @@ fn ceiling(d: &mut Drawing, m: &Model, id: Id, c: &Ceiling, no_fill: bool) {
         .zip(bounds(&c.boundary))
         .filter(|(t, (lo, hi))| t.grid > 0.0 && (hi.0 - lo.0).max(hi.1 - lo.1) / t.grid <= 2000.0);
     let mut pieces = Vec::new();
-    let shafts = slab_pieces(m, slabs, &cut_by, no_fill, |piece, _| {
+    let shafts = slab_pieces(m, slabs, &cut_by, no_fill, |piece, _, _| {
         let replaced = override_patterns(d, m, std::slice::from_ref(&piece), false, (P2(0.0, 0.0), 0.0));
         if !replaced && let Some(x) = material {
             material_surface(d, m, x, &piece, INK, (P2(0.0, 0.0), 0.0));

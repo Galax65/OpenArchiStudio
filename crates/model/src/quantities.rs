@@ -302,6 +302,12 @@ fn floor_take(m: &Model, ix: &Index, id: Id, f: &Floor) -> Take {
         .flat_map(|(ring, under, _)| ring.iter().map(move |q| under.at(*q)))
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(z), h.max(z)));
     let carrying: Vec<&Member> = ix.columns.iter().chain(&ix.beams).filter(|s| s.span.1 >= low - TOL && s.span.0 < high - TOL).collect();
+    // A piece over a wall, a beam or a column that ends inside the slab rests on it, and has no forms.
+    let base = m.floor_top(f).z - m.floor_depth(f);
+    let prisms: Vec<_> = prisms
+        .into_iter()
+        .filter(|(_, under, _)| !f.shape.is_empty() || !f.upward_cuts.is_empty() || (under.z - base).abs() < TOL)
+        .collect();
     let formwork_m2 = (soffit(m, &prisms, &carrying) + edges(m, f, &carrying)) / 1e6;
     Take { volume_m3, formwork_m2, ..Take::default() }
 }

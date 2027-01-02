@@ -558,7 +558,16 @@ pub fn eval(m: &Model, t: &Takeoff) -> Result<Eval, String> {
         // A bent layer holds more on the outside of its bend than on the inside.
         let bent = if let Element::Shell(s) = e { s.layer_volumes(m, layers.len()) } else { Vec::new() };
         let body = if cat == "wall" { crate::surround::body(m, *id) } else { None };
+        // At a junction each layer of a wall and a slab gives up its own part.
+        let met = if body.is_none() && layers.len() > 1 && matches!(cat, "wall" | "floor") {
+            m.quantities(*id).and_then(|q| crate::walls::slab_layers::volumes(m, *id, layers, q.volume))
+        } else {
+            None
+        };
         let ordinary = layers.iter().enumerate().map(|(k, layer)| {
+            if let Some(v) = met.as_ref().and_then(|v| v.get(k)).filter(|_| layer.thickness > 0.) {
+                return (layer, v / layer.thickness / 1e6, v / 1e9);
+            }
             let volume = bent.get(k).map_or(area_m2 * (layer.thickness / 1000.0), |v| v / 1e9);
             (layer, area_m2, volume)
         });

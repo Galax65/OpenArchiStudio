@@ -51,7 +51,7 @@ prints with it, and exports as .csv or .xlsx as any schedule does.
 | Rule | What it does |
 |---|---|
 | Area | `Model::areas(e).net`: a wall's one face, a floor's, ceiling's or roof's surface by its slope. Never `plan`, and never less the openings again: the net area already has them out (TZ-031) |
-| Layers | each layer of the element's type: its `volume = area × thickness`, and a sheet keeps its area. A type with the same layer twice counts it twice, as two skins of OSB do |
+| Layers | each layer of the element's type: its `volume = area × thickness`, and a sheet keeps its area. A type with the same layer twice counts it twice, as two skins of OSB do. Where a wall and a slab [meet](materials.md#where-a-slab-meets-a-wall), each layer's volume is less what it gave up there, and its area is that volume over its thickness |
 | Grouping | `by: material` sums the project by material; `by: layer` by material, thickness and function; `by: type` by each construction type's layers |
 | Mass | a material's `density` (kg/m³) weighs a layer by its volume; a sheet's `mass_per_m2` (kg/m²) weighs it by its area. A material with neither has no mass (null), and the reply says so |
 | Waste | `waste` percent is added to every row's `total`: the measure it is bought in, m² for a sheet and m³ for anything else |

@@ -184,10 +184,18 @@ pub fn ours(m: &Model) -> Vec<Row> {
             }
             Element::Floor(f) => {
                 let thickness = m.types.floor.get(&f.type_name).map_or(0.0, |t| t.thickness);
-                let area: f64 =
-                    m.floor_slabs(f).iter().flat_map(|(face, rise)| m.less_shafts(face, *rise).0).map(|r| geom::area(&r).abs()).sum();
+                let depth = m.floor_depth(f);
+                let (mut area, mut volume) = (0.0, 0.0);
+                for (face, rise) in m.floor_slabs(f) {
+                    let plan: f64 = m.less_shafts(&face, rise).0.iter().map(|r| geom::area(r).abs()).sum();
+                    // Of a stack a wall's layers part the slab into, the top one is its surface.
+                    if crate::walls::slab_layers::reaches_top(m, f, &face, rise) {
+                        area += plan;
+                    }
+                    volume += plan * if f.shape.is_empty() && depth > 0.0 { thickness * (rise / depth) } else { thickness };
+                }
                 rows.push(Row::new("floor", id, "area_m2", area / 1e6));
-                rows.push(Row::new("floor", id, "volume_m3", area * thickness / 1e9));
+                rows.push(Row::new("floor", id, "volume_m3", volume / 1e9));
             }
             _ => {}
         }

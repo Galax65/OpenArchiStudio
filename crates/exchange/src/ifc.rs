@@ -2170,7 +2170,9 @@ pub fn export_with(m: &Model, reference_rooms: bool, at: Origin, schema: Schema)
                         let brep = w.polyhedron(solid, m.elevation(f.level));
                         w.solid(&[brep], &[])
                     } else {
-                        let faces: Vec<Vec<P3>> = m.floor_slabs(f).into_iter().map(|(face, _)| face).collect();
+                        // Whole, as a level one's body is: what it gives up to a wall's layers is off its net volume.
+                        let under = |(ring, top): (Vec<P2>, walls::Plane)| walls::Plane { z: top.z - depth, ..top }.lift(&ring);
+                        let faces: Vec<Vec<P3>> = m.floor_faces(f).into_iter().map(under).collect();
                         w.breps(&faces, m.elevation(f.level), depth)
                     }
                 });

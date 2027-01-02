@@ -71,6 +71,7 @@ mod sample_tower_tests;
 mod scope_box_tests;
 mod shell_tests;
 mod shell_tool_tests;
+mod slab_junction_tests;
 mod snap_tests;
 mod solid_operation_tests;
 mod spot_coordinate_tests;

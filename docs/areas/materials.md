@@ -66,6 +66,25 @@ stretches between the bases, tops, doors and windows of the walls it meets, and 
 over a low partition the layers it runs through are whole again. A section draws no outline between such walls, only the lines of their
 layers. In the 3D view a hidden wall still shapes the layers of its neighbours, as it does their ends; plans and sections leave it out.
 
+### Where a slab meets a wall
+
+Each layer of the slab meets each layer of the wall (`walls/slab_layers.rs` in the model crate): the building material of higher
+priority keeps the place, and the slab's at a tie. A concrete slab goes through a wall's blocks and its insulation, while the blocks
+stand on it and stop the screed and the floor finish. A layer with a plain surface for material neither cuts nor is cut, and a type of
+one layer is the same rule with one layer.
+
+Nothing stops at a core or at an insulation by itself. To keep the insulation running past the slab's edge, draw the slab to the
+inner side of the insulation, or give the insulation the higher priority.
+
+The elements' own solids are cut, so plans, sections, the 3D view and volumes have the same junction. IFC exports the bodies whole
+and the volumes of the junction (`NetVolume`). A schedule of materials and
+a takeoff give each layer what it has left ([quantities](quantities.md)). The junction is worked out from the model each time and
+nothing of it is stored.
+
+As they were: a shaped slab, one with upward cuts or with a wall among its solid cuts; a slanted wall of several layers; a wall that
+allows no joins; elements whose layers of the model view don't join. A beam cuts a slab of one layer only. A wall with
+[opening surrounds](opening-surrounds.md) has the takeoff of its layers from the surround's own pieces, without the junction.
+
 ## Patterns
 
 A material's surface and its cut each show a **foreground** over a **background** (`Material::surface`, `cut`, `surface_pattern`,

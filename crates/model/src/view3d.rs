@@ -1437,7 +1437,9 @@ fn framed_floor(m: &Model, id: Id, body: Vec<Solid>) -> Vec<Solid> {
             Solid::Slab { owner, color, tex, face, rise } => {
                 let ring: Vec<P2> = face.iter().map(|p| P2(p[0], p[1])).collect();
                 let bottom = face.first().map_or(lo, |p| p[2]);
-                for (z0, z1, vis) in [(bottom, lo, 0), (lo, hi, FRAMED | FLOOR), (hi, bottom + rise, 0)] {
+                let top = bottom + rise;
+                // A wall's layers may have left only some of the slab's depth here.
+                for (z0, z1, vis) in [(bottom, lo.min(top), 0), (lo.max(bottom), hi.min(top), FRAMED | FLOOR), (hi.max(bottom), top, 0)] {
                     if z1 - z0 > 1e-6 {
                         let (bottom, top) = (Plane::flat(z0), Plane::flat(z1));
                         out.push(Solid::Prism { owner, color, tex, ring: ring.clone(), bottom, top, curve: None, part: 0, vis });
