@@ -61,7 +61,7 @@ impl Book {
             let Some(set) = selected.and_then(|id| self.sets.get(&id)) else { continue };
             let mut matching = set.libraries.iter().filter(|l| l.guid.eq_ignore_ascii_case(&binding.library));
             let Some(library) = matching.next() else { continue };
-            if matching.next().is_some() {
+            if matching.next().is_some() || !library.revision.is_empty() && !library.revision.eq_ignore_ascii_case(&binding.revision) {
                 continue;
             }
             let mut fields = library.fields.iter().filter(|f| f.name.eq_ignore_ascii_case(&binding.field));
@@ -79,7 +79,7 @@ impl Book {
                 _ => None,
             };
             if let Some(value) = number.filter(|x| x.is_finite()) {
-                seeds.insert(name.clone(), Val::Number(value));
+                seeds.insert(name.clone(), Val::Number(if binding.availability { 1. } else { value }));
             }
         }
         seeds
@@ -449,7 +449,11 @@ fn library_globals_change_a_saved_view_without_changing_the_placement_or_its_cac
     let inputs = m.component_values(&plain).unwrap();
     let plain_key = m.shape_key(&plain);
     let body = crate::component_geometry::Built::body(&plain, &m, &plain_key).unwrap();
-    for (id, expected) in [(visible, (1, 1)), (hidden, (0, 0)), (visible, (1, 1))] {
+    // A view where the library panel was never saved uses the definition's
+    // own defaults, even immediately after a view that overrides them.
+    let defaults = Guid::from_u128(3);
+    m.model_options.sets.insert(defaults, Combination { name: "Defaults".into(), ..Combination::default() });
+    for (id, expected) in [(visible, (1, 1)), (defaults, (1, 1)), (hidden, (0, 0)), (defaults, (1, 1)), (visible, (1, 1))] {
         let saved = m.with_model_options(Some(id));
         assert_eq!(view(&saved), expected);
         assert!(Arc::ptr_eq(&inputs, &saved.component_values(&plain).unwrap()));

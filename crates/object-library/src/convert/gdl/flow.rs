@@ -1812,15 +1812,15 @@ impl Context<'_> {
         if self.dialog || !condition.to_ascii_lowercase().contains(MODE) || !otherwise.iter().any(|(_, code)| asks(code)) {
             return Ok(false);
         }
-        if self.catalog.model_options.contains_key(role) {
-            for (_, code) in otherwise {
-                if let Some((_, rhs)) = code.split_once('=')
-                    && let Ok(Some([part, option, _])) = Self::global_query(rhs)
-                    && let [Some(part), Some(option)] = [part, option].map(|s| expr::rhs(b, s).and_then(|v| string(&v)).ok())
-                    && let Some((_, true)) = self.view_option(role, &part, &option)
-                {
-                    return Ok(false);
-                }
+        // A loaded panel also answers from its own defaults. A saved
+        // panel may need the normal branch even when this view lacks it.
+        for (_, code) in otherwise {
+            if let Some((_, rhs)) = code.split_once('=')
+                && let Ok(Some([part, option, _])) = Self::global_query(rhs)
+                && let [Some(part), Some(option)] = [part, option].map(|s| expr::rhs(b, s).and_then(|v| string(&v)).ok())
+                && self.view_option(role, &part, &option).is_some()
+            {
+                return Ok(false);
             }
         }
         b.vars.insert(MODE.into(), "1".into());

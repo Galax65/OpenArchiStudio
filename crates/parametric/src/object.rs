@@ -2211,8 +2211,14 @@ pub struct PlanSnap {
 pub struct ViewBinding {
     pub plan: bool,
     pub library: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub revision: String,
     pub field: String,
     pub kind: String,
+    /// An unloaded panel can be present in one saved view and absent
+    /// from another. Keep the query's success flag separate from zero.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub availability: bool,
 }
 
 /// A library object shared by its placements. Variants store overrides of the
@@ -3354,6 +3360,7 @@ impl ObjectDefinition {
         for (name, binding) in &self.view_bindings {
             if binding.library.is_empty()
                 || binding.library.encode_utf16().count() > 512
+                || binding.revision.encode_utf16().count() > 512
                 || binding.field.is_empty()
                 || binding.field.len() > 96
                 || !matches!(binding.kind.as_str(), "integer" | "number" | "yesno" | "angle" | "length")
@@ -3362,6 +3369,7 @@ impl ObjectDefinition {
                         && p.kind == Kind::Number
                         && !p.instance
                         && p.input.is_none()
+                        && (!binding.availability || p.formula.as_deref() == Some("0"))
                         && p.formula.as_deref().is_some_and(|s| s.parse::<f64>().is_ok_and(f64::is_finite))
                 })
             {

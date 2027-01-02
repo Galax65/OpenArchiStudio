@@ -214,6 +214,9 @@ pub struct Catalog<'a> {
     model_options: BTreeMap<&'static str, BTreeMap<String, placed::ModelOptions>>,
     #[cfg(feature = "archicad")]
     #[serde(skip)]
+    model_fields: placed::ModelFields,
+    #[cfg(feature = "archicad")]
+    #[serde(skip)]
     picture_sources: BTreeSet<PathBuf>,
     #[cfg(feature = "archicad")]
     #[serde(skip)]

@@ -426,9 +426,12 @@ mod tests {
         let id = Guid::seeded(10, 43).as_u128();
         let source = Guid::seeded(10, 44).to_string();
         let row = json!({"whole":true,"definition":{"name":"Screen","category":"generic",
-            "parameters":[{"name":"ShowPanel","kind":"number","formula":"0"}],
-            "view_bindings":{"ShowPanel":{"library":"furniture","field":"display","kind":"yesno","plan":false}},
-            "forms":[{"profile":[[0,0],[420,0],[420,40],[0,40]],"from":0,"to":860,"visible":"ShowPanel"}]}});
+            "parameters":[{"name":"ShowPanel","kind":"number","formula":"0"},{"name":"HasPanel","kind":"number","formula":"0"}],
+            "view_bindings":{
+                "ShowPanel":{"library":"furniture","revision":"r1","field":"display","kind":"yesno","plan":false},
+                "HasPanel":{"library":"furniture","revision":"r1","field":"display","kind":"yesno","plan":false,"availability":true}
+            },
+            "forms":[{"profile":[[0,0],[420,0],[420,40],[0,40]],"from":0,"to":860,"visible":"if(HasPanel,ShowPanel,1)"}]}});
         let found = BTreeMap::from([((source.clone(), "revision".into()), vec![(row, BTreeMap::from([(id, BTreeMap::new())]))])]);
         let mut library = LibraryObjects::new(found, |_| None, &session.model.model_options);
         let stand = Stand { at: [100., 200.], angle: 0., mirrored: false, size: [420., 40., 860.], bounds: Some([100., 520., 200., 240.]) };
@@ -452,6 +455,22 @@ mod tests {
         assert_eq!(count(&reopened), 1);
         assert_eq!(count(&reopened.with_model_options(Some(off))), 0);
         assert_eq!(count(&reopened.with_model_options(Some(on))), 1);
+        let mut book = reopened.model_options.clone();
+        book.model = Some(off);
+        session.execute("model_options", &json!({"catalogue":book})).unwrap();
+        assert_eq!(count(&session.model), 0);
+        session.execute("undo", &json!({})).unwrap();
+        assert_eq!(count(&session.model), 1);
+        session.execute("redo", &json!({})).unwrap();
+        assert_eq!(count(&session.model), 0);
+        let (again, _) = Model::read(&session.model.to_json().unwrap()).unwrap();
+        assert_eq!(count(&again), 0);
+        book.sets.get_mut(&off).unwrap().libraries[0].revision = "r2".into();
+        session.execute("model_options", &json!({"catalogue":book})).unwrap();
+        assert_eq!(count(&session.model), 1);
+        book.sets.get_mut(&off).unwrap().libraries.clear();
+        session.execute("model_options", &json!({"catalogue":book})).unwrap();
+        assert_eq!(count(&session.model), 1);
         let definition = &reopened.objects["Screen"];
         let mut data = serde_json::to_value(definition).unwrap();
         data["name"] = json!("Screen");
@@ -459,6 +478,13 @@ mod tests {
         let mut other = Session::new();
         other.execute("object", &json!({"definition":oas})).unwrap();
         assert_eq!(other.model.objects["Screen"].view_bindings, definition.view_bindings);
+        let mut bulk = Session::new();
+        bulk.execute("object_load", &json!({"objects":[oas]})).unwrap();
+        assert_eq!(bulk.model.objects["Screen"].view_bindings, definition.view_bindings);
+        bulk.execute("undo", &json!({})).unwrap();
+        assert!(!bulk.model.objects.contains_key("Screen"));
+        bulk.execute("redo", &json!({})).unwrap();
+        assert_eq!(bulk.model.objects["Screen"].view_bindings, definition.view_bindings);
     }
 
     #[test]

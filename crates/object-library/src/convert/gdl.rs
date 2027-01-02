@@ -600,6 +600,16 @@ impl Reviews {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewSource {
+    Active,
+    // Use the loaded library's default now, but keep a link for other views.
+    OtherView,
+    Library,
+    // No installed part. Only views that store this field can answer.
+    Saved(bool),
+}
+
 struct Context<'a> {
     catalog: &'a Catalog<'a>,
     issues: &'a mut Vec<String>,
@@ -1531,46 +1541,84 @@ impl Context<'_> {
         Ok(arguments(args)?.try_into().ok())
     }
 
-    /// The script still has to resolve the library object and its parameter.
-    /// Each working view overrides matching scalar values in its own role
-    /// only, including calls made from the master and nested macros.
-    fn view_option(&self, role: &str, part: &str, option: &str) -> Option<(Binding, bool)> {
-        let (index, scripts) = self.part(part, None).ok()?;
+    /// A loaded part supplies its own defaults. An unloaded one is available
+    /// only while its table belongs to the selected view.
+    fn view_option(&self, role: &str, part: &str, option: &str) -> Option<(Binding, ViewSource)> {
         let key = option.to_ascii_lowercase();
-        let data = if !self.dialog && matches!(role, "3DSC" | "2DSC") {
-            self.catalog.entries.get(index).and_then(|e| e.part.as_ref()).and_then(|p| {
-                self.catalog.model_options.get(role)?.get(&p.guid).filter(|v| v.revision.is_empty() || v.revision == p.revision)
-            })
-        } else {
-            None
+        let working = !self.dialog && matches!(role, "3DSC" | "2DSC");
+        let active = |guid: &str, revision: &str| {
+            self.catalog
+                .model_options
+                .get(role)?
+                .get(&guid.to_ascii_lowercase())
+                .filter(|v| v.revision.is_empty() || v.revision.eq_ignore_ascii_case(revision))
         };
+        let number = |kind: &str, value: f64| Binding::Number(if kind == "length" { value / 1000. } else { value }.to_string());
+        let Ok((index, scripts)) = self.part(part, None) else {
+            if !working {
+                return None;
+            }
+            let (guid, kind, revision) = self.catalog.model_fields.saved(part, &key)?;
+            let data = active(guid, revision);
+            if kind == "text" {
+                return Some((Binding::Text(data?.text.get(&key)?.clone()), ViewSource::Saved(true)));
+            }
+            let field = data.and_then(|v| v.fields.get(&key)).filter(|&&(ty, _)| ty == kind);
+            // Without a table the call leaves the output untouched. The
+            // placeholder is only used to build a guarded numeric input.
+            return Some((number(kind, field.map_or(0., |&(_, value)| value)), ViewSource::Saved(field.is_some())));
+        };
+        let identity = self.catalog.entries.get(index).and_then(|e| e.part.as_ref()).filter(|_| working);
+        let data = identity.and_then(|p| active(&p.guid, &p.revision));
         if let Some(&(kind, default)) = scripts.fields.get(&key) {
             let field = data.and_then(|v| v.fields.get(&key)).filter(|&&(ty, _)| ty == kind);
-            let x = field.map_or(default, |&(_, value)| value);
-            return Some((Binding::Number(if kind == "length" { x / 1000. } else { x }.to_string()), field.is_some()));
+            let source = if field.is_some() {
+                ViewSource::Active
+            } else if identity.is_some_and(|p| self.catalog.model_fields.contains(p, &key, kind)) {
+                ViewSource::OtherView
+            } else {
+                ViewSource::Library
+            };
+            return Some((number(kind, field.map_or(default, |&(_, value)| value)), source));
         }
         let default = scripts.constants.get(&format!("string:{key}"))?;
         let text = data.and_then(|v| v.text.get(&key));
-        Some((Binding::Text(text.unwrap_or(default).clone()), text.is_some()))
+        let source = if text.is_some() { ViewSource::Active } else { ViewSource::Library };
+        Some((Binding::Text(text.unwrap_or(default).clone()), source))
     }
 
     /// One immutable source of view-dependent numbers per role, library
     /// identity and field. A placement must never own a display setting.
-    fn display_parameter(&self, b: &mut Builder, role: &str, part: &str, option: &str) -> Result<Binding> {
-        let (index, scripts) = self.part(part, None)?;
-        let identity = self.catalog.entries.get(index).and_then(|e| e.part.as_ref()).ok_or("missing view library identity")?;
-        let key = option.to_ascii_lowercase();
-        let &(kind, fallback) = scripts.fields.get(&key).ok_or("missing numeric view field")?;
-        let setting = json!({"plan":role == "2DSC", "library":identity.guid, "field":key, "kind":kind});
+    fn display_parameter(b: &mut Builder, setting: Value, fallback: f64) -> Result<String> {
         let bindings = b.data.get("view_bindings").and_then(Value::as_object);
         if let Some((name, _)) = bindings.and_then(|rows| rows.iter().find(|(_, value)| **value == setting)) {
-            return Ok(Binding::Number(name.clone()));
+            return Ok(name.clone());
         }
         let name = format!("ViewSetting_{}", bindings.map_or(0, |rows| rows.len()) + 1);
-        let fallback = if kind == "length" { fallback / 1000. } else { fallback };
         b.push("parameters", json!({"name":name, "kind":"number", "formula":fallback.to_string()}))?;
         b.data["view_bindings"][&name] = setting;
-        Ok(Binding::Number(name))
+        Ok(name)
+    }
+
+    fn bind_option(&self, b: &mut Builder, role: &str, part: &str, option: &str, output: &str, saved: bool) -> Result<(Binding, String)> {
+        let key = option.to_ascii_lowercase();
+        let plan = role == "2DSC";
+        if saved {
+            let (guid, kind, revision) = self.catalog.model_fields.saved(part, &key).ok_or("missing saved view field")?;
+            let mut setting = json!({"plan":plan, "library":guid, "revision":revision, "field":key, "kind":kind});
+            let value = Self::display_parameter(b, setting.clone(), 0.)?;
+            setting["availability"] = json!(true);
+            let success = Self::display_parameter(b, setting, 0.)?;
+            let previous = b.vars.get(output).map_or("0", String::as_str);
+            let result = b.shared.keep(format!("if({success},{value},{previous})"))?;
+            return Ok((Binding::Number(result), success));
+        }
+        let (index, scripts) = self.part(part, None)?;
+        let identity = self.catalog.entries.get(index).and_then(|e| e.part.as_ref()).ok_or("missing view library identity")?;
+        let &(kind, fallback) = scripts.fields.get(&key).ok_or("missing numeric view field")?;
+        let setting = json!({"plan":plan, "library":identity.guid, "revision":identity.revision, "field":key, "kind":kind});
+        let fallback = if kind == "length" { fallback / 1000. } else { fallback };
+        Ok((Binding::Number(Self::display_parameter(b, setting, fallback)?), "1".into()))
     }
 
     fn call(&mut self, b: &mut Builder, scope: &mut flow::Scope<'_>, origin: Frame, args: &str) -> Result<()> {
@@ -2752,22 +2800,32 @@ impl Context<'_> {
             if let Some([part, option, output]) = Self::global_query(trimmed)? {
                 let names = [part, option].map(|name| expr::rhs(b, name).and_then(|name| string(&name)).ok());
                 if let [Some(part), Some(option)] = names
-                    && let Some((value, from_model)) = self.view_option(scope.role, &part, &option)
+                    && let Some((value, source)) = self.view_option(scope.role, &part, &option)
                 {
-                    if from_model {
+                    if !self.dialog && matches!(scope.role, "3DSC" | "2DSC") {
                         self.model_option_used[usize::from(scope.role == "2DSC")] = true;
-                    } else {
+                    }
+                    if matches!(source, ViewSource::Library | ViewSource::OtherView) {
                         self.warn("view options read as their library has them");
                     }
-                    let value = if from_model && matches!(value, Binding::Number(_)) {
-                        b.asks_view_settings = true;
-                        if b.bind_view_settings { self.display_parameter(b, scope.role, &part, &option)? } else { value }
-                    } else {
-                        value
-                    };
                     let output = expr::key(b, output)?;
+                    let (value, success) = if source != ViewSource::Library && matches!(value, Binding::Number(_)) {
+                        b.asks_view_settings = true;
+                        if b.bind_view_settings {
+                            self.bind_option(b, scope.role, &part, &option, &output, matches!(source, ViewSource::Saved(_)))?
+                        } else if source == ViewSource::Saved(false) {
+                            return Binding::Number("0".into()).set(&mut b.vars, key);
+                        } else {
+                            (value, "1".into())
+                        }
+                    } else {
+                        if matches!(source, ViewSource::Active | ViewSource::Saved(true)) {
+                            self.warn("text view option fixed at import for this object");
+                        }
+                        (value, "1".into())
+                    };
                     value.set(&mut b.vars, output)?;
-                    return Binding::Number("1".into()).set(&mut b.vars, key);
+                    return Binding::Number(success).set(&mut b.vars, key);
                 }
                 // No view-option object is loaded. Honor the source's own
                 // failure branch, leaving its output parameter untouched.
@@ -3574,17 +3632,17 @@ mod tests {
             let mut b = Builder::new();
             ctx.run(&mut b, &caller, &source, role, Frame::default()).unwrap();
             assert_eq!(number(&expr::rhs(&b, "width_used").unwrap()), Ok(width));
-            assert!(matches!(ctx.view_option(role, "Display", "visible"), Some((Binding::Number(v), true)) if v == "1"));
-            assert!(matches!(ctx.view_option(role, "Display", "caption"), Some((Binding::Text(v), true)) if v == "X"));
+            assert!(matches!(ctx.view_option(role, "Display", "visible"), Some((Binding::Number(v), ViewSource::Active)) if v == "1"));
+            assert!(matches!(ctx.view_option(role, "Display", "caption"), Some((Binding::Text(v), ViewSource::Active)) if v == "X"));
         }
         for role in ["UISC", "VLSC"] {
-            assert!(matches!(ctx.view_option(role, "Display", "span"), Some((Binding::Number(v), false)) if v == "0.25"));
+            assert!(matches!(ctx.view_option(role, "Display", "span"), Some((Binding::Number(v), ViewSource::Library)) if v == "0.25"));
         }
         ctx.dialog = true;
-        assert!(matches!(ctx.view_option("3DSC", "Display", "caption"), Some((Binding::Text(v), false)) if v == "default"));
+        assert!(matches!(ctx.view_option("3DSC", "Display", "caption"), Some((Binding::Text(v), ViewSource::Library)) if v == "default"));
         catalog.entries[0].part.as_mut().unwrap().revision = "other".into();
         let ctx = Context::new(&catalog, &loaded, &mut issues);
-        assert!(matches!(ctx.view_option("3DSC", "Display", "visible"), Some((Binding::Number(v), false)) if v == "0"));
+        assert!(matches!(ctx.view_option("3DSC", "Display", "visible"), Some((Binding::Number(v), ViewSource::Library)) if v == "0"));
     }
 
     #[test]
@@ -3633,6 +3691,143 @@ mod tests {
             let list = if value["plan"] == true { "symbols" } else { "forms" };
             assert!(definition[list][0]["visible"].as_str().unwrap().contains(name), "{definition}");
         }
+    }
+
+    #[test]
+    fn library_globals_in_other_views_bind_only_matching_scalars_and_keep_loaded_defaults() {
+        use openarchistudio_oas::model_options::{Field, Library};
+        let mut defaults = source::Scripts::default();
+        defaults.scalar("draw", "yesno", 1.).unwrap();
+        defaults.scalar("label", "yesno", 1.).unwrap();
+        defaults.scalar("trim", "yesno", 1.).unwrap();
+        let loaded = Loaded::default();
+        loaded.macros.borrow_mut().insert(("display".into(), String::new(), String::new()), (0, std::rc::Rc::new(defaults)));
+        let object = Part { guid: "screen".into(), revision: "v2".into(), ..Part::default() };
+        let mut catalog = Catalog { entries: vec![Entry { part: Some(object), ..Entry::default() }], ..Catalog::default() };
+        let mut panel = Library {
+            guid: "another".into(),
+            revision: "v2".into(),
+            fields: vec![
+                Field { name: "Draw".into(), kind: "yesno".into(), values: vec![json!(false)], ..Field::default() },
+                Field { name: "Label".into(), kind: "integer".into(), values: vec![json!(0)], ..Field::default() },
+                Field { name: "Trim".into(), kind: "yesno".into(), rows: 1, values: vec![json!(false)], ..Field::default() },
+            ],
+            ..Library::default()
+        };
+        let part = catalog.entries[0].part.as_ref().unwrap();
+        catalog.model_fields.include(&panel);
+        assert!(!catalog.model_fields.contains(part, "draw", "yesno"));
+        panel.guid = "Screen".into();
+        catalog.model_fields.include(&panel);
+        assert!(!catalog.model_fields.contains(&Part { guid: "screen".into(), revision: "v1".into(), ..Part::default() }, "draw", "yesno"));
+        let mut issues = Vec::new();
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        for (role, key) in [("2DSC", "trim"), ("3DSC", "label"), ("VLSC", "draw"), ("UISC", "draw")] {
+            assert!(matches!(ctx.view_option(role, "Display", key), Some((Binding::Number(v), ViewSource::Library)) if v == "1"));
+        }
+        let caller = Entry { path: "Frame.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("1DSC".into(), "ok = libraryglobal('Display', 'Draw', show_it)".into());
+        let mut b = Builder::new();
+        b.data["name"] = json!("Frame");
+        b.bind_view_settings = true;
+        for (role, body) in [("3DSC", "block 1,1,1"), ("2DSC", "line2 0,0,1,1")] {
+            assert!(matches!(ctx.view_option(role, "Display", "Draw"), Some((Binding::Number(v), ViewSource::OtherView)) if v == "1"));
+            scripts.by_role.insert(role.into(), format!("if show_it then\n{body}\nendif"));
+            ctx.run(&mut b, &caller, &scripts, role, Frame::default()).unwrap();
+        }
+        assert!(b.asks_view_settings);
+        let mut def = b.finish().unwrap();
+        let _ = geometry_inputs(&mut def, "0");
+        let bindings = def["view_bindings"].as_object().unwrap();
+        assert_eq!(bindings.len(), 2);
+        for (name, binding) in bindings {
+            assert_eq!(binding["library"], "screen");
+            assert_eq!(binding["field"], "draw");
+            let list = if binding["plan"] == true { "symbols" } else { "forms" };
+            assert!(def[list][0]["visible"].as_str().unwrap().contains(name));
+            let field = def["parameters"].as_array().unwrap().iter().find(|f| f["name"].as_str() == Some(name.as_str())).unwrap();
+            assert_eq!(field["formula"], "1");
+        }
+    }
+
+    #[test]
+    fn library_globals_in_other_views_do_not_turn_working_views_into_dialog_previews() {
+        use openarchistudio_oas::model_options::{Field, Library};
+        let mut defaults = source::Scripts::default();
+        defaults.scalar("extent", "length", 250.).unwrap();
+        let loaded = Loaded::default();
+        loaded.macros.borrow_mut().insert(("display".into(), String::new(), String::new()), (0, std::rc::Rc::new(defaults)));
+        let object = Part { guid: "screen".into(), ..Part::default() };
+        let mut catalog = Catalog { entries: vec![Entry { part: Some(object), ..Entry::default() }], ..Catalog::default() };
+        catalog.model_fields.include(&Library {
+            guid: "screen".into(),
+            fields: vec![Field { name: "Extent".into(), kind: "length".into(), values: vec![json!(900)], ..Field::default() }],
+            ..Library::default()
+        });
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert(
+            "1DSC".into(),
+            "if glob_preview_mode = 1 then\ndepth_used = 8\nelse\nok = libraryglobal('Display', 'Extent', depth_used)\nendif".into(),
+        );
+        let caller = Entry { path: "Frame.gsm".into(), part: Some(Part::default()), ..Entry::default() };
+        for role in ["2DSC", "3DSC"] {
+            for dialog in [false, true] {
+                let mut issues = Vec::new();
+                let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+                let mut b = Builder::new();
+                ctx.dialog = dialog;
+                ctx.run(&mut b, &caller, &scripts, role, Frame::default()).unwrap();
+                assert_eq!(number(&expr::rhs(&b, "depth_used").unwrap()), Ok(if dialog { 8. } else { 0.25 }));
+                assert_eq!(b.asks_view_settings, !dialog);
+                assert_eq!(ctx.model_option_used[usize::from(role == "2DSC")], !dialog);
+            }
+        }
+    }
+
+    #[test]
+    fn library_globals_unloaded_panel_keeps_the_output_when_its_table_is_absent() {
+        use openarchistudio_oas::model_options::{Field, Library};
+        let mut catalog = Catalog::default();
+        let mut panel = Library {
+            name: "Shading".into(),
+            guid: "brise".into(),
+            fields: vec![Field { name: "Gap".into(), kind: "length".into(), values: vec![json!(125)], ..Default::default() }],
+            ..Default::default()
+        };
+        catalog.model_fields.include(&panel);
+        let model = crate::placed::ModelOptions {
+            revision: String::new(),
+            fields: BTreeMap::from([("gap".into(), ("length", 125.))]),
+            text: BTreeMap::new(),
+        };
+        catalog.model_options.entry("3DSC").or_default().insert("brise".into(), model);
+        let loaded = Loaded::default();
+        let caller = Entry { path: "Shield.gsm".into(), part: Some(Part::default()), ..Default::default() };
+        let mut scripts = source::Scripts::default();
+        scripts.by_role.insert("1DSC".into(), "span = 0.4\nok = libraryglobal('shading', 'Gap', span)".into());
+        let mut issues = Vec::new();
+        let mut ctx = Context::new(&catalog, &loaded, &mut issues);
+        for (role, expected, success) in [("2DSC", 0.4, 0.), ("3DSC", 0.125, 1.)] {
+            let mut b = Builder::new();
+            ctx.run(&mut b, &caller, &scripts, role, Frame::default()).unwrap();
+            assert_eq!(number(&expr::rhs(&b, "span").unwrap()), Ok(expected));
+            assert_eq!(number(&expr::rhs(&b, "ok").unwrap()), Ok(success));
+            assert!(b.asks_view_settings);
+            let mut live = Builder::new();
+            live.bind_view_settings = true;
+            ctx.run(&mut live, &caller, &scripts, role, Frame::default()).unwrap();
+            let flag = expr::rhs(&live, "ok").unwrap();
+            let binding = &live.data["view_bindings"][&flag];
+            assert_eq!(binding["availability"], true);
+            assert_eq!(binding["plan"], role == "2DSC");
+            assert_eq!(binding["library"], "brise");
+            assert_eq!(live.data["view_bindings"].as_object().unwrap().len(), 2);
+        }
+        assert!(ctx.view_option("VLSC", "shading", "gap").is_none());
+        panel.guid = "unrelated".into();
+        catalog.model_fields.include(&panel);
+        assert!(catalog.model_fields.saved("Shading", "gap").is_none());
     }
 
     #[test]

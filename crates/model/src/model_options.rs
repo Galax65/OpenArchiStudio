@@ -216,32 +216,42 @@ pub struct Usage {
     pub plan: bool,
 }
 
+type FieldKey = (String, String, String, String);
+
 /// Indexed once for the settings dialog. A library may supply the same
 /// panel in many combinations. Its readers are independent of their values.
 #[derive(Default)]
-pub struct Uses(BTreeMap<(String, String, String), Vec<Usage>>);
+pub struct Uses(BTreeMap<FieldKey, Vec<Usage>>);
 
 impl Uses {
     pub fn of(model: &crate::model::Model) -> Self {
         let mut uses = Self::default();
         for object in model.objects.values() {
             for binding in object.view_bindings.values() {
-                let key = (binding.library.to_ascii_lowercase(), binding.field.to_ascii_lowercase(), binding.kind.clone());
-                let readers = uses.0.entry(key).or_default();
                 let usage = Usage { category: object.category, plan: binding.plan };
-                if !readers.contains(&usage) {
-                    readers.push(usage);
+                // A combination without a revision identifies only the main part.
+                for revision in ["", &binding.revision] {
+                    let key = (
+                        binding.library.to_ascii_lowercase(),
+                        revision.to_ascii_lowercase(),
+                        binding.field.to_ascii_lowercase(),
+                        binding.kind.clone(),
+                    );
+                    let readers = uses.0.entry(key).or_default();
+                    if !readers.contains(&usage) {
+                        readers.push(usage);
+                    }
                 }
             }
         }
         uses
     }
 
-    pub fn for_field(&self, library: &str, field: &Field) -> &[Usage] {
+    pub fn for_field(&self, library: &str, revision: &str, field: &Field) -> &[Usage] {
         if field.rows != 0 || field.columns != 0 {
             return &[];
         }
-        let key = (library.to_ascii_lowercase(), field.name.to_ascii_lowercase(), field.kind.clone());
+        let key = (library.to_ascii_lowercase(), revision.to_ascii_lowercase(), field.name.to_ascii_lowercase(), field.kind.clone());
         self.0.get(&key).map_or(&[], Vec::as_slice)
     }
 }
@@ -252,17 +262,28 @@ fn library_globals_readers_keep_category_projection_and_type() {
     let mut m = crate::model::Model::new("Studio");
     for (name, category, plan) in [("A", Category::Door, true), ("B", Category::Door, true), ("C", Category::Window, false)] {
         let mut part = ObjectDefinition { category, ..ObjectDefinition::default() };
-        part.view_bindings
-            .insert("Symbol".into(), ViewBinding { library: "Shelf".into(), field: "Mode".into(), kind: "integer".into(), plan });
+        part.view_bindings.insert(
+            "Symbol".into(),
+            ViewBinding {
+                library: "Shelf".into(),
+                revision: "r2".into(),
+                field: "Mode".into(),
+                kind: "integer".into(),
+                plan,
+                availability: false,
+            },
+        );
         m.objects.insert(name.into(), part);
     }
     let uses = Uses::of(&m);
     let mut f = Field { name: "mode".into(), kind: "integer".into(), ..Field::default() };
-    let hits = uses.for_field("shelf", &f);
+    let hits = uses.for_field("shelf", "", &f);
     assert_eq!(hits.len(), 2);
     assert!(hits.contains(&Usage { category: Category::Door, plan: true }));
     assert!(hits.contains(&Usage { category: Category::Window, plan: false }));
-    assert!(uses.for_field("other", &f).is_empty());
+    assert_eq!(uses.for_field("shelf", "R2", &f), hits);
+    assert!(uses.for_field("shelf", "r1", &f).is_empty());
+    assert!(uses.for_field("other", "", &f).is_empty());
     f.kind = "number".into();
-    assert!(uses.for_field("shelf", &f).is_empty());
+    assert!(uses.for_field("shelf", "", &f).is_empty());
 }

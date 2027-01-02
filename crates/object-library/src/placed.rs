@@ -12,6 +12,63 @@ type Key = (String, String);
 /// The view's parameter tables are separate from the placement parameters.
 pub type ModelGlobals<'a> = [openarchistudio_oas::model_options::ProjectLibrary<'a>];
 
+/// Inactive combinations contribute identities and types, never values.
+#[derive(Debug, Default)]
+pub(super) struct ModelFields {
+    panels: BTreeMap<String, PanelFields>,
+    // A name alone can only identify a saved, unloaded panel if unique.
+    by_name: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Debug, Default)]
+struct PanelFields {
+    names: BTreeMap<String, BTreeSet<(String, String)>>,
+}
+
+impl ModelFields {
+    pub(super) fn include(&mut self, library: &openarchistudio_oas::model_options::Library) {
+        if library.guid.is_empty() {
+            return;
+        }
+        let guid = library.guid.to_ascii_lowercase();
+        if !library.name.is_empty() {
+            self.by_name
+                .entry(library.name.to_ascii_lowercase())
+                .and_modify(|id| {
+                    if id.as_ref() != Some(&guid) {
+                        *id = None;
+                    }
+                })
+                .or_insert_with(|| Some(guid.clone()));
+        }
+        let panel = self.panels.entry(guid).or_default();
+        let revision = library.revision.to_ascii_lowercase();
+        for f in &library.fields {
+            if f.rows == 0
+                && f.columns == 0
+                && matches!(f.kind.as_str(), "integer" | "number" | "angle" | "length" | "yesno" | "text")
+                && f.valid()
+            {
+                panel.names.entry(f.name.to_ascii_lowercase()).or_default().insert((f.kind.clone(), revision.clone()));
+            }
+        }
+    }
+
+    pub(super) fn contains(&self, part: &Part, key: &str, kind: &str) -> bool {
+        self.panels
+            .get(&part.guid.to_ascii_lowercase())
+            .and_then(|p| p.names.get(key))
+            .is_some_and(|fields| fields.iter().any(|(ty, rev)| ty == kind && (rev.is_empty() || rev.eq_ignore_ascii_case(&part.revision))))
+    }
+
+    pub(super) fn saved(&self, name: &str, key: &str) -> Option<(&str, &str, &str)> {
+        let guid = self.by_name.get(&name.to_ascii_lowercase())?.as_deref()?;
+        let fields = self.panels.get(guid)?.names.get(key)?;
+        let (kind, revision) = fields.first()?;
+        (fields.len() == 1).then_some((guid, kind, revision))
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct ModelOptions {
     pub(super) revision: String,
@@ -267,20 +324,33 @@ pub(super) fn with_assets(
     let mut budget = Budget { bytes: MAX_INPUT, refs: 0, items: 0, exhausted: false };
     let mut catalog = inspect_budgeted(&existing, cancelled, Catalog { selection: Some(ids), ..Default::default() }, &mut budget)?;
     project_parts(&mut catalog, project, &mut budget, partial, cancelled)?;
-    for g in globals.iter().filter(|g| g.plan || g.model) {
+    for g in globals.iter() {
         if cancelled() {
             return Err("cancelled".into());
         }
         budget.take(g.table.len())?;
+        catalog.model_fields.include(&g.library);
+        if !g.plan && !g.model {
+            continue;
+        }
         for (role, active) in [("2DSC", g.plan), ("3DSC", g.model)] {
             if active {
                 match ModelOptions::read(&g.library.revision, g.table) {
                     Ok(options) => {
-                        catalog.model_options.entry(role).or_default().insert(g.library.guid.clone(), options);
+                        catalog.model_options.entry(role).or_default().insert(g.library.guid.to_ascii_lowercase(), options);
                     }
                     Err(why) => partial(g.id, &why),
                 }
             }
+        }
+    }
+    // Never use a saved name to bypass a damaged or ambiguous loaded part.
+    for entry in &catalog.entries {
+        if catalog.model_fields.by_name.is_empty() {
+            break;
+        }
+        if let Some(name) = Path::new(&entry.path).file_stem().and_then(|s| s.to_str()) {
+            catalog.model_fields.by_name.remove(&name.to_ascii_lowercase());
         }
     }
     convert::options::describe(&catalog, globals, cancelled)?;

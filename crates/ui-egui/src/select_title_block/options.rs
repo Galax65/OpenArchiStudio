@@ -368,7 +368,7 @@ impl Editor {
                                             ui.strong(&group);
                                         }
                                     }
-                                    let usage = readers.for_field(&lib.guid, f);
+                                    let usage = readers.for_field(&lib.guid, &lib.revision, f);
                                     if ui.push_id(index, |ui| control(ui, f, usage)).inner {
                                         self.revision += 1;
                                         ui.ctx().request_repaint();
