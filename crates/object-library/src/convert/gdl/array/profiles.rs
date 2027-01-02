@@ -84,7 +84,7 @@ impl Sector {
         if fields.is_empty() || !fields.len().is_multiple_of(3) {
             return None;
         }
-        for p in fields.chunks_exact(3) {
+        for p in fields.as_chunks::<3>().0 {
             let (x, y) = (compact(p[0]), compact(p[1]));
             let (r, t) = x.strip_suffix(')')?.split_once("*cos(")?;
             let offset = t.strip_prefix(phase)?;

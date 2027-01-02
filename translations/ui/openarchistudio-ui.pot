@@ -9908,7 +9908,6 @@ msgstr ""
 msgid "Editable elements"
 msgstr ""
 
-#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-egui/src/select_title_block/view.rs
 msgid "Editable views"
 msgstr ""
@@ -32284,6 +32283,7 @@ msgstr ""
 #: crates/ui-egui/src/browser_org.rs
 #: crates/ui-egui/src/lib.rs
 #: crates/ui-egui/src/printsets.rs
+#: crates/ui-egui/src/select_title_block/options.rs
 #: crates/ui-rune/src/views.rs
 msgid "Views"
 msgstr ""
