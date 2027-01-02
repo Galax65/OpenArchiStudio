@@ -11845,7 +11845,7 @@ mod tests {
             ids
         };
         assert_eq!(owners(&m), [lower, upper]);
-        let Element::Level(story) = m.elements.get_mut(level).unwrap() else { unreachable!() };
+        let Element::Level(story) = m.elements.get_mut(level).unwrap() else { panic!("expected the plan's storey") };
         story.view_range.cut += depth * 2.;
         assert_eq!(owners(&m), [lower, upper]);
         let key = m.guid(lower);
